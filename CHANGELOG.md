@@ -1,3 +1,8 @@
+## [0.41.3]
+
+### Changed
+- Cache ESPN-detected football seasons on disk for one hour so separate CLI calls can reuse a lookup. Invalid entries are refetched, and estimated seasons are not written to disk (#285).
+
 ## [0.41.2]
 
 ### Fixed
