@@ -838,10 +838,25 @@ def _season_cache_path(espn_slug):
     return os.path.join(base, "sports-skills", "football", f"season-{espn_slug}.json")
 
 
+_SEASON_STR_FIELDS = ("start_date", "end_date", "display_name", "slug")
+
+
+def _is_valid_disk_season(season):
+    """True only for the exact normalized shape ``_detect_current_season`` builds from ESPN."""
+    if not isinstance(season, dict) or set(season) != {"year", "calendar", *_SEASON_STR_FIELDS}:
+        return False
+    year = season["year"]
+    if not isinstance(year, int) or isinstance(year, bool):
+        return False
+    if not isinstance(season["calendar"], list):
+        return False
+    return all(isinstance(season[k], str) for k in _SEASON_STR_FIELDS)
+
+
 def _read_disk_season(espn_slug):
     """``(season, seconds_left)`` detected from ESPN within the TTL, or None.
 
-    Missing, unreadable, corrupt, future-dated and expired files are all misses.
+    Missing, unreadable, corrupt, malformed, future-dated and expired files are all misses.
     """
     try:
         with open(_season_cache_path(espn_slug), encoding="utf-8") as f:
@@ -850,7 +865,7 @@ def _read_disk_season(espn_slug):
         season = record["season"]
     except (OSError, ValueError, KeyError, TypeError):
         return None
-    if not isinstance(season, dict) or not 0 <= age < _SEASON_DISK_TTL:
+    if not _is_valid_disk_season(season) or not 0 <= age < _SEASON_DISK_TTL:
         return None
     return season, _SEASON_DISK_TTL - age
 
@@ -922,7 +937,7 @@ def _detect_current_season(slug, espn_slug):
         "slug": slug,
     }
     _cache_set(cache_key, result, ttl=3600)
-    if use_disk:
+    if use_disk and _is_valid_disk_season(result):
         _write_disk_season(espn_slug, result)
     return result
 
