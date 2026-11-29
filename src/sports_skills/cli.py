@@ -427,6 +427,15 @@ _REGISTRY = {
         "get_nbastats_game_log": {"optional": ["season", "team", "season_type", "player_or_team", "player", *_SHAPING]},
         "get_nbastats_player_career": {"optional": ["player_id", "player", "per_mode"]},
         "get_nbastats_team_stats": {"optional": ["season", "team", "measure", "per_mode", "season_type", *_SHAPING]},
+        "get_nbastats_team_clutch": {"optional": ["season", "team", "measure", "per_mode", "season_type", *_SHAPING]},
+        "get_nbastats_lineups": {
+            "optional": ["season", "group_size", "measure", "per_mode", "season_type", "team",
+                         "min_minutes", "min_possessions", *_SHAPING]
+        },
+        "get_nbastats_player_dashboard": {
+            "optional": ["season", "measure", "per_mode", "season_type", "team",
+                         "min_minutes_per_game", "min_games", *_SHAPING]
+        },
         "get_nbastats_shot_chart": {"optional": ["player_id", "player", "season", "season_type", *_SHAPING]},
         "get_nbastats_play_by_play": {"required": ["game_id"], "optional": ["limit"]},
         "get_nbastats_advanced_boxscore": {"required": ["game_id"]},
