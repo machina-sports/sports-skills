@@ -470,6 +470,18 @@ _REGISTRY = {
         "get_team_stats": {"required": ["team_id"], "optional": ["season_year", "season_type"]},
         "get_player_stats": {"required": ["player_id"], "optional": ["season_year", "season_type"]},
         "get_player_game_log": {"required": ["player_id"], "optional": ["season", "season_type", *_SHAPING]},
+        "get_wnbastats_player_stats": {
+            "optional": [
+                "season", "season_type", "start_date", "end_date", "location", "measure", "per_mode",
+                "last_n_games", "team", "min_games", *_SHAPING,
+            ],
+        },
+        "get_wnbastats_team_stats": {
+            "optional": [
+                "season", "season_type", "start_date", "end_date", "location", "measure", "per_mode",
+                "last_n_games", "team", *_SHAPING,
+            ],
+        },
     },
     "nhl": {
         "get_scoreboard": {"optional": ["date"]},

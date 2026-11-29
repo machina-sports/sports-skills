@@ -72,6 +72,8 @@ Derive the current year from the system prompt's date (e.g., `currentDate: 2026-
 | `get_team_stats` | Team statistical profile |
 | `get_player_stats` | Player statistical profile |
 | `get_player_game_log` | One player's games in a season (opponent, home/away, result, stat line) |
+| `get_wnbastats_player_stats` | Every player's stats over a date window via the NBA Stats API: per game or totals, home/road, last N games, double-doubles, true shooting, advanced ratings |
+| `get_wnbastats_team_stats` | Every team's stats over a date window: totals with Pythagorean expected wins, or offensive/defensive/net rating and possessions |
 
 See `references/api-reference.md` for full parameter lists and return shapes.
 
