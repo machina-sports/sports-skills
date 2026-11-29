@@ -79,6 +79,7 @@ Derive the active season from the system prompt's date — not just the calendar
 | `get_mlbstats_boxscore` | Full box score with per-player batting/pitching via MLB Stats API |
 | `get_mlbstats_standings` | Standings by division via MLB Stats API |
 | `get_mlbstats_leaders` | League leaders for any stat category via MLB Stats API |
+| `get_statcast_leaderboard` | Statcast per-player leaderboard over a date window (Baseball Savant) — velocity, spin, exit velocity, barrels, xwOBA; pitch-type filter; MLB's qualified pool |
 
 See `references/api-reference.md` for full parameter lists and return shapes.
 
