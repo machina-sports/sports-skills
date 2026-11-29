@@ -55,8 +55,11 @@ golf = []
 polymarket = ["py-clob-client-v2>=1.0.1"]
 all = ["fastf1>=3.0", "pandas>=2.0", "nflreadpy>=0.1; python_version >= '3.10'", "pyarrow>=14; python_version >= '3.10'", "nfl-data-py>=0.3; python_version < '3.10'", "py-clob-client-v2>=1.0.1"]
 # pyarrow: record/replay stores library-loaded frames (nflverse, FastF1) as Parquet.
-dev = ["ruff>=0.9", "pytest>=8.0", "fastf1>=3.0", "pandas>=2.0", "pyarrow>=14"]
+dev = ["ruff>=0.9", "pytest>=8.0", "fastf1>=3.0", "pandas>=2.0", "pyarrow>=14", "mcp>=2.3,<3; python_version >= '3.10'"]
 site = ["jinja2>=3.1", "pyyaml>=6.0"]
+# MCP server (`sports-skills mcp`). The mcp SDK needs Python 3.10+; 2.x renamed the
+# server API, so stay inside one major.
+mcp = ["mcp>=2.3,<3; python_version >= '3.10'"]
 
 [project.scripts]
 sports-skills = "sports_skills.cli:main"
