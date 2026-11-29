@@ -149,6 +149,7 @@ Derive the current year from the system prompt's date (e.g., `currentDate: 2026-
 | `get_team_schedule` | Schedule for a specific team |
 | `get_game_summary` | Detailed box score and scoring plays |
 | `get_rankings` | AP Top 25, Coaches Poll, CFP rankings |
+| `get_leaders` | Season player leaders by category (passing, rushing, receiving), FBS only by default |
 | `get_news` | College football news |
 | `get_play_by_play` | Full play-by-play for a game |
 | `get_win_probability` | Win probability timeline for a completed game |
