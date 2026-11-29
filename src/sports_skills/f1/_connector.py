@@ -3,9 +3,15 @@ from __future__ import annotations
 from datetime import datetime
 
 import fastf1
+import fastf1.ergast
 import pandas as pd
 
 from sports_skills import _replay
+
+try:
+    from fastf1.exceptions import DataNotLoadedError
+except ImportError:  # older FastF1 releases define it in core
+    from fastf1.core import DataNotLoadedError
 
 _CURRENT_YEAR = datetime.now().year
 
@@ -398,11 +404,12 @@ def get_lap_data(request_data):
 
         event = _validate_event(year, event)
         session = _load_session_cached(year, event, session_type=session_type, laps_only=True)
+        laps = _session_laps(session)
+        if laps.empty:
+            return _jolpica_lap_data(year, event, session_type, session.results, driver)
 
         if driver:
-            laps = session.laps.pick_drivers(driver)
-        else:
-            laps = session.laps
+            laps = laps.pick_drivers(driver)
 
         # Compute fastest valid lap for dynamic sanity threshold
         valid_times = laps["LapTime"].dropna()
@@ -511,6 +518,12 @@ def _season_sprint_points(year, events=None):
     return drivers
 
 
+# Years whose lap timing failed to load in this process. A failed lap load
+# re-requests every live-timing file (FastF1 does not cache the 401s), about
+# 4 s a race, so later sessions of that year load results only.
+_NO_LIVE_TIMING_YEARS = set()
+
+
 def _load_session_cached(year, event, *, results_only=False, laps_only=False, session_type="R"):
     """Load a session (the race by default). FastF1 handles its own caching.
 
@@ -522,6 +535,8 @@ def _load_session_cached(year, event, *, results_only=False, laps_only=False, se
     session metadata) are recorded as frames, and replay rebuilds them without
     calling FastF1, so nothing touches the network.
     """
+    if laps_only and year in _NO_LIVE_TIMING_YEARS and _replay.mode() == _replay.OFF:
+        laps_only, results_only = False, True
 
     def load():
         session = fastf1.get_session(year, event, session_type)
@@ -529,6 +544,10 @@ def _load_session_cached(year, event, *, results_only=False, laps_only=False, se
             session.load(laps=False, telemetry=False, weather=False, messages=False)
         elif laps_only:
             session.load(telemetry=False, weather=False, messages=False)
+            try:
+                _ = session.laps
+            except DataNotLoadedError:
+                _NO_LIVE_TIMING_YEARS.add(year)
         else:
             session.load()
         return session
@@ -558,12 +577,146 @@ def _load_session_cached(year, event, *, results_only=False, laps_only=False, se
     return _ReplayedSession(results, laps, info)
 
 
+_NO_LIVE_TIMING = (
+    "Lap timing is unavailable for this session: F1's live-timing archive now requires "
+    "an F1 account (FastF1 reads F1_USERNAME and F1_PASSWORD). Results, standings, "
+    "race lap times and pit stops still work."
+)
+
+# Lap columns this connector reads, so an empty frame filters like a real one.
+_LAP_COLUMNS = {
+    "Driver": "object",
+    "Team": "object",
+    "LapNumber": "float64",
+    "LapTime": "timedelta64[ns]",
+    "Sector1Time": "timedelta64[ns]",
+    "Sector2Time": "timedelta64[ns]",
+    "Sector3Time": "timedelta64[ns]",
+    "PitInTime": "timedelta64[ns]",
+    "PitOutTime": "timedelta64[ns]",
+    "IsAccurate": "bool",
+    "IsPersonalBest": "bool",
+    "Deleted": "object",
+    "Compound": "object",
+    "TyreLife": "float64",
+    "TrackStatus": "object",
+    "Position": "float64",
+    "SpeedST": "float64",
+}
+
+
+def _session_laps(session):
+    """The session's laps, or an empty frame when FastF1 could not load timing.
+
+    Without an F1 account the live-timing archive answers 401, so FastF1 loads
+    results (from Jolpica) but no laps, and reading ``session.laps`` raises.
+    Results-based figures must still be computed then.
+    """
+    try:
+        laps = session.laps
+    except DataNotLoadedError:
+        laps = None
+    if laps is None or laps.empty:
+        return fastf1.core.Laps(pd.DataFrame({c: pd.Series(dtype=t) for c, t in _LAP_COLUMNS.items()}))
+    return laps
+
+
+def _jolpica(kind, year, event):
+    """Every row of a Jolpica (Ergast) race resource; the API pages at 100 rows."""
+    schedule = _event_schedule(year)
+    round_number = int(schedule[schedule["EventName"] == event].iloc[0]["RoundNumber"])
+
+    def load():
+        page = getattr(fastf1.ergast.Ergast(limit=100), f"get_{kind}")(year, round_number)
+        frames = list(page.content)
+        # FastF1's is_complete is False on every page after the first, so
+        # count rows against the total instead.
+        while sum(len(f) for f in frames) < page.total_results:
+            page = page.get_next_result_page()
+            frames.extend(page.content)
+        return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
+
+    return _frame(f"jolpica_{kind}", {"year": year, "round": round_number}, load)
+
+
+def _jolpica_drivers(results):
+    """Jolpica driverId -> (abbreviation, team), from the session results."""
+    return {row.get("DriverId"): (row.get("Abbreviation", ""), row.get("TeamName", "")) for _, row in results.iterrows()}
+
+
+def _jolpica_pit_stops(year, event, results, driver):
+    """Pit-lane times from Jolpica. It has no track status, so red flags are unknown."""
+    drivers = _jolpica_drivers(results)
+    stops = []
+    for _, stop in _jolpica("pit_stops", year, event).iterrows():
+        code, team = drivers.get(stop["driverId"], (stop["driverId"], ""))
+        if (driver and code.upper() != driver.upper()) or pd.isna(stop["duration"]):
+            continue
+        stops.append(
+            {
+                "race": event,
+                "team": team,
+                "driver": code,
+                "lap": int(stop["lap"]),
+                "duration_seconds": round(stop["duration"].total_seconds(), 3),
+                "red_flag": None,
+            }
+        )
+    return stops
+
+
+def _jolpica_lap_data(year, event, session_type, results, driver):
+    """Race lap times from Jolpica: no sectors, tyres or speeds."""
+    if session_type not in ("R", "Race"):
+        return {"status": False, "data": None, "message": _NO_LIVE_TIMING}
+    drivers = _jolpica_drivers(results)
+    laps = _jolpica("lap_times", year, event)
+    if laps.empty:
+        return {"status": False, "data": None, "message": f"No lap times found for {event} {year}"}
+    pits = _jolpica("pit_stops", year, event)
+    pit_in = {(d, int(n)) for d, n in zip(pits.get("driverId", []), pits.get("lap", []))}
+
+    laps_list = []
+    for _, lap in laps.iterrows():
+        code, team = drivers.get(lap["driverId"], (lap["driverId"], ""))
+        if driver and code.upper() != driver.upper():
+            continue
+        n = int(lap["number"])
+        is_pit_in_lap = (lap["driverId"], n) in pit_in
+        is_pit_out_lap = (lap["driverId"], n - 1) in pit_in
+        laps_list.append(
+            {
+                "driver": code,
+                "team": team,
+                "lap_number": n,
+                "lap_time": _format_timedelta(lap["time"]),
+                "is_accurate": not (is_pit_in_lap or is_pit_out_lap),
+                "is_pit_in_lap": is_pit_in_lap,
+                "is_pit_out_lap": is_pit_out_lap,
+                "sector_1_time": "",
+                "sector_2_time": "",
+                "sector_3_time": "",
+                "compound": "",
+                "tyre_life": "",
+                "is_personal_best": False,
+                "position": _safe_int(lap["position"]),
+            }
+        )
+    return {
+        "status": True,
+        "data": laps_list,
+        "message": "Race lap times from Jolpica (F1 live timing unavailable: no sectors, tyres or speeds)",
+    }
+
+
 def get_pit_stops(request_data):
     """Get pit stops for a race or full season.
 
     Durations are pit-lane time (PitIn → PitOut), not stationary time, which
     FastF1 does not provide. Red-flag tyre changes are listed with
-    ``red_flag: True`` and left out of team averages.
+    ``red_flag: True`` and left out of team averages. Races without F1 live
+    timing use Jolpica's pit-lane times, where ``red_flag`` is ``None``
+    (unknown) and the stop counts toward team averages.
     """
     try:
         params = request_data.get("params", {})
@@ -578,10 +731,16 @@ def get_pit_stops(request_data):
             race_names = _get_completed_races(year)
 
         all_pits = []
+        sources = set()
         for race_name in race_names:
             try:
                 session = _load_session_cached(year, race_name, laps_only=True)
-                laps = session.laps.copy()
+                laps = _session_laps(session).copy()
+                if laps.empty:
+                    all_pits.extend(_jolpica_pit_stops(year, race_name, session.results, driver))
+                    sources.add("jolpica")
+                    continue
+                sources.add("fastf1")
 
                 for drv in laps["Driver"].unique():
                     if driver and drv.upper() != driver.upper():
@@ -661,6 +820,7 @@ def get_pit_stops(request_data):
                 "team_summary": team_summary,
                 "total_stops": len(all_pits),
                 "duration_type": "pit_lane_time",
+                "source": "+".join(sorted(sources)),
             },
             "message": f"Pit stop data for {year}"
             + (f" {event}" if event else " (full season)")
@@ -698,11 +858,13 @@ def get_speed_data(request_data):
             "SpeedI2": "intermediate_2",
         }
         all_speeds = []
+        had_laps = False
 
         for race_name in race_names:
             try:
                 session = _load_session_cached(year, race_name, laps_only=True)
-                laps = session.laps.copy()
+                laps = _session_laps(session).copy()
+                had_laps = had_laps or not laps.empty
 
                 if driver:
                     laps = laps[laps["Driver"].str.upper() == driver.upper()]
@@ -729,6 +891,9 @@ def get_speed_data(request_data):
                 raise
             except Exception:
                 continue
+
+        if race_names and not had_laps:
+            return {"status": False, "data": None, "message": _NO_LIVE_TIMING}
 
         all_speeds.sort(key=lambda x: x["speed_kmh"], reverse=True)
 
@@ -928,7 +1093,7 @@ def get_season_stats(request_data):
             try:
                 session = _load_session_cached(year, race_name, laps_only=True)
                 results = session.results
-                laps = session.laps
+                laps = _session_laps(session)
 
                 # Results-based stats
                 for _, row in results.iterrows():
@@ -1140,7 +1305,7 @@ def get_team_comparison(request_data):
             try:
                 session = _load_session_cached(year, race_name, laps_only=True)
                 results = session.results
-                laps = session.laps
+                laps = _session_laps(session)
 
                 race_entry = {"race": race_name, "team1": {}, "team2": {}}
                 for stats, query in [(t1_stats, team1), (t2_stats, team2)]:
@@ -1346,7 +1511,7 @@ def get_driver_comparison(request_data):
             try:
                 session = _load_session_cached(year, race_name, laps_only=True)
                 results = session.results
-                laps = session.laps
+                laps = _session_laps(session)
 
                 row1 = _find_driver(results, driver1)
                 row2 = _find_driver(results, driver2)
@@ -1583,11 +1748,13 @@ def get_tire_analysis(request_data):
         compound_stats = {}  # compound -> {laps, stints, deg data}
         strategy_counts = {}  # strategy string -> count
         driver_stints = []
+        had_laps = False
 
         for race_name in race_names:
             try:
                 session = _load_session_cached(year, race_name, laps_only=True)
-                laps = session.laps.copy()
+                laps = _session_laps(session).copy()
+                had_laps = had_laps or not laps.empty
 
                 if driver:
                     laps = laps[laps["Driver"].str.upper() == driver.upper()]
@@ -1689,6 +1856,9 @@ def get_tire_analysis(request_data):
             except Exception:
                 continue
 
+        if race_names and not had_laps:
+            return {"status": False, "data": None, "message": _NO_LIVE_TIMING}
+
         # Build compound summary
         compound_summary = []
         for compound, cs in sorted(
@@ -1768,15 +1938,16 @@ def get_race_results(request_data):
         # old Ergast backend did), so derive each driver's best lap from laps.
         if "FastestLapTime" not in results.columns:
             results = results.copy()
-            try:
-                laps = session.laps
-                timed = laps[laps["LapTime"].notna()]
-                if "Deleted" in timed.columns:
-                    timed = timed[timed["Deleted"] != True]  # noqa: E712
-                best = timed.groupby("Driver")["LapTime"].min()
-            except Exception:
-                best = pd.Series(dtype="timedelta64[ns]")
-            results["FastestLapTime"] = pd.to_timedelta(results["Abbreviation"].map(best))
+            laps = _session_laps(session)
+            timed = laps[laps["LapTime"].notna()]
+            if "Deleted" in timed.columns:
+                timed = timed[timed["Deleted"] != True]  # noqa: E712
+            best = timed.groupby("Driver")["LapTime"].min()
+            # pandas 3 cannot map through an empty timedelta Series.
+            if best.empty:
+                results["FastestLapTime"] = pd.Series(pd.NaT, index=results.index, dtype="timedelta64[ns]")
+            else:
+                results["FastestLapTime"] = pd.to_timedelta(results["Abbreviation"].map(best))
 
         # Find who set the fastest lap (lowest FastestLapTime)
         fastest_lap_driver = None

@@ -37,7 +37,7 @@ dependencies = [
 "Reviewed source" = "https://github.com/machina-sports/sports-skills/tree/0487d85613927997f90cb0669944f458278d0ab5"
 
 [project.optional-dependencies]
-f1 = ["fastf1>=3.0", "pandas>=2.0"]
+f1 = ["fastf1>=3.1", "pandas>=2.0"]
 # nfl-data-py is the Python 3.9 provider only: it pins pandas<2, which has no
 # wheels for 3.12+, so installing it there fails to build. On 3.10+ nflreadpy is
 # preferred anyway (see nfl/_nflverse.py::_load_provider).
@@ -53,9 +53,9 @@ cfb = []
 cbb = []
 golf = []
 polymarket = ["py-clob-client-v2>=1.0.1"]
-all = ["fastf1>=3.0", "pandas>=2.0", "nflreadpy>=0.1; python_version >= '3.10'", "pyarrow>=14; python_version >= '3.10'", "nfl-data-py>=0.3; python_version < '3.10'", "py-clob-client-v2>=1.0.1"]
+all = ["fastf1>=3.1", "pandas>=2.0", "nflreadpy>=0.1; python_version >= '3.10'", "pyarrow>=14; python_version >= '3.10'", "nfl-data-py>=0.3; python_version < '3.10'", "py-clob-client-v2>=1.0.1"]
 # pyarrow: record/replay stores library-loaded frames (nflverse, FastF1) as Parquet.
-dev = ["ruff>=0.9", "pytest>=8.0", "fastf1>=3.0", "pandas>=2.0", "pyarrow>=14"]
+dev = ["ruff>=0.9", "pytest>=8.0", "fastf1>=3.1", "pandas>=2.0", "pyarrow>=14"]
 site = ["jinja2>=3.1", "pyyaml>=6.0"]
 
 [project.scripts]
