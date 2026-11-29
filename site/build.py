@@ -276,7 +276,7 @@ DATA_SOURCES = {
     "esports": "OpenDota, Leaguepedia (Cargo)",
     "volleyball-data": "Nevobo API",
     "xctf-data": "TFRRS, The Stride Report",
-    "metadata": "TheSportsDB",
+    "metadata": "Wikidata, TheSportsDB",
     "sports-images": "Wikimedia Commons, Wikidata",
     "espn-api": "ESPN",
     "sports-news": "RSS / Google News",

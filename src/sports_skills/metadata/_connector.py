@@ -1,7 +1,14 @@
-"""TheSportsDB metadata connector — team logos, player photos, and search.
+"""Metadata connector — team logos, player photos, team info and search.
 
-Wraps the TheSportsDB free API (key=3) for metadata enrichment.
-Uses stdlib only (urllib, json, threading). No API key purchase required.
+Each source does what it is best at, and each is the other's fallback:
+
+- Team facts, players and player photos: Wikidata first (CC0; see
+  ``_wikidata``), TheSportsDB when Wikidata fails or finds nothing.
+- Logos and badges: TheSportsDB first — its badges are curated per team, while
+  Wikidata often lacks football crests (not free-licensed) or holds only a
+  wordmark — then Wikidata's logo.
+
+Every response says which source answered. Uses stdlib only.
 """
 
 import json
@@ -15,6 +22,7 @@ import urllib.parse
 import urllib.request
 
 from sports_skills import _replay
+from sports_skills.metadata import _wikidata
 
 logger = logging.getLogger("sports_skills.metadata")
 
@@ -22,7 +30,9 @@ logger = logging.getLogger("sports_skills.metadata")
 # Configuration
 # ============================================================
 
-BASE_URL = "https://www.thesportsdb.com/api/v1/json/3"
+# TheSportsDB retired the old "3" key (HTTP 403, "permanently disabled") in
+# favour of the public test key "123".
+BASE_URL = "https://www.thesportsdb.com/api/v1/json/123"
 _USER_AGENT = "sports-skills/1.0"
 
 # ============================================================
@@ -164,7 +174,7 @@ def _live_http_fetch(url, retries):
 # ============================================================
 
 
-def search_teams(request_data):
+def _tsdb_search_teams(request_data):
     """Search teams by name.
 
     Params:
@@ -197,7 +207,7 @@ def search_teams(request_data):
     return {"teams": teams, "count": len(teams)}
 
 
-def search_players(request_data):
+def _tsdb_search_players(request_data):
     """Search players by name.
 
     Params:
@@ -229,7 +239,7 @@ def search_players(request_data):
     return {"players": players, "count": len(players)}
 
 
-def get_team_logo(request_data):
+def _tsdb_get_team_logo(request_data):
     """Get team logo URL by team name.
 
     Params:
@@ -302,14 +312,14 @@ def _no_close_team(team_name, teams):
     return {
         "error": True,
         "message": (
-            f"No team named '{team_name}' found. TheSportsDB's closest result(s): {found}, "
+            f"No team named '{team_name}' found. Closest result(s): {found}, "
             "which do not match the requested name. Try the team's full official name "
             "or search_teams."
         ),
     }
 
 
-def get_team_info(request_data):
+def _tsdb_get_team_info(request_data):
     """Get detailed team information.
 
     Params:
@@ -350,7 +360,7 @@ def get_team_info(request_data):
     }
 
 
-def get_player_photo(request_data):
+def _tsdb_get_player_photo(request_data):
     """Get player photo URL by player name.
 
     Params:
@@ -379,3 +389,134 @@ def get_player_photo(request_data):
         "photo_url": p.get("strThumb"),
         "cutout_url": p.get("strCutout"),
     }
+
+
+# ============================================================
+# Public functions: Wikidata first, TheSportsDB as the fallback
+# ============================================================
+
+_SPORT_LABELS = {"soccer": "association football", "football": "association football"}
+
+
+def _matches(query, names):
+    """True when the query names this entity: an exact name, or one name's words inside the other's."""
+    wanted = _name_tokens(query)
+    if not wanted:
+        return False
+    tokens = [t for t in (_name_tokens(n) for n in names) if t]
+    return any(wanted == t or wanted <= t or t <= wanted for t in tokens)
+
+
+def _wikidata_matches(query, kind):
+    """(found, error): Wikidata (qid, entity) pairs whose names match the query.
+
+    Ranked: an exact label or alias first, then by how many Wikipedia editions
+    cover the entity, so "Real Madrid" is the Spanish club, not a namesake.
+    """
+    try:
+        found = _wikidata.search(query, kind)
+    except _wikidata.WikidataError as exc:
+        return [], str(exc)
+    wanted = _name_tokens(query)
+    matched = [(qid, e) for qid, e in found if _matches(query, _wikidata.names(e))]
+    matched.sort(key=lambda pair: (wanted not in [_name_tokens(n) for n in _wikidata.names(pair[1])],
+                                   -_wikidata.prominence(pair[1])))
+    return matched, None
+
+
+def _fallback(result, reason):
+    if isinstance(result, dict) and not result.get("error"):
+        result["source"] = "thesportsdb"
+        if reason:
+            result["fallback_reason"] = reason
+    return result
+
+
+def search_teams(request_data):
+    """Search teams by name. Params: query."""
+    query = request_data.get("params", {}).get("query", "")
+    if not query:
+        return {"error": True, "message": "query parameter is required"}
+    found, err = _wikidata_matches(query, "team")
+    if found:
+        teams = _wikidata.teams(found)
+        return {"teams": teams, "count": len(teams), "source": "wikidata"}
+    return _fallback(_tsdb_search_teams(request_data), err or "no Wikidata match")
+
+
+def search_players(request_data):
+    """Search players by name. Params: query."""
+    query = request_data.get("params", {}).get("query", "")
+    if not query:
+        return {"error": True, "message": "query parameter is required"}
+    found, err = _wikidata_matches(query, "person")
+    if found:
+        players = _wikidata.players(found)
+        return {"players": players, "count": len(players), "source": "wikidata"}
+    return _fallback(_tsdb_search_players(request_data), err or "no Wikidata match")
+
+
+def _pick_team(team_name, sport):
+    """(team record or None, error): the best Wikidata team, preferring the requested sport."""
+    found, err = _wikidata_matches(team_name, "team")
+    if not found:
+        return None, err or "no Wikidata match"
+    teams = _wikidata.teams(found)
+    if sport:
+        wanted = _SPORT_LABELS.get(sport.lower(), sport.lower())
+        teams = [t for t in teams if (t.get("sport") or "").lower() == wanted] or teams
+    return teams[0], None
+
+
+def get_team_logo(request_data):
+    """Get team logo URL by team name. Params: team_name, sport (default Soccer)."""
+    params = request_data.get("params", {})
+    team_name = params.get("team_name", "")
+    sport = params.get("sport", "Soccer")
+    if not team_name:
+        return {"error": True, "message": "team_name parameter is required"}
+    badge = _tsdb_get_team_logo(request_data)
+    if not badge.get("error") and badge.get("logo_url"):
+        badge["source"] = "thesportsdb"
+        return badge
+    team, _ = _pick_team(team_name, sport)
+    if team and team["logo"]:
+        return {"team_id": team["team_id"], "team_name": team["name"], "sport": team["sport"],
+                "logo_url": team["logo"], "source": "wikidata",
+                "fallback_reason": f"TheSportsDB: {badge.get('message') or 'no badge'}"}
+    return badge
+
+
+def get_team_info(request_data):
+    """Get detailed team information. Params: team_name."""
+    team_name = request_data.get("params", {}).get("team_name", "")
+    if not team_name:
+        return {"error": True, "message": "team_name parameter is required"}
+    team, reason = _pick_team(team_name, None)
+    if not team:
+        return _fallback(_tsdb_get_team_info(request_data), reason)
+    result = {**team, "source": "wikidata"}
+    badge = _tsdb_get_team_info(request_data)
+    if not badge.get("error") and badge.get("logo"):
+        result.update(logo=badge["logo"], banner=badge.get("banner"), jersey=badge.get("jersey"),
+                      image_source="thesportsdb")
+    return result
+
+
+def get_player_photo(request_data):
+    """Get player photo URL by player name. Params: player_name."""
+    player_name = request_data.get("params", {}).get("player_name", "")
+    if not player_name:
+        return {"error": True, "message": "player_name parameter is required"}
+    found, err = _wikidata_matches(player_name, "person")
+    if found:
+        player = _wikidata.players(found[:1])[0]
+        result = {"player_id": player["player_id"], "player_name": player["name"], "team": player["team"],
+                  "sport": player["sport"], "photo_url": player["photo"], "cutout_url": None, "source": "wikidata"}
+        if player["photo"]:
+            return result
+        other = _tsdb_get_player_photo(request_data)
+        if not other.get("error") and other.get("photo_url"):
+            result.update(photo_url=other["photo_url"], cutout_url=other.get("cutout_url"), image_source="thesportsdb")
+        return result
+    return _fallback(_tsdb_get_player_photo(request_data), err or "no Wikidata match")

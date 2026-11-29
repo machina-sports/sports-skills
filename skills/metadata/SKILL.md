@@ -1,7 +1,7 @@
 ---
 name: metadata
 description: |
-  Sports metadata via TheSportsDB free API (key=3). Team logos and badges, player photos, stadium info, league info, and biographical data across 100+ leagues. No API key required, zero config.
+  Sports metadata from Wikidata and TheSportsDB, each the other's fallback. Team facts (league, country, stadium and capacity, founding year, website), team logos and badges, player photos, current team, nationality and position. No API key required, zero config.
 
   Use when: user asks for a team logo, crest, badge, banner, jersey, kit, player photo or headshot, stadium info, club description, or wants to search for teams or players by name across sports. Good for enriching responses from other skills with images and visual identifiers.
   Don't use when: user asks for scores, standings, fixtures, stats, or odds — use the sport-specific skill instead: football-data (soccer), nfl-data (NFL), nba-data (NBA), wnba-data (WNBA), nhl-data (NHL), mlb-data (MLB), tennis-data (tennis), golf-data (golf), cricket-data (cricket), cfb-data (college football), cbb-data (college basketball), fastf1 (F1), volleyball-data (Dutch volleyball), xctf-data (NCAA XC/TF). Don't use for prediction markets — use polymarket or kalshi.
@@ -13,7 +13,12 @@ metadata:
 
 # Sports Metadata
 
-Wraps the free [TheSportsDB](https://www.thesportsdb.com) API for team logos, player photos, and stadium info. No API key, no signup.
+Two sources, each the other's fallback. No API key, no signup.
+
+- **Team facts, players and player photos:** [Wikidata](https://www.wikidata.org) first (CC0). Ids are Wikidata QIDs (e.g. `Q8682`).
+- **Logos and badges:** [TheSportsDB](https://www.thesportsdb.com)'s curated badges first (public test key), then Wikidata's logo. Football crests are mostly not on Wikidata, since they are not free-licensed.
+
+Every response has `source`; `image_source` says when the logo or photo came from the other source, and `fallback_reason` says why the primary was not used.
 
 ## Quick Start
 
@@ -41,7 +46,7 @@ metadata.search_players(query="LeBron")
 
 CRITICAL: Before calling any metadata command, verify:
 - Team names use the **full official name** — especially for NBA (e.g., `"Los Angeles Lakers"`, **not** `"Lakers"`).
-- For `get_team_logo`, the `sport` parameter defaults to `"Soccer"`. Pass `sport="Basketball"`, `"American Football"`, `"Baseball"`, `"Ice Hockey"`, `"Motorsport"`, or `"Cricket"` when the team is not a soccer team — otherwise the lookup falls back to a close name match in any sport. If no result is close to the requested name, it returns an error listing what TheSportsDB offered.
+- For `get_team_logo`, the `sport` parameter defaults to `"Soccer"`. Pass `sport="Basketball"`, `"American Football"`, `"Baseball"`, `"Ice Hockey"`, `"Motorsport"`, or `"Cricket"` when the team is not a soccer team — otherwise the lookup falls back to a close name match in any sport. If no result is close to the requested name, it returns an error listing what the source offered.
 - Player searches use just the player name (e.g., `"Messi"`, `"LeBron James"`, `"Tiger Woods"`).
 
 ## Coverage
@@ -132,11 +137,11 @@ Cause: A short or ambiguous team name (e.g., "Lakers", "Arsenal") matched a diff
 Solution: Pass an explicit `sport` parameter and use the team's full official name
 
 Error: `get_team_logo` / `get_team_info` say "No team named ... found"
-Cause: TheSportsDB's free search returned only teams whose names are not close to the query (e.g. "St. Louis Cardinals" -> "Louisville")
+Cause: the search returned only teams whose names are not close to the query (e.g. "St. Louis Cardinals" -> "Louisville")
 Solution: Use the team's full official name, or `search_teams --query=<partial>` to find it
 
 Error: `get_player_photo` returns null / empty
-Cause: Player not in TheSportsDB, or the name spelling differs (e.g., "Cristiano Ronaldo" vs "Ronaldo")
+Cause: Player not on Wikidata or TheSportsDB, or the name spelling differs (e.g., "Cristiano Ronaldo" vs "Ronaldo")
 Solution: Use `search_players --query=<partial>` first to find the canonical spelling, then retry
 
 Error: Logo URL works but the image is low resolution
