@@ -608,6 +608,7 @@ _REGISTRY = {
         "get_player_overview": {"required": ["player_id"], "optional": ["tour"]},
         "get_scorecard": {"required": ["tour", "player_id"], "optional": ["event_id", "date"]},
         "get_news": {"required": ["tour"]},
+        "get_strokes_gained": {"optional": ["stat", "min_rounds", *_SHAPING]},
     },
     "volleyball": {
         "get_competitions": {},
