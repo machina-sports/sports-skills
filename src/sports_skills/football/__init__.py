@@ -102,7 +102,11 @@ def get_current_season(*, competition_id: str) -> dict:
 
 
 def get_competitions() -> dict:
-    """List available competitions with current season info."""
+    """List available competitions: id, name, country and type. Instant, no request.
+
+    For a competition's current season call get_current_season(competition_id);
+    for all of its seasons, get_competition_seasons(competition_id).
+    """
     return wrap(_get_competitions(_params()))
 
 

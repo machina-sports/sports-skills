@@ -21,6 +21,7 @@
 - **football: an Understat outage is reported as one.** `get_event_xg` answered "Match not found on Understat" while Understat was serving its maintenance page, and cached that for an hour (#303).
 
 ### Changed
+- **football: `get_competitions` no longer reports `current_season`.** Detecting it took one ESPN request per league, about 16 seconds for the 33 leagues on a cold call; the list now returns at once. Use `get_current_season` for one competition's season (#286).
 - The nightly health check requires real data from Understat instead of an HTTP 200, and covers TheSportsDB, Wikidata, Wikipedia, the NHL stats API, Baseball Savant, pgatour.com and ESPN's MMA scoreboard (#303).
 - The site publishes `llms.txt`, a plain-text index of the skills for AI assistants (#289).
 - The published 0.41.3 release proof is opt-in (`SPORTS_SKILLS_VERIFY_RELEASE_0413=1`), like earlier releases (#301).

@@ -59,9 +59,9 @@ Returns `data.competition` and `data.season`:
 ```
 
 ### get_competitions
-List available competitions with current season info. No params. Works for all leagues.
+List available competitions. No params, no request. Works for all leagues.
 
-Returns `data.competitions[]` with `id`, `name`, `code`, `current_season`.
+Returns `data.competitions[]` with `id`, `name`, `category` (country) and `type`. For a competition's current season call `get_current_season`.
 
 ### get_competition_seasons
 Get available seasons for a competition.
