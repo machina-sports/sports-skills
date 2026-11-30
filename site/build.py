@@ -773,6 +773,66 @@ def fetch_project_stats() -> dict:
     return stats
 
 
+# ── llms.txt ───────────────────────────────────────────────────────────
+def _llms_line(text: str) -> str:
+    """Collapse a description to one line so it cannot break the link list."""
+    return re.sub(r"\s+", " ", text or "").strip()
+
+
+def render_llms_txt(skills: list[dict]) -> str:
+    """Plain-text index of the site for AI assistants (https://llmstxt.org).
+
+    One link per skill page, grouped by category, so an assistant that fetches
+    a single file can tell what sports-skills is and where each skill lives.
+    """
+    live = [s for s in skills if not s.get("deprecated_for")]
+    open_count = sum(1 for s in live if s["tier"] == "open")
+    lines = [
+        "# sports-skills",
+        "",
+        "> Open-source agent skills that give AI agents live sports data and "
+        "prediction markets: scores, schedules, standings, stats, odds and news. "
+        "Built by Machina Sports. The open skills use public feeds and need no "
+        "API key; Machina Pro skills use licensed sources.",
+        "",
+        f"- Install every open skill: `npx skills add machina-sports/sports-skills` "
+        f"({open_count} open skills)",
+        "- Python package and CLI: `pip install sports-skills`",
+        f"- Source code: {REPO_URL}",
+        f"- Machine-readable catalog of skills and commands: {BASE_URL}/skills.json",
+        "- Data comes from third-party public sources and can be late or wrong; "
+        "check anything time-sensitive.",
+    ]
+    categories: list[str] = []
+    for s in live:
+        if s["category"] not in categories:
+            categories.append(s["category"])
+    for cat in categories:
+        lines += ["", f"## {cat}", ""]
+        for s in live:
+            if s["category"] != cat:
+                continue
+            notes = [_llms_line(s["description"])]
+            if s["command_count"]:
+                notes.append(f"{s['command_count']} commands")
+            if s["tier"] == "pro":
+                notes.append("Machina Pro")
+            elif s.get("install_command"):
+                notes.append(f"install: `{s['install_command']}`")
+            detail = "; ".join(n for n in notes if n)
+            lines.append(f"- [{s['name']}]({s['url']}): {detail}")
+    lines += [
+        "",
+        "## Related",
+        "",
+        "- [Machina Sports](https://machina.gg/): the platform behind sports-skills",
+        "- [Machina llms.txt](https://machina.gg/llms.txt): platform overview for AI assistants",
+        "- [SportsClaw](https://sportsclaw.gg/): personal sports AI agent built on these skills",
+        "",
+    ]
+    return "\n".join(lines)
+
+
 # ── Rendering ──────────────────────────────────────────────────────────
 def build():
     """Main build entry point."""
@@ -913,6 +973,10 @@ def build():
 Allow: /
 Sitemap: {BASE_URL}/sitemap.xml"""
     (DIST / "robots.txt").write_text(robots, encoding="utf-8")
+
+    # ── Generate llms.txt ──────────────────────────────────────────────
+    print("Generating llms.txt...")
+    (DIST / "llms.txt").write_text(render_llms_txt(skills), encoding="utf-8")
 
     # ── Copy styles.css and static assets ──────────────────────────────
     styles_src = TEMPLATES / "styles.css"
