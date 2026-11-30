@@ -1,5 +1,8 @@
 ## [Unreleased]
 
+### Added
+- **Claude Code plugin.** The repository is now a plugin marketplace: `/plugin marketplace add machina-sports/sports-skills`, then `/plugin install sports-skills@machina-sports`. It ships the same skills as `npx skills add`.
+
 ### Fixed
 - **mcp: a feed redirect can no longer reach a private address.** The feed URL was checked before the fetch only, so a public URL that redirected to the server's own network was followed. Feeds fetched through the MCP server are now read over http(s) only, and every connection made for them, the first and each redirect, must reach a public address (#311).
 
