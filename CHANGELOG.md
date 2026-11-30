@@ -1,4 +1,4 @@
-## [Unreleased]
+## [0.42.0]
 
 ### Added
 - **mma: new module.** UFC events, fight cards, a fighter's bouts and stat leaders over a date window, from ESPN with a Wikipedia fallback for results (#297).
