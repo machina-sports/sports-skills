@@ -71,6 +71,7 @@ If the user doesn't specify, default to `pga`. If they say "women's golf" or "LP
 | `get_player_overview` | Detailed overview with season stats, rankings, recent results |
 | `get_scorecard` | Hole-by-hole scorecard for a golfer (current, or `event_id` / `date`) |
 | `get_news` | Golf news articles |
+| `get_strokes_gained` | PGA Tour strokes-gained leaderboard (total, tee-to-green, off the tee, approach, around the green, putting), current season to date (pgatour.com) |
 
 See `references/api-reference.md` for full parameter lists and return shapes.
 

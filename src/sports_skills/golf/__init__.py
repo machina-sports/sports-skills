@@ -25,6 +25,9 @@ from sports_skills.golf._connector import (
 from sports_skills.golf._connector import (
     get_scorecard as _get_scorecard,
 )
+from sports_skills.golf._pgatour import (
+    get_strokes_gained as _get_strokes_gained,
+)
 
 
 def _params(**kwargs):
@@ -98,5 +101,46 @@ def get_scorecard(
     return wrap(
         _get_scorecard(
             _params(tour=tour, player_id=player_id, event_id=event_id, date=date)
+        )
+    )
+
+
+def get_strokes_gained(
+    *,
+    stat: str | None = None,
+    min_rounds: int | None = None,
+    sort_by: str | None = None,
+    descending: bool | None = None,
+    limit: int | None = None,
+    fields: str | None = None,
+) -> dict:
+    """Get the PGA Tour strokes-gained leaderboard for the current season to date (pgatour.com).
+
+    Each row has rank, player, avg (strokes gained per measured round),
+    season totals (e.g. total_sg_approach) and measured_rounds. Covers the
+    current season through the latest processed event only: no past seasons,
+    no date window. Rounds without ShotLink tracking are not counted.
+
+    Args:
+        stat: "total" (default), "tee_to_green", "off_the_tee", "approach",
+            "around_the_green", or "putting".
+        min_rounds: Optional minimum measured rounds.
+        sort_by: Column to sort by, e.g. avg, total_sg_approach,
+            measured_rounds. Default order is PGA Tour's rank (by avg).
+        descending: Sort direction when sort_by is given. Defaults to true.
+        limit: Optional max players to return.
+        fields: Optional comma-separated columns to keep. Always keeps
+            player_id and player.
+    """
+    return wrap(
+        _get_strokes_gained(
+            _params(
+                stat=stat,
+                min_rounds=min_rounds,
+                sort_by=sort_by,
+                descending=descending,
+                limit=limit,
+                fields=fields,
+            )
         )
     )
