@@ -61,6 +61,12 @@ from sports_skills.nfl._connector import (
     get_win_probability as _get_win_probability,
 )
 from sports_skills.nfl._nflverse import (
+    get_nflverse_nextgen_stats as _get_nflverse_nextgen_stats,
+)
+from sports_skills.nfl._nflverse import (
+    get_nflverse_pass_rate_over_expected as _get_nflverse_pass_rate_over_expected,
+)
+from sports_skills.nfl._nflverse import (
     get_nflverse_play_by_play as _get_nflverse_play_by_play,
 )
 from sports_skills.nfl._nflverse import (
@@ -68,6 +74,9 @@ from sports_skills.nfl._nflverse import (
 )
 from sports_skills.nfl._nflverse import (
     get_nflverse_schedule as _get_nflverse_schedule,
+)
+from sports_skills.nfl._nflverse import (
+    get_nflverse_snap_counts as _get_nflverse_snap_counts,
 )
 from sports_skills.nfl._nflverse import (
     get_nflverse_team_stats as _get_nflverse_team_stats,
@@ -492,6 +501,147 @@ def get_nflverse_play_by_play(
                 limit=limit,
                 sort_by=sort_by,
                 descending=descending,
+                fields=fields,
+            )
+        )
+    )
+
+
+def get_nflverse_nextgen_stats(
+    *,
+    stat_type: str,
+    season: int | None = None,
+    week: int | None = None,
+    min_attempts: int | None = None,
+    sort_by: str | None = None,
+    descending: bool | None = None,
+    limit: int | None = None,
+    fields: str | None = None,
+) -> dict:
+    """Get NFL Next Gen Stats (player tracking metrics) via nflverse backend.
+
+    Returns each qualified player's regular-season totals by default; pass
+    ``week`` for one week (19+ are playoff rounds). Metrics sit in ``stats``:
+    passing has completion_percentage_above_expectation, avg_intended_air_yards,
+    avg_time_to_throw, aggressiveness; rushing has rush_yards_over_expected,
+    rush_yards_over_expected_per_att, efficiency, avg_time_to_los; receiving has
+    avg_separation, avg_cushion, avg_yac_above_expectation. ``team`` is the
+    NFL's own abbreviation here ("LAR", not nflverse's "LA"). Seasons from 2016.
+
+    Args:
+        stat_type: "passing", "rushing" or "receiving".
+        season: Season year. Defaults to current NFL season.
+        week: Optional NFL week number. Defaults to the season totals.
+        min_attempts: Optional minimum pass attempts (passing), rush attempts
+            (rushing) or targets (receiving).
+        sort_by: Optional column to sort rows by, e.g.
+            completion_percentage_above_expectation. Numeric-aware; missing values sort last.
+        descending: Sort direction when sort_by is given. Defaults to true.
+        limit: Optional max rows to return, applied after sort_by.
+        fields: Optional comma-separated columns to keep, e.g. "attempts,avg_time_to_throw".
+            Always keeps player_id, player_name, position, team, week. Unknown names return the valid columns.
+    """
+    return wrap(
+        _get_nflverse_nextgen_stats(
+            _params(
+                stat_type=stat_type,
+                season=season,
+                week=week,
+                min_attempts=min_attempts,
+                sort_by=sort_by,
+                descending=descending,
+                limit=limit,
+                fields=fields,
+            )
+        )
+    )
+
+
+def get_nflverse_snap_counts(
+    *,
+    season: int | None = None,
+    week: int | None = None,
+    team: str | None = None,
+    position: str | None = None,
+    summary_level: str | None = None,
+    sort_by: str | None = None,
+    descending: bool | None = None,
+    limit: int | None = None,
+    fields: str | None = None,
+) -> dict:
+    """Get NFL snap counts via nflverse backend.
+
+    Returns one regular-season row per player by default: games, offense_snaps,
+    defense_snaps, st_snaps (special teams), the team's snaps in the games he
+    played (team_offense_snaps, ...) and his share of them (offense_pct, ...,
+    0-1), with his latest team and position. Pass ``week`` (or
+    ``summary_level="week"``) for per-game rows with that game's snaps and
+    shares. Players are keyed by ``pfr_player_id`` (Pro Football Reference),
+    not the GSIS id the other nflverse commands use.
+
+    Args:
+        season: Season year. Defaults to current NFL season.
+        week: Optional NFL week number. Implies per-game rows.
+        team: Optional team abbreviation filter. ESPN spellings ("LAR", "WSH")
+            are translated to their nflverse equivalents ("LA", "WAS").
+        position: Optional position filter, as listed by the source (e.g. "QB", "WR", "T", "LB").
+        summary_level: One of "reg" (default), "post", "reg+post", or "week".
+        sort_by: Optional column to sort rows by, e.g. offense_snaps. Numeric-aware;
+            missing values sort last.
+        descending: Sort direction when sort_by is given. Defaults to true.
+        limit: Optional max rows to return, applied after sort_by.
+        fields: Optional comma-separated columns to keep, e.g. "offense_snaps,offense_pct".
+            Always keeps pfr_player_id, player_name, position, team, week. Unknown names return the valid columns.
+    """
+    return wrap(
+        _get_nflverse_snap_counts(
+            _params(
+                season=season,
+                week=week,
+                team=team,
+                position=position,
+                summary_level=summary_level,
+                sort_by=sort_by,
+                descending=descending,
+                limit=limit,
+                fields=fields,
+            )
+        )
+    )
+
+
+def get_nflverse_pass_rate_over_expected(
+    *,
+    season: int | None = None,
+    through_week: int | None = None,
+    sort_by: str | None = None,
+    descending: bool | None = None,
+    limit: int | None = None,
+    fields: str | None = None,
+) -> dict:
+    """Get each NFL team's pass rate over expected for a regular season via nflverse backend.
+
+    One row per offense, from nflverse play-by-play: plays (those with an
+    expected pass probability), pass_rate, expected_pass_rate and
+    pass_rate_over_expected, all in percentage points. Positive means the team
+    throws more than the game situations call for.
+
+    Args:
+        season: Season year. Defaults to current NFL season.
+        through_week: Optional last regular-season week to include (e.g. 9 for weeks 1-9).
+        sort_by: Column to sort rows by. Defaults to pass_rate_over_expected.
+        descending: Sort direction. Defaults to true.
+        limit: Optional max rows to return, applied after sorting.
+        fields: Optional comma-separated columns to keep, e.g. "plays". Always keeps team.
+    """
+    return wrap(
+        _get_nflverse_pass_rate_over_expected(
+            _params(
+                season=season,
+                through_week=through_week,
+                sort_by=sort_by,
+                descending=descending,
+                limit=limit,
                 fields=fields,
             )
         )
