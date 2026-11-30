@@ -88,6 +88,8 @@ Derive the current year from the system prompt's date (e.g., `currentDate: 2026-
 | `get_ncaa_schools` | NCAA schools index (all divisions) |
 | `get_power_index` | BPI (Basketball Power Index) ratings for D1 teams |
 | `get_tournament_projections` | NCAA tournament projections with seeds, regions, and advancement probabilities |
+| `get_player_leaders` | Division I season leaders by any ESPN stat (points, rebounds, assists, FG%, 3P%, blocks, steals, double-doubles) |
+| `get_team_four_factors` | Every Division I team's four factors for and against (eFG%, TOV%, ORB%, FT rate), gaps, possessions and raw per-100 efficiency — not KenPom-adjusted |
 | `compare_teams` | Compare two teams using BPI ratings and season stats |
 | `find_upset_candidates` | Potential upsets based on BPI vs seed differential |
 

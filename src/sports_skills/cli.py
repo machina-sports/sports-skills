@@ -638,6 +638,8 @@ _REGISTRY = {
         "get_ncaa_boxscore": {"required": ["game_id"]},
         "get_ncaa_play_by_play": {"required": ["game_id"], "optional": ["limit"]},
         "get_ncaa_bracket": {"optional": ["year", "division"]},
+        "get_player_leaders": {"optional": ["season", "sort", "min_games", "limit", "fields"]},
+        "get_team_four_factors": {"optional": ["season", "team", *_SHAPING]},
         "get_ncaa_schools": {"optional": ["query"]},
     },
     "golf": {
