@@ -1,3 +1,8 @@
+## [Unreleased]
+
+### Fixed
+- **mcp: a feed redirect can no longer reach a private address.** The feed URL was checked before the fetch only, so a public URL that redirected to the server's own network was followed. Feeds fetched through the MCP server are now read over http(s) only, and every connection made for them, the first and each redirect, must reach a public address (#311).
+
 ## [0.42.0]
 
 ### Added
