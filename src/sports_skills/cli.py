@@ -539,6 +539,12 @@ _REGISTRY = {
             "required": ["category"],
             "optional": ["season", "stat_group", "limit"],
         },
+        "get_statcast_leaderboard": {
+            "optional": [
+                "player_type", "season", "start_date", "end_date", "game_type",
+                "pitch_types", "qualified", "min_pitches", *_SHAPING,
+            ],
+        },
     },
     "tennis": {
         "get_scoreboard": {"optional": ["tour", "date"]},
