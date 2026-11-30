@@ -3,7 +3,7 @@ name: espn-api
 description: |
   Raw reference for ESPN's undocumented public JSON endpoints, for a league or operation that no dedicated sports-skills skill covers, or when a developer explicitly asks for raw ESPN endpoints. Prompt-only: endpoint catalog, league slugs, response shapes, pitfalls, fetch helpers. Output is provider-native ESPN JSON, not normalized or canonical.
 
-  Use when: no dedicated skill covers the league or operation (e.g. MMA, rugby, NCAA volleyball), or the user explicitly asks to write, debug, or inspect ESPN endpoint code.
+  Use when: no dedicated skill covers the league or operation (e.g. rugby, NCAA volleyball; UFC has mma-data), or the user explicitly asks to write, debug, or inspect ESPN endpoint code.
 
   Don't use when: a dedicated skill covers it — nba-data, wnba-data, nfl-data, nhl-data, mlb-data, cfb-data, cbb-data, football-data (soccer), tennis-data, golf-data, cricket-data, fastf1 (F1); sports-news/sports-reporter for news; betting, markets, kalshi, polymarket for odds. volleyball-data covers Dutch Nevobo volleyball only, not NCAA. A dedicated skill's error, timeout, or empty result is not permission to switch to raw ESPN automatically — report it and ask first.
 license: MIT

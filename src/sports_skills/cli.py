@@ -630,6 +630,16 @@ _REGISTRY = {
         "get_news": {"required": ["tour"]},
         "get_strokes_gained": {"optional": ["stat", "min_rounds", *_SHAPING]},
     },
+    "mma": {
+        "get_events": {"optional": ["year"]},
+        "get_fight_card": {"optional": ["event_id", "event", "date"]},
+        "get_fighter_bouts": {"optional": ["fighter", "fighter_id", "start_date", "end_date"]},
+        "get_stat_leaders": {
+            "optional": [
+                "start_date", "end_date", "group_by", "weight_class", "min_bouts", "min_minutes", *_SHAPING,
+            ],
+        },
+    },
     "volleyball": {
         "get_competitions": {},
         "get_standings": {"required": ["competition_id"], "optional": ["season"]},
@@ -877,6 +887,10 @@ def _load_module(name):
         from sports_skills import golf
 
         return golf
+    elif name == "mma":
+        from sports_skills import mma
+
+        return mma
     elif name == "volleyball":
         from sports_skills import volleyball
 
@@ -1249,7 +1263,7 @@ def main():
     parser.add_argument(
         "module",
         nargs="?",
-        help="Module name: football, f1, nfl, nba, gleague, wnba, nhl, mlb, tennis, cricket, cfb, cbb, golf, volleyball, xctf, esports, polymarket, polymarket-trading, kalshi, prophetx, novig, gemini, betting, markets, metadata, images, news",
+        help="Module name: football, f1, nfl, nba, gleague, wnba, nhl, mlb, tennis, cricket, cfb, cbb, golf, mma, volleyball, xctf, esports, polymarket, polymarket-trading, kalshi, prophetx, novig, gemini, betting, markets, metadata, images, news",
     )
     parser.add_argument("command", nargs="?", help="Command name (e.g., get_season_standings)")
     parser.add_argument("--version", action="store_true", help="Show version")
