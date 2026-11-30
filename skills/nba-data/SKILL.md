@@ -80,6 +80,9 @@ ESPN names an NBA season by the year it ends: 2026-27 is `2027`, so in February 
 | `get_nbastats_game_log` | League game log via NBA Stats — history to 1946, carries NBA game ids. `player_or_team="player"` or `player=<name or id>` for player game logs |
 | `get_nbastats_player_career` | Career stats season by season via NBA Stats |
 | `get_nbastats_team_stats` | League team stats via NBA Stats — advanced ratings, pace, four factors |
+| `get_nbastats_team_clutch` | League team stats in clutch minutes only (last 5 minutes, score within 5): clutch net rating |
+| `get_nbastats_lineups` | League lineup stats (five-man by default): minutes, net rating, possessions; minimum minutes or possessions |
+| `get_nbastats_player_dashboard` | League-wide player stats for any measure (usage, true shooting, ratings); minimum minutes per game or games |
 | `get_nbastats_shot_chart` | Per-shot court coordinates via NBA Stats |
 | `get_nbastats_play_by_play` | Play-by-play with coordinates for past seasons via NBA Stats |
 | `get_nbastats_advanced_boxscore` | Advanced box score (ratings, usage) via NBA Stats |

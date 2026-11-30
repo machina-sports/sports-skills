@@ -102,13 +102,22 @@ from sports_skills.nba._stats import (
     get_nbastats_game_log as _get_nbastats_game_log,
 )
 from sports_skills.nba._stats import (
+    get_nbastats_lineups as _get_nbastats_lineups,
+)
+from sports_skills.nba._stats import (
     get_nbastats_play_by_play as _get_nbastats_play_by_play,
 )
 from sports_skills.nba._stats import (
     get_nbastats_player_career as _get_nbastats_player_career,
 )
 from sports_skills.nba._stats import (
+    get_nbastats_player_dashboard as _get_nbastats_player_dashboard,
+)
+from sports_skills.nba._stats import (
     get_nbastats_shot_chart as _get_nbastats_shot_chart,
+)
+from sports_skills.nba._stats import (
+    get_nbastats_team_clutch as _get_nbastats_team_clutch,
 )
 from sports_skills.nba._stats import (
     get_nbastats_team_stats as _get_nbastats_team_stats,
@@ -660,6 +669,123 @@ def get_player_game_log(
                 descending=descending,
                 limit=limit,
                 fields=fields,
+            )
+        )
+    )
+
+
+def get_nbastats_lineups(
+    *,
+    season: int | str | None = None,
+    group_size: int | None = None,
+    measure: str | None = None,
+    per_mode: str | None = None,
+    season_type: str | None = None,
+    team: str | None = None,
+    min_minutes: float | None = None,
+    min_possessions: float | None = None,
+    sort_by: str | None = None,
+    descending: bool | None = None,
+    limit: int | None = None,
+    fields: str | None = None,
+) -> dict:
+    """League-wide lineup stats via the NBA Stats backend (five-man units by default).
+
+    Args:
+        season: Season starting year (e.g. 2025 for 2025-26) or NBA form ("2025-26"). Defaults to the current season.
+        group_size: Players per lineup: 5 (default), 4, 3 or 2.
+        measure: "base" (default; minutes, points, plus-minus) or "advanced" (net rating, possessions, pace).
+        per_mode: "totals" (default), "per_game", or "per_36".
+        season_type: "regular" (default), "playoffs", "preseason", or "playin".
+        team: Optional team abbreviation filter.
+        min_minutes: Only lineups with at least this many minutes (in the per_mode's units).
+        min_possessions: Only lineups with at least this many possessions (needs measure "advanced").
+        sort_by: Optional column to sort by, e.g. "min" or "net_rating".
+        descending: Sort direction when sort_by is given. Defaults to true.
+        limit: Optional max rows to return, applied after sort_by.
+        fields: Optional comma-separated columns to keep, e.g. "group_name,min,net_rating".
+    """
+    return wrap(
+        _get_nbastats_lineups(
+            _params(
+                season=season, group_size=group_size, measure=measure, per_mode=per_mode, season_type=season_type,
+                team=team, min_minutes=min_minutes, min_possessions=min_possessions,
+                sort_by=sort_by, descending=descending, limit=limit, fields=fields,
+            )
+        )
+    )
+
+
+def get_nbastats_player_dashboard(
+    *,
+    season: int | str | None = None,
+    measure: str | None = None,
+    per_mode: str | None = None,
+    season_type: str | None = None,
+    team: str | None = None,
+    min_minutes_per_game: float | None = None,
+    min_games: int | None = None,
+    sort_by: str | None = None,
+    descending: bool | None = None,
+    limit: int | None = None,
+    fields: str | None = None,
+) -> dict:
+    """League-wide player stats via the NBA Stats backend: usage, true shooting, ratings and more.
+
+    Args:
+        season: Season starting year (e.g. 2025 for 2025-26) or NBA form ("2025-26"). Defaults to the current season.
+        measure: "base" (default), "advanced" (usage, true shooting, ratings), "usage", "four_factors", "misc", "scoring", "opponent", or "defense".
+        per_mode: "per_game" (default), "totals", or "per_36".
+        season_type: "regular" (default), "playoffs", "preseason", or "playin".
+        team: Optional team abbreviation filter.
+        min_minutes_per_game: Only players averaging at least this many minutes per game, e.g. 30.
+        min_games: Only players with at least this many games played.
+        sort_by: Optional column to sort by, e.g. "usg_pct" or "ts_pct".
+        descending: Sort direction when sort_by is given. Defaults to true.
+        limit: Optional max rows to return, applied after sort_by.
+        fields: Optional comma-separated columns to keep, e.g. "player_name,usg_pct,min_per_game".
+    """
+    return wrap(
+        _get_nbastats_player_dashboard(
+            _params(
+                season=season, measure=measure, per_mode=per_mode, season_type=season_type, team=team,
+                min_minutes_per_game=min_minutes_per_game, min_games=min_games,
+                sort_by=sort_by, descending=descending, limit=limit, fields=fields,
+            )
+        )
+    )
+
+
+def get_nbastats_team_clutch(
+    *,
+    season: int | str | None = None,
+    team: str | None = None,
+    measure: str | None = None,
+    per_mode: str | None = None,
+    season_type: str | None = None,
+    sort_by: str | None = None,
+    descending: bool | None = None,
+    limit: int | None = None,
+    fields: str | None = None,
+) -> dict:
+    """League-wide team stats in clutch minutes only (last 5 minutes, score within 5), via NBA Stats.
+
+    Args:
+        season: Season starting year (e.g. 2025 for 2025-26) or NBA form ("2025-26"). Defaults to the current season.
+        team: Optional team abbreviation filter. ESPN spellings are translated.
+        measure: "base" (default) or "advanced" (clutch net, offensive and defensive rating), "four_factors", "misc", "scoring", "opponent", or "defense".
+        per_mode: "totals" (default), "per_game", or "per_36".
+        season_type: "regular" (default), "playoffs", "preseason", or "playin".
+        sort_by: Optional column to sort rows by, e.g. net_rating.
+        descending: Sort direction when sort_by is given. Defaults to true.
+        limit: Optional max rows to return, applied after sort_by.
+        fields: Optional comma-separated columns to keep, e.g. "team_name,net_rating".
+    """
+    return wrap(
+        _get_nbastats_team_clutch(
+            _params(
+                season=season, team=team, measure=measure, per_mode=per_mode, season_type=season_type,
+                sort_by=sort_by, descending=descending, limit=limit, fields=fields,
             )
         )
     )
