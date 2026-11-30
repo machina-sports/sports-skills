@@ -34,7 +34,9 @@ def test_active_release_proof_defers_to_other_ignore_hooks(monkeypatch):
     monkeypatch.delenv("SPORTS_SKILLS_VERIFY_RELEASE_041", raising=False)
     monkeypatch.delenv("SPORTS_SKILLS_VERIFY_RELEASE_0411", raising=False)
     monkeypatch.delenv("SPORTS_SKILLS_VERIFY_RELEASE_0412", raising=False)
-    assert collection_policy.pytest_ignore_collect(Path("tests/test_release_0413.py"), None) is None
+    monkeypatch.delenv("SPORTS_SKILLS_VERIFY_RELEASE_0413", raising=False)
+    # The next release's proof is not listed yet, so it is collected by default.
+    assert collection_policy.pytest_ignore_collect(Path("tests/test_release_0414.py"), None) is None
 
 
 @pytest.mark.parametrize(
@@ -58,6 +60,7 @@ def test_active_release_proof_defers_to_other_ignore_hooks(monkeypatch):
         ("test_release_041.py", "SPORTS_SKILLS_VERIFY_RELEASE_041", "SPORTS_SKILLS_VERIFY_RELEASE_0410"),
         ("test_release_0411.py", "SPORTS_SKILLS_VERIFY_RELEASE_0411", "SPORTS_SKILLS_VERIFY_RELEASE_041"),
         ("test_release_0412.py", "SPORTS_SKILLS_VERIFY_RELEASE_0412", "SPORTS_SKILLS_VERIFY_RELEASE_0411"),
+        ("test_release_0413.py", "SPORTS_SKILLS_VERIFY_RELEASE_0413", "SPORTS_SKILLS_VERIFY_RELEASE_0412"),
     ],
 )
 def test_historical_release_proof_is_opt_in(monkeypatch, name, variable, other):
