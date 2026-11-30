@@ -3,6 +3,7 @@
 ### Added
 - **mma: new module.** UFC events, fight cards, a fighter's bouts and stat leaders over a date window, from ESPN with a Wikipedia fallback for results (#297).
 - **football: `get_season_leaders` for every league and past seasons.** Top 50 scorers and `assist_leaders` from ESPN; the Premier League season in progress still comes from FPL. The response names its `source` (#304).
+- **nfl: `get_nflverse_nextgen_stats`, `get_nflverse_snap_counts` and `get_nflverse_pass_rate_over_expected`.** NFL Next Gen Stats (completion percentage above expectation, intended air yards, time to throw, rush yards over expected, separation), snap counts and shares, and each team's pass rate over expected, all from nflverse (#305).
 - **nhl: `get_nhlstats_skater_report` and `get_nhlstats_team_report`.** League-wide reports from the NHL stats site: 5-on-5 scoring, shot attempts, per-60 rates, hits, takeaways and more (#290).
 - **nba: `get_nbastats_team_clutch`, `get_nbastats_lineups` and `get_nbastats_player_dashboard`.** Clutch team stats, lineup combinations and a league-wide player dashboard, usage included (#291).
 - **wnba: `get_wnbastats_player_stats` and `get_wnbastats_team_stats`.** League dashboards over a date window (#299).
