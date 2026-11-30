@@ -21,6 +21,7 @@
 
 ### Changed
 - The nightly health check requires real data from Understat instead of an HTTP 200, and covers TheSportsDB, Wikidata, Wikipedia, the NHL stats API, Baseball Savant, pgatour.com and ESPN's MMA scoreboard (#303).
+- The site publishes `llms.txt`, a plain-text index of the skills for AI assistants (#289).
 - The published 0.41.3 release proof is opt-in (`SPORTS_SKILLS_VERIFY_RELEASE_0413=1`), like earlier releases (#301).
 
 ## [0.41.3]
