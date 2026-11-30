@@ -1466,6 +1466,22 @@ def _teams_match(name1, name2):
 # ============================================================
 
 
+def _understat_season_matches(understat_league, season_year):
+    """A season's match index from Understat's AJAX API, or None when Understat
+    did not answer with data (unreachable, or serving its maintenance page)."""
+    season_key = f"ustat_dates:{understat_league}:{season_year}"
+    matches = _cache_get(season_key)
+    if matches is None:
+        league_data = _understat_api(
+            f"/getLeagueData/{understat_league}/{season_year}", ttl=3600
+        )
+        if not league_data:
+            return None
+        matches = league_data.get("dates", [])
+        _cache_set(season_key, matches, ttl=3600)
+    return matches
+
+
 def _find_understat_match_id(match_info):
     """Find Understat match ID by matching date + home team name via AJAX API."""
     understat_league = match_info.get("understat_league")
@@ -1480,15 +1496,10 @@ def _find_understat_match_id(match_info):
     cached = _cache_get(cache_key)
     if cached is not None:
         return cached if cached else None
-    # Fetch season match index via Understat AJAX API
-    season_key = f"ustat_dates:{understat_league}:{season_year}"
-    matches = _cache_get(season_key)
+    matches = _understat_season_matches(understat_league, season_year)
     if matches is None:
-        league_data = _understat_api(
-            f"/getLeagueData/{understat_league}/{season_year}", ttl=3600
-        )
-        matches = league_data.get("dates", []) if league_data else []
-        _cache_set(season_key, matches, ttl=3600)
+        # Understat did not answer: not the same as the match being absent.
+        return None
     for m in matches:
         m_date = m.get("datetime", "")[:10]
         m_home = m.get("h", {}).get("title", "")
@@ -4447,11 +4458,21 @@ def get_event_xg(request_data):
         }
     understat_id = _find_understat_match_id(match_ctx)
     if not understat_id:
+        season_year = match_ctx.get("season_year", "")
+        unavailable = bool(season_year) and (
+            _understat_season_matches(match_ctx["understat_league"], season_year) is None
+        )
         return {
             "event_id": event_id,
             "teams": [],
             "shots": [],
-            "message": "Match not found on Understat",
+            "message": (
+                "Understat is not answering right now (unreachable or down for maintenance), so xG for "
+                "this match could not be looked up. This says nothing about whether the match has xG; "
+                "try again later."
+                if unavailable
+                else "Match not found on Understat"
+            ),
         }
     udata = _get_understat_match(understat_id)
     if not udata:
