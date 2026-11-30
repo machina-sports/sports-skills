@@ -14,7 +14,13 @@ Tests every upstream data source used by the skills and produces structured heal
 |--------|-------------|
 | **ESPN** (12 leagues) | `site.api.espn.com/apis/site/v2/sports/soccer/<id>/scoreboard` |
 | **FPL** | `fantasy.premierleague.com/api/bootstrap-static/` |
-| **Understat** (5 leagues) | `understat.com/league/<slug>/<year>` |
+| **Understat** (5 leagues) | `understat.com/getLeagueData/<slug>/<season>` (must return the season's JSON; a maintenance page served with HTTP 200 counts as down) |
+| **TheSportsDB** | `thesportsdb.com/api/v1/json/123/searchteams.php` |
+| **Wikidata**, **Wikipedia** | `wikidata.org/w/api.php`, `en.wikipedia.org/w/api.php` |
+| **NHL stats** | `api.nhle.com/stats/rest/en/team` |
+| **Baseball Savant** | `baseballsavant.mlb.com/statcast_search/csv` |
+| **PGA Tour** | `pgatour.com/stats/detail/<statId>` |
+| **ESPN MMA** | `site.api.espn.com/apis/site/v2/sports/mma/ufc/scoreboard` |
 | **Kalshi** | `api.elections.kalshi.com/trade-api/v2/markets` |
 | **Polymarket Gamma** | `gamma-api.polymarket.com/markets` |
 | **Polymarket CLOB** | `clob.polymarket.com/sampling-markets` |
