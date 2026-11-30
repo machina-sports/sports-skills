@@ -2485,6 +2485,33 @@ def _build_leaders_from_fpl(bootstrap):
     return scorers[:30]
 
 
+def _build_leaders_from_espn(data, stat_name):
+    """One ESPN season leaderboard ("goalsLeaders" or "assistsLeaders"), in ESPN's order."""
+    for stat in data.get("stats") or []:
+        if stat.get("name") != stat_name:
+            continue
+        leaders = []
+        for entry in stat.get("leaders") or []:
+            athlete = entry.get("athlete") or {}
+            team = athlete.get("team") or {}
+            totals = {s.get("name"): s.get("value") for s in athlete.get("statistics") or []}
+            leaders.append(
+                {
+                    "player": {"id": str(athlete.get("id", "")), "name": athlete.get("displayName", "")},
+                    "team": {
+                        "id": str(team.get("id", "")),
+                        "name": team.get("displayName", ""),
+                        "abbreviation": team.get("abbreviation", ""),
+                    },
+                    "goals": int(totals.get("totalGoals") or 0),
+                    "assists": int(totals.get("goalAssists") or 0),
+                    "played_matches": int(totals.get("appearances") or 0),
+                }
+            )
+        return leaders
+    return []
+
+
 # ============================================================
 # Transfermarkt Helpers (ceapi)
 # ============================================================
@@ -2834,7 +2861,7 @@ def get_season_standings(request_data):
 
 
 def get_season_leaders(request_data):
-    """Get top scorers/leaders. fd primary, FPL fallback for PL."""
+    """Get top scorers/leaders: FPL for the Premier League season in progress, ESPN otherwise."""
     params = request_data.get("params", {})
     season_id = params.get("season_id") or params.get("command_attribute", {}).get(
         "season_id", ""
@@ -2846,24 +2873,24 @@ def get_season_leaders(request_data):
     if league.get("fpl"):
         bootstrap = _get_fpl_bootstrap()
         fpl_year = _fpl_season_year(bootstrap)
-        if bootstrap and year and fpl_year and year != fpl_year:
-            # FPL only carries the season in progress; serving it for another
-            # season_id would silently answer the wrong season.
-            return {
-                "leaders": [],
-                "message": (
-                    f"Season leaders come from FPL, which only has the current Premier League "
-                    f"season ({slug}-{fpl_year}); none available for {slug}-{year}."
-                ),
-            }
-        if bootstrap:
+        # FPL only carries the season in progress; serving it for another
+        # season_id would silently answer the wrong season.
+        if bootstrap and not (year and fpl_year and year != fpl_year):
             leaders = _build_leaders_from_fpl(bootstrap)
             if leaders:
-                return {"leaders": leaders}
-    return {
-        "leaders": [],
-        "message": "Season leaders available for Premier League only (via FPL)",
-    }
+                return {"leaders": leaders, "source": "fpl"}
+    # Every other league and season: ESPN's season leaderboards (top 50 each).
+    espn_slug = league.get("espn")
+    if espn_slug:
+        data = _espn_request(espn_slug, "statistics", {"season": str(year)} if year else None)
+        leaders = _build_leaders_from_espn(data, "goalsLeaders")
+        if leaders:
+            return {
+                "leaders": leaders,
+                "assist_leaders": _build_leaders_from_espn(data, "assistsLeaders"),
+                "source": "espn",
+            }
+    return {"leaders": [], "message": f"No season leaders available for {season_id}"}
 
 
 @_replay_fails_closed

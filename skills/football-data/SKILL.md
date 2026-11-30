@@ -4,7 +4,7 @@ description: |
   Football (soccer) data — standings, schedules, match stats, xG, transfers, player profiles, head-to-head, Elo, and forecasts. No API keys. Covers Premier League, La Liga, Bundesliga, Serie A, Ligue 1, MLS, Champions League, World Cup, and more (see get_competitions).
 
   Use when: user asks about soccer standings, fixtures, match stats, xG, lineups, transfers, player values or profiles, injuries, head-to-head, Elo ratings, or match forecasts.
-  Don't use when: user asks about American football/NFL (use nfl-data), college football (cfb-data), NBA (nba-data), WNBA (wnba-data), college basketball (cbb-data), NHL (nhl-data), MLB (mlb-data), tennis (tennis-data), golf (golf-data), cricket (cricket-data), Formula 1 (fastf1), or betting odds (polymarket or kalshi). Don't use for live/real-time scores — data updates post-match. get_season_leaders and get_missing_players are Premier League only (empty elsewhere); get_event_xg is top-5 leagues only (EPL, La Liga, Bundesliga, Serie A, Ligue 1).
+  Don't use when: user asks about American football/NFL (use nfl-data), college football (cfb-data), NBA (nba-data), WNBA (wnba-data), college basketball (cbb-data), NHL (nhl-data), MLB (mlb-data), tennis (tennis-data), golf (golf-data), cricket (cricket-data), Formula 1 (fastf1), or betting odds (polymarket or kalshi). Don't use for live/real-time scores — data updates post-match. get_missing_players is Premier League only (empty elsewhere); get_season_leaders covers every league and past seasons (top scorers and assists); get_event_xg is top-5 leagues only (EPL, La Liga, Bundesliga, Serie A, Ligue 1).
 license: MIT
 metadata:
   author: machina-sports
@@ -56,7 +56,7 @@ CRITICAL: Before calling any data endpoint, verify:
 - Team ID is resolved via `search_team(query="...")` and passed as the numeric `team_id`. For `get_head_to_head`, `get_team_strength`, and `get_match_forecast`, always pass IDs — ambiguous names (e.g. two "Paris" clubs) can resolve to the wrong team.
 - The endpoint actually covers the league in question — see the **Coverage & Source Map** below. Coverage is uneven across sources; an uncovered call returns an empty payload with a `message`, not data.
 - `get_event_xg` and `get_event_players_statistics` (with xG) are only called for top-5 leagues (EPL, La Liga, Bundesliga, Serie A, Ligue 1).
-- `get_season_leaders` and `get_missing_players` are only called for Premier League seasons (season_id must start with `premier-league-`).
+- `get_missing_players` is only called for Premier League seasons (season_id must start with `premier-league-`). `get_season_leaders` works for any league and past seasons.
 
 ## Choosing the Season
 
@@ -75,7 +75,8 @@ This skill stitches several free sources together. **Coverage is not uniform** �
 |---|---|---|
 | standings, schedules, teams, event summary/lineups/stats/timeline | ESPN | **All leagues** (broadest — the backbone) |
 | `get_event_xg`, `get_event_players_statistics` (xG fields) | Understat | **Top 5 only** (EPL, La Liga, Bundesliga, Serie A, Ligue 1). *Not RFPL — Understat dropped it. No Serie B or Championship either.* |
-| `get_season_leaders`, `get_missing_players` | FPL | **Premier League only** |
+| `get_season_leaders` | FPL (Premier League season in progress), ESPN (everything else) | Every league with ESPN coverage, past seasons included |
+| `get_missing_players` | FPL | **Premier League only** |
 | `get_player_profile`, `get_season_transfers` (market value) | Transfermarkt | Any player with a `tm_player_id` |
 | `get_head_to_head` | football-data.co.uk | **12 European domestic leagues** (EPL, Championship, La Liga, Serie A, Serie B, Bundesliga, Ligue 1, Eredivisie, Primeira Liga, Scottish, Belgian, Turkish) **+ Liga MX** (2012+). Same-division meetings only. |
 | `get_team_strength` | ClubElo, falling back to local Elo | **European clubs** (incl. Russia). Falls back to ratings computed from football-data.co.uk when ClubElo is down. **Liga MX**: always local Elo (`source: "local-elo"`), since ClubElo has no Mexican data. |
@@ -117,7 +118,7 @@ When a piece of the composition isn't covered (e.g. xG outside the top 5, H2H fo
 | `get_competition_seasons` | Available seasons for a competition |
 | `get_season_schedule` | Full season match schedule |
 | `get_season_standings` | League table for a season |
-| `get_season_leaders` | Top scorers/leaders (Premier League only) |
+| `get_season_leaders` | Top scorers for a season, any league, past seasons included; `assist_leaders` too when the source is ESPN |
 | `get_season_teams` | Teams in a season |
 | `search_team` | Search for a team by name |
 | `search_player` | Search for a player by name |
@@ -224,8 +225,8 @@ Error: `ModuleNotFoundError: No module named 'sports_skills'`
 Cause: Package not installed or path issue
 Solution: Install the package. Prefer the CLI over Python imports to avoid path issues
 
-Error: `get_season_leaders` or `get_missing_players` returns empty for a non-PL league
-Cause: These commands only work for Premier League; they silently return empty for other leagues
+Error: `get_missing_players` returns empty for a non-PL league
+Cause: This command only works for Premier League; it silently returns empty for other leagues
 Solution: Check the Data Coverage table in `references/api-reference.md`. For other leagues, use `get_event_players_statistics` for player data
 
 Error: `get_team_profile` returns no players

@@ -134,7 +134,13 @@ def get_season_standings(*, season_id: str) -> dict:
 
 
 def get_season_leaders(*, season_id: str) -> dict:
-    """Get top scorers/leaders for a season.
+    """Get a season's top scorers, for any competition and past seasons.
+
+    `leaders` is sorted by goals; each row has the player, team, goals, assists
+    and played_matches. The Premier League season in progress comes from FPL
+    (`source: "fpl"`, top 30); every other league and season comes from ESPN
+    (`source: "espn"`, top 50, plus `assist_leaders` sorted by assists). Player
+    and team ids belong to the source that returned them.
 
     Args:
         season_id: Season ID in "{competition}-{year}" form (e.g. "premier-league-2025"), from get_competition_seasons().
