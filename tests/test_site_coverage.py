@@ -20,7 +20,6 @@ README = ROOT / "README.md"
 LEAGUE_SLUGS = ROOT / "skills" / "espn-api" / "references" / "league-slugs.md"
 INSTALL = "npx skills add machina-sports/sports-skills@espn-api"
 UNCOVERED = [
-    "MMA",
     "lacrosse",
     "rugby",
     "Australian football",
