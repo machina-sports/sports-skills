@@ -6,6 +6,7 @@ Open-source [Agent Skills](https://agentskills.io/specification) and a Python SD
 npx skills add machina-sports/sports-skills          # agent skills; add --yes to upgrade
 pip install sports-skills                            # Python 3.9.10+ package and CLI
 sports-skills nba get_scoreboard --date=2026-01-01   # quick start
+pip install "sports-skills[mcp]" && sports-skills mcp   # MCP server over stdio, Python 3.10+
 ```
 
 - **Live catalog:** [sports-skills.sh](https://sports-skills.sh), one page per skill.

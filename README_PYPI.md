@@ -126,6 +126,26 @@ sports-skills nfl schema
 
 Prints `{sport, version, tools}` — `tools` is one Anthropic/OpenAI-shaped tool definition per command.
 
+### MCP server
+
+<!-- mcp-name: gg.machina/sports-data -->
+
+Use the same data from any MCP client (Claude Desktop, Claude Code, Cursor, ChatGPT developer mode). No API key.
+
+```bash
+pip install "sports-skills[mcp]"   # Python 3.10+
+sports-skills mcp                  # stdio
+sports-skills mcp --http           # streamable HTTP at http://127.0.0.1:8000/mcp
+```
+
+Claude Desktop / Claude Code config:
+
+```json
+{ "mcpServers": { "sports-skills": { "command": "uvx", "args": ["--from", "sports-skills[mcp]", "sports-skills", "mcp"] } } }
+```
+
+The server has four read-only tools: `list_sports`, `search_commands`, `list_commands` and `run_command`. Trading commands (`polymarket-trading`) are never served.
+
 ---
 
 ## Discover the Machina Agent Storefront

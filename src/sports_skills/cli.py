@@ -1285,6 +1285,15 @@ def _storefront_discovery(args, remaining):
 
 
 def main():
+    # Reserved "mcp" command: serve the read-only commands over the Model Context
+    # Protocol (stdio by default, --http for a remote server). Dispatched before the
+    # main parser, whose positionals would swallow values such as `--port 8000`.
+    if len(sys.argv) > 1 and sys.argv[1] == "mcp":
+        from sports_skills import mcp_server
+
+        mcp_server.main(sys.argv[2:])
+        return
+
     parser = argparse.ArgumentParser(
         prog="sports-skills",
         description="Lightweight CLI for sports data — football, F1, NFL, NBA, NBA G League, WNBA, NHL, MLB, tennis, cricket, CFB, CBB, golf, volleyball, prediction markets, betting analysis, metadata, images, and news.",
