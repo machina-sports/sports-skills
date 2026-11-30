@@ -2633,28 +2633,20 @@ def get_current_season(request_data):
 
 
 def get_competitions(request_data):
-    """List available competitions with current season info."""
-    competitions = []
-    for slug, league in LEAGUES.items():
-        comp = {
+    """List available competitions.
+
+    No request is made: detecting every league's current season took one ESPN
+    request per league. get_current_season answers that for one competition.
+    """
+    competitions = [
+        {
             "id": slug,
             "name": league["name"],
             "category": {"id": _slugify(league["country"]), "name": league["country"]},
             "type": "LEAGUE",
         }
-        espn_slug = league.get("espn")
-        if espn_slug:
-            season_info = _detect_current_season(slug, espn_slug)
-            if season_info:
-                cs = {
-                    "year": str(season_info["year"]),
-                    "start_date": season_info["start_date"],
-                    "end_date": season_info["end_date"],
-                }
-                if season_info.get("estimated"):
-                    cs["estimated"] = True
-                comp["current_season"] = cs
-        competitions.append(comp)
+        for slug, league in LEAGUES.items()
+    ]
     return {"competitions": competitions}
 
 

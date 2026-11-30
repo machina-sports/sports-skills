@@ -114,7 +114,7 @@ When a piece of the composition isn't covered (e.g. xG outside the top 5, H2H fo
 | Command | Description |
 |---|---|
 | `get_current_season` | Detect current season for a competition |
-| `get_competitions` | List available competitions with current season info |
+| `get_competitions` | List available competitions (id, name, country). For a league's season use `get_current_season` |
 | `get_competition_seasons` | Available seasons for a competition |
 | `get_season_schedule` | Full season match schedule |
 | `get_season_standings` | League table for a season |

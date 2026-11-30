@@ -124,3 +124,14 @@ def test_season_leaders_for_current_season(monkeypatch):
     result = fc.get_season_leaders({"params": {"season_id": "premier-league-2026"}})
     assert result["leaders"][0]["goals"] == 4
     assert result["source"] == "fpl"
+
+
+def test_get_competitions_lists_every_league_without_a_request(monkeypatch):
+    def no_request(*args, **kwargs):
+        raise AssertionError("get_competitions must not make a request")
+
+    monkeypatch.setattr(fc, "_detect_current_season", no_request)
+    monkeypatch.setattr(fc, "_espn_request", no_request)
+    competitions = fc.get_competitions({"params": {}})["competitions"]
+    assert [c["id"] for c in competitions] == list(fc.LEAGUES)
+    assert competitions[0].keys() == {"id", "name", "category", "type"}
