@@ -61,15 +61,66 @@ def _bootstrap():
     }
 
 
-def test_season_leaders_refuse_a_season_fpl_does_not_have(monkeypatch):
+def _espn_leader(name, team, goals, assists, matches):
+    return {
+        "value": float(goals),
+        "athlete": {
+            "id": "1", "displayName": name, "team": {"id": "9", "displayName": team, "abbreviation": team[:3].upper()},
+            "statistics": [{"name": "appearances", "value": float(matches)}, {"name": "totalGoals", "value": float(goals)},
+                           {"name": "goalAssists", "value": float(assists)}],
+        },
+    }
+
+
+ESPN_STATISTICS = {
+    "stats": [
+        {"name": "goalsLeaders", "leaders": [_espn_leader("Mohamed Salah", "Liverpool", 29, 18, 38)]},
+        {"name": "assistsLeaders", "leaders": [_espn_leader("Mohamed Salah", "Liverpool", 29, 18, 38)]},
+    ]
+}
+
+
+def _serve_espn(monkeypatch, payload):
+    calls = []
+
+    def fake(league_slug, resource="scoreboard", params=None, **kwargs):
+        calls.append((league_slug, resource, params))
+        return payload
+
+    monkeypatch.setattr(fc, "_espn_request", fake)
+    return calls
+
+
+def test_a_season_fpl_does_not_have_comes_from_espn_not_from_the_current_fpl_season(monkeypatch):
     monkeypatch.setattr(fc, "_get_fpl_bootstrap", _bootstrap)
+    calls = _serve_espn(monkeypatch, ESPN_STATISTICS)
     result = fc.get_season_leaders({"params": {"season_id": "premier-league-2024"}})
-    assert result["leaders"] == []
-    assert "premier-league-2026" in result["message"]
-    assert "premier-league-2024" in result["message"]
+    assert calls == [("eng.1", "statistics", {"season": "2024"})]
+    assert result["source"] == "espn"
+    assert result["leaders"][0] == {
+        "player": {"id": "1", "name": "Mohamed Salah"},
+        "team": {"id": "9", "name": "Liverpool", "abbreviation": "LIV"},
+        "goals": 29, "assists": 18, "played_matches": 38,
+    }
+    assert result["assist_leaders"][0]["assists"] == 18
+
+
+def test_season_leaders_for_other_leagues_come_from_espn(monkeypatch):
+    calls = _serve_espn(monkeypatch, ESPN_STATISTICS)
+    result = fc.get_season_leaders({"params": {"season_id": "bundesliga-2025"}})
+    assert calls == [("ger.1", "statistics", {"season": "2025"})]
+    assert result["leaders"][0]["goals"] == 29
+
+
+def test_a_season_espn_has_no_leaders_for_says_so(monkeypatch):
+    monkeypatch.setattr(fc, "_get_fpl_bootstrap", _bootstrap)
+    _serve_espn(monkeypatch, {"stats": []})
+    result = fc.get_season_leaders({"params": {"season_id": "premier-league-1995"}})
+    assert result == {"leaders": [], "message": "No season leaders available for premier-league-1995"}
 
 
 def test_season_leaders_for_current_season(monkeypatch):
     monkeypatch.setattr(fc, "_get_fpl_bootstrap", _bootstrap)
     result = fc.get_season_leaders({"params": {"season_id": "premier-league-2026"}})
     assert result["leaders"][0]["goals"] == 4
+    assert result["source"] == "fpl"

@@ -21,7 +21,7 @@ Not all data is available for every league. Use the right command for the right 
 | get_competitions | x | | |
 | get_event_xg | | x | |
 | get_event_players_statistics (with xG) | | x | |
-| get_season_leaders | | | x |
+| get_season_leaders | x | | |
 | get_missing_players | | | x |
 
 **Top 5 leagues** (Understat): EPL, La Liga, Bundesliga, Serie A, Ligue 1.
