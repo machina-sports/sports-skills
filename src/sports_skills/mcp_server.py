@@ -20,6 +20,11 @@ client loads a small tool list and discovers the ~300 commands on demand:
 Only read-only and pure-computation modules are served. Modules that move
 money or need a secret (``polymarket-trading``) are never exposed.
 
+Two kinds of parameter are restricted, because the caller is remote: one that
+names a local file is refused, and a feed URL must be http(s) on a public
+address. The address check runs before the fetch and does not follow
+redirects, so put a served instance on a network without private services.
+
 HTTP-only environment (all optional):
   SPORTS_SKILLS_MCP_ALLOWED_HOSTS    comma-separated Host values to accept when
                                      served on a public name (e.g. mcp.example.com)
@@ -33,10 +38,13 @@ Both transports:
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import os
+import socket
 import threading
 import time
+import urllib.parse
 from typing import Any
 
 from sports_skills import cli
@@ -58,6 +66,7 @@ SERVED_MODULES: dict[str, str] = {
     "tennis": "Tennis (ATP, WTA): scores, rankings, tournament schedules, player profiles",
     "golf": "Golf (PGA, LPGA, DP World Tour): leaderboards, schedules, player profiles",
     "cricket": "Cricket: series scoreboards, standings, match summaries, historical ball-by-ball",
+    "mma": "MMA (UFC): events, fight cards, a fighter's bouts, stat leaders over a date window",
     "volleyball": "Volleyball (Dutch Nevobo leagues): standings, schedules, results, clubs",
     "xctf": "Cross country and track & field: college meets, results, rankings",
     "esports": "Esports: tournaments, matches, teams and results",
@@ -72,6 +81,18 @@ SERVED_MODULES: dict[str, str] = {
     "markets": "Compare ESPN schedules and odds with Kalshi and Polymarket markets",
     "betting": "Odds maths, no network: convert odds, remove vig, edge, Kelly, arbitrage, parlays",
 }
+
+# A caller of this server is remote, or a model acting on text it read, so two
+# kinds of parameter the CLI accepts are restricted here. tests/test_mcp_server.py
+# fails when a served command gains a file- or URL-like parameter not reviewed below.
+
+# Read from the server's own disk: never accepted, and hidden from discovery.
+LOCAL_FILE_PARAMS = frozenset({"mock_file_path"})
+# Fetched by the server: must be an http(s) URL on a public address.
+FETCHED_URL_PARAMS = frozenset({("news", "url")})
+# Reviewed and safe as they are: `file` is a Wikimedia Commons title sent to the
+# Commons API; a market `url` is parsed against exact venue hosts and never fetched.
+REVIEWED_PARAMS = frozenset({("images", "file"), ("markets", "url")})
 
 DEFAULT_TIMEOUT = 45.0
 DEFAULT_MAX_BYTES = 200_000
@@ -117,7 +138,31 @@ def list_sports() -> dict:
 
 
 def _tools_for(sport: str) -> list[dict]:
-    return cli._generate_schema(sport)["tools"]
+    """The sport's commands as a client may use them: no local-file parameters, and
+    no command that cannot run without one."""
+    tools = []
+    for tool in cli._generate_schema(sport)["tools"]:
+        parameters = tool["parameters"]
+        if LOCAL_FILE_PARAMS & set(parameters["required"]):
+            continue
+        properties = {k: v for k, v in parameters["properties"].items() if k not in LOCAL_FILE_PARAMS}
+        tools.append({**tool, "parameters": {**parameters, "properties": properties}})
+    return tools
+
+
+def _public_url_error(value: Any) -> str | None:
+    """Why this URL may not be fetched by the server, or None when it may."""
+    parts = urllib.parse.urlsplit(str(value))
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        return "it must be an http(s) URL"
+    try:
+        found = socket.getaddrinfo(parts.hostname, parts.port or 443, proto=socket.IPPROTO_TCP)
+    except OSError:
+        return "its host does not resolve"
+    for entry in found:
+        if not ipaddress.ip_address(entry[4][0].split("%")[0]).is_global:
+            return "its host is not a public address"
+    return None
 
 
 def list_commands(sport: str) -> dict:
@@ -218,9 +263,17 @@ def run_command(sport: str, command: str, params: dict | None = None) -> dict:
             f"Unknown parameter(s) for {sport}.{command}: {', '.join(unknown)}. "
             f"Allowed: {', '.join(allowed) or 'none'}."
         )
+    refused = [k for k in params if k in LOCAL_FILE_PARAMS]
+    if refused:
+        return _error(f"{', '.join(refused)} reads a local file and is not available over MCP.")
     missing = [p for p in required if p not in params]
     if missing:
         return _error(f"Missing required parameter(s) for {sport}.{command}: {', '.join(missing)}.")
+    for key, value in params.items():
+        if (sport, key) in FETCHED_URL_PARAMS:
+            reason = _public_url_error(value)
+            if reason:
+                return _error(f"'{key}' is refused: {reason}.")
 
     kwargs = {}
     for key, value in params.items():

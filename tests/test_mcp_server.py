@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from sports_skills import cli, mcp_server
+from sports_skills import cli, mcp_server, news
 
 CATALOG = Path(__file__).resolve().parent.parent / "skills" / "catalog.json"
 # Registry module -> skills/catalog.json slug, where they differ.
@@ -33,6 +33,7 @@ MODULE_TO_SKILL = {
             "tennis",
             "golf",
             "cricket",
+            "mma",
             "volleyball",
             "xctf",
         )
@@ -156,3 +157,65 @@ def test_server_exposes_four_read_only_tools():
         assert tool.title
         assert tool.annotations.read_only_hint is True
         assert tool.annotations.destructive_hint is False
+
+
+def test_every_registry_module_is_served_or_deliberately_left_out():
+    assert set(cli._REGISTRY) - set(mcp_server.SERVED_MODULES) == {"polymarket-trading"}
+
+
+def test_file_and_url_parameters_of_served_commands_are_all_reviewed():
+    """A served command that gains a path- or URL-like parameter must be classified first."""
+    unreviewed = []
+    for module in mcp_server.SERVED_MODULES:
+        for command, spec in cli._REGISTRY[module].items():
+            for param in [*spec.get("required", []), *spec.get("optional", [])]:
+                if not any(word in param.lower() for word in ("url", "path", "file", "dir")):
+                    continue
+                if param == "direction" or param in mcp_server.LOCAL_FILE_PARAMS:
+                    continue
+                if (module, param) not in mcp_server.FETCHED_URL_PARAMS | mcp_server.REVIEWED_PARAMS:
+                    unreviewed.append(f"{module}.{command}.{param}")
+    assert unreviewed == []
+
+
+def test_local_file_parameters_are_refused_and_hidden(tmp_path):
+    secret = tmp_path / "game.json"
+    secret.write_text('{"timeline": [{"play": "private"}]}', encoding="utf-8")
+    for command in ("get_mock_tick", "get_plays_near_timestamp"):
+        result = mcp_server.run_command("markets", command, {"mock_file_path": str(secret)})
+        assert result["status"] is False and "not available over MCP" in result["message"]
+        assert "private" not in json.dumps(result)
+
+    listed = {t["command"]: t for t in mcp_server.list_commands("markets")["data"]}
+    assert "get_mock_tick" not in listed
+    assert "mock_file_path" not in listed["get_plays_near_timestamp"]["parameters"]
+    assert all(hit["command"] != "get_mock_tick" for hit in mcp_server.search_commands("mock tick")["data"])
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "/etc/passwd",
+        "file:///etc/passwd",
+        "ftp://example.com/feed.xml",
+        "http://127.0.0.1:8888/",
+        "http://localhost/feed",
+        "http://10.0.0.5/feed",
+        "http://169.254.169.254/latest/meta-data/",
+        "http://[::1]/feed",
+        "<rss><channel><title>inline</title></channel></rss>",
+    ],
+)
+def test_feed_urls_must_be_public_http(monkeypatch, url):
+    called = []
+    monkeypatch.setattr(news, "fetch_feed", lambda **kwargs: called.append(kwargs) or {"status": True, "data": {}})
+    result = mcp_server.run_command("news", "fetch_feed", {"url": url})
+    assert result["status"] is False and "'url' is refused" in result["message"]
+    assert called == []
+
+
+def test_a_public_feed_url_reaches_the_command(monkeypatch):
+    monkeypatch.setattr(mcp_server.socket, "getaddrinfo", lambda *a, **k: [(2, 1, 6, "", ("151.101.0.81", 443))])
+    monkeypatch.setattr(news, "fetch_feed", lambda **kwargs: {"status": True, "data": kwargs, "message": ""})
+    result = mcp_server.run_command("news", "fetch_feed", {"url": "https://feeds.bbci.co.uk/sport/rss.xml"})
+    assert result["data"] == {"url": "https://feeds.bbci.co.uk/sport/rss.xml"}
