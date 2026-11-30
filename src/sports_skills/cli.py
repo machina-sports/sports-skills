@@ -397,6 +397,14 @@ _REGISTRY = {
         },
         "get_nflverse_team_stats": {"optional": ["season", "team", "week", "summary_level", *_SHAPING]},
         "get_nflverse_play_by_play": {"optional": ["season", "week", "team", "game_id", *_SHAPING]},
+        "get_nflverse_nextgen_stats": {
+            "required": ["stat_type"],
+            "optional": ["season", "week", "min_attempts", *_SHAPING],
+        },
+        "get_nflverse_snap_counts": {
+            "optional": ["season", "week", "team", "position", "summary_level", *_SHAPING]
+        },
+        "get_nflverse_pass_rate_over_expected": {"optional": ["season", "through_week", *_SHAPING]},
         "get_fantasy_trending": {"optional": ["trend_type", "lookback_hours", "limit"]},
     },
     "nba": {

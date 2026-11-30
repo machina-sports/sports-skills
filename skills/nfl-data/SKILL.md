@@ -98,6 +98,9 @@ Derive the current year from the system prompt's date (e.g., `currentDate: 2026-
 | `get_nflverse_player_stats` | nflverse-backed player stats — season totals by default |
 | `get_nflverse_team_stats` | nflverse-backed team stats — season totals by default |
 | `get_nflverse_play_by_play` | nflverse-backed play-by-play rows |
+| `get_nflverse_nextgen_stats` | NFL Next Gen Stats by `stat_type` (passing: CPOE, intended air yards, time to throw; rushing: rush yards over expected; receiving: separation, cushion) — season totals by default, `min_attempts` filter |
+| `get_nflverse_snap_counts` | Offense/defense/special-teams snaps and snap share — season totals per player by default, per-game rows with `week` |
+| `get_nflverse_pass_rate_over_expected` | Each team's regular-season pass rate over expected from play-by-play, optionally `through_week` |
 | `get_fantasy_trending` | Sleeper fantasy trending adds/drops (popularity counts, Sleeper player IDs) |
 
 See `references/api-reference.md` for full parameter lists and return shapes.
@@ -150,6 +153,9 @@ sports-skills nfl get_nflverse_player_stats --season=2025 --week=5 --position=QB
 | `get_nflverse_player_stats` | `player_id`, `player_name`, `position`, `team`, `week` |
 | `get_nflverse_team_stats` | `team`, `season`, `week`, `game_id` |
 | `get_nflverse_play_by_play` | `play_id`, `game_id` |
+| `get_nflverse_nextgen_stats` | `player_id`, `player_name`, `position`, `team`, `week` |
+| `get_nflverse_snap_counts` | `pfr_player_id`, `player_name`, `position`, `team`, `week` |
+| `get_nflverse_pass_rate_over_expected` | `team` |
 | `get_nflverse_weekly_rosters` | `player_id`, `player_name`, `team`, `position` |
 | `get_nflverse_schedule` | `game_id`, `week`, `away_team`, `home_team` |
 
