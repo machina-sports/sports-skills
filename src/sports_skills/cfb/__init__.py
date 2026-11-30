@@ -148,9 +148,14 @@ def get_game_summary(*, event_id: str) -> dict:
 def get_rankings(*, season: int | None = None, week: int | None = None) -> dict:
     """Get college football rankings (AP Top 25, Coaches Poll, CFP).
 
+    Each poll carries its date, headline, week_label and season_type. A past
+    season without a week returns that season's last poll, which is the
+    postseason one; for the last regular-season poll pass
+    week=regular_season_weeks from that response.
+
     Args:
         season: Season year. Defaults to current.
-        week: Week number for historical rankings.
+        week: Regular-season week number for historical rankings.
     """
     return wrap(_get_rankings(_params(season=season, week=week)))
 

@@ -69,3 +69,44 @@ def test_malformed_poll_links_are_skipped(monkeypatch):
     monkeypatch.setattr(_espn_base, "espn_core_request", lambda *a, **k: listing)
     monkeypatch.setattr(_espn_base, "espn_request", lambda *a, **k: {"sports": []})
     assert _espn_base.espn_week_rankings("football/college-football", 2025, 5) == {"rankings": [], "week": 5}
+
+
+# The site API's envelope for a past season: `latestWeek` is the current
+# season's week, `requestedSeason` describes the polls returned.
+PAST_SEASON = {
+    "latestWeek": {"number": 4, "value": "4", "displayValue": "Week 4"},
+    "requestedSeason": {
+        "year": 2026,
+        "type": {"type": 3, "name": "Postseason"},
+        "week": {"number": 20, "value": "3", "displayValue": "Week 3"},
+    },
+    "weekCounts": [{"type": "2", "weekCount": 20}, {"type": "3", "weekCount": 2}],
+    "rankings": [
+        {
+            "name": "AP Top 25",
+            "date": "2026-04-07T07:00Z",
+            "headline": "2026 NCAA Basketball Rankings - AP Top 25 Week 3",
+            "occurrence": {"number": 20, "value": "3", "displayValue": "Week 3"},
+            "season": {"year": 2026, "type": {"type": 3, "name": "Postseason"}},
+            "ranks": [],
+        }
+    ],
+}
+
+
+@pytest.mark.parametrize("league", ["cfb", "cbb"])
+def test_past_season_reports_the_polls_own_week_not_the_current_one(monkeypatch, league):
+    connector = importlib.import_module(f"sports_skills.{league}._connector")
+    monkeypatch.setattr(connector, "espn_request", lambda *args, **kwargs: PAST_SEASON)
+    result = connector.get_rankings({"params": {"season": 2026}})
+    assert (result["season"], result["week"], result["week_label"]) == (2026, 3, "Week 3")
+    assert (result["season_type"], result["regular_season_weeks"]) == ("Postseason", 20)
+    poll = result["polls"][0]
+    assert (poll["date"], poll["week_label"], poll["season_type"]) == ("2026-04-07T07:00Z", "Week 3", "Postseason")
+    assert poll["headline"].endswith("AP Top 25 Week 3")
+
+
+def test_a_requested_week_is_labelled_regular_season(served):
+    connector = importlib.import_module("sports_skills.cbb._connector")
+    result = connector.get_rankings({"params": {"season": 2025, "week": 5}})
+    assert (result["week_label"], result["season_type"]) == ("Week 5", "Regular Season")

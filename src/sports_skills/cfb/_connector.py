@@ -23,6 +23,8 @@ from sports_skills._espn_base import (
     espn_core_request,
     espn_news,
     espn_player_game_log,
+    espn_poll_labels,
+    espn_rankings_week,
     espn_request,
     espn_summary,
     espn_team_schedule,
@@ -357,6 +359,7 @@ def _normalize_rankings(espn_data):
             "name": ranking.get("name", ranking.get("shortName", "")),
             "short_name": ranking.get("shortName", ""),
             "type": ranking.get("type", ""),
+            **espn_poll_labels(ranking),
             "teams": teams,
         })
     return polls
@@ -577,7 +580,8 @@ def get_rankings(request_data):
         # season regardless of the season filter applied to the events.
         # Without a season/week ESPN reports them only as latestSeason/latestWeek.
         "season": _echo_season(season, data) or (data.get("latestSeason") or {}).get("year", ""),
-        "week": data.get("week") or (data.get("latestWeek") or {}).get("number", ""),
+        # The week of the polls returned, not the current season's latest week.
+        **espn_rankings_week(data),
     }
 
 
