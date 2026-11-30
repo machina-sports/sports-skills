@@ -215,7 +215,18 @@ def test_feed_urls_must_be_public_http(monkeypatch, url):
 
 
 def test_a_public_feed_url_reaches_the_command(monkeypatch):
-    monkeypatch.setattr(mcp_server.socket, "getaddrinfo", lambda *a, **k: [(2, 1, 6, "", ("151.101.0.81", 443))])
+    monkeypatch.setattr("socket.getaddrinfo", lambda *a, **k: [(2, 1, 6, "", ("151.101.0.81", 443))])
     monkeypatch.setattr(news, "fetch_feed", lambda **kwargs: {"status": True, "data": kwargs, "message": ""})
     result = mcp_server.run_command("news", "fetch_feed", {"url": "https://feeds.bbci.co.uk/sport/rss.xml"})
     assert result["data"] == {"url": "https://feeds.bbci.co.uk/sport/rss.xml"}
+
+
+def test_commands_run_with_feeds_limited_to_public_addresses(monkeypatch):
+    from sports_skills import _feeds
+
+    seen = []
+    monkeypatch.setattr(news, "fetch_feed", lambda **kwargs: seen.append(_feeds.PUBLIC_ONLY.get()) or {"status": True})
+    monkeypatch.setattr("socket.getaddrinfo", lambda *a, **k: [(2, 1, 6, "", ("151.101.0.81", 443))])
+    mcp_server.run_command("news", "fetch_feed", {"url": "https://example.com/feed.xml"})
+    assert seen == [True]
+    assert _feeds.PUBLIC_ONLY.get() is False

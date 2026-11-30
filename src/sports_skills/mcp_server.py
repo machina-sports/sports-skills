@@ -22,8 +22,7 @@ money or need a secret (``polymarket-trading``) are never exposed.
 
 Two kinds of parameter are restricted, because the caller is remote: one that
 names a local file is refused, and a feed URL must be http(s) on a public
-address. The address check runs before the fetch and does not follow
-redirects, so put a served instance on a network without private services.
+address, and so must every redirect it leads to.
 
 HTTP-only environment (all optional):
   SPORTS_SKILLS_MCP_ALLOWED_HOSTS    comma-separated Host values to accept when
@@ -38,16 +37,13 @@ Both transports:
 
 from __future__ import annotations
 
-import ipaddress
 import json
 import os
-import socket
 import threading
 import time
-import urllib.parse
 from typing import Any
 
-from sports_skills import cli
+from sports_skills import _feeds, cli
 
 # Registry modules served over MCP, with the one-line summary a client sees.
 # Explicit allowlist: a module added to the CLI is not served until it is listed
@@ -150,20 +146,6 @@ def _tools_for(sport: str) -> list[dict]:
     return tools
 
 
-def _public_url_error(value: Any) -> str | None:
-    """Why this URL may not be fetched by the server, or None when it may."""
-    parts = urllib.parse.urlsplit(str(value))
-    if parts.scheme not in ("http", "https") or not parts.hostname:
-        return "it must be an http(s) URL"
-    try:
-        found = socket.getaddrinfo(parts.hostname, parts.port or 443, proto=socket.IPPROTO_TCP)
-    except OSError:
-        return "its host does not resolve"
-    for entry in found:
-        if not ipaddress.ip_address(entry[4][0].split("%")[0]).is_global:
-            return "its host is not a public address"
-    return None
-
 
 def list_commands(sport: str) -> dict:
     """Commands of one sport with descriptions and parameters."""
@@ -228,6 +210,9 @@ def _call_with_timeout(func, kwargs: dict, timeout: float) -> Any:
     box: dict[str, Any] = {}
 
     def target():
+        # This thread has its own context: feeds fetched for a remote caller are
+        # read only from public addresses, redirects included.
+        _feeds.PUBLIC_ONLY.set(True)
         try:
             box["result"] = func(**kwargs)
         except BaseException as exc:  # reported to the caller, never raised into the server
@@ -271,7 +256,7 @@ def run_command(sport: str, command: str, params: dict | None = None) -> dict:
         return _error(f"Missing required parameter(s) for {sport}.{command}: {', '.join(missing)}.")
     for key, value in params.items():
         if (sport, key) in FETCHED_URL_PARAMS:
-            reason = _public_url_error(value)
+            reason = _feeds.public_url_error(value)
             if reason:
                 return _error(f"'{key}' is refused: {reason}.")
 
