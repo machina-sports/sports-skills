@@ -19,9 +19,9 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = "0.42.0"
 TAG = f"v{VERSION}"
-REVIEWED_SOURCE_COMMIT = "36262e3b8375daa19a3ec1aaa464085054fc7693"
-REVIEWED_SOURCE_TREE = "e1439137a4f5d54a21d6e418eff8487d20a16153"
-SOURCE_DATE_EPOCH = 1796015110
+REVIEWED_SOURCE_COMMIT = "a20a60d34b28924de64f77f70226571a811340af"
+REVIEWED_SOURCE_TREE = "631839c5b4476f93d11d10a934c64d176862089e"
+SOURCE_DATE_EPOCH = 1796016082
 AUTHORITY = ROOT / "release" / VERSION / "SHA256SUMS"
 REVIEW_RECEIPT = ROOT / "release" / VERSION / "review-receipt.json"
 WHEEL_NAME = f"sports_skills-{VERSION}-py3-none-any.whl"
@@ -138,6 +138,7 @@ def test_every_active_version_surface_is_0420():
     assert "## [Unreleased]" not in changelog
     entry, previous = changelog.split("\n## [0.41.3]\n", 1)
     assert "**mma: new module.**" in entry
+    assert "**MCP server.**" in entry
     assert "`get_season_leaders` for every league and past seasons" in entry
     assert "`get_nflverse_nextgen_stats`" in entry
     assert "metadata: the skill works again" in entry
@@ -506,6 +507,7 @@ def test_artifacts_ship_the_mma_module_and_the_new_league_commands(release_build
         "sports_skills/mma/_espn.py",
         "sports_skills/mma/_wikipedia.py",
         "sports_skills/metadata/_wikidata.py",
+        "sports_skills/mcp_server.py",
     }
     with zipfile.ZipFile(wheel) as archive:
         assert required <= set(archive.namelist())
@@ -532,6 +534,9 @@ def test_artifacts_ship_the_mma_module_and_the_new_league_commands(release_build
 
     football = _shipped_source(release_builds, FOOTBALL_CONNECTOR)
     assert "def _build_leaders_from_espn(" in football
+    mcp_server = _shipped_source(release_builds, "sports_skills/mcp_server.py")
+    assert '"mma": ' in mcp_server and "LOCAL_FILE_PARAMS" in mcp_server
+    assert 'sys.argv[1] == "mcp"' in cli
     assert "Understat is not answering right now" in football
     assert "def espn_rankings_week(" in _shipped_source(release_builds, ESPN_BASE)
 
