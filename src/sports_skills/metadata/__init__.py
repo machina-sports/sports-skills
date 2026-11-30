@@ -1,6 +1,7 @@
-"""Metadata — team logos, player photos, stadium info via TheSportsDB.
+"""Metadata — team facts, logos, player photos, via Wikidata and TheSportsDB.
 
-Wraps the TheSportsDB free API (key=3). No API key required. Zero config.
+Wikidata first for facts and photos, TheSportsDB first for badges; each is the
+other's fallback. No API key required. Zero config.
 
 ## Coverage
 

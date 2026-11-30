@@ -201,19 +201,22 @@ def check_fpl() -> dict:
 
 
 def check_understat_league(league: str) -> dict:
-    """Check Understat by fetching the league page (HTML, not JSON)."""
-    current_year = datetime.now(tz=timezone.utc).year
-    url = f"{UNDERSTAT_BASE}/league/{league}/{current_year}"
-    r = _timed_fetch(url, headers={"Accept": "text/html"})
+    """Check Understat's league data endpoint, the one the football skill reads.
+
+    Understat serves its maintenance page with HTTP 200, so the status code
+    alone says nothing: the body must be the season's JSON.
+    """
+    now = datetime.now(tz=timezone.utc)
+    season = now.year if now.month >= 8 else now.year - 1
+    url = f"{UNDERSTAT_BASE}/getLeagueData/{league}/{season}"
+    r = _timed_fetch(url, headers={"X-Requested-With": "XMLHttpRequest"})
     if r["error"]:
         return _result("down", r["elapsed_ms"], r["error"], url=url)
-    if r["status_code"] and r["status_code"] >= 400:
-        return _result("down", r["elapsed_ms"], f"HTTP {r['status_code']}", url=url)
-    # Confirm we got HTML with known Understat markers
-    body_text = r["body"].decode("utf-8", errors="replace") if r["body"] else ""
-    if "understat" not in body_text.lower():
-        return _result("degraded", r["elapsed_ms"], "Response missing expected Understat content", url=url)
-    sample = {"bytes": len(r["body"]), "has_datesData": "datesData" in body_text}
+    try:
+        data = json.loads(r["body"])
+        sample = {"matches": len(data["dates"]), "teams": len(data.get("teams", {}))}
+    except Exception:  # noqa: BLE001
+        return _result("down", r["elapsed_ms"], "Not league data (maintenance or error page)", url=url)
     return _result("ok", r["elapsed_ms"], sample_data=sample, url=url)
 
 
@@ -250,6 +253,35 @@ def check_understat_all() -> dict:
         },
         "per_league": results,
     }
+
+
+# Sources checked with one request each: (name, url, headers, text the body must contain).
+SIMPLE_SOURCES = [
+    ("thesportsdb", "https://www.thesportsdb.com/api/v1/json/123/searchteams.php?t=Arsenal", None, '"idTeam"'),
+    ("wikidata", "https://www.wikidata.org/w/api.php?action=wbsearchentities&search=Arsenal&language=en&format=json",
+     None, '"search"'),
+    ("wikipedia", "https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=UFC&format=json",
+     None, '"search"'),
+    ("nhl_stats", "https://api.nhle.com/stats/rest/en/team?limit=1", None, '"data"'),
+    ("baseball_savant", "https://baseballsavant.mlb.com/statcast_search/csv?all=true&type=details&player_type=batter"
+     "&game_date_gt=2025-07-01&game_date_lt=2025-07-01&hfGT=R%7C&hfTeam=NYY%7C&group_by=name&min_pas=0&min_results=0"
+     "&min_pitches=0",
+     {"User-Agent": "Mozilla/5.0 (sports-skills)"}, "player_name"),
+    ("pgatour", "https://www.pgatour.com/stats/detail/02675", {"User-Agent": "Mozilla/5.0 (sports-skills)"},
+     "__NEXT_DATA__"),
+    ("espn_mma", "https://site.api.espn.com/apis/site/v2/sports/mma/ufc/scoreboard", None, '"leagues"'),
+]
+
+
+def check_simple_source(url: str, headers: dict | None, marker: str) -> dict:
+    """One request; the body must contain the text the skill depends on."""
+    r = _timed_fetch(url, headers=headers)
+    if r["error"]:
+        return _result("down", r["elapsed_ms"], r["error"], url=url)
+    body_text = r["body"].decode("utf-8", errors="replace") if r["body"] else ""
+    if marker not in body_text:
+        return _result("down", r["elapsed_ms"], f"Response missing {marker}", url=url)
+    return _result("ok", r["elapsed_ms"], sample_data={"bytes": len(r["body"])}, url=url)
 
 
 def check_kalshi() -> dict:
@@ -544,6 +576,11 @@ def main() -> int:
     print(f" {results['understat']['status']}")
 
     print("  Checking Kalshi …", end="", flush=True)
+    for name, url, headers, marker in SIMPLE_SOURCES:
+        print(f"  Checking {name} …", end="", flush=True)
+        results[name] = check_simple_source(url, headers, marker)
+        print(f" {results[name]['status']}")
+
     results["kalshi"] = check_kalshi()
     print(f" {results['kalshi']['status']}")
 

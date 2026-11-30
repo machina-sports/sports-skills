@@ -1,4 +1,4 @@
-"""TheSportsDB get_team_info must not return a loosely matched, different team."""
+"""Metadata must not return a loosely matched, different team (TheSportsDB fallback path)."""
 
 import pytest
 
@@ -11,8 +11,10 @@ def _team(name, sport, alternate="", short=""):
 
 @pytest.fixture
 def search(monkeypatch):
+    """TheSportsDB path: Wikidata finds nothing, so these name-matching rules decide."""
     results = {}
     monkeypatch.setattr(md, "_http_fetch", lambda url, retries=2: {"teams": results.get("teams")})
+    monkeypatch.setattr(md._wikidata, "search", lambda query, kind: [])
     return results
 
 

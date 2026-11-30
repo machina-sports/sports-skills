@@ -70,7 +70,7 @@ Derive the current year from the system prompt's date (e.g., `currentDate: 2026-
 | `get_team_roster` | Full roster for a team |
 | `get_team_schedule` | Schedule for a specific team |
 | `get_game_summary` | Detailed box score and player stats |
-| `get_rankings` | AP Top 25 and Coaches Poll rankings |
+| `get_rankings` | AP Top 25 and Coaches Poll rankings. Each poll has its `date`, `week_label` and `season_type`; a past season without a week returns its last (postseason) poll, so pass `week=<regular_season_weeks>` for the final regular-season poll |
 | `get_news` | College basketball news |
 | `get_play_by_play` | Full play-by-play for a game |
 | `get_win_probability` | Win probability chart data |
@@ -88,6 +88,8 @@ Derive the current year from the system prompt's date (e.g., `currentDate: 2026-
 | `get_ncaa_schools` | NCAA schools index (all divisions) |
 | `get_power_index` | BPI (Basketball Power Index) ratings for D1 teams |
 | `get_tournament_projections` | NCAA tournament projections with seeds, regions, and advancement probabilities |
+| `get_player_leaders` | Division I season leaders by any ESPN stat (points, rebounds, assists, FG%, 3P%, blocks, steals, double-doubles) |
+| `get_team_four_factors` | Every Division I team's four factors for and against (eFG%, TOV%, ORB%, FT rate), gaps, possessions and raw per-100 efficiency — not KenPom-adjusted |
 | `compare_teams` | Compare two teams using BPI ratings and season stats |
 | `find_upset_candidates` | Potential upsets based on BPI vs seed differential |
 

@@ -1466,6 +1466,22 @@ def _teams_match(name1, name2):
 # ============================================================
 
 
+def _understat_season_matches(understat_league, season_year):
+    """A season's match index from Understat's AJAX API, or None when Understat
+    did not answer with data (unreachable, or serving its maintenance page)."""
+    season_key = f"ustat_dates:{understat_league}:{season_year}"
+    matches = _cache_get(season_key)
+    if matches is None:
+        league_data = _understat_api(
+            f"/getLeagueData/{understat_league}/{season_year}", ttl=3600
+        )
+        if not league_data:
+            return None
+        matches = league_data.get("dates", [])
+        _cache_set(season_key, matches, ttl=3600)
+    return matches
+
+
 def _find_understat_match_id(match_info):
     """Find Understat match ID by matching date + home team name via AJAX API."""
     understat_league = match_info.get("understat_league")
@@ -1480,15 +1496,10 @@ def _find_understat_match_id(match_info):
     cached = _cache_get(cache_key)
     if cached is not None:
         return cached if cached else None
-    # Fetch season match index via Understat AJAX API
-    season_key = f"ustat_dates:{understat_league}:{season_year}"
-    matches = _cache_get(season_key)
+    matches = _understat_season_matches(understat_league, season_year)
     if matches is None:
-        league_data = _understat_api(
-            f"/getLeagueData/{understat_league}/{season_year}", ttl=3600
-        )
-        matches = league_data.get("dates", []) if league_data else []
-        _cache_set(season_key, matches, ttl=3600)
+        # Understat did not answer: not the same as the match being absent.
+        return None
     for m in matches:
         m_date = m.get("datetime", "")[:10]
         m_home = m.get("h", {}).get("title", "")
@@ -2485,6 +2496,33 @@ def _build_leaders_from_fpl(bootstrap):
     return scorers[:30]
 
 
+def _build_leaders_from_espn(data, stat_name):
+    """One ESPN season leaderboard ("goalsLeaders" or "assistsLeaders"), in ESPN's order."""
+    for stat in data.get("stats") or []:
+        if stat.get("name") != stat_name:
+            continue
+        leaders = []
+        for entry in stat.get("leaders") or []:
+            athlete = entry.get("athlete") or {}
+            team = athlete.get("team") or {}
+            totals = {s.get("name"): s.get("value") for s in athlete.get("statistics") or []}
+            leaders.append(
+                {
+                    "player": {"id": str(athlete.get("id", "")), "name": athlete.get("displayName", "")},
+                    "team": {
+                        "id": str(team.get("id", "")),
+                        "name": team.get("displayName", ""),
+                        "abbreviation": team.get("abbreviation", ""),
+                    },
+                    "goals": int(totals.get("totalGoals") or 0),
+                    "assists": int(totals.get("goalAssists") or 0),
+                    "played_matches": int(totals.get("appearances") or 0),
+                }
+            )
+        return leaders
+    return []
+
+
 # ============================================================
 # Transfermarkt Helpers (ceapi)
 # ============================================================
@@ -2834,7 +2872,7 @@ def get_season_standings(request_data):
 
 
 def get_season_leaders(request_data):
-    """Get top scorers/leaders. fd primary, FPL fallback for PL."""
+    """Get top scorers/leaders: FPL for the Premier League season in progress, ESPN otherwise."""
     params = request_data.get("params", {})
     season_id = params.get("season_id") or params.get("command_attribute", {}).get(
         "season_id", ""
@@ -2846,24 +2884,24 @@ def get_season_leaders(request_data):
     if league.get("fpl"):
         bootstrap = _get_fpl_bootstrap()
         fpl_year = _fpl_season_year(bootstrap)
-        if bootstrap and year and fpl_year and year != fpl_year:
-            # FPL only carries the season in progress; serving it for another
-            # season_id would silently answer the wrong season.
-            return {
-                "leaders": [],
-                "message": (
-                    f"Season leaders come from FPL, which only has the current Premier League "
-                    f"season ({slug}-{fpl_year}); none available for {slug}-{year}."
-                ),
-            }
-        if bootstrap:
+        # FPL only carries the season in progress; serving it for another
+        # season_id would silently answer the wrong season.
+        if bootstrap and not (year and fpl_year and year != fpl_year):
             leaders = _build_leaders_from_fpl(bootstrap)
             if leaders:
-                return {"leaders": leaders}
-    return {
-        "leaders": [],
-        "message": "Season leaders available for Premier League only (via FPL)",
-    }
+                return {"leaders": leaders, "source": "fpl"}
+    # Every other league and season: ESPN's season leaderboards (top 50 each).
+    espn_slug = league.get("espn")
+    if espn_slug:
+        data = _espn_request(espn_slug, "statistics", {"season": str(year)} if year else None)
+        leaders = _build_leaders_from_espn(data, "goalsLeaders")
+        if leaders:
+            return {
+                "leaders": leaders,
+                "assist_leaders": _build_leaders_from_espn(data, "assistsLeaders"),
+                "source": "espn",
+            }
+    return {"leaders": [], "message": f"No season leaders available for {season_id}"}
 
 
 @_replay_fails_closed
@@ -4447,11 +4485,21 @@ def get_event_xg(request_data):
         }
     understat_id = _find_understat_match_id(match_ctx)
     if not understat_id:
+        season_year = match_ctx.get("season_year", "")
+        unavailable = bool(season_year) and (
+            _understat_season_matches(match_ctx["understat_league"], season_year) is None
+        )
         return {
             "event_id": event_id,
             "teams": [],
             "shots": [],
-            "message": "Match not found on Understat",
+            "message": (
+                "Understat is not answering right now (unreachable or down for maintenance), so xG for "
+                "this match could not be looked up. This says nothing about whether the match has xG; "
+                "try again later."
+                if unavailable
+                else "Match not found on Understat"
+            ),
         }
     udata = _get_understat_match(understat_id)
     if not udata:

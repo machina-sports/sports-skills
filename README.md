@@ -30,7 +30,7 @@ Never load `polymarket-trading` unless the user explicitly asks to trade. After 
 
 Use a dedicated skill first whenever one covers the league and the job. Dedicated runtime skills ship with the Python package and CLI, with [record & replay](#record--replay) for supported public reads. Prompt-only skills do not add runtime commands.
 
-**Reference-only: [`espn-api`](skills/espn-api/SKILL.md)** is prompt-only. It has no CLI command and no Python module; it gives an agent ESPN endpoint docs, league slugs, observed response shapes, and two stdlib fetch helpers for leagues no dedicated skill covers — e.g. MMA, lacrosse, rugby, Australian football, NCAA volleyball, field hockey and water polo, NASCAR and IndyCar.
+**Reference-only: [`espn-api`](skills/espn-api/SKILL.md)** is prompt-only. It has no CLI command and no Python module; it gives an agent ESPN endpoint docs, league slugs, observed response shapes, and two stdlib fetch helpers for leagues no dedicated skill covers — e.g. lacrosse, rugby, Australian football, NCAA volleyball, field hockey and water polo, NASCAR and IndyCar.
 
 ```bash
 npx skills add machina-sports/sports-skills@espn-api

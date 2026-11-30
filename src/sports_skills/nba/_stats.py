@@ -105,6 +105,13 @@ _MEASURE_TYPES = {
     "defense": "Defense",
 }
 
+# The NBA's own clutch definition: the last five minutes with the score within five.
+_CLUTCH_PARAMS = {"ClutchTime": "Last 5 Minutes", "AheadBehind": "Ahead or Behind", "PointDiff": 5}
+_CLUTCH_DEFINITION = "last 5 minutes of the 4th quarter or overtime, score within 5 points"
+
+# leaguedashplayerstats also serves the usage table.
+_PLAYER_MEASURE_TYPES = {**_MEASURE_TYPES, "usage": "Usage"}
+
 # stats.nba.com's value is "Per36"; "Per36Minutes" is answered with HTTP 400.
 _PER_MODES = {"totals": "Totals", "per_game": "PerGame", "per_36": "Per36"}
 
@@ -582,11 +589,13 @@ def get_nbastats_team_stats(request_data: dict[str, Any]) -> dict[str, Any]:
     per_mode = _lookup(_PER_MODES, params.get("per_mode"), "totals", "per_mode")
     raw_team = params.get("team")
     team = _normalize_team(raw_team)
+    clutch = params.get("_clutch") is True
 
     # This endpoint rejects requests missing any of these keys, even blank ones.
     data = _request(
-        "leaguedashteamstats",
+        "leaguedashteamclutch" if clutch else "leaguedashteamstats",
         {
+            **(_CLUTCH_PARAMS if clutch else {}),
             "Conference": "",
             "DateFrom": "",
             "DateTo": "",
@@ -619,7 +628,7 @@ def get_nbastats_team_stats(request_data: dict[str, Any]) -> dict[str, Any]:
             "VsDivision": "",
         },
     )
-    rows = _records(data, "LeagueDashTeamStats")
+    rows = _records(data, "LeagueDashTeamClutch" if clutch else "LeagueDashTeamStats")
     # This table names teams rather than abbreviating them; match on either.
     if team is not None:
         wanted_name = None
@@ -647,6 +656,7 @@ def get_nbastats_team_stats(request_data: dict[str, Any]) -> dict[str, Any]:
         "season_type": season_type,
         "measure": measure,
         "per_mode": per_mode,
+        **({"clutch": _CLUTCH_DEFINITION} if clutch else {}),
         "team": team,
         "teams": rows,
         "count": len(rows),
@@ -890,3 +900,124 @@ def get_nbastats_advanced_boxscore(request_data: dict[str, Any]) -> dict[str, An
         "home": _normalize_box_team(box.get("homeTeam") or {}),
         "away": _normalize_box_team(box.get("awayTeam") or {}),
     }
+
+
+def _minimum(params: dict[str, Any], key: str) -> float | None:
+    value = params.get(key)
+    if value in (None, ""):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError) as exc:
+        raise _NbaStatsError(f"{key} must be a number") from exc
+    if number < 0:
+        raise _NbaStatsError(f"{key} must not be negative")
+    return number
+
+
+def _dashboard_params(season: str, season_type: str, measure: str, per_mode: str) -> dict[str, Any]:
+    """The full parameter set the leaguedash* endpoints insist on, even blank."""
+    return {
+        "Conference": "", "DateFrom": "", "DateTo": "", "Division": "", "GameScope": "", "GameSegment": "",
+        "LastNGames": 0, "LeagueID": "00", "Location": "", "MeasureType": measure, "Month": 0,
+        "OpponentTeamID": 0, "Outcome": "", "PORound": "", "PaceAdjust": "N", "PerMode": per_mode,
+        "Period": 0, "PlayerExperience": "", "PlayerPosition": "", "PlusMinus": "N", "Rank": "N",
+        "Season": season, "SeasonSegment": "", "SeasonType": season_type, "ShotClockRange": "",
+        "StarterBench": "", "TeamID": "", "TwoWay": "", "VsConference": "", "VsDivision": "",
+    }
+
+
+def _keep_team(rows: list[dict[str, Any]], team: str | None) -> list[dict[str, Any]]:
+    if team is None:
+        return rows
+    return [r for r in rows if str(r.get("team_abbreviation", "")).upper() == team]
+
+
+@_guard
+def get_nbastats_lineups(request_data: dict[str, Any]) -> dict[str, Any]:
+    params = request_data.get("params", {})
+    season = _season_str(params.get("season"))
+    season_type = _season_type(params.get("season_type"))
+    measure = _lookup(_MEASURE_TYPES, params.get("measure"), "base", "measure")
+    per_mode = _lookup(_PER_MODES, params.get("per_mode"), "totals", "per_mode")
+    try:
+        group_size = int(params.get("group_size") or 5)
+    except (TypeError, ValueError) as exc:
+        raise _NbaStatsError("group_size must be 2, 3, 4 or 5") from exc
+    if group_size not in (2, 3, 4, 5):
+        raise _NbaStatsError("group_size must be 2, 3, 4 or 5")
+    team = _normalize_team(params.get("team"))
+    min_minutes = _minimum(params, "min_minutes")
+    min_possessions = _minimum(params, "min_possessions")
+
+    data = _request("leaguedashlineups", {**_dashboard_params(season, season_type, measure, per_mode), "GroupQuantity": group_size})
+    rows = _keep_team(_records(data, "Lineups"), team)
+    if min_minutes is not None:
+        rows = [r for r in rows if (r.get("min") or 0) >= min_minutes]
+    if min_possessions is not None:
+        if rows and "poss" not in rows[0]:
+            raise _NbaStatsError('min_possessions needs measure "advanced", which reports possessions')
+        rows = [r for r in rows if (r.get("poss") or 0) >= min_possessions]
+    _with_espn_abbreviation(rows)
+    total = len(rows)
+    rows, shaping = shape_rows(rows, params, identity=("group_name", "team_abbreviation"))
+    return {
+        "provider": "nba-stats",
+        "season": season,
+        "season_type": season_type,
+        "measure": measure,
+        "per_mode": per_mode,
+        "group_size": group_size,
+        "team": team,
+        "matching": total,
+        "lineups": rows,
+        "count": len(rows),
+        **shaping,
+    }
+
+
+@_guard
+def get_nbastats_player_dashboard(request_data: dict[str, Any]) -> dict[str, Any]:
+    params = request_data.get("params", {})
+    season = _season_str(params.get("season"))
+    season_type = _season_type(params.get("season_type"))
+    measure = _lookup(_PLAYER_MEASURE_TYPES, params.get("measure"), "base", "measure")
+    per_mode = _lookup(_PER_MODES, params.get("per_mode"), "per_game", "per_mode")
+    team = _normalize_team(params.get("team"))
+    min_mpg = _minimum(params, "min_minutes_per_game")
+    min_games = _minimum(params, "min_games")
+
+    data = _request("leaguedashplayerstats", _dashboard_params(season, season_type, measure, per_mode))
+    rows = _keep_team(_records(data, "LeagueDashPlayerStats"), team)
+    # The usage table reports season-total minutes whatever PerMode asks, so
+    # minutes per game come from minutes / games whenever the table is not per game.
+    per_game_minutes = per_mode == "PerGame" and measure != "Usage"
+    for row in rows:
+        games = row.get("gp") or 0
+        row["min_per_game"] = (row.get("min") or 0) if per_game_minutes else round((row.get("min") or 0) / games, 1) if games else 0
+    if min_mpg is not None:
+        rows = [r for r in rows if r["min_per_game"] >= min_mpg]
+    if min_games is not None:
+        rows = [r for r in rows if (r.get("gp") or 0) >= min_games]
+    _with_espn_abbreviation(rows)
+    total = len(rows)
+    rows, shaping = shape_rows(rows, params, identity=("player_name", "team_abbreviation"))
+    return {
+        "provider": "nba-stats",
+        "season": season,
+        "season_type": season_type,
+        "measure": measure,
+        "per_mode": per_mode,
+        "team": team,
+        "matching": total,
+        "players": rows,
+        "count": len(rows),
+        **shaping,
+    }
+
+
+@_guard
+def get_nbastats_team_clutch(request_data: dict[str, Any]) -> dict[str, Any]:
+    """League team stats over clutch minutes only (the NBA's definition)."""
+    params = {**request_data.get("params", {}), "_clutch": True}
+    return get_nbastats_team_stats({"params": params})

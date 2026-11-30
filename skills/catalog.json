@@ -174,7 +174,7 @@
       "untrusted_content": true
     },
     "metadata": {
-      "description": "Sports metadata via TheSportsDB free API (key=3). Team logos and badges, player photos, stadium info, league info, and biographical data across 100+ leagues. No API key required, zero config.",
+      "description": "Sports metadata from Wikidata and TheSportsDB, each the other's fallback. Team facts (league, country, stadium and capacity, founding year, website), team logos and badges, player photos, current team, nationality and position. No API key required, zero config.",
       "external_network": true,
       "mode": "read_only",
       "money_movement": false,
@@ -193,6 +193,17 @@
       "risk": "low",
       "secrets_required": false,
       "skill_path": "skills/mlb-data/SKILL.md",
+      "untrusted_content": true
+    },
+    "mma-data": {
+      "description": "UFC data via ESPN with Wikipedia as the fallback for results: events, fight cards with per-fighter fight stats (significant strikes, takedowns, control time), fighter histories with strikes by position, and stat leaders pooled over any date window. Zero config, no API keys.",
+      "external_network": true,
+      "mode": "read_only",
+      "money_movement": false,
+      "requires_explicit_confirmation": false,
+      "risk": "low",
+      "secrets_required": false,
+      "skill_path": "skills/mma-data/SKILL.md",
       "untrusted_content": true
     },
     "nba-data": {

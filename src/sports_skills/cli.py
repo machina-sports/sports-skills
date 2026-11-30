@@ -397,6 +397,14 @@ _REGISTRY = {
         },
         "get_nflverse_team_stats": {"optional": ["season", "team", "week", "summary_level", *_SHAPING]},
         "get_nflverse_play_by_play": {"optional": ["season", "week", "team", "game_id", *_SHAPING]},
+        "get_nflverse_nextgen_stats": {
+            "required": ["stat_type"],
+            "optional": ["season", "week", "min_attempts", *_SHAPING],
+        },
+        "get_nflverse_snap_counts": {
+            "optional": ["season", "week", "team", "position", "summary_level", *_SHAPING]
+        },
+        "get_nflverse_pass_rate_over_expected": {"optional": ["season", "through_week", *_SHAPING]},
         "get_fantasy_trending": {"optional": ["trend_type", "lookback_hours", "limit"]},
     },
     "nba": {
@@ -427,6 +435,15 @@ _REGISTRY = {
         "get_nbastats_game_log": {"optional": ["season", "team", "season_type", "player_or_team", "player", *_SHAPING]},
         "get_nbastats_player_career": {"optional": ["player_id", "player", "per_mode"]},
         "get_nbastats_team_stats": {"optional": ["season", "team", "measure", "per_mode", "season_type", *_SHAPING]},
+        "get_nbastats_team_clutch": {"optional": ["season", "team", "measure", "per_mode", "season_type", *_SHAPING]},
+        "get_nbastats_lineups": {
+            "optional": ["season", "group_size", "measure", "per_mode", "season_type", "team",
+                         "min_minutes", "min_possessions", *_SHAPING]
+        },
+        "get_nbastats_player_dashboard": {
+            "optional": ["season", "measure", "per_mode", "season_type", "team",
+                         "min_minutes_per_game", "min_games", *_SHAPING]
+        },
         "get_nbastats_shot_chart": {"optional": ["player_id", "player", "season", "season_type", *_SHAPING]},
         "get_nbastats_play_by_play": {"required": ["game_id"], "optional": ["limit"]},
         "get_nbastats_advanced_boxscore": {"required": ["game_id"]},
@@ -470,6 +487,18 @@ _REGISTRY = {
         "get_team_stats": {"required": ["team_id"], "optional": ["season_year", "season_type"]},
         "get_player_stats": {"required": ["player_id"], "optional": ["season_year", "season_type"]},
         "get_player_game_log": {"required": ["player_id"], "optional": ["season", "season_type", *_SHAPING]},
+        "get_wnbastats_player_stats": {
+            "optional": [
+                "season", "season_type", "start_date", "end_date", "location", "measure", "per_mode",
+                "last_n_games", "team", "min_games", *_SHAPING,
+            ],
+        },
+        "get_wnbastats_team_stats": {
+            "optional": [
+                "season", "season_type", "start_date", "end_date", "location", "measure", "per_mode",
+                "last_n_games", "team", *_SHAPING,
+            ],
+        },
     },
     "nhl": {
         "get_scoreboard": {"optional": ["date"]},
@@ -495,6 +524,10 @@ _REGISTRY = {
         "get_nhlstats_boxscore": {"required": ["game_id"]},
         "get_nhlstats_standings": {"optional": ["date"]},
         "get_nhlstats_leaders": {"optional": ["category", "position", "season", "season_type", "limit"]},
+        "get_nhlstats_skater_report": {
+            "optional": ["report", "season", "season_type", "sort", "direction", "min_games", "position", "team", "limit"]
+        },
+        "get_nhlstats_team_report": {"optional": ["report", "season", "season_type", "sort", "direction", "limit"]},
     },
     "mlb": {
         "get_scoreboard": {"optional": ["date"]},
@@ -526,6 +559,12 @@ _REGISTRY = {
             "required": ["category"],
             "optional": ["season", "stat_group", "limit"],
         },
+        "get_statcast_leaderboard": {
+            "optional": [
+                "player_type", "season", "start_date", "end_date", "game_type",
+                "pitch_types", "qualified", "min_pitches", *_SHAPING,
+            ],
+        },
     },
     "tennis": {
         "get_scoreboard": {"optional": ["tour", "date"]},
@@ -535,6 +574,13 @@ _REGISTRY = {
         "get_news": {"required": ["tour"]},
         "get_wta_entry_list": {"required": ["tournament_id", "year"]},
         "get_wta_player_results": {"required": ["player_id"], "optional": ["year", "limit"]},
+        "get_season_results": {
+            "required": ["tour"],
+            "optional": [
+                "start_date", "end_date", "level", "surface", "group_by", "player", "opponent", "min_matches",
+                *_SHAPING,
+            ],
+        },
     },
     "cricket": {
         "get_series": {},
@@ -558,6 +604,7 @@ _REGISTRY = {
         "get_play_by_play": {"required": ["event_id"]},
         "get_win_probability": {"required": ["event_id"]},
         "get_rankings": {"optional": ["season", "week"]},
+        "get_leaders": {"optional": ["category", "season", "division", "sort", "season_type", "limit"]},
         "get_news": {"optional": ["team_id"]},
         "get_schedule": {"optional": ["season", "week", "group"]},
         "get_injuries": {},
@@ -599,6 +646,8 @@ _REGISTRY = {
         "get_ncaa_boxscore": {"required": ["game_id"]},
         "get_ncaa_play_by_play": {"required": ["game_id"], "optional": ["limit"]},
         "get_ncaa_bracket": {"optional": ["year", "division"]},
+        "get_player_leaders": {"optional": ["season", "sort", "min_games", "limit", "fields"]},
+        "get_team_four_factors": {"optional": ["season", "team", *_SHAPING]},
         "get_ncaa_schools": {"optional": ["query"]},
     },
     "golf": {
@@ -608,6 +657,17 @@ _REGISTRY = {
         "get_player_overview": {"required": ["player_id"], "optional": ["tour"]},
         "get_scorecard": {"required": ["tour", "player_id"], "optional": ["event_id", "date"]},
         "get_news": {"required": ["tour"]},
+        "get_strokes_gained": {"optional": ["stat", "min_rounds", *_SHAPING]},
+    },
+    "mma": {
+        "get_events": {"optional": ["year"]},
+        "get_fight_card": {"optional": ["event_id", "event", "date"]},
+        "get_fighter_bouts": {"optional": ["fighter", "fighter_id", "start_date", "end_date"]},
+        "get_stat_leaders": {
+            "optional": [
+                "start_date", "end_date", "group_by", "weight_class", "min_bouts", "min_minutes", *_SHAPING,
+            ],
+        },
     },
     "volleyball": {
         "get_competitions": {},
@@ -856,6 +916,10 @@ def _load_module(name):
         from sports_skills import golf
 
         return golf
+    elif name == "mma":
+        from sports_skills import mma
+
+        return mma
     elif name == "volleyball":
         from sports_skills import volleyball
 
@@ -1237,7 +1301,7 @@ def main():
     parser.add_argument(
         "module",
         nargs="?",
-        help="Module name: football, f1, nfl, nba, gleague, wnba, nhl, mlb, tennis, cricket, cfb, cbb, golf, volleyball, xctf, esports, polymarket, polymarket-trading, kalshi, prophetx, novig, gemini, betting, markets, metadata, images, news",
+        help="Module name: football, f1, nfl, nba, gleague, wnba, nhl, mlb, tennis, cricket, cfb, cbb, golf, mma, volleyball, xctf, esports, polymarket, polymarket-trading, kalshi, prophetx, novig, gemini, betting, markets, metadata, images, news",
     )
     parser.add_argument("command", nargs="?", help="Command name (e.g., get_season_standings)")
     parser.add_argument("--version", action="store_true", help="Show version")

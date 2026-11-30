@@ -1,3 +1,28 @@
+## [Unreleased]
+
+### Added
+- **mma: new module.** UFC events, fight cards, a fighter's bouts and stat leaders over a date window, from ESPN with a Wikipedia fallback for results (#297).
+- **football: `get_season_leaders` for every league and past seasons.** Top 50 scorers and `assist_leaders` from ESPN; the Premier League season in progress still comes from FPL. The response names its `source` (#304).
+- **nfl: `get_nflverse_nextgen_stats`, `get_nflverse_snap_counts` and `get_nflverse_pass_rate_over_expected`.** NFL Next Gen Stats (completion percentage above expectation, intended air yards, time to throw, rush yards over expected, separation), snap counts and shares, and each team's pass rate over expected, all from nflverse (#305).
+- **nhl: `get_nhlstats_skater_report` and `get_nhlstats_team_report`.** League-wide reports from the NHL stats site: 5-on-5 scoring, shot attempts, per-60 rates, hits, takeaways and more (#290).
+- **nba: `get_nbastats_team_clutch`, `get_nbastats_lineups` and `get_nbastats_player_dashboard`.** Clutch team stats, lineup combinations and a league-wide player dashboard, usage included (#291).
+- **wnba: `get_wnbastats_player_stats` and `get_wnbastats_team_stats`.** League dashboards over a date window (#299).
+- **mlb: `get_statcast_leaderboard`.** Baseball Savant leaderboards over a date window, optionally limited to MLB's qualified players (#293).
+- **tennis: `get_season_results`.** Win-loss records, tiebreaks, deciding sets, head-to-heads and champions across a season's tournaments, by tournament level and surface (#298).
+- **cfb: `get_leaders`.** Season player leaders by division (#292).
+- **cbb: `get_player_leaders` and `get_team_four_factors`.** Division I season leaders and team four factors (#300).
+- **golf: `get_strokes_gained`.** The PGA Tour's season strokes-gained leaderboards (#295).
+
+### Fixed
+- **metadata: the skill works again.** TheSportsDB retired the test key the skill used, so every command failed. Facts now come from Wikidata first, and TheSportsDB is read with its current public key (#296).
+- **f1: results, lap times and pit stops without F1 live timing.** Seasons whose live timing is unavailable are served from the results source instead of failing (#288).
+- **cbb, cfb: `get_rankings` labels each poll.** A past season without a week returned its postseason poll labelled with the current season's week. The response now reports the returned polls' own week, `week_label`, `season_type` and `regular_season_weeks`, and each poll carries its `date` and `headline` (#302).
+- **football: an Understat outage is reported as one.** `get_event_xg` answered "Match not found on Understat" while Understat was serving its maintenance page, and cached that for an hour (#303).
+
+### Changed
+- The nightly health check requires real data from Understat instead of an HTTP 200, and covers TheSportsDB, Wikidata, Wikipedia, the NHL stats API, Baseball Savant, pgatour.com and ESPN's MMA scoreboard (#303).
+- The published 0.41.3 release proof is opt-in (`SPORTS_SKILLS_VERIFY_RELEASE_0413=1`), like earlier releases (#301).
+
 ## [0.41.3]
 
 ### Changed

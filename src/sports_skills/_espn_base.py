@@ -1425,6 +1425,41 @@ def _core_path(ref_url):
     return parts[1].split("/", 1)[1].split("?", 1)[0]
 
 
+def espn_poll_labels(ranking):
+    """When one poll was published and which week of which season phase it is."""
+    occurrence = ranking.get("occurrence") or {}
+    season_type = (ranking.get("season") or {}).get("type") or {}
+    return {
+        "date": ranking.get("date", ""),
+        "headline": ranking.get("headline", ""),
+        "week_label": occurrence.get("displayValue", ""),
+        "season_type": season_type.get("name", "") if isinstance(season_type, dict) else "",
+    }
+
+
+def espn_rankings_week(data):
+    """The week the returned polls belong to, and how many regular-season weeks have a poll.
+
+    ``latestWeek`` is the current season's week whatever season was asked for;
+    ``requestedSeason`` describes the polls actually returned (for a past
+    season, its last poll: the postseason one). A week read through
+    ``espn_week_rankings`` is always a regular-season week.
+    """
+    if data.get("week"):
+        return {"week": data["week"], "week_label": f"Week {data['week']}", "season_type": "Regular Season",
+                "regular_season_weeks": None}
+    requested = data.get("requestedSeason") or {}
+    week = requested.get("week") or data.get("latestWeek") or {}
+    value = str(week.get("value") or week.get("number") or "")
+    regular = [c.get("weekCount") for c in data.get("weekCounts") or [] if str(c.get("type")) == "2"]
+    return {
+        "week": int(value) if value.isdigit() else value,
+        "week_label": week.get("displayValue", ""),
+        "season_type": (requested.get("type") or {}).get("name", ""),
+        "regular_season_weeks": regular[0] if regular else None,
+    }
+
+
 def espn_week_rankings(sport_path, season, week):
     """The polls of one regular-season week of a past or current season.
 

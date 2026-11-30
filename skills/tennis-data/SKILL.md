@@ -42,6 +42,7 @@ Per command:
 - `get_rankings`, `get_calendar`, `get_news`: `tour` is required. If the user doesn't specify, ask which tour; if they want both, call once per tour.
 - `get_player_info`: takes only `player_id` (ESPN athlete ID) — no `tour`.
 - `get_wta_entry_list`, `get_wta_player_results`: take native WTA ids — no `tour`.
+- `get_season_results`: `tour` is required (`atp` or `wta`); one call covers one tour.
 
 ## Commands
 
@@ -54,6 +55,7 @@ Per command:
 | `get_news` | Tennis news articles |
 | `get_wta_entry_list` | WTA entry list (singles players and doubles teams) for one tournament edition — WTA API |
 | `get_wta_player_results` | A WTA player's most recent match results (bounded window), newest first — WTA API |
+| `get_season_results` | Singles results across every tournament in a date window: per-player win-loss, tiebreak and deciding-set records and titles; per-match rows (head-to-head with `player` + `opponent`); per-tournament champions. Filters by level (tour, Grand Slam, 1000/500/250, WTA 125) and surface. ESPN results; tier and surface from the WTA API (WTA) and Wikipedia's ATP calendar (ATP) |
 
 See `references/api-reference.md` for full parameter lists and return shapes.
 

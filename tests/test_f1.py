@@ -37,6 +37,7 @@ def _results(points):
         pd.DataFrame(
             {
                 "Abbreviation": ["NOR", "PIA"],
+                "DriverId": ["norris", "piastri"],
                 "FullName": ["Lando Norris", "Oscar Piastri"],
                 "TeamName": ["McLaren", "McLaren"],
                 "Position": [1.0, 2.0],
@@ -95,6 +96,7 @@ def fake_fastf1(monkeypatch):
 
     monkeypatch.setattr(fastf1, "get_event_schedule", lambda year: _schedule())
     monkeypatch.setattr(fastf1, "get_session", get_session)
+    monkeypatch.setattr(f1, "_NO_LIVE_TIMING_YEARS", set())
     return calls
 
 
@@ -190,6 +192,158 @@ def test_race_results_fastest_lap_from_laps(fake_fastf1):
     assert rows["NOR"]["fastest_lap_time"] == "1:36.000"
     assert rows["PIA"]["fastest_lap"] is False
     assert rows["PIA"]["fastest_lap_time"] == "1:39.000"
+
+
+# F1's live-timing archive answers 401 without an F1 account, so FastF1 loads
+# results (from Jolpica) but no laps: reading session.laps raises.
+class _NoLapsSession(_Session):
+    loads = []  # the ``laps`` argument of every load, reset by the fixture
+
+    def load(self, laps=True, **kwargs):
+        _NoLapsSession.loads.append(laps)
+        self.results = _results(_RACE_POINTS[self.session_type])
+
+    @property
+    def laps(self):
+        raise f1.DataNotLoadedError("The data you are trying to access has not been loaded yet.")
+
+
+class _Page:
+    """FastF1's paged response: ``is_complete`` means this one page holds every
+    row, so it stays False on every page after the first, the last included."""
+
+    def __init__(self, pages, i=0):
+        self.pages, self.i = pages, i
+        self.content = [pages[i]]
+        self.total_results = sum(len(p) for p in pages)
+        self.is_complete = len(pages) == 1
+
+    def get_next_result_page(self):
+        if self.i + 1 >= len(self.pages):
+            raise ValueError("No more data after this response.")
+        return _Page(self.pages, self.i + 1)
+
+
+class _FakeErgast:
+    """Jolpica (Ergast) answers in 100-row pages; two pages here."""
+
+    def __init__(self, *args, **kwargs):
+        pass
+
+    def get_lap_times(self, season, round):
+        assert (season, round) == (2026, 2)
+        rows = pd.DataFrame(
+            {
+                "number": [1, 1, 2, 2, 3, 3],
+                "driverId": ["norris", "piastri"] * 3,
+                "position": [1, 2, 1, 2, 1, 2],
+                "time": pd.to_timedelta(["0:01:40", "0:01:41", "0:01:55", "0:01:39", "0:01:36", "0:01:58"]),
+            }
+        )
+        return _Page([rows.iloc[:4], rows.iloc[4:]])
+
+    def get_pit_stops(self, season, round):
+        assert (season, round) == (2026, 2)
+        return _Page(
+            [
+                pd.DataFrame(
+                    {
+                        "driverId": ["norris", "piastri"],
+                        "stop": [1, 1],
+                        "lap": [1, 2],
+                        "duration": pd.to_timedelta(["0:00:22.5", "0:00:21.25"]),
+                    }
+                )
+            ]
+        )
+
+
+@pytest.fixture
+def fake_fastf1_no_laps(monkeypatch):
+    monkeypatch.setattr(fastf1, "get_event_schedule", lambda year: _schedule())
+    monkeypatch.setattr(fastf1, "get_session", lambda year, event, st: _NoLapsSession(st, event))
+    monkeypatch.setattr(fastf1.ergast, "Ergast", _FakeErgast)
+    monkeypatch.setattr(f1, "_NO_LIVE_TIMING_YEARS", set())
+    monkeypatch.setattr(_NoLapsSession, "loads", [])
+
+
+def test_season_loads_skip_laps_once_live_timing_fails(fake_fastf1_no_laps):
+    # Each failed lap load re-requests every live-timing file (about 4 s a
+    # race), which pushed 21-race season calls past the caller's timeout.
+    result = f1.get_season_stats({"params": {"year": 2026}})
+    assert result["status"] is True, result
+    race_loads = _NoLapsSession.loads
+    assert race_loads[0] is True
+    assert race_loads.count(True) == 1, race_loads
+
+
+def test_race_results_without_laps(fake_fastf1_no_laps):
+    result = f1.get_race_results({"params": {"year": 2026, "event": "Japanese Grand Prix"}})
+    assert result["status"] is True, result
+    rows = {r["driver"]: r for r in result["data"]}
+    assert rows["NOR"]["position"] == 1 and rows["NOR"]["points"] == 25
+    assert rows["PIA"]["grid_position"] == 2
+    assert rows["NOR"]["fastest_lap"] is False
+    assert rows["NOR"]["fastest_lap_time"] == ""
+
+
+def test_results_based_stats_survive_missing_laps(fake_fastf1_no_laps):
+    season = f1.get_season_stats({"params": {"year": 2026}})
+    assert season["status"] is True, season
+    drivers = {d["driver_code"]: d for d in season["data"]["drivers"]}
+    assert drivers["NOR"]["points"] == 25 + 25 + 8
+    assert drivers["NOR"]["fastest_lap_time"] == ""
+
+    comparison = f1.get_driver_comparison({"params": {"year": 2026, "driver1": "NOR", "driver2": "PIA"}})
+    assert comparison["status"] is True, comparison
+    assert {d["driver_code"]: d["points"] for d in comparison["data"]["drivers"]}["PIA"] == 18 + 18 + 7
+
+    teams = f1.get_team_comparison({"params": {"year": 2026, "team1": "McLaren", "team2": "Ferrari"}})
+    assert teams["status"] is True, teams
+    assert teams["data"]["team1"]["points"] == 25 + 18 + 25 + 18 + 8 + 7
+
+
+def test_pit_stops_fall_back_to_jolpica(fake_fastf1_no_laps):
+    result = f1.get_pit_stops({"params": {"year": 2026, "event": "Japanese Grand Prix"}})
+    assert result["status"] is True, result
+    data = result["data"]
+    assert [(p["driver"], p["team"], p["lap"], p["duration_seconds"]) for p in data["pit_stops"]] == [
+        ("PIA", "McLaren", 2, 21.25),
+        ("NOR", "McLaren", 1, 22.5),
+    ]
+    # Jolpica gives no track status, so a red flag cannot be told apart.
+    assert data["pit_stops"][0]["red_flag"] is None
+    assert data["duration_type"] == "pit_lane_time"
+    assert data["source"] == "jolpica"
+    assert data["team_summary"][0]["total_stops"] == 2
+
+
+def test_lap_data_falls_back_to_jolpica(fake_fastf1_no_laps):
+    result = f1.get_lap_data({"params": {"year": 2026, "event": "Japanese Grand Prix", "driver": "NOR"}})
+    assert result["status"] is True, result
+    assert "jolpica" in result["message"].lower()
+    laps = {lap["lap_number"]: lap for lap in result["data"]}
+    # Both pages are read.
+    assert set(laps) == {1, 2, 3}
+    assert laps[3]["lap_time"] == "1:36.000"
+    assert laps[3]["team"] == "McLaren"
+    assert laps[1]["is_pit_in_lap"] is True and laps[1]["is_accurate"] is False
+    assert laps[2]["is_pit_out_lap"] is True and laps[2]["is_accurate"] is False
+    assert laps[3]["is_accurate"] is True
+    assert laps[3]["compound"] == "" and laps[3]["sector_1_time"] == ""
+
+
+def test_lap_data_without_laps_outside_races_is_explicit(fake_fastf1_no_laps):
+    result = f1.get_lap_data({"params": {"year": 2026, "event": "Chinese Grand Prix", "session_type": "S"}})
+    assert result["status"] is False
+    assert "F1 account" in result["message"]
+
+
+@pytest.mark.parametrize("tool", ["get_tire_analysis", "get_speed_data"])
+def test_lap_only_tools_without_laps_are_explicit(fake_fastf1_no_laps, tool):
+    result = getattr(f1, tool)({"params": {"year": 2026, "event": "Japanese Grand Prix"}})
+    assert result["status"] is False
+    assert "F1 account" in result["message"]
 
 
 @pytest.mark.parametrize(

@@ -57,6 +57,9 @@ from sports_skills.mlb._connector import (
 from sports_skills.mlb._connector import (
     get_win_probability as _get_win_probability,
 )
+from sports_skills.mlb._statcast import (
+    get_statcast_leaderboard as _get_statcast_leaderboard,
+)
 from sports_skills.mlb._stats import (
     find_mlb_player as _find_mlb_player,
 )
@@ -428,5 +431,70 @@ def get_mlbstats_leaders(
     return wrap(
         _get_mlbstats_leaders(
             _params(category=category, season=season, stat_group=stat_group, limit=limit)
+        )
+    )
+
+
+def get_statcast_leaderboard(
+    *,
+    player_type: str | None = None,
+    season: int | None = None,
+    start_date: str | None = None,
+    end_date: str | None = None,
+    game_type: str | None = None,
+    pitch_types: str | None = None,
+    qualified: bool | None = None,
+    min_pitches: int | None = None,
+    sort_by: str | None = None,
+    descending: bool | None = None,
+    limit: int | None = None,
+    fields: str | None = None,
+) -> dict:
+    """Get a Statcast leaderboard (Baseball Savant) over a date window: velocity, spin, exit velocity, barrels, xwOBA per player.
+
+    Pitchers: avg_velocity, avg_spin_rate, avg_extension, whiff_percent and
+    what batters did against them. Batters: avg_exit_velocity,
+    avg_launch_angle, hard_hit_percent, barrel_percent, avg_bat_speed. Both:
+    pa, ba, xba, slg, xslg, woba, xwoba, k_percent, bb_percent.
+    Exit velocity, launch angle, hard-hit and barrel rates are over batted
+    balls in play.
+
+    Args:
+        player_type: "pitcher" (default) or "batter".
+        season: Season year. Defaults to the most recent season.
+        start_date: Optional first game date, YYYY-MM-DD (inclusive).
+        end_date: Optional last game date, YYYY-MM-DD (inclusive), e.g.
+            "2026-08-01" for "through August 1".
+        game_type: "regular" (default) or "postseason".
+        pitch_types: Optional comma-separated Statcast pitch codes to count,
+            e.g. "FF,SI,FC" for fastballs (four-seam, sinker, cutter); SL
+            slider, ST sweeper, CU curveball, KC knuckle curve, CH changeup,
+            FS splitter. For batters, limits to pitches of those types seen.
+        qualified: true keeps only players in MLB's qualified pool for the same
+            dates (1 inning pitched or 3.1 plate appearances per team game).
+        min_pitches: Optional minimum pitches matched per player.
+        sort_by: Column to sort by, e.g. avg_velocity, avg_exit_velocity,
+            xwoba. Default order is most pitches first.
+        descending: Sort direction when sort_by is given. Defaults to true.
+        limit: Max players to return (default 25).
+        fields: Optional comma-separated columns to keep. Always keeps
+            player_id and player.
+    """
+    return wrap(
+        _get_statcast_leaderboard(
+            _params(
+                player_type=player_type,
+                season=season,
+                start_date=start_date,
+                end_date=end_date,
+                game_type=game_type,
+                pitch_types=pitch_types,
+                qualified=qualified,
+                min_pitches=min_pitches,
+                sort_by=sort_by,
+                descending=descending,
+                limit=limit,
+                fields=fields,
+            )
         )
     )

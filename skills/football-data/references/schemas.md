@@ -29,7 +29,7 @@ Returns `data.leaders[]` — note: player name is nested under `.player.name`:
   "goals": 22, "assists": 6, "penalties": 0, "played_matches": 25
 }
 ```
-Returns empty for non-PL leagues.
+That is the Premier League season in progress (`data.source: "fpl"`). Every other league and season comes from ESPN (`data.source: "espn"`): rows carry `player.id`, `player.name`, `team.id`, `team.name`, `team.abbreviation`, `goals`, `assists`, `played_matches`, and `data.assist_leaders[]` lists the same rows sorted by assists. Ids belong to the source that returned them.
 
 ## get_daily_schedule
 

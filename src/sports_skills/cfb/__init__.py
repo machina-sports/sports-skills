@@ -40,6 +40,9 @@ from sports_skills.cfb._connector import (
     get_injuries as _get_injuries,
 )
 from sports_skills.cfb._connector import (
+    get_leaders as _get_leaders,
+)
+from sports_skills.cfb._connector import (
     get_news as _get_news,
 )
 from sports_skills.cfb._connector import (
@@ -145,9 +148,14 @@ def get_game_summary(*, event_id: str) -> dict:
 def get_rankings(*, season: int | None = None, week: int | None = None) -> dict:
     """Get college football rankings (AP Top 25, Coaches Poll, CFP).
 
+    Each poll carries its date, headline, week_label and season_type. A past
+    season without a week returns that season's last poll, which is the
+    postseason one; for the last regular-season poll pass
+    week=regular_season_weeks from that response.
+
     Args:
         season: Season year. Defaults to current.
-        week: Week number for historical rankings.
+        week: Regular-season week number for historical rankings.
     """
     return wrap(_get_rankings(_params(season=season, week=week)))
 
@@ -396,3 +404,29 @@ def get_ncaa_schools(*, query: str | None = None) -> dict:
         query: Optional name or slug filter (e.g. "michigan").
     """
     return wrap(_ncaa_schools(query))
+
+
+def get_leaders(
+    *,
+    category: str | None = None,
+    season: int | None = None,
+    division: str | None = None,
+    sort: str | None = None,
+    season_type: str | None = None,
+    limit: int | None = None,
+) -> dict:
+    """Season player leaders for a stat category, FBS only by default (passing, rushing, receiving).
+
+    Args:
+        category: "rushing" (default), "passing", or "receiving".
+        season: Season year, e.g. 2025 for the 2025 season. Defaults to current.
+        division: "fbs" (default) or "fcs". The plain ESPN leaders mix both divisions.
+        sort: Stat to rank by, e.g. "rushingYards" (default for rushing), "passingYards", "receivingYards", "rushingTouchdowns", "yardsPerRushAttempt".
+        season_type: "regular" (default; through conference championship week) or "postseason" (bowls and playoff).
+        limit: Leaders to return (default 25, max 100).
+    """
+    return wrap(
+        _get_leaders(
+            _params(category=category, season=season, division=division, sort=sort, season_type=season_type, limit=limit)
+        )
+    )

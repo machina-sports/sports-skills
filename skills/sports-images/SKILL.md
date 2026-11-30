@@ -4,7 +4,7 @@ description: |
   High-resolution, open-licensed sports photos from Wikimedia Commons, found through Wikidata. Photos of players, coaches, drivers, teams and venues at 3000px and up (4K on request), each with its license, author and a ready credit line. No API key required, zero config.
 
   Use when: user needs a large photo they are allowed to publish, such as a magazine cover or spread, an article hero image, a poster or a social card, of a player, a team in action or a stadium. Also use to check the license and the credit line of a Commons file.
-  Don't use when: user asks for a team logo, crest, badge, kit or a small headshot: use metadata (TheSportsDB). Don't use for scores, standings, stats or odds: use the sport-specific skill (football-data, nfl-data, nba-data, wnba-data, nhl-data, mlb-data, tennis-data, golf-data, cricket-data, cfb-data, cbb-data, fastf1). Results are photos by volunteers, not official or agency pictures, and coverage of lesser-known players is thin.
+  Don't use when: user asks for a team logo, crest, badge, kit or a small headshot: use metadata. Don't use for scores, standings, stats or odds: use the sport-specific skill (football-data, nfl-data, nba-data, wnba-data, nhl-data, mlb-data, tennis-data, golf-data, cricket-data, cfb-data, cbb-data, fastf1). Results are photos by volunteers, not official or agency pictures, and coverage of lesser-known players is thin.
 license: MIT
 metadata:
   author: machina-sports
@@ -122,7 +122,7 @@ Result: CC BY-SA 4.0, credit "Chensiyuan, CC BY-SA 4.0, via Wikimedia Commons", 
 ## Commands that DO NOT exist — never call these
 
 - ~~`search_images`~~ — does not exist. Use `find_images` with a `name`.
-- ~~`get_player_photo`~~ / ~~`get_team_logo`~~ — not in this skill. They are `metadata` commands and return small TheSportsDB images without license data.
+- ~~`get_player_photo`~~ / ~~`get_team_logo`~~ — not in this skill. They are `metadata` commands and return logos and headshots without license data.
 - ~~`download_image`~~ — does not exist. The skill returns URLs; it does not download files.
 - ~~`get_license`~~ — does not exist. Use `get_image`.
 

@@ -41,6 +41,12 @@ _ROSTER_IDENTITY = ("player_id", "player_name", "team", "position")
 _PLAYER_STATS_IDENTITY = ("player_id", "player_name", "position", "team", "week")
 _TEAM_STATS_IDENTITY = ("team", "season", "week", "game_id")
 _PBP_IDENTITY = ("play_id", "game_id")
+_SNAP_COUNTS_IDENTITY = ("pfr_player_id", "player_name", "position", "team", "week")
+
+# Next Gen Stats tables, each with the volume column ``min_attempts`` filters on.
+_NEXTGEN_ATTEMPTS = {"passing": "attempts", "rushing": "rush_attempts", "receiving": "targets"}
+
+_SNAP_SIDES = ("offense", "defense", "st")
 
 
 def _current_season() -> int:
@@ -363,6 +369,20 @@ def _load_pbp(provider_name: str, provider: Any, season: int):
     if provider_name == "nflreadpy":
         return _coerce_frame(provider.load_pbp([season]))
     return _coerce_frame(provider.import_pbp_data([season], downcast=True))
+
+
+@_replayable
+def _load_nextgen_stats(provider_name: str, provider: Any, season: int, stat_type: str):
+    if provider_name == "nflreadpy":
+        return _coerce_frame(provider.load_nextgen_stats([season], stat_type=stat_type))
+    return _coerce_frame(provider.import_ngs_data(stat_type, [season]))
+
+
+@_replayable
+def _load_snap_counts(provider_name: str, provider: Any, season: int):
+    if provider_name == "nflreadpy":
+        return _coerce_frame(provider.load_snap_counts([season]))
+    return _coerce_frame(provider.import_snap_counts([season]))
 
 
 def _normalize_schedule_row(row: Mapping[str, Any]) -> dict[str, Any]:
@@ -740,4 +760,179 @@ def get_nflverse_play_by_play(request_data: dict[str, Any]) -> dict[str, Any]:
     warnings = _team_warnings(team, raw_team, matched, len(plays))
     if warnings:
         result.setdefault("warnings", []).extend(warnings)
+    return result
+
+
+@_guard
+def get_nflverse_nextgen_stats(request_data: dict[str, Any]) -> dict[str, Any]:
+    params = request_data.get("params", {})
+    stat_type = str(params.get("stat_type", "")).strip().lower()
+    if stat_type not in _NEXTGEN_ATTEMPTS:
+        raise _NflverseUnavailable(
+            f"Invalid stat_type {params.get('stat_type')!r}. Valid values: {', '.join(_NEXTGEN_ATTEMPTS)}"
+        )
+    season, explicit = _resolve_season(params)
+    week = int(params["week"]) if params.get("week") is not None else None
+    min_attempts = int(params["min_attempts"]) if params.get("min_attempts") is not None else None
+
+    provider_name, provider = _load_provider()
+    df, season, note = _load_with_season_fallback(
+        lambda yr: _load_nextgen_stats(provider_name, provider, yr, stat_type), season, explicit
+    )
+
+    # nflverse stores each player's regular-season total as week 0.
+    df = df[df["week"] == (week or 0)]
+    if min_attempts is not None:
+        df = df[df[_NEXTGEN_ATTEMPTS[stat_type]] >= min_attempts]
+    df = df.rename(columns={"player_gsis_id": "player_id", "player_position": "position"})
+
+    players = [_normalize_player_stats_row(row) for row in _records(df)]
+    players, shaping = shape_rows(players, params, identity=_PLAYER_STATS_IDENTITY, nested="stats")
+    result = {
+        "provider": "nflverse",
+        "provider_impl": provider_name,
+        "season": season,
+        "stat_type": stat_type,
+        "week": week,
+        "min_attempts": min_attempts,
+        "players": players,
+        "count": len(players),
+        **shaping,
+    }
+    if note:
+        result["warnings"] = [note]
+    return result
+
+
+def _with_team_snaps(df):
+    """Add each game's team snap totals as ``team_<side>_snaps`` columns.
+
+    The table has only each player's count and two-decimal share, so the team
+    total is recovered from the player with the most snaps, whose share carries
+    the least rounding error.
+    """
+    keys = ["game_id", "team"]
+    for side in _SNAP_SIDES:
+        snaps, pct = f"{side}_snaps", f"{side}_pct"
+        top = df.sort_values(snaps).drop_duplicates(keys, keep="last")
+        top = top[top[pct] > 0]
+        totals = top[keys].assign(**{f"team_{side}_snaps": (top[snaps] / top[pct]).round()})
+        df = df.merge(totals, on=keys, how="left")
+    return df
+
+
+def _aggregate_snap_counts(df):
+    """One row per player: snap totals and share of the team's snaps in the games he played."""
+    columns = {
+        "player": ("player", "last"),
+        "position": ("position", "last"),
+        "team": ("team", "last"),
+        "season": ("season", "last"),
+        "games": ("game_id", "nunique"),
+    }
+    for side in _SNAP_SIDES:
+        columns[f"{side}_snaps"] = (f"{side}_snaps", "sum")
+        columns[f"team_{side}_snaps"] = (f"team_{side}_snaps", "sum")
+    out = df.sort_values("week").groupby("pfr_player_id", sort=False).agg(**columns).reset_index()
+    for side in _SNAP_SIDES:
+        snaps, team_snaps = f"{side}_snaps", f"team_{side}_snaps"
+        out[[snaps, team_snaps]] = out[[snaps, team_snaps]].astype(int)
+        out[f"{side}_pct"] = (out[snaps] / out[team_snaps]).round(3)
+    return out
+
+
+@_guard
+def get_nflverse_snap_counts(request_data: dict[str, Any]) -> dict[str, Any]:
+    params = request_data.get("params", {})
+    season, explicit = _resolve_season(params)
+    week = int(params["week"]) if params.get("week") is not None else None
+    raw_team = params.get("team")
+    team = _normalize_team(raw_team)
+    position = params.get("position")
+    summary_level = _resolve_summary_level(params)
+
+    provider_name, provider = _load_provider()
+    df, season, note = _load_with_season_fallback(
+        lambda yr: _load_snap_counts(provider_name, provider, yr), season, explicit
+    )
+
+    if summary_level == "reg":
+        df = df[df["game_type"] == "REG"]
+    elif summary_level == "post":
+        df = df[df["game_type"] != "REG"]
+    if week is not None:
+        df = df[df["week"] == week]
+    if summary_level != "week":
+        # Team totals come from every player in the game, so before the filters.
+        df = _with_team_snaps(df)
+    df, matched = _filter_team(df, team, "team")
+    if position is not None:
+        df = df[df["position"].astype(str).str.upper() == str(position).upper()]
+    if summary_level != "week":
+        df = _aggregate_snap_counts(df)
+
+    players = _records(df.rename(columns={"player": "player_name"}))
+    total = len(players)
+    players, shaping = shape_rows(players, params, identity=_SNAP_COUNTS_IDENTITY)
+    result = {
+        "provider": "nflverse",
+        "provider_impl": provider_name,
+        "season": season,
+        "summary_level": summary_level,
+        "week": week,
+        "team": team,
+        "position": position,
+        "players": players,
+        "count": len(players),
+        **shaping,
+    }
+    warnings = ([note] if note else []) + _team_warnings(team, raw_team, matched, total)
+    if warnings:
+        result["warnings"] = warnings
+    return result
+
+
+@_guard
+def get_nflverse_pass_rate_over_expected(request_data: dict[str, Any]) -> dict[str, Any]:
+    params = request_data.get("params", {})
+    season, explicit = _resolve_season(params)
+    through_week = int(params["through_week"]) if params.get("through_week") is not None else None
+
+    provider_name, provider = _load_provider()
+    df, season, note = _load_with_season_fallback(
+        lambda yr: _load_pbp(provider_name, provider, yr), season, explicit
+    )
+
+    df = df[(df["season_type"] == "REG") & df["pass_oe"].notna()]
+    if through_week is not None:
+        df = df[df["week"] <= through_week]
+    grouped = df.groupby("posteam")
+    plays = grouped.size()
+    teams = []
+    for posteam, row in grouped[["pass_oe", "xpass"]].mean().iterrows():
+        # pass_oe is already in percentage points (100 * (pass - xpass)); xpass is a probability.
+        over_expected, expected = float(row["pass_oe"]), float(row["xpass"]) * 100
+        teams.append(
+            {
+                "team": posteam,
+                "plays": int(plays[posteam]),
+                "pass_rate": round(expected + over_expected, 2),
+                "expected_pass_rate": round(expected, 2),
+                "pass_rate_over_expected": round(over_expected, 2),
+            }
+        )
+
+    teams, shaping = shape_rows(teams, {"sort_by": "pass_rate_over_expected", **params}, identity=("team",))
+    result = {
+        "provider": "nflverse",
+        "provider_impl": provider_name,
+        "season": season,
+        "season_type": "REG",
+        "through_week": through_week,
+        "teams": teams,
+        "count": len(teams),
+        **shaping,
+    }
+    if note:
+        result["warnings"] = [note]
     return result

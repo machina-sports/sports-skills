@@ -132,6 +132,10 @@ Error: `get_race_results` returns no `fastest_lap_time`
 Cause: FastF1 has no lap data for that race (`fastest_lap_time` is computed from the laps)
 Solution: Use `get_lap_data(session_type="R")` and find the minimum `lap_time` across all drivers
 
+Error: "Lap timing is unavailable for this session"
+Cause: F1's live-timing archive requires an F1 account, so sectors, tyres, stints and speed traps are missing
+Solution: Race lap times (`get_lap_data`) and pit-lane times (`get_pit_stops`, `source: "jolpica"`) still come from Jolpica, and results, standings and comparisons still work. Do not estimate tyre or speed figures
+
 Error: Querying the current year in January or February returns no data
 Cause: The new F1 season has not started yet
 Solution: Use `year = current_year - 1` for any pre-March query; do not query the current year before March

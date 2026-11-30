@@ -57,6 +57,8 @@ from sports_skills.wnba._connector import (
 from sports_skills.wnba._connector import (
     get_win_probability as _get_win_probability,
 )
+from sports_skills.wnba._stats import get_wnbastats_player_stats as _get_wnbastats_player_stats
+from sports_skills.wnba._stats import get_wnbastats_team_stats as _get_wnbastats_team_stats
 
 
 def _params(**kwargs):
@@ -268,3 +270,96 @@ def get_player_game_log(
             )
         )
     )
+
+
+def get_wnbastats_player_stats(
+    *,
+    season: int | None = None,
+    season_type: str | None = None,
+    start_date: str | None = None,
+    end_date: str | None = None,
+    location: str | None = None,
+    measure: str | None = None,
+    per_mode: str | None = None,
+    last_n_games: int | None = None,
+    team: str | None = None,
+    min_games: int | None = None,
+    sort_by: str | None = None,
+    descending: bool | None = None,
+    limit: int | None = None,
+    fields: str | None = None,
+) -> dict:
+    """Get WNBA player stats for every player over a date window (NBA Stats API, league 10).
+
+    Base measure rows: gp, min, pts, reb, ast, stl, blk, tov, fgm/fga, fg3m/fg3a,
+    ftm/fta, plus_minus, dd2 (double-doubles), td3, and ts_pct computed from
+    the same row. Advanced adds off_rating, def_rating, net_rating, usg_pct,
+    ts_pct and pie.
+
+    Args:
+        season: Season year (WNBA seasons are calendar years). Defaults to the latest.
+        season_type: "regular" (default) or "playoffs".
+        start_date: Optional first game date, YYYY-MM-DD (US Eastern, inclusive).
+        end_date: Optional last game date, YYYY-MM-DD (US Eastern, inclusive),
+            e.g. "2026-08-01" for "through August 1".
+        location: Optional "home" or "road".
+        measure: "base" (default), "advanced", "misc" or "scoring".
+        per_mode: "per_game" (default) or "totals".
+        last_n_games: Optional: only each player's last N games. Cannot be
+            combined with dates.
+        team: Optional team abbreviation or part of its name.
+        min_games: Optional minimum games played.
+        sort_by: Column to sort by, e.g. pts, reb, dd2, ts_pct. Defaults to pts (base).
+        descending: Sort direction. Defaults to true.
+        limit: Max players (default 25).
+        fields: Optional comma-separated columns to keep.
+    """
+    return wrap(_get_wnbastats_player_stats(_params(
+        season=season, season_type=season_type, start_date=start_date, end_date=end_date, location=location,
+        measure=measure, per_mode=per_mode, last_n_games=last_n_games, team=team, min_games=min_games,
+        sort_by=sort_by, descending=descending, limit=limit, fields=fields)))
+
+
+def get_wnbastats_team_stats(
+    *,
+    season: int | None = None,
+    season_type: str | None = None,
+    start_date: str | None = None,
+    end_date: str | None = None,
+    location: str | None = None,
+    measure: str | None = None,
+    per_mode: str | None = None,
+    last_n_games: int | None = None,
+    team: str | None = None,
+    sort_by: str | None = None,
+    descending: bool | None = None,
+    limit: int | None = None,
+    fields: str | None = None,
+) -> dict:
+    """Get WNBA team stats over a date window (NBA Stats API, league 10).
+
+    Base totals rows: gp, w, l, pts, plus_minus and the box score, plus
+    pythagorean_wins and wins_above_pythagorean (exponent 13.91). Advanced:
+    off_rating, def_rating, net_rating, pace and poss (possessions).
+
+    Args:
+        season: Season year. Defaults to the latest.
+        season_type: "regular" (default) or "playoffs".
+        start_date: Optional first game date, YYYY-MM-DD (US Eastern, inclusive).
+        end_date: Optional last game date, YYYY-MM-DD (US Eastern, inclusive).
+        location: Optional "home" or "road".
+        measure: "base" (default), "advanced", "four_factors", "misc",
+            "scoring", "opponent" or "defense".
+        per_mode: "totals" (default) or "per_game".
+        last_n_games: Optional: only each team's last N games. Cannot be
+            combined with dates.
+        team: Optional team abbreviation or part of its name.
+        sort_by: Column to sort by, e.g. net_rating, wins_above_pythagorean.
+        descending: Sort direction. Defaults to true.
+        limit: Max teams (default 25).
+        fields: Optional comma-separated columns to keep.
+    """
+    return wrap(_get_wnbastats_team_stats(_params(
+        season=season, season_type=season_type, start_date=start_date, end_date=end_date, location=location,
+        measure=measure, per_mode=per_mode, last_n_games=last_n_games, team=team, sort_by=sort_by,
+        descending=descending, limit=limit, fields=fields)))

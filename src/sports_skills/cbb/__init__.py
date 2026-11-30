@@ -87,6 +87,8 @@ from sports_skills.cbb._connector import (
 from sports_skills.cbb._connector import (
     get_win_probability as _get_win_probability,
 )
+from sports_skills.cbb._season import get_player_leaders as _get_player_leaders
+from sports_skills.cbb._season import get_team_four_factors as _get_team_four_factors
 
 
 def _params(**kwargs):
@@ -153,9 +155,14 @@ def get_game_summary(*, event_id: str) -> dict:
 def get_rankings(*, season: int | None = None, week: int | None = None) -> dict:
     """Get college basketball rankings (AP Top 25, Coaches Poll).
 
+    Each poll carries its date, headline, week_label and season_type. A past
+    season without a week returns that season's last poll, which is the
+    postseason one; for the last regular-season poll pass
+    week=regular_season_weeks from that response.
+
     Args:
         season: Season year. Defaults to current.
-        week: Week number for historical rankings.
+        week: Regular-season week number for historical rankings.
     """
     return wrap(_get_rankings(_params(season=season, week=week)))
 
@@ -444,3 +451,60 @@ def get_ncaa_schools(*, query: str | None = None) -> dict:
         query: Optional name or slug filter (e.g. "gonzaga").
     """
     return wrap(_ncaa_schools(query))
+
+
+def get_player_leaders(
+    *,
+    season: int | None = None,
+    sort: str | None = None,
+    min_games: int | None = None,
+    limit: int | None = None,
+    fields: str | None = None,
+) -> dict:
+    """Get Division I men's college basketball season leaders (ESPN), sorted by one stat.
+
+    Each row has player, team, position and season totals and per-game
+    averages: games_played, points, avg_points, rebounds, avg_rebounds,
+    assists, steals, blocks, field_goal_pct, three_point_field_goal_pct,
+    free_throw_pct, makes and attempts, double_double, minutes.
+
+    Args:
+        season: The year the season ends (2025 = 2024-25). Defaults to the latest.
+        sort: ESPN stat name to rank by (default "points"), e.g. "avgPoints",
+            "rebounds", "assists", "fieldGoalPct", "threePointFieldGoalPct",
+            "blocks", "steals", "doubleDouble".
+        min_games: Optional minimum games played.
+        limit: Players to return, 1-200 (default 25).
+        fields: Optional comma-separated columns to keep.
+    """
+    return wrap(_get_player_leaders(_params(season=season, sort=sort, min_games=min_games, limit=limit,
+                                            fields=fields)))
+
+
+def get_team_four_factors(
+    *,
+    season: int | None = None,
+    team: str | None = None,
+    sort_by: str | None = None,
+    descending: bool | None = None,
+    limit: int | None = None,
+    fields: str | None = None,
+) -> dict:
+    """Get every Division I men's team's season four factors, for and against, with raw efficiency (ESPN).
+
+    Each row: games, points_per_game, opp_points_per_game, scoring_margin,
+    efg_pct, tov_pct, orb_pct, ft_rate and their opp_ versions and _gap
+    (own minus opponent), possessions_per_game, off_efficiency,
+    def_efficiency, net_efficiency (points per 100 possessions). Raw figures,
+    not tempo- or opponent-adjusted ratings.
+
+    Args:
+        season: The year the season ends (2025 = 2024-25). Defaults to the latest.
+        team: Optional team name words or abbreviation, e.g. "Duke".
+        sort_by: Column to sort by (default net_efficiency), e.g. efg_gap, orb_pct.
+        descending: Sort direction. Defaults to true.
+        limit: Teams to return (default 25).
+        fields: Optional comma-separated columns to keep.
+    """
+    return wrap(_get_team_four_factors(_params(season=season, team=team, sort_by=sort_by, descending=descending,
+                                               limit=limit, fields=fields)))

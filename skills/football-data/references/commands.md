@@ -37,7 +37,7 @@ These are the ONLY valid commands. Do not invent or guess command names:
 
 ## Other Common Mistakes
 
-- Using `get_season_leaders` or `get_missing_players` on non-PL leagues — they return empty. Check the Data Coverage table.
+- Using `get_missing_players` on non-PL leagues — it returns empty. Check the Data Coverage table.
 - Using `get_event_xg` on leagues outside the top 5 — returns empty. Only works for EPL, La Liga, Bundesliga, Serie A, Ligue 1.
 - Guessing `team_id` or `event_id` instead of discovering them via `search_team`, `get_daily_schedule`, or `get_season_schedule`.
 
@@ -61,7 +61,7 @@ No parameters.
 - `season_id` (str, required): Season slug
 
 ### get_season_leaders
-- `season_id` (str, required): Season slug (must be `premier-league-*`)
+- `season_id` (str, required): Season slug, any league, past seasons included (e.g. `bundesliga-2025`, `world-cup-2026`)
 
 ### get_season_teams
 - `season_id` (str, required): Season slug

@@ -28,7 +28,7 @@
 | get_competitions | x | | |
 | get_event_xg | | x | |
 | get_event_players_statistics (with xG) | | x | |
-| get_season_leaders | | | x |
+| get_season_leaders | x | | |
 | get_missing_players | | | x |
 
 **Top 5 leagues** (Understat): EPL, La Liga, Bundesliga, Serie A, Ligue 1.
@@ -88,10 +88,10 @@ Returns `data.standings[].entries[]`:
 ```
 
 ### get_season_leaders
-Get top scorers/leaders for a season. **Premier League only** (via FPL).
-- `season_id` (str, required): Season slug (must be `premier-league-*`)
+Get top scorers for a season: any league, past seasons included. The Premier League season in progress comes from FPL; everything else from ESPN.
+- `season_id` (str, required): Season slug (e.g. `bundesliga-2025`, `world-cup-2026`)
 
-Returns `data.leaders[]` with nested `player.name`, `team.name`, goals, assists, played_matches.
+Returns `data.leaders[]` with nested `player.name`, `team.name`, goals, assists, played_matches, plus `data.source` and, from ESPN, `data.assist_leaders[]`.
 
 ### get_season_teams
 Get teams in a season.
