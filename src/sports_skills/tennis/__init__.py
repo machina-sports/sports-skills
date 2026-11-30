@@ -22,6 +22,9 @@ from sports_skills.tennis._connector import (
 from sports_skills.tennis._connector import (
     get_scoreboard as _get_scoreboard,
 )
+from sports_skills.tennis._season import (
+    get_season_results as _get_season_results,
+)
 from sports_skills.tennis._wta import (
     get_wta_entry_list as _get_wta_entry_list,
 )
@@ -102,3 +105,54 @@ def get_wta_player_results(*, player_id: str, year: int | None = None, limit: in
         limit: Max matches to return, 1-200. Defaults to 20.
     """
     return wrap(_get_wta_player_results(_params(player_id=player_id, year=year, limit=limit)))
+
+
+def get_season_results(
+    *,
+    tour: str,
+    start_date: str | None = None,
+    end_date: str | None = None,
+    level: str | None = None,
+    surface: str | None = None,
+    group_by: str | None = None,
+    player: str | None = None,
+    opponent: str | None = None,
+    min_matches: int | None = None,
+    sort_by: str | None = None,
+    descending: bool | None = None,
+    limit: int | None = None,
+    fields: str | None = None,
+) -> dict:
+    """Get singles results across every tournament in a date window: win-loss, tiebreaks, deciding sets, titles.
+
+    group_by="player" (default): per player matches, wins, losses, win_pct,
+    straight_sets_wins, tiebreak_sets, tiebreak_sets_won, tiebreak_set_pct,
+    tiebreak_matches, deciding_sets, deciding_sets_won, deciding_set_pct,
+    finals, titles. group_by="match": one row per match (date, tournament,
+    round, winner, loser, score); with player and opponent it is a
+    head-to-head. group_by="tournament": champion, runner-up and final score
+    per event, with level and surface. Main draw only; walkovers are not
+    matches.
+
+    Args:
+        tour: "atp" or "wta".
+        start_date: First match date, YYYY-MM-DD (US Pacific, inclusive).
+            Defaults to January 1 of the current year.
+        end_date: Last match date, YYYY-MM-DD (US Pacific, inclusive).
+            Defaults to today. At most three calendar years.
+        level: "tour" (default: Grand Slams and 1000/500/250 events), "all",
+            "grand_slam", "1000", "500", "250", or "125" (WTA 125).
+        surface: Optional "hard", "clay", "grass" or "carpet".
+        group_by: "player" (default), "match", or "tournament".
+        player: Optional player name; only that player's matches.
+        opponent: Optional second name; with player, their head-to-head.
+        min_matches: Optional minimum matches per player (group_by="player").
+        sort_by: Column to sort by. Defaults to wins (player view).
+        descending: Sort direction. Defaults to true.
+        limit: Max rows (default 25 players, 50 matches or tournaments).
+        fields: Optional comma-separated columns to keep.
+    """
+    return wrap(_get_season_results(_params(
+        tour=tour, start_date=start_date, end_date=end_date, level=level, surface=surface, group_by=group_by,
+        player=player, opponent=opponent, min_matches=min_matches, sort_by=sort_by, descending=descending,
+        limit=limit, fields=fields)))

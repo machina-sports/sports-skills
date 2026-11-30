@@ -96,6 +96,24 @@ Returns:
 - `ordering`: as delivered by the provider for `sort=desc` (newest first); not re-sorted. Matches within one tournament are not guaranteed to be in playing order
 - `note`, `source`
 
+### get_season_results
+Singles results across every tournament in a date window. Source: ESPN's scoreboard with `dates=YYYY` (every match of the year, cached on disk for six hours, or 30 days for past years); tier and surface from the WTA API's tournament list (WTA) or Wikipedia's "<year> ATP Tour" calendar (ATP), matched by city and date.
+- `tour` (str, required): `"atp"` or `"wta"`
+- `start_date`, `end_date` (str, optional): `YYYY-MM-DD`, US Pacific match dates, inclusive. Default: January 1 of the current year through today. At most three calendar years
+- `level` (str, optional): `"tour"` (default: Grand Slams and 1000/500/250 events), `"all"`, `"grand_slam"`, `"1000"`, `"500"`, `"250"`, `"125"`
+- `surface` (str, optional): `"hard"`, `"clay"`, `"grass"`, `"carpet"`
+- `group_by` (str, optional): `"player"` (default), `"match"`, `"tournament"`
+- `player`, `opponent` (str, optional): only matches involving the player; with both, their head-to-head
+- `min_matches` (int, optional): minimum matches per player in the player view
+- `sort_by`, `descending`, `limit`, `fields`: shaping
+
+Returns `rows` plus `source`, `tier_source`, `matches_counted`, `notes` and, when an event could not be placed in a tier, `warnings`.
+- Player rows: `matches`, `wins`, `losses`, `win_pct`, `walkovers_won`, `straight_sets_wins`, `tiebreak_sets`, `tiebreak_sets_won`, `tiebreak_set_pct`, `tiebreak_matches`, `deciding_sets`, `deciding_sets_won`, `deciding_set_pct`, `finals`, `titles`
+- Match rows: `date`, `tournament`, `level`, `surface`, `round`, `winner`, `loser`, `score` (winner's view; a tiebreak shows the set loser's points), `retired`, `sets`
+- Tournament rows: `tournament`, `city`, `start`, `level`, `level_label`, `surface`, `matches`, `champion`, `runner_up`, `final_date`, `final_score`
+
+Qualifying rounds are excluded; walkovers are not matches. A deciding set is the final set of a match that went the distance (best of five at ATP Grand Slams, else three); a tiebreak set is one decided by a tiebreak.
+
 ## Important: Tennis is Not a Team Sport
 
 - **Tournaments, not games**: Events are multi-day tournaments containing many matches.
@@ -113,6 +131,7 @@ Returns:
 - `get_rankings`, `get_calendar`, `get_news`: required. If the user just says "tennis", ask which tour; if they want both, call once per tour.
 - `get_player_info`: not accepted — takes only `player_id`.
 - `get_wta_entry_list`, `get_wta_player_results`: not accepted — take native WTA ids.
+- `get_season_results`: required — `atp` or `wta`, one tour per call.
 
 ## Notable Tournaments
 

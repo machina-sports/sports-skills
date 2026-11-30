@@ -554,6 +554,13 @@ _REGISTRY = {
         "get_news": {"required": ["tour"]},
         "get_wta_entry_list": {"required": ["tournament_id", "year"]},
         "get_wta_player_results": {"required": ["player_id"], "optional": ["year", "limit"]},
+        "get_season_results": {
+            "required": ["tour"],
+            "optional": [
+                "start_date", "end_date", "level", "surface", "group_by", "player", "opponent", "min_matches",
+                *_SHAPING,
+            ],
+        },
     },
     "cricket": {
         "get_series": {},
