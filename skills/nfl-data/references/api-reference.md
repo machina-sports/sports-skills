@@ -223,6 +223,35 @@ Notes:
 - Team abbreviations: the `team` filters accept ESPN spellings (`LAR`, `WSH`) and translate them to nflverse's (`LA`, `WAS`). A `team` filter that matches nothing returns a `warnings[]` entry rather than a silently empty list.
 - Player IDs are not portable between the two backends: ESPN athlete IDs and nflverse GSIS IDs (`00-0033873`) are unrelated and there is no crosswalk. Match on name plus team.
 
+### get_nflverse_nextgen_stats
+Get NFL Next Gen Stats (player tracking metrics) from nflverse. Seasons 2016 onward.
+- `stat_type` (str, required): `passing`, `rushing` or `receiving`
+- `season` (int, optional): Season year
+- `week` (int, optional): One week. Without it, each player's regular-season totals
+- `min_attempts` (int, optional): Minimum attempts (passing), rush attempts (rushing) or targets (receiving)
+- `sort_by`, `descending`, `limit`, `fields`: as on the other nflverse commands
+
+Returns `players[]` with a `stats` object. Passing has `completion_percentage_above_expectation`, `avg_intended_air_yards`, `avg_time_to_throw`, `aggressiveness`; rushing has `rush_yards_over_expected`, `rush_yards_over_expected_per_att`, `efficiency`; receiving has `avg_separation`, `avg_cushion`, `avg_yac_above_expectation`. Team abbreviations are the source's (`LAR`, not nflverse's `LA`).
+
+### get_nflverse_snap_counts
+Get offense, defense and special-teams snap counts from nflverse.
+- `season` (int, optional): Season year
+- `week` (int, optional): One week; returns per-game rows
+- `team` (str, optional): Team abbreviation filter
+- `position` (str, optional): Position as the source lists it (e.g. `QB`, `WR`, `T`, `LB`)
+- `summary_level` (str, optional): `reg` (default), `post`, `reg+post`, or `week` for per-game rows
+- `sort_by`, `descending`, `limit`, `fields`: as on the other nflverse commands
+
+Returns `players[]`. The season aggregate has `games`, `offense_snaps`, `defense_snaps`, `st_snaps`, the team's snaps in the games the player appeared in (`team_offense_snaps`, ...) and his share of them (`offense_pct`, ..., 0-1). Players are keyed by `pfr_player_id` (Pro Football Reference), not the GSIS id the other nflverse commands use.
+
+### get_nflverse_pass_rate_over_expected
+Get each team's pass rate over expected for a regular season, from nflverse play-by-play.
+- `season` (int, optional): Season year
+- `through_week` (int, optional): Count plays through this week only
+- `sort_by`, `descending`, `limit`, `fields`: as on the other nflverse commands; sorted by `pass_rate_over_expected` by default
+
+Returns `teams[]` with `plays`, `pass_rate`, `expected_pass_rate` and `pass_rate_over_expected`, all in percentage points. Plays are those the nflverse model gives an expected pass probability.
+
 ### get_fantasy_trending
 Get NFL players trending in Sleeper fantasy adds or drops. Public Sleeper API, no key.
 - `trend_type` (str, optional): `add` (default) or `drop`
