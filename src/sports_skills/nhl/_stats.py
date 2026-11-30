@@ -680,3 +680,141 @@ def get_nhlstats_leaders(request_data: dict[str, Any]) -> dict[str, Any]:
         "leaders": leaders,
         "count": len(leaders),
     }
+
+
+# ── NHL stats reports (api.nhle.com/stats/rest) ─────────────────
+# The league's own stats site: per-season report tables with 5v5 splits, shot
+# attempt shares (SAT = Corsi, USAT = Fenwick), zone starts, per-60 rates, hits,
+# takeaways and giveaways — none of which the api-web endpoints above carry.
+
+_STATS_REST_BASE = "https://api.nhle.com/stats/rest/en"
+#: The API serves at most this many rows per request, whatever ``limit`` asks.
+_STATS_REST_PAGE = 100
+_STATS_REST_MAX_ROWS = 1000
+
+#: Report -> default sort column, for skaters and for teams.
+_SKATER_REPORTS = {
+    "summary": "points",
+    "realtime": "hits",
+    "percentages": "satPercentage",
+    "scoringRates": "pointsPer605v5",
+    "puckPossessions": "satPct",
+    "timeonice": "timeOnIce",
+    "faceoffpercentages": "faceoffWinPct",
+    "penalties": "penaltyMinutes",
+}
+_TEAM_REPORTS = {
+    "summary": "points",
+    "realtime": "hits",
+    "percentages": "satPct",
+    "summaryshooting": "satFor",
+    "faceoffpercentages": "faceoffWinPct",
+    "penalties": "penaltyMinutes",
+    "powerplay": "powerPlayPct",
+    "penaltykill": "penaltyKillPct",
+}
+_POSITION_FILTERS = {
+    "F": 'positionCode!="D"',
+    "D": 'positionCode="D"',
+    "C": 'positionCode="C"',
+    "L": 'positionCode="L"',
+    "R": 'positionCode="R"',
+}
+_SORT_COLUMN = re.compile(r"^[A-Za-z][A-Za-z0-9]*$")
+
+
+def _stats_report(kind: str, params: dict[str, Any], reports: dict[str, str]) -> dict[str, Any]:
+    by_lower = {name.lower(): name for name in reports}
+    asked = str(params.get("report") or "summary").strip()
+    report = by_lower.get(asked.lower())
+    if report is None:
+        raise _NhlStatsError(f"Invalid report {asked!r}. Valid values: {', '.join(reports)}")
+    season = _season_str(params.get("season"))
+    type_key = str(params.get("season_type") or "regular").strip().lower()
+    if type_key not in _SEASON_TYPES:
+        raise _NhlStatsError(f"Invalid season_type {params.get('season_type')!r}. Valid values: regular, playoffs")
+    sort = str(params.get("sort") or reports[report]).strip()
+    if not _SORT_COLUMN.match(sort):
+        raise _NhlStatsError(f"Invalid sort {sort!r}: give one column name from the report, e.g. {reports[report]!r}")
+    direction = str(params.get("direction") or "desc").strip().upper()
+    if direction not in ("ASC", "DESC"):
+        raise _NhlStatsError(f"Invalid direction {params.get('direction')!r}. Valid values: desc, asc")
+    try:
+        limit = int(params.get("limit") or 25)
+        min_games = int(params["min_games"]) if params.get("min_games") not in (None, "") else None
+    except (TypeError, ValueError) as exc:
+        raise _NhlStatsError("limit and min_games must be whole numbers") from exc
+    if not 1 <= limit <= _STATS_REST_MAX_ROWS:
+        raise _NhlStatsError(f"limit must be between 1 and {_STATS_REST_MAX_ROWS}")
+    if min_games is not None and min_games < 1:
+        raise _NhlStatsError("min_games must be at least 1")
+
+    cayenne = [f"seasonId={season}", f"gameTypeId={_SEASON_TYPES[type_key]}"]
+    filters: dict[str, Any] = {}
+    if kind == "skater":
+        position = params.get("position")
+        if position not in (None, ""):
+            code = str(position).strip().upper()
+            if code not in _POSITION_FILTERS:
+                raise _NhlStatsError(f"Invalid position {position!r}. Valid values: F, D, C, L, R")
+            cayenne.append(_POSITION_FILTERS[code])
+            filters["position"] = code
+        team = params.get("team")
+        if team not in (None, ""):
+            abbr = _normalize_team(team)
+            if abbr is None or not re.fullmatch(r"[A-Z]{2,4}", abbr):
+                raise _NhlStatsError(f"Invalid team {team!r}: give a team abbreviation such as CAR")
+            # A player traded mid-season lists every club ("CAR,NYR") and does not match one club.
+            cayenne.append(f'teamAbbrevs="{abbr}"')
+            filters["team"] = abbr
+    if min_games is not None:
+        filters["min_games"] = min_games
+
+    query: dict[str, Any] = {
+        "cayenneExp": " and ".join(cayenne),
+        "sort": json.dumps([{"property": sort, "direction": direction}]),
+        "limit": _STATS_REST_PAGE,
+    }
+    if min_games is not None:
+        query["factCayenneExp"] = f"gamesPlayed>={min_games}"
+
+    rows: list[dict[str, Any]] = []
+    total = 0
+    start = 0
+    while len(rows) < limit:
+        page = _request(f"{_STATS_REST_BASE}/{kind}/{report}?{urllib.parse.urlencode({**query, 'start': start})}")
+        if not isinstance(page, dict) or not isinstance(page.get("data"), list):
+            raise _NhlStatsError("the NHL stats API returned an unexpected payload")
+        total = int(page.get("total") or 0)
+        batch = page["data"]
+        rows.extend(batch)
+        start += len(batch)
+        if len(batch) < _STATS_REST_PAGE or start >= total:
+            break
+    rows = rows[:limit]
+    if rows and sort not in rows[0]:
+        raise _NhlStatsError(
+            f"Report {report!r} has no column {sort!r}. Columns: {', '.join(sorted(rows[0]))}"
+        )
+    return {
+        "provider": "nhl-stats",
+        "report": report,
+        "season": season,
+        "season_type": type_key,
+        "sort": sort,
+        "direction": direction.lower(),
+        "filters": filters,
+        "total": total,
+        "rows": [{"rank": index + 1, **row} for index, row in enumerate(rows)],
+        "count": len(rows),
+    }
+
+
+@_guard
+def get_nhlstats_skater_report(request_data: dict[str, Any]) -> dict[str, Any]:
+    return _stats_report("skater", request_data.get("params", {}), _SKATER_REPORTS)
+
+
+@_guard
+def get_nhlstats_team_report(request_data: dict[str, Any]) -> dict[str, Any]:
+    return _stats_report("team", request_data.get("params", {}), _TEAM_REPORTS)

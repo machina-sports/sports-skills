@@ -73,7 +73,13 @@ from sports_skills.nhl._stats import (
     get_nhlstats_schedule as _get_nhlstats_schedule,
 )
 from sports_skills.nhl._stats import (
+    get_nhlstats_skater_report as _get_nhlstats_skater_report,
+)
+from sports_skills.nhl._stats import (
     get_nhlstats_standings as _get_nhlstats_standings,
+)
+from sports_skills.nhl._stats import (
+    get_nhlstats_team_report as _get_nhlstats_team_report,
 )
 
 
@@ -400,6 +406,81 @@ def get_nhlstats_leaders(
                 position=position,
                 season=season,
                 season_type=season_type,
+                limit=limit,
+            )
+        )
+    )
+
+
+def get_nhlstats_skater_report(
+    *,
+    report: str | None = None,
+    season: int | str | None = None,
+    season_type: str | None = None,
+    sort: str | None = None,
+    direction: str | None = None,
+    min_games: int | None = None,
+    position: str | None = None,
+    team: str | None = None,
+    limit: int | None = None,
+) -> dict:
+    """League-wide skater table from the NHL stats site (5v5, Corsi/Fenwick, per-60, hits, takeaways).
+
+    Args:
+        report: "summary" (default; points, goals, shooting), "realtime" (hits, takeaways, giveaways, per 60), "percentages" (5v5 SAT/USAT %, zone starts), "scoringRates" (5v5 points, goals, per 60), "puckPossessions", "timeonice", "faceoffpercentages", "penalties".
+        season: Season starting year (e.g. 2025 for 2025-26) or NHL form ("20252026"). Defaults to the current season.
+        season_type: "regular" (default) or "playoffs".
+        sort: Column to rank by, e.g. "pointsPer605v5", "satPercentage", "takeawaysPer60" (default depends on the report).
+        direction: "desc" (default) or "asc".
+        min_games: Only skaters with at least this many games played, e.g. 60.
+        position: "F" (forwards), "D", "C", "L" or "R".
+        team: Team abbreviation, e.g. "CAR" (players traded mid-season are listed under all their clubs and do not match one).
+        limit: Rows to return, ranked by sort (default 25, max 1000).
+    """
+    return wrap(
+        _get_nhlstats_skater_report(
+            _params(
+                report=report,
+                season=season,
+                season_type=season_type,
+                sort=sort,
+                direction=direction,
+                min_games=min_games,
+                position=position,
+                team=team,
+                limit=limit,
+            )
+        )
+    )
+
+
+def get_nhlstats_team_report(
+    *,
+    report: str | None = None,
+    season: int | str | None = None,
+    season_type: str | None = None,
+    sort: str | None = None,
+    direction: str | None = None,
+    limit: int | None = None,
+) -> dict:
+    """League-wide team table from the NHL stats site (5v5 shot-attempt shares, shooting, special teams).
+
+    Args:
+        report: "summary" (default), "percentages" (5v5 SAT % = Corsi, USAT % = Fenwick, zone starts), "summaryshooting" (shot attempts for and against), "realtime", "faceoffpercentages", "penalties", "powerplay", "penaltykill".
+        season: Season starting year (e.g. 2025 for 2025-26) or NHL form ("20252026"). Defaults to the current season.
+        season_type: "regular" (default) or "playoffs".
+        sort: Column to rank by, e.g. "satPct", "usatPct" (default depends on the report).
+        direction: "desc" (default) or "asc".
+        limit: Rows to return, ranked by sort (default 25, max 1000).
+    """
+    return wrap(
+        _get_nhlstats_team_report(
+            _params(
+                report=report,
+                season=season,
+                season_type=season_type,
+                sort=sort,
+                direction=direction,
                 limit=limit,
             )
         )

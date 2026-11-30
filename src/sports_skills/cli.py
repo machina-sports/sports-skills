@@ -495,6 +495,10 @@ _REGISTRY = {
         "get_nhlstats_boxscore": {"required": ["game_id"]},
         "get_nhlstats_standings": {"optional": ["date"]},
         "get_nhlstats_leaders": {"optional": ["category", "position", "season", "season_type", "limit"]},
+        "get_nhlstats_skater_report": {
+            "optional": ["report", "season", "season_type", "sort", "direction", "min_games", "position", "team", "limit"]
+        },
+        "get_nhlstats_team_report": {"optional": ["report", "season", "season_type", "sort", "direction", "limit"]},
     },
     "mlb": {
         "get_scoreboard": {"optional": ["date"]},
