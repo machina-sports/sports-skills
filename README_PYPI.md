@@ -47,6 +47,7 @@ pip install "sports-skills[dev]"
 - **Analytics backends** (same modules, second source): nflverse for NFL (EPA, weekly tables, 1999+), NBA Stats for NBA (shot charts, advanced ratings, 1946+) and the G League (`LeagueID=20`), the official MLB Stats API (pitch-level velocity/spin/exit-velocity, 1901+), the official NHL API (coordinate play-by-play, 1917+), and the NCAA's own endpoints for college (FCS/D2/D3 scoreboards, March Madness bracket)
 - **Tennis**: ATP and WTA tournament scores, rankings, calendars, and player profiles
 - **Golf**: PGA, LPGA, and DP World tour scorecards and leaderboards
+- **MMA** (`mma`): UFC events, fight cards, a fighter's bouts, and stat leaders over a date window, from ESPN with a Wikipedia fallback for results
 - **College XC/TF**: NCAA cross country and track & field — athlete profiles, personal records, meet results, and news via The Stride Report
 - **Volleyball**: Nevobo — Dutch volleyball (Eredivisie, Topdivisie, Superdivisie) standings, schedules, results, clubs
 - **Racing**: Formula 1 (via FastF1) — lap times, telemetry, and race results
