@@ -571,6 +571,7 @@ _REGISTRY = {
         "get_play_by_play": {"required": ["event_id"]},
         "get_win_probability": {"required": ["event_id"]},
         "get_rankings": {"optional": ["season", "week"]},
+        "get_leaders": {"optional": ["category", "season", "division", "sort", "season_type", "limit"]},
         "get_news": {"optional": ["team_id"]},
         "get_schedule": {"optional": ["season", "week", "group"]},
         "get_injuries": {},

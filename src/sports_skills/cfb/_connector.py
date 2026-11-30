@@ -4,11 +4,18 @@ Provides scores, standings, rosters, schedules, game summaries,
 rankings (AP/Coaches polls), and news for NCAA Division I FBS football.
 """
 
+import json
 import logging
+import urllib.parse
 
 from sports_skills._espn_base import (
+    _USER_AGENT,
     ESPN_STATUS_MAP,
+    _cache_get,
+    _cache_set,
     _current_year,
+    _espn_rate_limiter,
+    _http_fetch,
     broadcast_names,
     competitor_record,
     default_standings_season,
@@ -775,3 +782,98 @@ def get_player_stats(request_data):
 def get_player_game_log(request_data):
     """Get a college football player's game-by-game log for one season."""
     return espn_player_game_log(SPORT_PATH, request_data.get("params", {}))
+
+
+# ============================================================
+# Season leaders (ESPN statistics API, by division)
+# ============================================================
+
+# ESPN's core-API leaders mix FCS players into college football leaders and
+# ignore a division filter; the statistics API behind ESPN's stat pages takes
+# one (group 80 = FBS, 81 = FCS).
+_LEADER_GROUPS = {"fbs": 80, "fcs": 81}
+_LEADER_CATEGORIES = {
+    "passing": ("offense:passing", "passingYards"),
+    "rushing": ("offense:rushing", "rushingYards"),
+    "receiving": ("offense:receiving", "receivingYards"),
+}
+# Sortable stats per category, as the statistics API names them. An unknown
+# sort is answered with HTTP 400, so it is refused here instead.
+_LEADER_STATS = {
+    "passing": ("completions", "passingAttempts", "completionPct", "passingYards", "yardsPerPassAttempt",
+                "passingYardsPerGame", "longPassing", "passingTouchdowns", "interceptions", "sacks",
+                "sackYardsLost", "QBR", "QBRating", "adjQBR"),
+    "rushing": ("rushingAttempts", "rushingYards", "yardsPerRushAttempt", "longRushing", "rushingBigPlays",
+                "rushingTouchdowns", "rushingYardsPerGame", "rushingFumbles", "rushingFumblesLost", "rushingFirstDowns"),
+    "receiving": ("receptions", "receivingTargets", "receivingYards", "yardsPerReception", "receivingTouchdowns",
+                  "longReception", "receivingBigPlays", "receivingYardsPerGame", "receivingFumbles",
+                  "receivingFumblesLost", "receivingYardsAfterCatch", "receivingFirstDowns"),
+}
+_LEADERS_URL = "https://site.web.api.espn.com/apis/common/v3/sports/football/college-football/statistics/byathlete"
+
+
+def get_leaders(request_data):
+    """Season player leaders for one stat category, by division."""
+    params = request_data.get("params", {})
+    category = str(params.get("category") or "rushing").strip().lower()
+    if category not in _LEADER_CATEGORIES:
+        return {"error": True, "message": f"Invalid category {params.get('category')!r}. Valid values: {', '.join(_LEADER_CATEGORIES)}"}
+    division = str(params.get("division") or "fbs").strip().lower()
+    if division not in _LEADER_GROUPS:
+        return {"error": True, "message": f"Invalid division {params.get('division')!r}. Valid values: fbs, fcs"}
+    espn_category, default_stat = _LEADER_CATEGORIES[category]
+    stat = str(params.get("sort") or default_stat).strip()
+    if stat not in _LEADER_STATS[category]:
+        return {"error": True, "message": f"Invalid sort {stat!r} for {category}. Valid values: {', '.join(_LEADER_STATS[category])}"}
+    try:
+        season = int(params.get("season") or _current_year())
+        limit = int(params.get("limit") or 25)
+    except (TypeError, ValueError):
+        return {"error": True, "message": "season and limit must be whole numbers"}
+    if not 1 <= limit <= 100:
+        return {"error": True, "message": "limit must be between 1 and 100"}
+    season_type = 3 if str(params.get("season_type") or "regular").strip().lower() in ("postseason", "3") else 2
+
+    query = {
+        "region": "us", "lang": "en", "contentorigin": "espn", "isqualified": "true",
+        "page": 1, "limit": limit, "group": _LEADER_GROUPS[division], "season": season,
+        "seasontype": season_type, "category": espn_category, "sort": f"{category}.{stat}:desc",
+    }
+    url = f"{_LEADERS_URL}?{urllib.parse.urlencode(query)}"
+    data = _cache_get(f"cfb_leaders:{url}")
+    if data is None:
+        raw, err = _http_fetch(url, headers={"User-Agent": _USER_AGENT}, rate_limiter=_espn_rate_limiter)
+        if err:
+            return err
+        try:
+            data = json.loads(raw.decode())
+        except (json.JSONDecodeError, ValueError):
+            return {"error": True, "message": "ESPN statistics API returned invalid JSON"}
+        _cache_set(f"cfb_leaders:{url}", data, ttl=900)
+
+    names = next((c.get("names") or [] for c in data.get("categories", []) if c.get("name") == category), [])
+    if stat not in names:
+        return {"error": True, "message": f"Category {category!r} has no stat {stat!r}. Stats: {', '.join(names)}"}
+    leaders = []
+    for entry in data.get("athletes") or []:
+        athlete = entry.get("athlete") or {}
+        values = next((c.get("values") or [] for c in entry.get("categories", []) if c.get("name") == category), [])
+        stats = dict(zip(names, values))
+        leaders.append({
+            "rank": len(leaders) + 1,
+            "player_id": str(athlete.get("id", "")),
+            "player": athlete.get("displayName", ""),
+            "team": athlete.get("teamShortName") or athlete.get("teamName", ""),
+            "position": (athlete.get("position") or {}).get("abbreviation", ""),
+            "value": stats.get(stat),
+            "stats": stats,
+        })
+    return {
+        "season": season,
+        "season_type": "postseason" if season_type == 3 else "regular",
+        "division": division,
+        "category": category,
+        "stat": stat,
+        "leaders": leaders,
+        "count": len(leaders),
+    }

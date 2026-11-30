@@ -40,6 +40,9 @@ from sports_skills.cfb._connector import (
     get_injuries as _get_injuries,
 )
 from sports_skills.cfb._connector import (
+    get_leaders as _get_leaders,
+)
+from sports_skills.cfb._connector import (
     get_news as _get_news,
 )
 from sports_skills.cfb._connector import (
@@ -396,3 +399,29 @@ def get_ncaa_schools(*, query: str | None = None) -> dict:
         query: Optional name or slug filter (e.g. "michigan").
     """
     return wrap(_ncaa_schools(query))
+
+
+def get_leaders(
+    *,
+    category: str | None = None,
+    season: int | None = None,
+    division: str | None = None,
+    sort: str | None = None,
+    season_type: str | None = None,
+    limit: int | None = None,
+) -> dict:
+    """Season player leaders for a stat category, FBS only by default (passing, rushing, receiving).
+
+    Args:
+        category: "rushing" (default), "passing", or "receiving".
+        season: Season year, e.g. 2025 for the 2025 season. Defaults to current.
+        division: "fbs" (default) or "fcs". The plain ESPN leaders mix both divisions.
+        sort: Stat to rank by, e.g. "rushingYards" (default for rushing), "passingYards", "receivingYards", "rushingTouchdowns", "yardsPerRushAttempt".
+        season_type: "regular" (default; through conference championship week) or "postseason" (bowls and playoff).
+        limit: Leaders to return (default 25, max 100).
+    """
+    return wrap(
+        _get_leaders(
+            _params(category=category, season=season, division=division, sort=sort, season_type=season_type, limit=limit)
+        )
+    )
