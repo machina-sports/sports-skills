@@ -34,7 +34,7 @@ dependencies = [
 ]
 
 [project.urls]
-"Reviewed source" = "https://github.com/machina-sports/sports-skills/tree/a20a60d34b28924de64f77f70226571a811340af"
+"Reviewed source" = "https://github.com/machina-sports/sports-skills/tree/82ec22928b9664327d686e715eeb1afb3f1e7232"
 
 [project.optional-dependencies]
 f1 = ["fastf1>=3.1", "pandas>=2.0"]
