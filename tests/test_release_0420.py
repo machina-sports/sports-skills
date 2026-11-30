@@ -19,9 +19,9 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = "0.42.0"
 TAG = f"v{VERSION}"
-REVIEWED_SOURCE_COMMIT = "a20a60d34b28924de64f77f70226571a811340af"
-REVIEWED_SOURCE_TREE = "631839c5b4476f93d11d10a934c64d176862089e"
-SOURCE_DATE_EPOCH = 1796016082
+REVIEWED_SOURCE_COMMIT = "82ec22928b9664327d686e715eeb1afb3f1e7232"
+REVIEWED_SOURCE_TREE = "a64df3d1bc86188d3e6d875de4c466df96aac765"
+SOURCE_DATE_EPOCH = 1796017050
 AUTHORITY = ROOT / "release" / VERSION / "SHA256SUMS"
 REVIEW_RECEIPT = ROOT / "release" / VERSION / "review-receipt.json"
 WHEEL_NAME = f"sports_skills-{VERSION}-py3-none-any.whl"
@@ -139,6 +139,7 @@ def test_every_active_version_surface_is_0420():
     entry, previous = changelog.split("\n## [0.41.3]\n", 1)
     assert "**mma: new module.**" in entry
     assert "**MCP server.**" in entry
+    assert "`get_competitions` no longer reports `current_season`" in entry
     assert "`get_season_leaders` for every league and past seasons" in entry
     assert "`get_nflverse_nextgen_stats`" in entry
     assert "metadata: the skill works again" in entry
