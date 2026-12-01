@@ -192,7 +192,7 @@ def _wta_tournaments(year: int) -> list[dict[str, Any]]:
 
 _WIKI_CELL = re.compile(
     r"\[\[([^|\]]+)(?:\|([^\]]+))?\]\]\s*<br\s*/?>\s*(.*?)<br\s*/?>\s*"
-    r"((?:Grand Slam|ATP \d+|ATP Finals|United Cup|Davis Cup|Laver Cup|Next Gen)[^<]*)<br\s*/?>\s*"
+    r"((?:Grand Slam|ATP (?:Tour )?(?:Masters )?\d+|ATP Finals|United Cup|Davis Cup|Laver Cup|Next Gen)[^<]*)<br\s*/?>\s*"
     r"(Hard|Clay|Grass|Carpet)([^<\n]*)", re.I)
 
 

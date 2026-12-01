@@ -156,3 +156,33 @@ def test_refused_before_any_request(served, params, message):
     out = _season.get_season_results({"params": {"start_date": "2026-01-01", "end_date": "2026-08-01", **params}})
     assert out["error"] is True and message in out["message"]
     assert served == []
+
+
+@pytest.mark.parametrize(("label", "level"), [
+    ("ATP Masters 1000", "1000"),  # 2020 to 2024
+    ("ATP Tour Masters 1000", "1000"),  # 2019 and some 2022 cells
+    ("ATP Tour 500", "500"),
+    ("ATP Tour 250", "250"),  # also the 2025 Belgrade Open
+])
+def test_older_tier_spellings(monkeypatch, tmp_path, label, level):
+    year = {"events": [
+        _event("20-2024", "Mutua Madrid Open", "2024-04-24T04:00Z", "Madrid, Spain", "Men's Singles", [
+            _match("Final", "2024-05-05T12:00Z", _player("1", "Ann Alpha", True, [6, 6]),
+                   _player("2", "Ben Beta", False, [3, 4]))]),
+    ]}
+    wiki = f"""===April===
+|[[2024 Madrid Open (tennis)|Madrid Open]]<br />[[Madrid]], Spain<br />{label}<br />Clay (red) – €7,877,020
+"""
+
+    def fetch(url, headers=None, rate_limiter=None, **kwargs):
+        if "wikipedia.org" in url:
+            return json.dumps({"parse": {"wikitext": wiki}}).encode(), None
+        if "/tennis/atp/scoreboard?dates=2024" in url:
+            return json.dumps(year).encode(), None
+        return None, {"message": f"unexpected {url}"}
+
+    monkeypatch.setattr(_season, "_http_fetch", fetch)
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
+    out = _season.get_season_results({"params": {
+        "tour": "atp", "start_date": "2024-01-01", "end_date": "2024-12-31", "level": level, "group_by": "tournament"}})
+    assert [(r["tournament"], r["level"], r["surface"]) for r in out["rows"]] == [("Mutua Madrid Open", level, "clay")]
