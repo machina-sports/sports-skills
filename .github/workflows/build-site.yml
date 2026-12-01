@@ -23,13 +23,13 @@ jobs:
 
     steps:
       - name: Setup Git
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           fetch-depth: 0
           path: sports-skills
 
       - name: Checkout machina-templates (for pro-tier skills)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           repository: machina-sports/machina-templates
           path: machina-templates
