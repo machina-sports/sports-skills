@@ -100,6 +100,7 @@ _REGISTRY = {
         "get_series": {"optional": ["limit", "offset"]},
         "get_market_details": {"optional": ["market_id", "slug"]},
         "get_event_details": {"optional": ["event_id", "slug"]},
+        "resolve_us_market": {"optional": ["event_slug", "event_id", "market_slug"]},
         "get_market_prices": {"optional": ["token_id", "token_ids"]},
         "get_order_book": {"required": ["token_id"]},
         "get_sports_market_types": {},

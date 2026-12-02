@@ -104,6 +104,7 @@ If the user explicitly asks to place/cancel orders or manage a wallet, stop and 
 | `get_order_book` | Full order book |
 | `get_price_history` | Historical prices |
 | `get_last_trade_price` | Most recent trade |
+| `resolve_us_market` | Confirmed Polymarket US event (URL, moneyline markets) for a global event |
 | `get_esports_events` | Esports prediction markets (CS2/LoL/Dota2/Valorant) — implied probabilities via outcome prices |
 
 See `references/api-reference.md` for full parameter lists and return shapes.
