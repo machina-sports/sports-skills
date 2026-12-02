@@ -69,6 +69,9 @@ from sports_skills.polymarket._connector import (
     get_todays_events as _get_todays_events,
 )
 from sports_skills.polymarket._connector import (
+    resolve_us_market as _resolve_us_market,
+)
+from sports_skills.polymarket._connector import (
     search_markets as _search_markets,
 )
 
@@ -347,6 +350,39 @@ def get_esports_events(
         closed: Include closed/resolved events (default: False).
     """
     return _get_esports_events(_req(query=query, limit=limit, closed=closed))
+
+
+def resolve_us_market(
+    *,
+    event_slug: str | None = None,
+    event_id: str | None = None,
+    market_slug: str | None = None,
+    live_prices: bool = False,
+) -> dict:
+    """Find the Polymarket US event matching a global Polymarket event.
+
+    Returns ``matched``, ``match_method`` ('game_id' or 'slug'), ``reason``,
+    the ``global_event`` and, when matched, the ``us_event`` with its
+    polymarket.us URL and moneyline markets. Only confirmed matches (same
+    game ID, or same slug with agreeing game ID and kickoff) are returned;
+    ``matched: false`` means no confirmed US contract, not proof none exists.
+    Slugs differ between venues, so never build a US link by swapping hosts.
+
+    Each moneyline market has ``sides`` (long and short) with ``bid``,
+    ``ask`` and ``mid`` (= ``implied_probability``). A US market is one
+    order book quoted on the long side; the short side is its mirror.
+    ``price_source`` is 'catalog' (cached listing quote) or 'live_bbo'.
+
+    Args:
+        event_slug: Global event slug (e.g. 'nba-lal-nop-2026-12-02').
+        event_id: Global event ID (alternative to event_slug).
+        market_slug: Global market slug; its parent event is resolved.
+        live_prices: Read the live best bid/offer for each moneyline market
+            (adds last trade, sizes and open interest).
+    """
+    return _resolve_us_market(
+        _req(event_slug=event_slug, event_id=event_id, market_slug=market_slug, live_prices=live_prices)
+    )
 
 
 # ============================================================

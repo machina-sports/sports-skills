@@ -18,6 +18,10 @@ from sports_skills import _replay
 
 GAMMA_BASE_URL = "https://gamma-api.polymarket.com"
 CLOB_BASE_URL = "https://clob.polymarket.com"
+# Polymarket US is a separate venue with its own public, keyless read API.
+US_GATEWAY_BASE_URL = "https://gateway.polymarket.us"
+US_WEB_BASE_URL = "https://polymarket.us"
+GLOBAL_WEB_BASE_URL = "https://polymarket.com"
 
 # Sports tag ID on Polymarket
 SPORTS_TAG_ID = 1
@@ -90,6 +94,8 @@ class _RateLimiter:
 _gamma_rate_limiter = _RateLimiter(max_tokens=25, refill_rate=25.0)
 # CLOB API: 1500 req/10s for price endpoints
 _clob_rate_limiter = _RateLimiter(max_tokens=50, refill_rate=50.0)
+# Polymarket US public gateway: stay well under its shared 25 req/s budget.
+_us_rate_limiter = _RateLimiter(max_tokens=10, refill_rate=10.0)
 
 
 # ============================================================
@@ -130,6 +136,22 @@ def _clob_request(endpoint, params=None, ttl=30):
             url += "?" + urllib.parse.urlencode(clean_params, doseq=True)
 
     return _get_json(url, _clob_rate_limiter, cache_key, ttl)
+
+
+def _us_request(endpoint, params=None, ttl=60):
+    """Polymarket US public gateway request (no auth). Cached."""
+    cache_key = f"us:{endpoint}:{json.dumps(params or {}, sort_keys=True)}"
+    cached = _cache_get(cache_key)
+    if cached is not None:
+        return cached
+
+    url = f"{US_GATEWAY_BASE_URL}{endpoint}"
+    if params:
+        clean_params = {k: v for k, v in params.items() if v is not None and v != ""}
+        if clean_params:
+            url += "?" + urllib.parse.urlencode(clean_params, doseq=True)
+
+    return _get_json(url, _us_rate_limiter, cache_key, ttl)
 
 
 def _get_json(url, rate_limiter, cache_key, ttl):
@@ -1266,3 +1288,307 @@ def get_esports_events(request_data):
         )
     except Exception as e:
         return _error(f"Error fetching esports events: {str(e)}")
+
+
+# ============================================================
+# Polymarket US contract resolver
+# ============================================================
+
+# Two venues' kickoffs for the same game should agree; allow for small
+# listing differences but not a different fixture with a reused slug.
+_US_KICKOFF_TOLERANCE_SECONDS = 6 * 3600
+
+
+def _game_id(value):
+    """Provider game IDs as a comparable string, or "" when absent."""
+    if value is None or isinstance(value, bool):
+        return ""
+    text = str(value).strip()
+    return "" if text in ("", "0") else text
+
+
+def _status_of(item):
+    if item.get("closed"):
+        return "closed"
+    if item.get("active"):
+        return "active"
+    return "inactive"
+
+
+def _quote_value(quote):
+    """A US ``{value, currency}`` quote as a float in [0, 1], else None."""
+    if isinstance(quote, dict):
+        quote = quote.get("value")
+    try:
+        value = float(quote)
+    except (TypeError, ValueError):
+        return None
+    return value if 0.0 <= value <= 1.0 else None
+
+
+def _price(value):
+    return None if value is None else round(value, 4)
+
+
+def _us_side(name, team, side, bid, ask):
+    mid = (bid + ask) / 2 if bid is not None and ask is not None else None
+    return {
+        "name": name,
+        "team": team,
+        "side": side,
+        "bid": _price(bid),
+        "ask": _price(ask),
+        "mid": _price(mid),
+        "implied_probability": _price(mid),
+    }
+
+
+def _us_sides(market, bid, ask):
+    """Both outcomes of a US market from the long side's best bid and ask.
+
+    A US market is one instrument with one order book, quoted on the long
+    side. The short side is the mirror of that book: its bid is 1 - long ask
+    and its ask is 1 - long bid.
+    """
+    sides = [s for s in market.get("marketSides") or [] if isinstance(s, dict)]
+    long_side = next((s for s in sides if s.get("long") is True), None)
+    short_side = next((s for s in sides if s.get("long") is False), None)
+    outcomes = [str(name) for name in _parse_json_field(market.get("outcomes", []))]
+
+    def label(side, index):
+        if side and side.get("description"):
+            return str(side["description"])
+        return outcomes[index] if len(outcomes) > index else ""
+
+    def team(side):
+        team = (side or {}).get("team") or {}
+        return team.get("name") or ""
+
+    short_bid = 1 - ask if ask is not None else None
+    short_ask = 1 - bid if bid is not None else None
+    return [
+        _us_side(label(long_side, 0), team(long_side), "long", bid, ask),
+        _us_side(label(short_side, 1), team(short_side), "short", short_bid, short_ask),
+    ]
+
+
+def _us_bbo(market_slug):
+    """Live best bid/offer for a US market, or an error dict. Short cache."""
+    slug = urllib.parse.quote(market_slug, safe="")
+    response = _us_request(f"/v1/markets/{slug}/bbo", ttl=5)
+    if isinstance(response, dict) and response.get("error"):
+        return None, response
+    data = response.get("marketData") if isinstance(response, dict) else None
+    if not isinstance(data, dict):
+        return None, {"error": True, "message": "Unexpected Polymarket US BBO response"}
+    return data, None
+
+
+def _normalize_us_market(market, live_prices=False):
+    # US outcomePrices change meaning by endpoint (bid/ask on /v1/events,
+    # per-side buy prices on /v1/market/slug), so prices come from the long
+    # side's best bid and ask instead.
+    slug = market.get("slug", "")
+    bid = _quote_value(market.get("bestBidQuote"))
+    ask = _quote_value(market.get("bestAskQuote"))
+    result = {
+        "id": str(market.get("id", "")),
+        "slug": slug,
+        "question": market.get("question", ""),
+        "market_type": market.get("marketType", ""),
+        "sports_market_type": market.get("sportsMarketType", ""),
+        "status": _status_of(market),
+        "price_source": "catalog",
+    }
+
+    if live_prices and slug:
+        bbo, err = _us_bbo(slug)
+        if err:
+            result["price_error"] = err.get("message", "Polymarket US BBO request failed")
+        else:
+            bid = _quote_value(bbo.get("bestBid"))
+            ask = _quote_value(bbo.get("bestAsk"))
+            sample = bbo.get("lastPriceSample") or {}
+            result["price_source"] = "live_bbo"
+            result["live"] = {
+                "state": bbo.get("state") or "",
+                "last_trade_price": _quote_value(bbo.get("lastTradePx")),
+                "bid_shares": _float_or_none(bbo.get("bidShares")),
+                "ask_shares": _float_or_none(bbo.get("askShares")),
+                "shares_traded": _float_or_none(bbo.get("sharesTraded")),
+                "open_interest": _float_or_none(bbo.get("openInterest")),
+                "quoted_at": sample.get("ts") or "",
+            }
+
+    sides = _us_sides(market, bid, ask)
+    result["outcomes"] = [side["name"] for side in sides]
+    result["sides"] = sides
+    return result
+
+
+def _float_or_none(value):
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _normalize_us_event(event, live_prices=False):
+    markets = [m for m in event.get("markets") or [] if isinstance(m, dict)]
+    moneyline = [
+        _normalize_us_market(m, live_prices=live_prices) for m in markets if m.get("marketType") == "moneyline"
+    ]
+    slug = event.get("slug", "")
+    return {
+        "id": str(event.get("id", "")),
+        "slug": slug,
+        "title": event.get("title", ""),
+        "game_id": _game_id(event.get("gameId")),
+        "game_start_time": event.get("startTime") or "",
+        "status": _status_of(event),
+        "url": f"{US_WEB_BASE_URL}/event/{slug}" if slug else "",
+        "market_count": len(markets),
+        "moneyline_markets": moneyline,
+    }
+
+
+def _global_event_summary(event):
+    slug = event.get("slug", "")
+    return {
+        "id": str(event.get("id", "")),
+        "slug": slug,
+        "title": event.get("title", ""),
+        "game_id": _game_id(event.get("gameId")),
+        "game_start_time": event.get("startTime") or "",
+        "status": _status_of(event),
+        "url": f"{GLOBAL_WEB_BASE_URL}/event/{slug}" if slug else "",
+    }
+
+
+def _us_events(params):
+    """US events for a filter, or an error dict. Never treats an outage as 'no match'."""
+    response = _us_request("/v1/events", params=params, ttl=60)
+    if isinstance(response, dict) and response.get("error"):
+        return None, response
+    events = response.get("events") if isinstance(response, dict) else None
+    if not isinstance(events, list):
+        return None, {"error": True, "message": "Unexpected Polymarket US events response"}
+    return [e for e in events if isinstance(e, dict)], None
+
+
+def _kickoffs_agree(global_event, us_event):
+    """True/False when both kickoffs parse, None when either is unknown."""
+    a = _parse_kickoff(global_event.get("startTime"))
+    b = _parse_kickoff(us_event.get("startTime"))
+    if a is None or b is None:
+        return None
+    return abs((a - b).total_seconds()) <= _US_KICKOFF_TOLERANCE_SECONDS
+
+
+def _load_global_event(params):
+    """(raw Gamma event, error result) from event_id / event_slug / market_slug."""
+    event_id = str(params.get("event_id") or "").strip()
+    event_slug = str(params.get("event_slug") or "").strip()
+    market_slug = str(params.get("market_slug") or "").strip()
+
+    if market_slug and not (event_id or event_slug):
+        response = _gamma_request("/markets", params={"slug": market_slug}, ttl=60)
+        err = _check_error(response)
+        if err:
+            return None, err
+        market = response[0] if isinstance(response, list) and response else None
+        events = (market or {}).get("events") or []
+        if not market or not events or not isinstance(events[0], dict):
+            return None, _error(f"Global market not found or has no event: {market_slug}")
+        event_slug = events[0].get("slug") or ""
+        event_id = "" if event_slug else str(events[0].get("id") or "")
+
+    if event_slug:
+        response = _gamma_request("/events", params={"slug": event_slug}, ttl=60)
+        if isinstance(response, list):
+            response = response[0] if response else {}
+    elif event_id:
+        response = _gamma_request(f"/events/{event_id}", ttl=60)
+    else:
+        return None, _error("One of event_slug, event_id or market_slug is required")
+
+    err = _check_error(response)
+    if err:
+        return None, err
+    if not isinstance(response, dict) or not response.get("id"):
+        return None, _error(f"Global event not found: {event_slug or event_id}")
+    return response, None
+
+
+def resolve_us_market(request_data):
+    """Find the Polymarket US event that corresponds to a global Polymarket event.
+
+    Only confirmed matches are returned:
+      1. ``game_id``: a US event with the same provider game ID.
+      2. ``slug``: a US event with the same slug, whose game ID (when both
+         venues report one) agrees and whose kickoff (when both report one)
+         is within 6 hours.
+    Anything else is ``matched: false``. Titles are never fuzzy-matched, so a
+    missing match means "no confirmed US contract", not "none exists".
+    A Polymarket US API failure is returned as an error, never as no match.
+
+    Params:
+        event_slug (str): Global event slug (e.g. 'nba-lal-nop-2026-12-02').
+        event_id (str): Global event ID (alternative to event_slug).
+        market_slug (str): Global market slug; its parent event is resolved.
+        live_prices (bool): Read each moneyline market's live best bid/offer
+            from the US gateway instead of the cached catalog quote
+            (default: False).
+    """
+    try:
+        params = request_data.get("params", {})
+        live_prices = _bool_or_none(params.get("live_prices")) is True
+        global_event, err = _load_global_event(params)
+        if err:
+            return err
+        summary = _global_event_summary(global_event)
+
+        def result(us_event, method, reason):
+            data = {
+                "matched": us_event is not None,
+                "match_method": method,
+                "reason": reason,
+                "global_event": summary,
+                "us_event": _normalize_us_event(us_event, live_prices) if us_event is not None else None,
+            }
+            return _success(data, reason)
+
+        game_id = summary["game_id"]
+        if game_id:
+            events, err = _us_events({"gameId": game_id, "limit": 10})
+            if err:
+                return _check_error(err)
+            same_game = [e for e in events if _game_id(e.get("gameId")) == game_id]
+            if len(same_game) > 1:
+                exact = [e for e in same_game if e.get("slug") == summary["slug"]]
+                same_game = exact or same_game
+            if len(same_game) == 1:
+                return result(same_game[0], "game_id", f"Matched Polymarket US event by game ID {game_id}")
+            if len(same_game) > 1:
+                slugs = ", ".join(sorted(e.get("slug", "") for e in same_game))
+                return result(None, None, f"Ambiguous: several Polymarket US events share game ID {game_id} ({slugs})")
+
+        slug = summary["slug"]
+        if slug:
+            events, err = _us_events({"slug": slug, "limit": 10})
+            if err:
+                return _check_error(err)
+            same_slug = [e for e in events if e.get("slug") == slug]
+            if len(same_slug) == 1:
+                us_event = same_slug[0]
+                us_game_id = _game_id(us_event.get("gameId"))
+                if game_id and us_game_id and us_game_id != game_id:
+                    return result(None, None, f"Slug {slug} exists on Polymarket US but for a different game")
+                if _kickoffs_agree(global_event, us_event) is False:
+                    return result(None, None, f"Slug {slug} exists on Polymarket US but the kickoff times disagree")
+                return result(us_event, "slug", f"Matched Polymarket US event by slug {slug}")
+
+        return result(None, None, "No confirmed Polymarket US event for this global event")
+
+    except Exception as e:
+        return _error(f"Error resolving Polymarket US market: {str(e)}")

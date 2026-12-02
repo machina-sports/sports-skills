@@ -2,6 +2,7 @@
 
 ### Added
 - **Claude Code plugin.** The repository is now a plugin marketplace: `/plugin marketplace add machina-sports/sports-skills`, then `/plugin install sports-skills@machina-sports`. It ships the same skills as `npx skills add`.
+- **polymarket: `resolve_us_market`.** Finds the Polymarket US event for a global Polymarket event (by `event_slug`, `event_id` or `market_slug`) through the public Polymarket US gateway. A match is confirmed by the same game ID, or by the same slug when game IDs and kickoff times agree; anything else is reported as no match, and a US API failure is an error rather than a no-match. Returns the polymarket.us event URL and its moneyline markets with bid, ask and mid for each side, where the short side mirrors the long side's order book. `live_prices=true` reads the live best bid/offer, last trade and depth for each market (#319).
 
 ### Fixed
 - **mcp: a feed redirect can no longer reach a private address.** The feed URL was checked before the fetch only, so a public URL that redirected to the server's own network was followed. Feeds fetched through the MCP server are now read over http(s) only, and every connection made for them, the first and each redirect, must reach a public address (#311).
