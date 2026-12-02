@@ -1,0 +1,19 @@
+{
+  "name": "machina-sports",
+  "owner": {
+    "name": "Machina Sports",
+    "url": "https://machina.gg"
+  },
+  "metadata": {
+    "description": "Sports data skills from Machina Sports."
+  },
+  "plugins": [
+    {
+      "name": "sports-skills",
+      "source": "./",
+      "description": "Live sports data for Claude Code: scores, standings, schedules, rosters, play-by-play, odds, prediction markets and news for football, NFL, NBA, WNBA, NHL, MLB, F1, tennis, golf, college sports and more. No API keys.",
+      "category": "data",
+      "homepage": "https://sports-skills.sh"
+    }
+  ]
+}
