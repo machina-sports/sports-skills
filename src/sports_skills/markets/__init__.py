@@ -89,7 +89,8 @@ def search_entity(*, query: str, sport: str | None = None) -> dict:
 def compare_odds(*, sport: str, event_id: str) -> dict:
     """List ESPN odds and prediction market reference prices side by side.
 
-    Searches Kalshi, Polymarket, ProphetX, Novig and (NBA only) Gemini. ``side_prices``
+    Searches Kalshi, Polymarket (plus its confirmed Polymarket US market), ProphetX,
+    Novig and (NBA only) Gemini. ``side_prices``
     lists admitted full-game moneyline quotes. ``lowest_reference`` and
     ``arbitrage_check`` are null; ``ranking_status`` and ``ranking_reason`` explain why.
     Raw ``*_markets`` lists are discovery only."
@@ -102,12 +103,12 @@ def compare_odds(*, sport: str, event_id: str) -> dict:
 
 
 def compare_market_url(*, url: str) -> dict:
-    """Paste a Polymarket or Kalshi game link, get compare_odds for that same game.
+    """Paste a Polymarket, Polymarket US or Kalshi game link, get compare_odds for that same game.
 
     The link is never fetched. Its validated slug/ticker is resolved through
     the venue API to ONE open full-game moneyline, matched to ONE ESPN game by
     teams and date, then compared via compare_odds (Kalshi, Polymarket,
-    ProphetX, Novig and NBA-only Gemini). ``source_market`` carries the resolved source and
+    Polymarket US, ProphetX, Novig and NBA-only Gemini). ``source_market`` carries the resolved source and
     ``in_downstream_search``. Same-game moneyline only, no settlement equivalence.
 
     UEFA Champions League links (polymarket.com/sports/ucl/<slug>,
@@ -117,7 +118,7 @@ def compare_market_url(*, url: str) -> dict:
     reference prices only and no arbitrage check.
 
     Args:
-        url: https://polymarket.com/event/<slug>[/<market-slug>], https://polymarket.com/sports/ucl/<slug> or https://kalshi.com/markets/<series>/<slug>/<event-ticker>.
+        url: https://polymarket.com/event/<slug>[/<market-slug>], https://polymarket.com/sports/ucl/<slug>, https://polymarket.us/event/<slug> or https://kalshi.com/markets/<series>/<slug>/<event-ticker>.
     """
     return _compare_market_url(_req(url=url))
 

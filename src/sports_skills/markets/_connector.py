@@ -1547,6 +1547,92 @@ def _provenance(
     }
 
 
+# Leg-label prefixes whose venue name differs from the prefix itself.
+_LABEL_VENUES = {"poly": "polymarket", "polyus": "polymarket_us"}
+
+
+def _poly_us_moneyline(us_event: dict) -> tuple[dict | None, str]:
+    """The one open moneyline of a normalized Polymarket US event, or (None, reason)."""
+    slug = us_event.get("slug") or "event"
+    if us_event.get("status") != "active":
+        return None, f"Polymarket US event '{slug}' is {us_event.get('status') or 'not active'}; only open markets compare"
+    pool = [m for m in us_event.get("moneyline_markets") or [] if m.get("status") == "active"]
+    if not pool:
+        return None, f"Polymarket US event '{slug}' has no open moneyline market"
+    if len(pool) > 1:
+        slugs = ", ".join(str(m.get("slug")) for m in pool)
+        return None, f"Ambiguous Polymarket US event '{slug}': several open moneylines ({slugs})"
+    market = pool[0]
+    if len(market.get("sides") or []) != 2:
+        return None, f"Polymarket US market '{market.get('slug')}' is not a two-way moneyline"
+    return market, ""
+
+
+def _poly_us_view(us_event: dict, market: dict) -> dict:
+    """A US moneyline in the shape _poly_market_identity validates.
+
+    The event slug ({league}-{away}-{home}-{date}) carries the game; the
+    market slug adds a venue prefix and is not a full-game slug itself.
+    """
+    return {
+        "title": market.get("question") or us_event.get("title", ""),
+        "slug": us_event.get("slug", ""),
+        "sports_market_type": "moneyline",
+        "game_start_time": us_event.get("game_start_time"),
+        "outcomes": [{"outcome": s.get("team") or s.get("name", "")} for s in market.get("sides") or []],
+    }
+
+
+def _lookup_poly_us_event(global_slug: str) -> tuple[dict | None, str, str]:
+    """(US event, "", "") confirmed for a global moneyline, or (None, outcome, detail).
+
+    Only polymarket.resolve_us_market's confirmed matches (same game id, or
+    same slug with agreeing game id and kickoff) count; an API failure is an
+    error, never "no market".
+    """
+    try:
+        from sports_skills import polymarket
+
+        resolved = polymarket.resolve_us_market(market_slug=global_slug)
+    except Exception as exc:
+        resolved = {"status": False, "message": str(exc)}
+    if not resolved.get("status"):
+        return None, "error", f"Polymarket US lookup failed: {resolved.get('message', '')}"
+    data = resolved.get("data") or {}
+    if not data.get("matched") or not isinstance(data.get("us_event"), dict):
+        return None, "empty", data.get("reason") or "No confirmed Polymarket US market for this game"
+    return data["us_event"], "", ""
+
+
+def _poly_us_legs(us_event: dict, identity: dict, side_for_label) -> tuple[list, dict | None, str]:
+    """Per-side (side, mid, label, provenance) legs for this game's US moneyline, or ([], market, reason)."""
+    market, reason = _poly_us_moneyline(us_event)
+    if market is None:
+        return [], None, reason
+    reason = _poly_market_identity(_poly_us_view(us_event, market), identity, "home")
+    if reason:
+        return [], market, reason.replace("Polymarket ", "Polymarket US ", 1)
+    legs, seen = [], set()
+    for side in market["sides"]:
+        team_side = side_for_label(side.get("team") or side.get("name"))
+        mid = side.get("mid")
+        if team_side is None or team_side in seen:
+            return [], market, f"Polymarket US market '{market.get('slug')}' sides do not name both teams"
+        if not isinstance(mid, (int, float)) or not 0 < mid < 1:
+            return [], market, f"Polymarket US market '{market.get('slug')}' has no two-sided quote"
+        seen.add(team_side)
+        provenance = _provenance(
+            market_id=market.get("slug") or None,
+            # One instrument per market; the side picks long or short.
+            contract_id=market.get("slug") or None,
+            outcome_id=side.get("side") or None,
+            # Midpoint of the long book's best bid/ask (short side mirrored).
+            price_kind="book_mid",
+        )
+        legs.append((team_side, float(mid), f"polyus_{side.get('name', '')}", provenance))
+    return legs, market, ""
+
+
 def compare_odds(request_data: dict) -> dict:
     """ESPN odds + prediction market prices, normalized side-by-side.
 
@@ -1742,6 +1828,29 @@ def compare_odds(request_data: dict) -> dict:
                 price_kind="outcome_price",
             )
             side_prices[side].append((outcome["price"], f"poly_{outcome.get('outcome', '')}", provenance))
+
+    # Polymarket US is its own exchange (separate order book and contract),
+    # not a mirror of the global market. Its game is found only through the
+    # admitted global moneyline (confirmed game id or slug, see
+    # polymarket.resolve_us_market), or handed in by compare_market_url for a
+    # pasted polymarket.us link, and is then re-validated against ESPN here.
+    us_event = params.get("_polymarket_us_event")
+    poly_us_markets: list = []
+    if us_event or poly_market.get("slug"):
+        report = {"outcome": "unmatched", "detail": "", "count": 0}
+        sources["polymarket_us"] = report
+        if not us_event:
+            us_event, outcome, detail = _lookup_poly_us_event(poly_market["slug"])
+            if us_event is None:
+                report.update({"outcome": outcome, "detail": detail})
+        if us_event:
+            poly_us_markets = list(us_event.get("moneyline_markets") or [])
+            report["count"] = len(poly_us_markets)
+            legs, _market, reason = _poly_us_legs(us_event, identity, _side_for_label)
+            if reason:
+                _reject("polymarket_us", reason)
+            for side, mid, label, provenance in legs:
+                side_prices[side].append((mid, label, provenance))
 
     # ProphetX exposes odds only when a public order book exists. Only the
     # exact full-game "Moneyline" of a date-compatible event joins the pool:
@@ -2066,6 +2175,7 @@ def compare_odds(request_data: dict) -> dict:
     contributed = {label.split("_", 1)[0] for prices in side_prices.values() for _prob, label, _prov in prices}
     for venue, prefix in (
         ("polymarket", "poly"),
+        ("polymarket_us", "polyus"),
         ("prophetx", "prophetx"),
         ("kalshi", "kalshi"),
         ("novig", "novig"),
@@ -2075,12 +2185,12 @@ def compare_odds(request_data: dict) -> dict:
             sources[venue]["outcome"] = "ok"
 
     # The admitted legs, per side, in gathering order (espn, polymarket,
-    # prophetx, novig, kalshi, gemini). lowest_reference stays null: no lane
+    # polymarket_us, prophetx, novig, kalshi, gemini). lowest_reference stays null: no lane
     # has the evidence to rank one venue's quote against another's.
     def _side_view(side: str, team: str) -> dict:
         quotes = [
             {
-                "venue": "polymarket" if label.startswith("poly_") else label.split("_", 1)[0],
+                "venue": _LABEL_VENUES.get(label.split("_", 1)[0], label.split("_", 1)[0]),
                 "implied_probability": probability,
                 "price_basis": "reference",
                 "execution_guaranteed": False,
@@ -2100,6 +2210,7 @@ def compare_odds(request_data: dict) -> dict:
         "espn_odds": espn_comparison,
         "kalshi_markets": kalshi_matches,
         "polymarket_markets": poly_matches,
+        "polymarket_us_markets": poly_us_markets,
         "prophetx_markets": prophetx_matches,
         "novig_markets": novig_matches,
         "gemini_markets": found["gemini"],
@@ -2139,6 +2250,8 @@ def compare_odds(request_data: dict) -> dict:
 _URL_HOSTS = {
     "polymarket.com": "polymarket",
     "www.polymarket.com": "polymarket",
+    "polymarket.us": "polymarket_us",
+    "www.polymarket.us": "polymarket_us",
     "kalshi.com": "kalshi",
     "www.kalshi.com": "kalshi",
 }
@@ -2176,7 +2289,7 @@ def _parse_market_url(url) -> tuple[dict | None, str]:
 
     unsupported = (
         "Unsupported URL: paste https://polymarket.com/event/<slug>, "
-        "https://polymarket.com/sports/ucl/<slug> or "
+        "https://polymarket.com/sports/ucl/<slug>, https://polymarket.us/event/<slug> or "
         "https://kalshi.com/markets/<series>/<slug>/<event-ticker> (no credentials or ports)"
     )
     if not isinstance(url, str) or not url.strip() or len(url) > 512:
@@ -2252,6 +2365,29 @@ def _parse_market_url(url) -> tuple[dict | None, str]:
             "url": canonical,
             "event_slug": event_slug,
             "market_slug": market_slug,
+        }, ""
+
+    if venue == "polymarket_us":
+        # /event/<slug> only: a US event page is one game, priced on one book.
+        if segments[0] != "event" or len(segments) != 2:
+            return None, unsupported
+        event_slug = segments[1]
+        match = _POLY_FULL_GAME_SLUG_RE.match(event_slug)
+        league = event_slug.split("-", 1)[0]
+        sport = next((s for s in sorted(SCOREBOARD_SPORTS) if POLYMARKET_SPORTS.get(s) == league), None)
+        if not match or sport is None:
+            return None, (
+                f"Unsupported Polymarket US event '{event_slug}': only single games of "
+                f"{', '.join(sorted(SCOREBOARD_SPORTS))} ({{league}}-{{away}}-{{home}}-{{date}}) are supported"
+            )
+        if not _url_date_ok(match.group(1)):
+            return None, f"Polymarket US event '{event_slug}' carries an invalid date '{match.group(1)}'"
+        return {
+            "venue": venue,
+            "sport": sport,
+            "date": match.group(1),
+            "url": f"https://polymarket.us/event/{event_slug}",
+            "event_slug": event_slug,
         }, ""
 
     if segments[0] != "markets" or len(segments) != 4:
@@ -2369,6 +2505,48 @@ def _resolve_poly_source(ref: dict):
     return source, lambda identity: _poly_market_identity(view, identity, "home"), ""
 
 
+def _resolve_poly_us_source(ref: dict):
+    """(source metadata, identity check, "") for one open US game moneyline, or (None, None, reason).
+
+    The normalized US event rides along in ``source["_us_event"]`` so the
+    comparison prices exactly this market instead of searching for it again.
+    """
+    from sports_skills.polymarket._connector import _normalize_us_event, _us_events
+
+    slug = ref["event_slug"]
+    try:
+        events, err = _us_events({"slug": slug, "limit": 5})
+    except Exception as exc:
+        events, err = None, {"message": str(exc)}
+    if err:
+        return None, None, f"Polymarket US event fetch failed for '{slug}': {err.get('message', '')}"
+    exact = [e for e in events if e.get("slug") == slug]
+    if not exact:
+        return None, None, f"Polymarket US has no event '{slug}'"
+    if len(exact) > 1:
+        return None, None, f"Polymarket US returned several events for '{slug}'"
+    event = _normalize_us_event(exact[0])
+    market, reason = _poly_us_moneyline(event)
+    if market is None:
+        return None, None, reason
+    view = _poly_us_view(event, market)
+    source = {
+        "venue": "polymarket_us",
+        "url": ref["url"],
+        "sport": ref["sport"],
+        "event_id": event.get("id", ""),
+        "event_slug": slug,
+        "title": event.get("title", ""),
+        "market_id": market.get("id", ""),
+        "market_slug": market.get("slug", ""),
+        "question": market.get("question", ""),
+        "status": market.get("status", ""),
+        "outcomes": [side.get("name", "") for side in market.get("sides") or []],
+        "_us_event": event,
+    }
+    return source, lambda identity: _poly_market_identity(view, identity, "home"), ""
+
+
 def _resolve_kalshi_source(ref: dict):
     """(source metadata, identity check, "") for one open game-winner event, or (None, None, reason)."""
     from sports_skills import kalshi
@@ -2481,7 +2659,7 @@ def _resolve_espn_game(sport: str, date: str, check) -> tuple[str | None, str]:
 
 
 def compare_market_url(request_data: dict) -> dict:
-    """Pasted Polymarket/Kalshi game URL -> compare_odds for the same ESPN game.
+    """Pasted Polymarket, Polymarket US or Kalshi game URL -> compare_odds for the same ESPN game.
 
     The URL itself is never fetched: only validated identifiers reach the
     fixed-host venue adapters, and the venue's own metadata decides the game.
@@ -2491,7 +2669,8 @@ def compare_market_url(request_data: dict) -> dict:
 
     Params:
         url (str): https://polymarket.com/event/<slug>[/<market-slug>],
-            https://polymarket.com/sports/ucl/<slug> or
+            https://polymarket.com/sports/ucl/<slug>,
+            https://polymarket.us/event/<slug> or
             https://kalshi.com/markets/<series>/<slug>/<event-ticker>.
     """
     params = request_data.get("params", {})
@@ -2503,10 +2682,15 @@ def compare_market_url(request_data: dict) -> dict:
 
         return compare_ucl_url(ref)
 
-    resolve = _resolve_poly_source if ref["venue"] == "polymarket" else _resolve_kalshi_source
+    resolve = {
+        "polymarket": _resolve_poly_source,
+        "polymarket_us": _resolve_poly_us_source,
+        "kalshi": _resolve_kalshi_source,
+    }[ref["venue"]]
     source, check, reason = resolve(ref)
     if source is None:
         return _error(reason)
+    us_event = source.pop("_us_event", None)
     source["match_scope"] = _URL_SCOPE_NOTE
 
     event_id, reason = _resolve_espn_game(ref["sport"], ref["date"], check)
@@ -2514,13 +2698,18 @@ def compare_market_url(request_data: dict) -> dict:
         return _error(reason, {"source_market": source})
     source["espn_event_id"] = event_id
 
-    result = compare_odds({"params": {"sport": ref["sport"], "event_id": event_id}})
+    compare_params = {"sport": ref["sport"], "event_id": event_id}
+    if us_event:
+        compare_params["_polymarket_us_event"] = us_event
+    result = compare_odds({"params": compare_params})
     data = result.get("data") if isinstance(result.get("data"), dict) else {}
     found_key = f"{ref['venue']}_markets"
     source["in_downstream_search"] = None
     if found_key in data:
         if ref["venue"] == "polymarket":
             present = any(str(m.get("market_id")) == str(source["market_id"]) for m in data[found_key] or [])
+        elif ref["venue"] == "polymarket_us":
+            present = any(m.get("slug") == source["market_slug"] for m in data[found_key] or [])
         else:
             present = any(str(e.get("event_ticker", "")).upper() == source["event_id"] for e in data[found_key] or [])
         source["in_downstream_search"] = present

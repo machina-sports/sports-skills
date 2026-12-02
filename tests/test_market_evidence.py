@@ -107,6 +107,37 @@ POLY_GAME_MARKET = {
 }
 
 
+POLY_US_SLUG = "aec-nfl-nyg-la-2026-09-22"
+
+# Normalized Polymarket US event (polymarket.resolve_us_market's us_event).
+POLY_US_EVENT = {
+    "id": "9001",
+    "slug": "nfl-nyg-la-2026-09-22",
+    "title": "Giants vs. Rams",
+    "game_id": 1234,
+    "game_start_time": "2026-09-22T00:15:00Z",
+    "status": "active",
+    "url": "https://polymarket.us/event/nfl-nyg-la-2026-09-22",
+    "market_count": 1,
+    "moneyline_markets": [
+        {
+            "id": "77",
+            "slug": POLY_US_SLUG,
+            "question": "Giants vs. Rams",
+            "market_type": "moneyline",
+            "sports_market_type": "football_team_full_game_winner",
+            "status": "active",
+            "price_source": "catalog",
+            "outcomes": ["Giants", "Rams"],
+            "sides": [
+                {"name": "Giants", "team": "New York Giants", "side": "long", "bid": 0.26, "ask": 0.28, "mid": 0.27},
+                {"name": "Rams", "team": "Los Angeles Rams", "side": "short", "bid": 0.72, "ask": 0.74, "mid": 0.73},
+            ],
+        }
+    ],
+}
+
+
 def _kalshi_book_response(ticker=KALSHI_AWAY_TICKER, book=None):
     return {
         "status": True,
@@ -624,8 +655,10 @@ class TestNflTeamNews:
 # ============================================================
 
 
-def _compare(summary, kalshi=None, poly=None, prophetx=None, novig=None):
+def _compare(summary, kalshi=None, poly=None, prophetx=None, novig=None, us=None):
+    us_lookup = (us, "", "") if us else (None, "empty", "No confirmed Polymarket US market for this game")
     with (
+        patch("sports_skills.markets._connector._lookup_poly_us_event", return_value=us_lookup),
         patch("sports_skills.markets._connector._load_sport_module") as load,
         patch("sports_skills.markets._connector._search_kalshi") as k,
         patch("sports_skills.markets._connector._search_polymarket") as p,
@@ -955,6 +988,7 @@ class TestKalshiReferenceLegs:
             poly=[POLY_GAME_MARKET],
             prophetx=[_prophetx_event([PROPHETX_FULL_GAME_MARKET])],
             novig=[NOVIG_GAME_EVENT],
+            us=POLY_US_EVENT,
         )
         assert result["data"]["completeness"]["complete"] is True
         assert sorted(result["data"]["completeness"]["usable_sources"]) == [
@@ -962,6 +996,7 @@ class TestKalshiReferenceLegs:
             "kalshi",
             "novig",
             "polymarket",
+            "polymarket_us",
             "prophetx",
         ]
 
@@ -1469,11 +1504,12 @@ class TestQuoteProvenance:
             poly=[POLY_GAME_MARKET],
             prophetx=[prophetx],
             novig=[_novig_cached_event()],
+            us=POLY_US_EVENT,
         )
         side_prices = result["data"]["side_prices"]
         for side in ("home", "away"):
             assert all(set(q) == _QUOTE_KEYS for q in side_prices[side]["quotes"])
-            assert _venues(result, side) == ["espn", "polymarket", "prophetx", "novig", "kalshi"]
+            assert _venues(result, side) == ["espn", "polymarket", "polymarket_us", "prophetx", "novig", "kalshi"]
 
         home = {q["venue"]: _provenance_of(q) for q in side_prices["home"]["quotes"]}
         away = {q["venue"]: _provenance_of(q) for q in side_prices["away"]["quotes"]}
@@ -1484,6 +1520,10 @@ class TestQuoteProvenance:
         # Polymarket: the selected market and the outcome's own CLOB token.
         assert home["polymarket"] == dict(unknown, market_id="5320", contract_id="222", price_kind="outcome_price")
         assert away["polymarket"] == dict(unknown, market_id="5320", contract_id="111", price_kind="outcome_price")
+        # Polymarket US: one instrument per market; the side is long or short.
+        us = dict(unknown, market_id=POLY_US_SLUG, contract_id=POLY_US_SLUG, price_kind="book_mid")
+        assert home["polymarket_us"] == dict(us, outcome_id="short")
+        assert away["polymarket_us"] == dict(us, outcome_id="long")
         # ProphetX: the per-event market key; the search shape keeps no outcome ids.
         assert (
             home["prophetx"]
@@ -1507,7 +1547,7 @@ class TestQuoteProvenance:
         assert all(q["observed_at"] is None for s in ("home", "away") for q in side_prices[s]["quotes"])
 
         # Numbers and existing keys are untouched; ranking and arbitrage are withheld.
-        assert [q["implied_probability"] for q in side_prices["away"]["quotes"][1:]] == [0.265, 0.2703, 0.28, 0.26]
+        assert [q["implied_probability"] for q in side_prices["away"]["quotes"][1:]] == [0.265, 0.27, 0.2703, 0.28, 0.26]
         assert all(
             q["price_basis"] == "reference" and q["execution_guaranteed"] is False
             for s in ("home", "away")
@@ -1574,16 +1614,17 @@ class TestReferenceRankingRequiresEvidence:
             poly=[POLY_GAME_MARKET],
             prophetx=[_prophetx_event([PROPHETX_FULL_GAME_MARKET])],
             novig=[_novig_cached_event()],
+            us=POLY_US_EVENT,
         )
         assert result["status"] is True, result["message"]
         _assert_unranked(result)
         side_prices = result["data"]["side_prices"]
         # Every admitted quote survives, in order, with its numbers and provenance.
         for side in ("home", "away"):
-            assert _venues(result, side) == ["espn", "polymarket", "prophetx", "novig", "kalshi"]
+            assert _venues(result, side) == ["espn", "polymarket", "polymarket_us", "prophetx", "novig", "kalshi"]
             assert all(set(q) == _QUOTE_KEYS for q in side_prices[side]["quotes"])
-        assert [q["implied_probability"] for q in side_prices["home"]["quotes"][1:]] == [0.735, 0.7333, 0.74, 0.73]
-        assert [q["implied_probability"] for q in side_prices["away"]["quotes"][1:]] == [0.265, 0.2703, 0.28, 0.26]
+        assert [q["implied_probability"] for q in side_prices["home"]["quotes"][1:]] == [0.735, 0.73, 0.7333, 0.74, 0.73]
+        assert [q["implied_probability"] for q in side_prices["away"]["quotes"][1:]] == [0.265, 0.27, 0.2703, 0.28, 0.26]
         novig = next(q for q in side_prices["home"]["quotes"] if q["venue"] == "novig")
         assert novig["retrieved_at"] == "2026-09-21T23:40:00Z"
         # Coverage is untouched: every source still counts as usable.
@@ -1594,6 +1635,7 @@ class TestReferenceRankingRequiresEvidence:
             "kalshi",
             "novig",
             "polymarket",
+            "polymarket_us",
             "prophetx",
         ]
         assert result["data"]["polymarket_markets"] == [POLY_GAME_MARKET]
