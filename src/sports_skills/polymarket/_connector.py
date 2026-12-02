@@ -1315,25 +1315,129 @@ def _status_of(item):
     return "inactive"
 
 
-def _normalize_us_market(market):
-    # US outcomePrices are per-side instrument quotes, not a probability
-    # vector, so they are left out; read prices from the US gateway's
-    # /v1/markets/{slug}/bbo instead.
-    outcomes = _parse_json_field(market.get("outcomes", []))
+def _quote_value(quote):
+    """A US ``{value, currency}`` quote as a float in [0, 1], else None."""
+    if isinstance(quote, dict):
+        quote = quote.get("value")
+    try:
+        value = float(quote)
+    except (TypeError, ValueError):
+        return None
+    return value if 0.0 <= value <= 1.0 else None
+
+
+def _price(value):
+    return None if value is None else round(value, 4)
+
+
+def _us_side(name, team, side, bid, ask):
+    mid = (bid + ask) / 2 if bid is not None and ask is not None else None
     return {
+        "name": name,
+        "team": team,
+        "side": side,
+        "bid": _price(bid),
+        "ask": _price(ask),
+        "mid": _price(mid),
+        "implied_probability": _price(mid),
+    }
+
+
+def _us_sides(market, bid, ask):
+    """Both outcomes of a US market from the long side's best bid and ask.
+
+    A US market is one instrument with one order book, quoted on the long
+    side. The short side is the mirror of that book: its bid is 1 - long ask
+    and its ask is 1 - long bid.
+    """
+    sides = [s for s in market.get("marketSides") or [] if isinstance(s, dict)]
+    long_side = next((s for s in sides if s.get("long") is True), None)
+    short_side = next((s for s in sides if s.get("long") is False), None)
+    outcomes = [str(name) for name in _parse_json_field(market.get("outcomes", []))]
+
+    def label(side, index):
+        if side and side.get("description"):
+            return str(side["description"])
+        return outcomes[index] if len(outcomes) > index else ""
+
+    def team(side):
+        team = (side or {}).get("team") or {}
+        return team.get("name") or ""
+
+    short_bid = 1 - ask if ask is not None else None
+    short_ask = 1 - bid if bid is not None else None
+    return [
+        _us_side(label(long_side, 0), team(long_side), "long", bid, ask),
+        _us_side(label(short_side, 1), team(short_side), "short", short_bid, short_ask),
+    ]
+
+
+def _us_bbo(market_slug):
+    """Live best bid/offer for a US market, or an error dict. Short cache."""
+    slug = urllib.parse.quote(market_slug, safe="")
+    response = _us_request(f"/v1/markets/{slug}/bbo", ttl=5)
+    if isinstance(response, dict) and response.get("error"):
+        return None, response
+    data = response.get("marketData") if isinstance(response, dict) else None
+    if not isinstance(data, dict):
+        return None, {"error": True, "message": "Unexpected Polymarket US BBO response"}
+    return data, None
+
+
+def _normalize_us_market(market, live_prices=False):
+    # US outcomePrices change meaning by endpoint (bid/ask on /v1/events,
+    # per-side buy prices on /v1/market/slug), so prices come from the long
+    # side's best bid and ask instead.
+    slug = market.get("slug", "")
+    bid = _quote_value(market.get("bestBidQuote"))
+    ask = _quote_value(market.get("bestAskQuote"))
+    result = {
         "id": str(market.get("id", "")),
-        "slug": market.get("slug", ""),
+        "slug": slug,
         "question": market.get("question", ""),
         "market_type": market.get("marketType", ""),
         "sports_market_type": market.get("sportsMarketType", ""),
         "status": _status_of(market),
-        "outcomes": [str(name) for name in outcomes],
+        "price_source": "catalog",
     }
 
+    if live_prices and slug:
+        bbo, err = _us_bbo(slug)
+        if err:
+            result["price_error"] = err.get("message", "Polymarket US BBO request failed")
+        else:
+            bid = _quote_value(bbo.get("bestBid"))
+            ask = _quote_value(bbo.get("bestAsk"))
+            sample = bbo.get("lastPriceSample") or {}
+            result["price_source"] = "live_bbo"
+            result["live"] = {
+                "state": bbo.get("state") or "",
+                "last_trade_price": _quote_value(bbo.get("lastTradePx")),
+                "bid_shares": _float_or_none(bbo.get("bidShares")),
+                "ask_shares": _float_or_none(bbo.get("askShares")),
+                "shares_traded": _float_or_none(bbo.get("sharesTraded")),
+                "open_interest": _float_or_none(bbo.get("openInterest")),
+                "quoted_at": sample.get("ts") or "",
+            }
 
-def _normalize_us_event(event):
+    sides = _us_sides(market, bid, ask)
+    result["outcomes"] = [side["name"] for side in sides]
+    result["sides"] = sides
+    return result
+
+
+def _float_or_none(value):
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _normalize_us_event(event, live_prices=False):
     markets = [m for m in event.get("markets") or [] if isinstance(m, dict)]
-    moneyline = [_normalize_us_market(m) for m in markets if m.get("marketType") == "moneyline"]
+    moneyline = [
+        _normalize_us_market(m, live_prices=live_prices) for m in markets if m.get("marketType") == "moneyline"
+    ]
     slug = event.get("slug", "")
     return {
         "id": str(event.get("id", "")),
@@ -1432,9 +1536,13 @@ def resolve_us_market(request_data):
         event_slug (str): Global event slug (e.g. 'nba-lal-nop-2026-12-02').
         event_id (str): Global event ID (alternative to event_slug).
         market_slug (str): Global market slug; its parent event is resolved.
+        live_prices (bool): Read each moneyline market's live best bid/offer
+            from the US gateway instead of the cached catalog quote
+            (default: False).
     """
     try:
         params = request_data.get("params", {})
+        live_prices = _bool_or_none(params.get("live_prices")) is True
         global_event, err = _load_global_event(params)
         if err:
             return err
@@ -1446,7 +1554,7 @@ def resolve_us_market(request_data):
                 "match_method": method,
                 "reason": reason,
                 "global_event": summary,
-                "us_event": _normalize_us_event(us_event) if us_event is not None else None,
+                "us_event": _normalize_us_event(us_event, live_prices) if us_event is not None else None,
             }
             return _success(data, reason)
 
