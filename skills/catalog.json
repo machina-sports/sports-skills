@@ -269,7 +269,7 @@
       "requires_explicit_confirmation": true,
       "risk": "critical",
       "secrets_required": true,
-      "skill_path": "skills/polymarket-trading/SKILL.md",
+      "skill_path": "opt-in-skills/polymarket-trading/SKILL.md",
       "untrusted_content": true
     },
     "prophetx": {

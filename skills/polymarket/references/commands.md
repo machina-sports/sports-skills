@@ -26,6 +26,7 @@ These work out of the box:
 - `get_price_history` — historical prices (requires token_id)
 - `get_last_trade_price` — most recent public trade price (requires token_id)
 - `get_esports_events` — esports markets and implied probabilities
+- `resolve_us_market` — the Polymarket US event for a global event (by `event_slug`, `event_id` or `market_slug`). Returns `matched`, `match_method`, the US event URL and per-side bid/ask/mid for each moneyline market; add `--live_prices=true` for the live best bid/offer. `matched: false` means no confirmed US contract; never build a US link by swapping the host, since slugs differ between venues
 
 Trading/order-management commands are intentionally excluded from this read-only skill. Use `polymarket-trading` only after explicit user approval.
 

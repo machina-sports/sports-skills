@@ -17,6 +17,7 @@
 | `get_sports_market_types` | | | Valid market types |
 | `get_price_history` | token_id | interval, fidelity | Historical prices |
 | `get_last_trade_price` | token_id | | Most recent trade |
+| `resolve_us_market` | | event_slug, event_id, market_slug, live_prices | Confirmed Polymarket US event for a global event: `matched`, `match_method` (`game_id` or `slug`), `reason`, `global_event`, `us_event` (url, moneyline_markets with per-side bid/ask/mid) |
 | `get_esports_events` | | query, limit, closed | Esports prediction markets (implied probabilities via outcome prices) |
 
 ### `get_todays_events` coverage
@@ -56,3 +57,12 @@ Prices on Polymarket are probabilities on a 0-1 scale:
 - `token_id` (CLOB) is required for price/orderbook endpoints — use `get_market_details` to get `clobTokenIds` from a `market_id`
 
 See `references/api.md` and `references/commands.md` for extended read-only documentation.
+
+### `resolve_us_market` matching
+
+- Polymarket US (`polymarket.us`) is a separate venue with its own event and market slugs, read from the public gateway `https://gateway.polymarket.us` (no auth).
+- A match is confirmed when the US event has the same provider game ID, or the same slug with no conflicting game ID and kickoff times within 6 hours. Titles are never fuzzy-matched.
+- `matched: false` means no confirmed US contract, not proof that none exists (season futures usually use different slugs on each venue).
+- A Polymarket US API failure returns `status: false`, never `matched: false`.
+- `us_event.moneyline_markets[].sides` has the `long` and `short` outcome, each with `bid`, `ask` and `mid` (= `implied_probability`, 0 to 1). A US market is one order book quoted on the long side; the short side is its mirror (short bid = 1 - long ask, short ask = 1 - long bid). US `outcomePrices` change meaning by endpoint and are not used.
+- `price_source` is `catalog` (the event listing's best bid/ask, cached for up to 60s) or `live_bbo`. Pass `live_prices=true` to read each moneyline market's live best bid/offer from `/v1/markets/{slug}/bbo` (cached 5s); it adds `live` with `last_trade_price`, `bid_shares`, `ask_shares`, `shares_traded`, `open_interest`, `state` and `quoted_at`. If the live read fails, the catalog prices are kept and `price_error` explains why.

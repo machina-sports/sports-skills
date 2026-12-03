@@ -1,12 +1,23 @@
 ## [Unreleased]
 
 ### Added
-- **Claude Code plugin.** The repository is now a plugin marketplace: `/plugin marketplace add machina-sports/sports-skills`, then `/plugin install sports-skills@machina-sports`. It ships the same skills as `npx skills add`.
 - **ChatGPT / Codex plugin.** A root `plugin.json` in the Agent Plugins format and a marketplace at `.agents/plugins/marketplace.json`: `codex plugin marketplace add machina-sports/sports-skills`, then `codex plugin add sports-skills@machina-sports`.
 - **Gemini CLI extension.** A root `gemini-extension.json`: `gemini extensions install https://github.com/machina-sports/sports-skills`. It ships the skills and loads `AGENTS.md` as context.
 
+### Changed
+- **`polymarket-trading` is opt-in and no longer ships in the plugins.** It places orders and needs a wallet, so it moved from `skills/` to `opt-in-skills/polymarket-trading/`. The Claude Code plugin, the Codex plugin and the Gemini extension load only `skills/`, so none of them carries it, and `npx skills add machina-sports/sports-skills` no longer lists it. Install it on purpose with `npx skills add https://github.com/machina-sports/sports-skills/tree/main/opt-in-skills/polymarket-trading`. The `sports-skills polymarket-trading` CLI module is unchanged. A test keeps any skill the catalog marks as moving money out of `skills/`.
+
+## [0.43.0]
+
+### Added
+- **Claude Code plugin.** The repository is now a plugin marketplace: `/plugin marketplace add machina-sports/sports-skills`, then `/plugin install sports-skills@machina-sports`. It ships the same skills as `npx skills add`.
+- **polymarket: `resolve_us_market`.** Finds the Polymarket US event for a global Polymarket event (by `event_slug`, `event_id` or `market_slug`) through the public Polymarket US gateway. A match is confirmed by the same game ID, or by the same slug when game IDs and kickoff times agree; anything else is reported as no match, and a US API failure is an error rather than a no-match. Returns the polymarket.us event URL and its moneyline markets with bid, ask and mid for each side, where the short side mirrors the long side's order book. `live_prices=true` reads the live best bid/offer, last trade and depth for each market (#319).
+- **markets: Polymarket US in `compare_odds` and `compare_market_url`.** `compare_odds` lists Polymarket US as its own venue (`polymarket_us`) when the game's global Polymarket moneyline has a confirmed US event, priced at the US book's mid for each team, with its own entry in `sources` and `polymarket_us_markets`. `compare_market_url` accepts `https://polymarket.us/event/<slug>` links for single games of nfl, nba, mlb, nhl, wnba, cfb and cbb.
+
 ### Fixed
 - **mcp: a feed redirect can no longer reach a private address.** The feed URL was checked before the fetch only, so a public URL that redirected to the server's own network was followed. Feeds fetched through the MCP server are now read over http(s) only, and every connection made for them, the first and each redirect, must reach a public address (#311).
+- **tennis: `get_season_results` reads older ATP calendars.** Wikipedia seasons that spell the tiers "ATP Tour 500" or "ATP Tour Masters 1000" no longer drop those tournaments (#316).
+- **tennis: `get_season_results` no longer gives an event another event's tier.** An ESPN event was matched to a calendar entry by city alone, so the WTA's Wimbledon came back as Queen's (WTA 500) and the 2025 and 2026 Paris Masters, listed in Nanterre, as the French Open (Grand Slam on clay, scored best of five). An entry now matches by city or by name, and only within two weeks of the event's start (the same or the adjacent month for ATP entries). The 2024 Olympics, which were matched to the French Open, now carry no tier (#317).
 
 ## [0.42.0]
 

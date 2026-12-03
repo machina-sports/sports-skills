@@ -7,7 +7,7 @@ import pytest
 yaml = pytest.importorskip("yaml")
 
 SKILLS = Path(__file__).resolve().parent.parent / "skills"
-SKILL_FILES = sorted(SKILLS.glob("*/SKILL.md"))
+SKILL_FILES = sorted([*SKILLS.glob("*/SKILL.md"), *(SKILLS.parent / "opt-in-skills").glob("*/SKILL.md")])
 
 # Agent Skills spec limit for the description field.
 MAX_DESCRIPTION = 1024

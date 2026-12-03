@@ -156,3 +156,84 @@ def test_refused_before_any_request(served, params, message):
     out = _season.get_season_results({"params": {"start_date": "2026-01-01", "end_date": "2026-08-01", **params}})
     assert out["error"] is True and message in out["message"]
     assert served == []
+
+
+@pytest.mark.parametrize(("label", "level"), [
+    ("ATP Masters 1000", "1000"),  # 2020 to 2024
+    ("ATP Tour Masters 1000", "1000"),  # 2019 and some 2022 cells
+    ("ATP Tour 500", "500"),
+    ("ATP Tour 250", "250"),  # also the 2025 Belgrade Open
+])
+def test_older_tier_spellings(monkeypatch, tmp_path, label, level):
+    year = {"events": [
+        _event("20-2024", "Mutua Madrid Open", "2024-04-24T04:00Z", "Madrid, Spain", "Men's Singles", [
+            _match("Final", "2024-05-05T12:00Z", _player("1", "Ann Alpha", True, [6, 6]),
+                   _player("2", "Ben Beta", False, [3, 4]))]),
+    ]}
+    wiki = f"""===April===
+|[[2024 Madrid Open (tennis)|Madrid Open]]<br />[[Madrid]], Spain<br />{label}<br />Clay (red) – €7,877,020
+"""
+
+    def fetch(url, headers=None, rate_limiter=None, **kwargs):
+        if "wikipedia.org" in url:
+            return json.dumps({"parse": {"wikitext": wiki}}).encode(), None
+        if "/tennis/atp/scoreboard?dates=2024" in url:
+            return json.dumps(year).encode(), None
+        return None, {"message": f"unexpected {url}"}
+
+    monkeypatch.setattr(_season, "_http_fetch", fetch)
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
+    out = _season.get_season_results({"params": {
+        "tour": "atp", "start_date": "2024-01-01", "end_date": "2024-12-31", "level": level, "group_by": "tournament"}})
+    assert [(r["tournament"], r["level"], r["surface"]) for r in out["rows"]] == [("Mutua Madrid Open", level, "clay")]
+
+
+def _espn(name, city, start):
+    return {"name": name, "city": _season._fold(city), "start": start}
+
+
+def _wta_entry(name, city, start, level):
+    return {"name": name, "city": _season._fold(city), "start": start, "level_label": level}
+
+
+def _atp_entry(name, city, month, level):
+    return {"name": name, "title": f"2025 {name}", "city": _season._fold(city), "month": month, "level_label": level}
+
+
+def test_wta_wimbledon_is_not_queens():
+    # ESPN places Wimbledon in London; the WTA lists it under its own city.
+    calendar = [_wta_entry("QUEENS", "LONDON", "2025-06-09", "WTA 500"),
+                _wta_entry("WIMBLEDON", "WIMBLEDON", "2025-06-30", "Grand Slam")]
+    assert _season._place(_espn("Wimbledon", "London", "2025-06-22"), calendar)["name"] == "WIMBLEDON"
+
+
+def test_paris_masters_listed_in_nanterre_is_not_the_french_open():
+    calendar = [_atp_entry("French Open", "Paris", 5, "Grand Slam"),
+                _atp_entry("Paris Masters", "Nanterre", 11, "ATP 1000")]
+    placed = _season._place(_espn("Rolex Paris Masters", "Paris", "2025-10-24"), calendar)
+    assert placed["name"] == "Paris Masters"
+
+
+def test_name_match_needs_the_same_weeks():
+    # Rome hosts a WTA 1000 in May and a WTA 125 in July; both share the name.
+    calendar = [_wta_entry("ROME", "ROME", "2025-05-06", "WTA 1000"),
+                _wta_entry("ROME 125", "ROME", "2025-07-14", "WTA 125")]
+    assert _season._place(_espn("Internazionali BNL d'Italia", "Rome", "2025-05-04"), calendar)["name"] == "ROME"
+    assert _season._place(_espn("ATV Bancomat Tennis Open", "Rome", "2025-07-12"), calendar)["name"] == "ROME 125"
+    # The WTA Finals name mentions Indian Wells, months away.
+    calendar = [_wta_entry("INDIAN WELLS", "INDIAN WELLS", "2025-03-05", "WTA 1000"),
+                _wta_entry("WTA FINALS", "RIYADH", "2025-11-01", "Finals")]
+    placed = _season._place(_espn("FAGE WTA Finals Indian Wells", "Riyadh", "2025-10-31"), calendar)
+    assert placed["name"] == "WTA FINALS"
+
+
+def test_city_alone_months_away_is_no_match():
+    # The Olympics in Paris are not the French Open: no tier beats a wrong one.
+    calendar = [_atp_entry("French Open", "Paris", 5, "Grand Slam")]
+    assert _season._place(_espn("Olympics", "Paris", "2024-07-26"), calendar) is None
+
+
+def test_december_start_reaches_a_january_event():
+    calendar = [_atp_entry("Brisbane International", "Brisbane", 1, "ATP 250")]
+    placed = _season._place(_espn("Brisbane International presented by ANZ", "Brisbane", "2025-12-31"), calendar)
+    assert placed["name"] == "Brisbane International"
