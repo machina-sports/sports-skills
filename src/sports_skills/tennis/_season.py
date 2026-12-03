@@ -224,27 +224,54 @@ def _atp_tournaments(year: int) -> list[dict[str, Any]]:
     return rows
 
 
+# A calendar entry this far from ESPN's start is another event. ESPN dates an
+# event from its qualifying rounds, up to about ten days before the main draw.
+_PLACE_WINDOW_DAYS = 14
+
+
 def _place(event: dict[str, Any], candidates: list[dict[str, Any]]) -> dict[str, Any] | None:
-    """The calendar entry for an ESPN event: same city or shared name words, then name overlap and date."""
+    """The calendar entry for an ESPN event, or None.
+
+    Candidates share ESPN's city or a name word, and must fall in the same
+    weeks: by start date (WTA) or by month, adjacent months allowed (ATP),
+    December next to January.
+    A city alone is not enough (Wimbledon and Queen's are both London; the
+    Paris Masters is listed in Nanterre), and a name alone is not either
+    (Rome hosts a WTA 1000 and a WTA 125). Among those, the most shared name
+    words win, then the same city, then the nearest date.
+    """
     city = _fold(event["city"])
     words = _words(event["name"])
-    pool = [c for c in candidates if c["city"] and (c["city"] == city or city in c["city"].split())]
-    pool = pool or [c for c in candidates if words & _words(c["name"])]
+    start = event.get("start") or ""
+    if not start:
+        return None
+    day = date.fromisoformat(start)
+
+    def gap(c):
+        if c.get("start"):
+            return abs((date.fromisoformat(c["start"]) - day).days)
+        if c.get("month"):
+            # Circular: an event dated late December starts the January swing.
+            months = min(abs(c["month"] - day.month), 12 - abs(c["month"] - day.month))
+            return 0 if months == 0 else (_PLACE_WINDOW_DAYS if months == 1 else 31 * months)
+        return None
+
+    def same_city(c):
+        return bool(c["city"]) and (c["city"] == city or city in c["city"].split())
+
+    def overlap(c):
+        return len(words & (_words(c["name"]) | _words(c.get("title"))))
+
+    pool = []
+    for c in candidates:
+        distance = gap(c)
+        if distance is None or distance > _PLACE_WINDOW_DAYS:
+            continue
+        if same_city(c) or words & _words(c["name"]):
+            pool.append((-overlap(c), not same_city(c), distance, c))
     if not pool:
         return None
-    start = event.get("start") or ""
-
-    def score(c):
-        overlap = len(words & (_words(c["name"]) | _words(c.get("title"))))
-        if c.get("start") and start:
-            gap = abs((date.fromisoformat(c["start"]) - date.fromisoformat(start)).days)
-        elif c.get("month") and start:
-            gap = 0 if c["month"] == int(start[5:7]) else 31
-        else:
-            gap = 0
-        return (-overlap, gap)
-
-    return min(pool, key=score)
+    return min(pool, key=lambda row: row[:3])[3]
 
 
 def _season(tour: str, year: int) -> tuple[list[dict[str, Any]], list[str]]:

@@ -186,3 +186,54 @@ def test_older_tier_spellings(monkeypatch, tmp_path, label, level):
     out = _season.get_season_results({"params": {
         "tour": "atp", "start_date": "2024-01-01", "end_date": "2024-12-31", "level": level, "group_by": "tournament"}})
     assert [(r["tournament"], r["level"], r["surface"]) for r in out["rows"]] == [("Mutua Madrid Open", level, "clay")]
+
+
+def _espn(name, city, start):
+    return {"name": name, "city": _season._fold(city), "start": start}
+
+
+def _wta_entry(name, city, start, level):
+    return {"name": name, "city": _season._fold(city), "start": start, "level_label": level}
+
+
+def _atp_entry(name, city, month, level):
+    return {"name": name, "title": f"2025 {name}", "city": _season._fold(city), "month": month, "level_label": level}
+
+
+def test_wta_wimbledon_is_not_queens():
+    # ESPN places Wimbledon in London; the WTA lists it under its own city.
+    calendar = [_wta_entry("QUEENS", "LONDON", "2025-06-09", "WTA 500"),
+                _wta_entry("WIMBLEDON", "WIMBLEDON", "2025-06-30", "Grand Slam")]
+    assert _season._place(_espn("Wimbledon", "London", "2025-06-22"), calendar)["name"] == "WIMBLEDON"
+
+
+def test_paris_masters_listed_in_nanterre_is_not_the_french_open():
+    calendar = [_atp_entry("French Open", "Paris", 5, "Grand Slam"),
+                _atp_entry("Paris Masters", "Nanterre", 11, "ATP 1000")]
+    placed = _season._place(_espn("Rolex Paris Masters", "Paris", "2025-10-24"), calendar)
+    assert placed["name"] == "Paris Masters"
+
+
+def test_name_match_needs_the_same_weeks():
+    # Rome hosts a WTA 1000 in May and a WTA 125 in July; both share the name.
+    calendar = [_wta_entry("ROME", "ROME", "2025-05-06", "WTA 1000"),
+                _wta_entry("ROME 125", "ROME", "2025-07-14", "WTA 125")]
+    assert _season._place(_espn("Internazionali BNL d'Italia", "Rome", "2025-05-04"), calendar)["name"] == "ROME"
+    assert _season._place(_espn("ATV Bancomat Tennis Open", "Rome", "2025-07-12"), calendar)["name"] == "ROME 125"
+    # The WTA Finals name mentions Indian Wells, months away.
+    calendar = [_wta_entry("INDIAN WELLS", "INDIAN WELLS", "2025-03-05", "WTA 1000"),
+                _wta_entry("WTA FINALS", "RIYADH", "2025-11-01", "Finals")]
+    placed = _season._place(_espn("FAGE WTA Finals Indian Wells", "Riyadh", "2025-10-31"), calendar)
+    assert placed["name"] == "WTA FINALS"
+
+
+def test_city_alone_months_away_is_no_match():
+    # The Olympics in Paris are not the French Open: no tier beats a wrong one.
+    calendar = [_atp_entry("French Open", "Paris", 5, "Grand Slam")]
+    assert _season._place(_espn("Olympics", "Paris", "2024-07-26"), calendar) is None
+
+
+def test_december_start_reaches_a_january_event():
+    calendar = [_atp_entry("Brisbane International", "Brisbane", 1, "ATP 250")]
+    placed = _season._place(_espn("Brisbane International presented by ANZ", "Brisbane", "2025-12-31"), calendar)
+    assert placed["name"] == "Brisbane International"
