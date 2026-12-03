@@ -1,3 +1,8 @@
+## [Unreleased]
+
+### Changed
+- **`polymarket-trading` is opt-in and no longer ships in the plugins.** It places orders and needs a wallet, so it moved from `skills/` to `opt-in-skills/polymarket-trading/`. The Claude Code plugin, the Codex plugin and the Gemini extension load only `skills/`, so none of them carries it, and `npx skills add machina-sports/sports-skills` no longer lists it. Install it on purpose with `npx skills add https://github.com/machina-sports/sports-skills/tree/main/opt-in-skills/polymarket-trading`. The `sports-skills polymarket-trading` CLI module is unchanged. A test keeps any skill the catalog marks as moving money out of `skills/`.
+
 ## [0.43.0]
 
 ### Added

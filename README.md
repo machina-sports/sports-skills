@@ -27,7 +27,7 @@ Agents should treat sports-skills as read-only by default:
 
 The Claude Code plugin ships the same skills as `npx skills add`; inside Claude Code the same install is `/plugin install sports-skills --marketplace machina-sports/sports-skills` (2.1.275 or later). The skills call the `sports-skills` CLI, so install the package too.
 
-Never load `polymarket-trading` unless the user explicitly asks to trade. After installing, restart your agent session or reload skills (e.g. Hermes `/reload-skills`).
+`polymarket-trading` places orders, so it is opt-in: it lives in `opt-in-skills/`, which neither the plugins nor `npx skills add machina-sports/sports-skills` install. Add it only if you mean to trade, with `npx skills add https://github.com/machina-sports/sports-skills/tree/main/opt-in-skills/polymarket-trading`, and never load it unless the user explicitly asks to trade. After installing, restart your agent session or reload skills (e.g. Hermes `/reload-skills`).
 
 ### Dedicated Skills vs Reference-Only Coverage
 
