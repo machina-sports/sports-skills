@@ -1,4 +1,4 @@
-## [Unreleased]
+## [0.43.0]
 
 ### Added
 - **Claude Code plugin.** The repository is now a plugin marketplace: `/plugin marketplace add machina-sports/sports-skills`, then `/plugin install sports-skills@machina-sports`. It ships the same skills as `npx skills add`.
@@ -7,6 +7,7 @@
 
 ### Fixed
 - **mcp: a feed redirect can no longer reach a private address.** The feed URL was checked before the fetch only, so a public URL that redirected to the server's own network was followed. Feeds fetched through the MCP server are now read over http(s) only, and every connection made for them, the first and each redirect, must reach a public address (#311).
+- **tennis: `get_season_results` reads older ATP calendars.** Wikipedia seasons that spell the tiers "ATP Tour 500" or "ATP Tour Masters 1000" no longer drop those tournaments (#316).
 - **tennis: `get_season_results` no longer gives an event another event's tier.** An ESPN event was matched to a calendar entry by city alone, so the WTA's Wimbledon came back as Queen's (WTA 500) and the 2025 and 2026 Paris Masters, listed in Nanterre, as the French Open (Grand Slam on clay, scored best of five). An entry now matches by city or by name, and only within two weeks of the event's start (the same or the adjacent month for ATP entries). The 2024 Olympics, which were matched to the French Open, now carry no tier (#317).
 
 ## [0.42.0]
