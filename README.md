@@ -5,6 +5,7 @@ Open-source [Agent Skills](https://agentskills.io/specification) and a Python SD
 ```bash
 npx skills add machina-sports/sports-skills          # agent skills; add --yes to upgrade
 claude plugin marketplace add machina-sports/sports-skills && claude plugin install sports-skills@machina-sports   # Claude Code plugin
+codex plugin marketplace add machina-sports/sports-skills && codex plugin add sports-skills@machina-sports   # ChatGPT / Codex plugin
 pip install sports-skills                            # Python 3.9.10+ package and CLI
 sports-skills nba get_scoreboard --date=2026-01-01   # quick start
 pip install "sports-skills[mcp]" && sports-skills mcp   # MCP server over stdio, Python 3.10+
@@ -25,7 +26,7 @@ Agents should treat sports-skills as read-only by default:
 - Include source/freshness/liquidity caveats for market prices, odds, news, and live-score data.
 - Ask before premium, billing, MCP setup, deploy, template install, template push, or local-folder upload commands.
 
-The Claude Code plugin ships the same skills as `npx skills add`; inside Claude Code the same install is `/plugin install sports-skills --marketplace machina-sports/sports-skills` (2.1.275 or later). The skills call the `sports-skills` CLI, so install the package too.
+The Claude Code plugin ships the same skills as `npx skills add`; inside Claude Code the same install is `/plugin install sports-skills --marketplace machina-sports/sports-skills` (2.1.275 or later). The ChatGPT / Codex plugin ([`plugin.json`](plugin.json)) ships them as well; after adding the marketplace, the ChatGPT desktop app lists it in its plugin directory. The skills call the `sports-skills` CLI, so install the package too.
 
 `polymarket-trading` places orders, so it is opt-in: it lives in `opt-in-skills/`, which neither the plugins nor `npx skills add machina-sports/sports-skills` install. Add it only if you mean to trade, with `npx skills add https://github.com/machina-sports/sports-skills/tree/main/opt-in-skills/polymarket-trading`, and never load it unless the user explicitly asks to trade. After installing, restart your agent session or reload skills (e.g. Hermes `/reload-skills`).
 

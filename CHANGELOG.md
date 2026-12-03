@@ -1,5 +1,8 @@
 ## [Unreleased]
 
+### Added
+- **ChatGPT / Codex plugin.** A root `plugin.json` in the Agent Plugins format and a marketplace at `.agents/plugins/marketplace.json`: `codex plugin marketplace add machina-sports/sports-skills`, then `codex plugin add sports-skills@machina-sports`.
+
 ### Changed
 - **`polymarket-trading` is opt-in and no longer ships in the plugins.** It places orders and needs a wallet, so it moved from `skills/` to `opt-in-skills/polymarket-trading/`. The Claude Code plugin, the Codex plugin and the Gemini extension load only `skills/`, so none of them carries it, and `npx skills add machina-sports/sports-skills` no longer lists it. Install it on purpose with `npx skills add https://github.com/machina-sports/sports-skills/tree/main/opt-in-skills/polymarket-trading`. The `sports-skills polymarket-trading` CLI module is unchanged. A test keeps any skill the catalog marks as moving money out of `skills/`.
 

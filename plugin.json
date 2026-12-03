@@ -1,0 +1,51 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "sports-skills",
+  "version": "0.43.0",
+  "description": "Live sports data for AI agents: scores, standings, schedules, rosters, play-by-play, odds, prediction markets and news for football, NFL, NBA, WNBA, NHL, MLB, F1, tennis, golf, college sports and more. No API keys.",
+  "author": {
+    "name": "Machina Sports",
+    "url": "https://machina.gg"
+  },
+  "homepage": "https://sports-skills.sh",
+  "repository": "https://github.com/machina-sports/sports-skills",
+  "license": "MIT",
+  "keywords": [
+    "sports",
+    "football",
+    "soccer",
+    "nfl",
+    "nba",
+    "mlb",
+    "nhl",
+    "f1",
+    "tennis",
+    "golf",
+    "betting",
+    "odds",
+    "prediction-markets"
+  ],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Sports Skills",
+        "shortDescription": "Live sports data, no API key",
+        "longDescription": "Skills that let ChatGPT and Codex answer sports questions with real data: scores, schedules, standings, rosters, play-by-play, injuries, odds, prediction markets (Kalshi, Polymarket) and news. Covers football, NFL, NBA, WNBA, NHL, MLB, F1, tennis, golf, cricket, UFC, college sports and more. The skills call the open-source sports-skills command-line tool, which reads public feeds and needs no account; install it with `pip install sports-skills`. Data comes from third-party public sources and can be late or wrong.",
+        "developerName": "Machina Sports",
+        "category": "Productivity",
+        "capabilities": [],
+        "websiteURL": "https://sports-skills.sh",
+        "supportURL": "https://github.com/machina-sports/sports-skills/issues",
+        "privacyPolicyURL": "https://machina.gg/privacy-policy",
+        "defaultPrompt": [
+          "What are tonight's NBA scores?",
+          "Show the Premier League table",
+          "Compare Kalshi and Polymarket odds for tonight"
+        ],
+        "brandColor": "#1F9D55",
+        "composerIcon": "./site/static/favicon.svg",
+        "logo": "./site/static/favicon.svg"
+      }
+    }
+  }
+}
