@@ -40,6 +40,8 @@ MACHINA_TEMPLATES = Path(
 
 SKILL_SOURCES = [
     {"path": ROOT / "skills", "tier": "open"},
+    # Skills that move money: listed on the site, never shipped in the plugins.
+    {"path": ROOT / "opt-in-skills", "tier": "open"},
     {"path": MACHINA_TEMPLATES / "skills", "tier": "pro"},
     {"path": MACHINA_TEMPLATES / "connectors", "tier": "pro", "scan": "*/skills/"},
 ]
@@ -547,6 +549,24 @@ def _safety(slug: str) -> dict | None:
     }
 
 
+def _repo_path(skill_dir: Path) -> str:
+    """The skill directory relative to the repo, e.g. skills/nba-data or opt-in-skills/polymarket-trading.
+
+    A directory outside the repo (a test fixture) is treated as a regular skill."""
+    try:
+        return skill_dir.resolve().relative_to(ROOT.resolve()).as_posix()
+    except ValueError:
+        return f"skills/{skill_dir.name}"
+
+
+def _install_command(slug: str, skill_dir: Path) -> str:
+    """`npx skills add` for a skill: by name from skills/, by path for an opt-in skill."""
+    path = _repo_path(skill_dir)
+    if path.startswith("skills/"):
+        return f"npx skills add machina-sports/sports-skills@{slug}"
+    return f"npx skills add {REPO_URL}/tree/main/{path}"
+
+
 def load_skill(slug: str, skill_dir: Path, tier: str) -> dict:
     """Load a single skill from its directory."""
     skill_md = skill_dir / "SKILL.md"
@@ -627,8 +647,8 @@ def load_skill(slug: str, skill_dir: Path, tier: str) -> dict:
         "pip_install": f'pip install "sports-skills[{extra}]"' if extra else "pip install sports-skills",
         "safety": _safety(slug) if tier == "open" else None,
         "url": f"{BASE_URL}/{slug}/",
-        "source_url": f"{REPO_URL}/tree/main/skills/{slug}" if tier == "open" else None,
-        "install_command": f"npx skills add machina-sports/sports-skills@{slug}" if tier == "open" else None,
+        "source_url": f"{REPO_URL}/tree/main/{_repo_path(skill_dir)}" if tier == "open" else None,
+        "install_command": _install_command(slug, skill_dir) if tier == "open" else None,
     }
 
 

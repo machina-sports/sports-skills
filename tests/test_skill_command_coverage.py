@@ -22,6 +22,8 @@ from sports_skills.cli import _REGISTRY
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills"
+# Skills that move money are opt-in and live outside skills/ (see test_claude_plugin.py).
+SKILL_ROOTS = (SKILLS, ROOT / "opt-in-skills")
 
 #: Modules whose skill directory is not `<module>` or `<module>-data`.
 SKILL_DIR_OVERRIDES = {"news": "sports-news", "f1": "fastf1", "images": "sports-images"}
@@ -30,10 +32,11 @@ SKILL_DIR_OVERRIDES = {"news": "sports-news", "f1": "fastf1", "images": "sports-
 def _skill_dir(module: str) -> Path:
     if module in SKILL_DIR_OVERRIDES:
         return SKILLS / SKILL_DIR_OVERRIDES[module]
-    for candidate in (module, f"{module}-data"):
-        path = SKILLS / candidate
-        if path.is_dir():
-            return path
+    for root in SKILL_ROOTS:
+        for candidate in (module, f"{module}-data"):
+            path = root / candidate
+            if path.is_dir():
+                return path
     pytest.fail(f"no skill directory for registered module '{module}'")
 
 
@@ -74,7 +77,7 @@ def test_every_registered_command_is_documented(module):
     documented = _documented_commands(module)
     missing = sorted(command for command in _REGISTRY[module] if command not in documented)
     assert not missing, (
-        f"skills/{_skill_dir(module).name}/ documents none of {missing}, "
+        f"{_skill_dir(module).relative_to(ROOT)}/ documents none of {missing}, "
         f"while `sports-skills {module}` registers them. The skill's closed-world "
         f"statement makes an agent treat them as nonexistent."
     )

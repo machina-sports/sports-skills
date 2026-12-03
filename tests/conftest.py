@@ -27,6 +27,7 @@ HISTORICAL_RELEASE_TESTS = {
     "test_release_0412.py": "SPORTS_SKILLS_VERIFY_RELEASE_0412",
     "test_release_0413.py": "SPORTS_SKILLS_VERIFY_RELEASE_0413",
     "test_release_0420.py": "SPORTS_SKILLS_VERIFY_RELEASE_0420",
+    "test_release_0430.py": "SPORTS_SKILLS_VERIFY_RELEASE_0430",
 }
 
 
@@ -60,3 +61,17 @@ def _private_cache_home(monkeypatch, _cache_root):
     since the replay tests count files there. The caches create it on first write.
     """
     monkeypatch.setenv("XDG_CACHE_HOME", str(_cache_root / str(next(_cache_homes))))
+
+
+@pytest.fixture(autouse=True)
+def _offline_polymarket_us(monkeypatch):
+    """compare_odds never reaches the Polymarket US gateway from unrelated tests.
+
+    The US leg is looked up from an admitted global moneyline; fixtures that
+    exercise it patch ``_lookup_poly_us_event`` themselves. The resolver's own
+    tests (test_polymarket_us.py) stub HTTP and are left alone.
+    """
+    monkeypatch.setattr(
+        "sports_skills.markets._connector._lookup_poly_us_event",
+        lambda _slug: (None, "empty", "No confirmed Polymarket US market for this game"),
+    )

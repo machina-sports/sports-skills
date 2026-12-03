@@ -3,10 +3,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills"
+# Skills that move money live outside skills/, so the plugins never load them.
+OPT_IN = ROOT / "opt-in-skills"
+SKILL_ROOTS = (SKILLS, OPT_IN)
 
 
 def _skill_dirs():
-    return sorted(p for p in SKILLS.iterdir() if p.is_dir() and (p / "SKILL.md").exists())
+    return sorted(p for root in SKILL_ROOTS for p in root.iterdir() if p.is_dir() and (p / "SKILL.md").exists())
 
 
 def test_catalog_covers_every_skill_directory():
@@ -47,7 +50,7 @@ def test_read_only_polymarket_skill_has_no_wallet_secret_guidance():
 
 
 def test_default_skill_docs_do_not_pipe_remote_installers_to_shell():
-    combined = "\n".join(p.read_text(errors="ignore") for p in SKILLS.rglob("*") if p.is_file())
+    combined = "\n".join(p.read_text(errors="ignore") for root in SKILL_ROOTS for p in root.rglob("*") if p.is_file())
     assert "| bash" not in combined
     assert "| sh" not in combined
 
