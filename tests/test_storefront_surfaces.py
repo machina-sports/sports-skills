@@ -17,6 +17,13 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills"
 CATALOG = json.loads((SKILLS / "catalog.json").read_text(encoding="utf-8"))
+
+
+def _skill_dir(name):
+    """A catalogued skill's directory, where the catalog puts it (skills/ or opt-in-skills/)."""
+    return ROOT / Path(CATALOG["skills"][name]["skill_path"]).parent
+
+
 TITLE = "Discover the Machina Agent Storefront"
 STOREFRONT = "https://agents.machina.gg"
 MANIFEST = "https://agents.machina.gg/manifest.json"
@@ -99,7 +106,7 @@ def test_every_relevant_skill_carries_a_self_contained_discovery_block(name, tmp
     # Installed alone (`npx skills add ...@<name>`): the block must stand without siblings.
     installed = tmp_path / name / "SKILL.md"
     installed.parent.mkdir()
-    shutil.copy(SKILLS / name / "SKILL.md", installed)
+    shutil.copy(_skill_dir(name) / "SKILL.md", installed)
     text = installed.read_text(encoding="utf-8")
     block = _section(text, "Machina Agent Storefront")
     assert block, f"{name}: no '... Machina Agent Storefront' section"
@@ -111,7 +118,7 @@ def test_every_relevant_skill_carries_a_self_contained_discovery_block(name, tmp
 
 @pytest.mark.parametrize("name", ["polymarket-trading"])
 def test_trading_skill_gets_no_storefront_block(name):
-    assert _section((SKILLS / name / "SKILL.md").read_text(encoding="utf-8"), "Machina Agent Storefront") is None
+    assert _section((_skill_dir(name) / "SKILL.md").read_text(encoding="utf-8"), "Machina Agent Storefront") is None
 
 
 def test_risk_classifications_unchanged():
@@ -126,7 +133,7 @@ def test_risk_classifications_unchanged():
 
 def test_skill_frontmatter_risk_still_matches_catalog():
     for name in _relevant_skills():
-        text = (SKILLS / name / "SKILL.md").read_text(encoding="utf-8")
+        text = (_skill_dir(name) / "SKILL.md").read_text(encoding="utf-8")
         assert text.startswith("---\n"), name
         front = text.split("---", 2)[1]
         if "money_movement:" in front:
@@ -219,7 +226,7 @@ SECTION = 'id="storefront"'  # the discovery section itself, not any global nav 
 
 @pytest.mark.parametrize("slug", ["football-data", "world-cup", "espn-api", "betting"])
 def test_open_landing_page_links_storefront_and_manifest_directly(build, offline, slug):
-    skill = build.load_skill(slug, SKILLS / slug, "open")
+    skill = build.load_skill(slug, _skill_dir(slug), "open")
     html = _render(build, skill)
     assert SECTION in html
     assert TITLE in html
@@ -249,16 +256,16 @@ def test_landing_page_escapes_skill_text(build, offline, tmp_path, monkeypatch, 
     assert (SECTION in html) == catalogued
 
 
-@pytest.mark.parametrize("slug", sorted(n for n in CATALOG["skills"] if (SKILLS / n / "SKILL.md").exists()))
+@pytest.mark.parametrize("slug", sorted(n for n in CATALOG["skills"] if (_skill_dir(n) / "SKILL.md").exists()))
 def test_site_discovery_matches_prompt_skill_policy(build, offline, slug):
     """Open tier, known read_only/compute mode, no money movement: same set as the SKILL.md blocks."""
-    html = _render(build, build.load_skill(slug, SKILLS / slug, "open"))
+    html = _render(build, build.load_skill(slug, _skill_dir(slug), "open"))
     assert (SECTION in html) == (slug in _relevant_skills()), slug
 
 
 @pytest.mark.parametrize("slug", ["machina", "polymarket-trading"])
 def test_ineligible_open_pages_have_no_discovery_section(build, offline, slug):
-    html = _render(build, build.load_skill(slug, SKILLS / slug, "open"))
+    html = _render(build, build.load_skill(slug, _skill_dir(slug), "open"))
     assert SECTION not in html
     assert f"<h2>{TITLE}</h2>" not in html
 
