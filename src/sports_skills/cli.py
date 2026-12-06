@@ -255,6 +255,7 @@ _REGISTRY = {
             ],
         },
         "matchup_probability": {"required": ["bpi_a", "bpi_b"]},
+        "clv": {"optional": ["bet_odds", "close_odds", "outcome", "format", "bets"]},
     },
     "markets": {
         "get_todays_markets": {"optional": ["sport", "date"]},
@@ -755,11 +756,12 @@ _FLOAT_PARAMS = {
     "bpi_a",
     "bpi_b",
     "fee_per_contract",
+    "bet_odds",
 }
 
 # Float params that are always one number. The rest of _FLOAT_PARAMS also
 # accept comma-separated lists (e.g. devig `odds`) and stay "string" in schemas.
-_SCALAR_FLOAT_PARAMS = {"price", "fee_per_contract"}
+_SCALAR_FLOAT_PARAMS = {"price", "fee_per_contract", "bet_odds"}
 
 # Params that should be parsed as list (comma-separated)
 _LIST_PARAMS = {"tm_player_ids", "token_ids"}

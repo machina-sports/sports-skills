@@ -27,6 +27,7 @@
 | `parlay_analysis` | legs, parlay_odds | odds_format, correlation | Multi-leg parlay EV and Kelly analysis |
 | `line_movement` | | open_odds, close_odds, open_line, close_line, market_type | Analyze open-to-close line movement |
 | `matchup_probability` | bpi_a, bpi_b | | Win probability from two BPI ratings using a logistic model |
+| `clv` | | bet_odds, close_odds, outcome, format, bets | Closing-line value of one bet, or of a JSON list in `bets` with the mean |
 
 ## Key Concepts
 
@@ -37,3 +38,15 @@
 - **Arbitrage**: When prices across sources don't sum to 100%, you can bet all outcomes and guarantee profit regardless of the result.
 - **Parlay**: Multi-leg bet where all legs must win. Combined probability = product of individual leg probabilities. Higher risk, higher reward.
 - **Line Movement**: How odds change between open and close. Large moves toward one side suggest sharp/professional money. Reverse line movement (ML and spread moving opposite directions) suggests a public vs sharp split.
+- **Closing-Line Value (CLV)**: How the price you took compares with the closing price. CLV = close_prob / bet_implied_prob - 1, the return per $1 staked if the closing probability is the true one (for markets that can push or void, conditional on a decisive result). `close_odds` must list every outcome of the same closing market, in a fixed order, with `outcome` as your side's 0-based index; the close is then devigged (multiplicative). A single closing price is used as quoted (`basis: "quoted close"`), and its vig makes CLV read high. Example: took -110 (11/21 = 52.38%); close -130/+110 devigs to 273/503 = 54.27%; CLV = (273/503) / (11/21) - 1 = +3.61%. Against the quoted -130 alone it would read +7.91%.
+
+## `bets` Format (`clv`)
+
+A JSON array of objects, one per bet. Pass it as a JSON string on the CLI and over MCP, or as a list in Python. Example: `[{"bet_odds": -110, "close_odds": "-130,+110"}, {"bet_odds": 120, "close_odds": "-130,+110", "outcome": 1}]`.
+
+| Field | Required | Description |
+|---|---|---|
+| `bet_odds` | yes | Odds taken |
+| `close_odds` | yes | Every outcome of the same closing market (comma-separated string or list), or only your side's closing price |
+| `outcome` | no | Your side's 0-based index in `close_odds` (default 0); must be a whole number |
+| `format` | no | Odds format for this bet, overriding the top-level `format` |

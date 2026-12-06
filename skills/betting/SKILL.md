@@ -3,7 +3,7 @@ name: betting
 description: |
   Betting analysis — odds conversion, de-vigging, edge detection, Kelly criterion, arbitrage detection, parlay analysis, and line movement. Pure computation, no API calls. Works with odds from any source: ESPN (American odds), Polymarket (decimal probabilities), Kalshi (integer probabilities).
 
-  Use when: user asks about bet sizing, expected value, edge analysis, Kelly criterion, arbitrage, parlays, line movement, odds conversion, or comparing odds across sources. Also use when you have odds from ESPN and a prediction market price and want to evaluate whether a bet has positive expected value.
+  Use when: user asks about bet sizing, expected value, edge analysis, Kelly criterion, arbitrage, parlays, line movement, closing-line value (CLV), odds conversion, or comparing odds across sources. Also use when you have odds from ESPN and a prediction market price and want to evaluate whether a bet has positive expected value.
   Don't use when: user asks for live odds or market data — use polymarket, kalshi, or the sport-specific skill to fetch odds first, then use this skill to analyze them.
 license: MIT
 metadata:
@@ -25,6 +25,7 @@ sports-skills betting evaluate_bet --book_odds=-150,+130 --market_prob=0.52
 sports-skills betting find_arbitrage --market_probs=0.48,0.49
 sports-skills betting parlay_analysis --legs=0.58,0.62,0.55 --parlay_odds=600
 sports-skills betting line_movement --open_odds=-140 --close_odds=-160
+sports-skills betting clv --bet_odds=-110 --close_odds=-130,+110
 ```
 
 Python SDK:
@@ -37,6 +38,7 @@ betting.find_edge(fair_prob=0.58, market_prob=0.52)
 betting.find_arbitrage(market_probs="0.48,0.49")
 betting.parlay_analysis(legs="0.58,0.62,0.55", parlay_odds=600)
 betting.line_movement(open_odds=-140, close_odds=-160)
+betting.clv(bet_odds=-110, close_odds="-130,+110")
 ```
 
 ## CRITICAL: Before Any Analysis
@@ -74,6 +76,12 @@ CRITICAL: Before calling any analysis command, verify:
 2. `line_movement --open_odds=-140 --close_odds=-160`
 3. Returns probability shift, direction, and classification (sharp_action, steam_move, etc.)
 
+### Closing-Line Value
+
+1. For each bet, record the odds taken and the closing odds of every outcome in that same market, in a fixed order (e.g. took `-110`; closed `-130` / `+110`)
+2. `clv --bet_odds=-110 --close_odds=-130,+110` → close devigged to 54.3%, CLV +3.61%. Set `outcome` to your side's 0-based index when it is not the first
+3. For a bet log: `clv --bets='[{"bet_odds":-110,"close_odds":"-130,+110"},{"bet_odds":120,"close_odds":"-130,+110","outcome":1}]'` → each bet's CLV plus `mean_clv` (+2.11%) and `beat_close` (2 of 2)
+
 ## Examples
 
 Example 1: Edge check using ESPN and Polymarket prices
@@ -104,13 +112,19 @@ Actions:
 1. Call `line_movement(open_odds=-140, close_odds=-160)`
 Result: Present probability shift, direction, magnitude, and classification (sharp action, steam move, etc.)
 
-Example 5: De-vig a standard spread
+Example 5: Did I beat the closing line?
+User says: "I bet the Celtics at -110 and they closed -130 with the other side +110. Did I get value?"
+Actions:
+1. Call `clv(bet_odds=-110, close_odds="-130,+110")`
+Result: Present CLV (+3.61%), the devigged closing probability (54.3%) versus the 52.4% implied by the price taken, and note that steadily positive CLV is the usual sign of a winning bettor
+
+Example 6: De-vig a standard spread
 User says: "What are the true odds for this spread? Both sides are -110"
 Actions:
 1. Call `devig(odds="-110,-110", format="american")`
 Result: Present each side as 50% fair probability, vig is ~4.5%
 
-Example 6: Odds format conversion
+Example 7: Odds format conversion
 User says: "Convert -200 to implied probability"
 Actions:
 1. Call `convert_odds(odds=-200, from_format="american")`
@@ -137,6 +151,10 @@ Solution: Run `devig` on sportsbook odds first, then pass the de-vigged `fair_pr
 Error: `find_arbitrage` shows no arbitrage even when prices seem low
 Cause: Prices may sum to more than 1.0 when all outcomes are correctly included
 Solution: Verify you are using the correct probabilities for all outcomes; check `total_implied` in the result
+
+Error: `clv` looks too good, or uses the wrong side
+Cause: With only your side's closing price, the close is used as quoted; its vig makes CLV read high (-110 against a quoted -130 shows +7.91%, against the devigged -130/+110 market +3.61%). Or `outcome` points at the wrong side
+Solution: Pass every outcome of the same closing market in `close_odds` and set `outcome` to your side's 0-based index; check `basis` and `close_fair_prob` in the result
 
 Error: Kelly fraction is very high (greater than 0.5)
 Cause: Edge estimate is very large — often from a miscalculated fair probability

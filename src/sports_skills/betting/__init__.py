@@ -6,6 +6,7 @@ Pure computation — no network calls, no auth required.
 
 from __future__ import annotations
 
+from sports_skills.betting._calcs import clv as _clv
 from sports_skills.betting._calcs import convert_odds as _convert_odds
 from sports_skills.betting._calcs import devig as _devig
 from sports_skills.betting._calcs import evaluate_bet as _evaluate_bet
@@ -167,5 +168,37 @@ def line_movement(
             open_line=open_line,
             close_line=close_line,
             market_type=market_type,
+        )
+    )
+
+
+def clv(
+    *,
+    bet_odds: float | None = None,
+    close_odds: float | str | None = None,
+    outcome: int = 0,
+    format: str = "american",
+    bets: str | list | None = None,
+) -> dict:
+    """Closing-line value: the odds you took versus the (devigged) closing price.
+
+    Args:
+        bet_odds: Odds you took for one bet (e.g. -110).
+        close_odds: Every outcome of the same closing market, comma-separated
+            (e.g. "-130,+110"), so the close is devigged first. A single
+            price (your side only) is used as quoted, vig included.
+        outcome: Your side's 0-based index in close_odds (0 = first, the default).
+        format: Odds format — "american" (default), "decimal", or "probability".
+        bets: Instead of bet_odds/close_odds, a JSON array of bets, each an
+            object with bet_odds and close_odds, plus optional outcome and
+            format. Returns each bet's CLV and the mean.
+    """
+    return _clv(
+        _req(
+            bet_odds=bet_odds,
+            close_odds=close_odds,
+            outcome=outcome,
+            format=format,
+            bets=bets,
         )
     )
