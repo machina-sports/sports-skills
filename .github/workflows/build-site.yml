@@ -18,6 +18,10 @@ env:
 jobs:
   build-and-deploy:
     runs-on: ubuntu-latest
+    # Azure trusts only this environment's OIDC token (subject
+    # repo:machina-sports/sports-skills:environment:production), so only runs
+    # the environment admits can push to machinacr or deploy to AKS.
+    environment: production
     permissions:
       id-token: write
       contents: read
