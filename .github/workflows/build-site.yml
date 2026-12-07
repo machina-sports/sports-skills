@@ -8,6 +8,7 @@ on:
 
 env:
   APP_NAME: sports-skills-site
+  ACR_NAME: machinacr
   AKS_CLUSTER_NAME: mks-community-cluster
   AKS_RESOURCE_GROUP: mks-community-group
   DEPLOYMENT_NAME: sports-skills-site-deployment
@@ -20,7 +21,6 @@ jobs:
     permissions:
       id-token: write
       contents: read
-      packages: write
 
     steps:
       - name: Setup Git
@@ -43,8 +43,8 @@ jobs:
             echo "RELEASE_NAME=${GITHUB_REF#refs/tags/}" >> $GITHUB_ENV
           fi
 
-      - name: Resolve ghcr.io image path (lowercase owner)
-        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/${{ env.APP_NAME }}" >> $GITHUB_ENV
+      - name: Resolve ACR image path
+        run: echo "IMAGE=${{ env.ACR_NAME }}.azurecr.io/${{ env.APP_NAME }}" >> $GITHUB_ENV
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -63,14 +63,20 @@ jobs:
           pip install --quiet -e '.[site]'
           python site/build.py
 
-      - name: Login to GitHub Container Registry
-        uses: docker/login-action@v3
+      - name: Login to Azure
+        uses: azure/login@v2
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      # The AKS kubelet identity has AcrPull on this registry, so the
+      # deployment needs no imagePullSecret.
+      - name: Login to Azure Container Registry
+        run: az acr login --name ${{ env.ACR_NAME }}
 
       - name: Build and push Docker image
+        id: push
         uses: docker/build-push-action@v6
         with:
           context: ./sports-skills/site
@@ -79,13 +85,6 @@ jobs:
           tags: |
             ${{ env.IMAGE }}:${{ env.RELEASE_NAME }}
             ${{ env.IMAGE }}:latest
-
-      - name: Login to Azure
-        uses: azure/login@v2
-        with:
-          client-id: ${{ vars.AZURE_CLIENT_ID }}
-          tenant-id: ${{ vars.AZURE_TENANT_ID }}
-          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
 
       - name: Install kubelogin
         uses: azure/use-kubelogin@v1
@@ -99,9 +98,11 @@ jobs:
           resource-group: ${{ env.AKS_RESOURCE_GROUP }}
           use-kubelogin: 'true'
 
+      # Pin the deployment to the digest just pushed, so a later push to the
+      # same tag cannot change what is running.
       - name: Deploy to AKS
         run: |
-          kubectl set image deployment/${{ env.DEPLOYMENT_NAME }} ${{ env.CONTAINER_NAME }}=${{ env.IMAGE }}:${{ env.RELEASE_NAME }} -n ${{ env.NAMESPACE }}
+          kubectl set image deployment/${{ env.DEPLOYMENT_NAME }} ${{ env.CONTAINER_NAME }}=${{ env.IMAGE }}@${{ steps.push.outputs.digest }} -n ${{ env.NAMESPACE }}
           kubectl rollout status deployment/${{ env.DEPLOYMENT_NAME }} -n ${{ env.NAMESPACE }}
 
       - name: Notify Slack - Build Success
