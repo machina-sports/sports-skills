@@ -51,6 +51,14 @@ class TestParseCliKwargs:
     def test_float_param_comma_separated_space_form(self):
         assert _parse_cli_kwargs(["--odds", "-110,-110"]) == {"odds": "-110,-110"}
 
+    def test_clv_params(self):
+        # bet_odds is one number; close_odds may list the whole closing market.
+        assert _parse_cli_kwargs(["--bet_odds=-110", "--close_odds=-130,+110", "--outcome=1"]) == {
+            "bet_odds": -110.0,
+            "close_odds": "-130,+110",
+            "outcome": 1,
+        }
+
     def test_valueless_flag_fails_loudly(self, capsys):
         with pytest.raises(SystemExit):
             _parse_cli_kwargs(["--query"])

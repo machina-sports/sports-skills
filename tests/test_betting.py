@@ -1,6 +1,9 @@
 """Tests for betting analysis calculations."""
 
+import json
+
 from sports_skills.betting._calcs import (
+    clv,
     convert_odds,
     devig,
     evaluate_bet,
@@ -528,3 +531,176 @@ class TestLineMovement:
             }
         })
         assert result["data"]["classification"] == "reverse_line_movement"
+
+
+# ============================================================
+# Closing Line Value
+# ============================================================
+
+
+class TestClv:
+    def test_devigged_close(self):
+        # Took -110 → 110/210 = 11/21 = 0.523810.
+        # Close -130/+110 → 13/23 + 10/21 = 503/483, so fair = (13/23) / (503/483) = 273/503 = 0.542744.
+        # CLV = (273/503) / (11/21) - 1 = 200/5533 = 0.036147 (+3.61%).
+        result = clv({"params": {"bet_odds": -110, "close_odds": "-130,+110"}})
+        assert result["status"] is True
+        d = result["data"]
+        assert d["devigged"] is True
+        assert d["basis"] == "devigged close"
+        assert d["outcome"] == 0
+        assert abs(d["bet_implied_prob"] - 0.523810) < 1e-6
+        assert abs(d["close_implied_prob"] - 0.565217) < 1e-6
+        assert abs(d["close_fair_prob"] - 0.542744) < 1e-6
+        assert d["clv"] == round(200 / 5533, 6)
+        assert d["clv_pct"] == "3.61%"
+        assert d["beat_close"] is True
+        assert d["close_vig_pct"] == 4.14
+
+    def test_quoted_close_reads_high(self):
+        # Only your side's close, -130 → 13/23, used as quoted (vig included).
+        # CLV = (13/23) / (11/21) - 1 = 20/253 = 0.079051: higher than the devigged 3.61%.
+        result = clv({"params": {"bet_odds": -110, "close_odds": -130}})
+        assert result["status"] is True
+        d = result["data"]
+        assert d["devigged"] is False
+        assert d["basis"] == "quoted close"
+        assert d["outcome"] is None
+        assert d["close_fair_prob"] is None
+        assert d["close_vig_pct"] is None
+        assert d["clv"] == round(20 / 253, 6)
+        assert "quoted close" in result["message"]
+
+    def test_exact_tie_is_zero(self):
+        # Took -110; a no-vig close of -110/+110 gives your side 11/21 again. CLV must be 0, not 1e-6.
+        result = clv({"params": {"bet_odds": -110, "close_odds": "-110,+110"}})
+        assert result["data"]["clv"] == 0
+        assert result["data"]["clv_pct"] == "0.00%"
+        assert result["data"]["beat_close"] is False
+
+    def test_even_money_tie(self):
+        result = clv({"params": {"bet_odds": 100, "close_odds": "100,100"}})
+        assert result["data"]["clv"] == 0
+        assert result["data"]["beat_close"] is False
+
+    def test_outcome_picks_the_other_side(self):
+        # Took +120 → 100/220 = 5/11. Close "-130,+110", outcome 1: fair = (10/21) / (503/483) = 230/503.
+        # CLV = (230/503) / (5/11) - 1 = 3/503 = 0.005964.
+        result = clv({"params": {"bet_odds": 120, "close_odds": "-130,+110", "outcome": 1}})
+        assert result["status"] is True
+        assert abs(result["data"]["close_fair_prob"] - 230 / 503) < 1e-6
+        assert result["data"]["clv"] == round(3 / 503, 6)
+
+    def test_three_way_decimal(self):
+        # Close 2/3/4 decimal → 1/2 + 1/3 + 1/4 = 13/12; outcome 2 fair = (1/4) / (13/12) = 3/13.
+        # Took 4.5 → 2/9. CLV = (3/13) / (2/9) - 1 = 1/26 = 0.038462.
+        result = clv({"params": {"bet_odds": 4.5, "close_odds": "2,3,4", "outcome": 2, "format": "decimal"}})
+        assert result["status"] is True
+        assert abs(result["data"]["close_fair_prob"] - 3 / 13) < 1e-6
+        assert result["data"]["clv"] == round(1 / 26, 6)
+
+    def test_negative_clv(self):
+        # Took -150 (0.6), closed -110/-110 → fair 0.5. CLV = 0.5 / 0.6 - 1 = -1/6.
+        result = clv({"params": {"bet_odds": -150, "close_odds": "-110,-110"}})
+        assert result["data"]["clv"] == round(-1 / 6, 6)
+        assert result["data"]["beat_close"] is False
+
+    def test_probability_format(self):
+        # Bought YES at 0.45; close YES 0.52 / NO 0.50 → fair YES = 0.52 / 1.02 = 26/51.
+        # CLV = (26/51) / 0.45 - 1 = 0.132898.
+        result = clv({"params": {"bet_odds": 0.45, "close_odds": "0.52,0.50", "format": "probability"}})
+        assert abs(result["data"]["clv"] - 0.132898) < 1e-6
+
+    def test_list_of_bets(self):
+        # -110 vs close -130/+110 → 200/5533 = +0.036147 (devigged).
+        # +150 (100/250) vs quoted close +140 (100/240) → 250/240 - 1 = 1/24 = +0.041667.
+        # -150 (0.6) vs close -110/-110 → -1/6.
+        # Mean of the unrounded values = (200/5533 + 1/24 - 1/6) / 3 = -0.029618; 2 of 3 beat the close.
+        bets = [
+            {"bet_odds": -110, "close_odds": "-130,+110"},
+            {"bet_odds": 150, "close_odds": 140},
+            {"bet_odds": -150, "close_odds": [-110, -110]},
+        ]
+        result = clv({"params": {"bets": json.dumps(bets)}})
+        assert result["status"] is True
+        d = result["data"]
+        assert d["n"] == 3
+        assert len(d["bets"]) == 3
+        assert d["mean_clv"] == round((200 / 5533 + 1 / 24 - 1 / 6) / 3, 6)
+        assert d["beat_close"] == 2
+        assert d["beat_close_rate"] == round(2 / 3, 4)
+        assert d["quoted_close"] == 1
+
+    def test_list_accepts_python_list_and_per_bet_format(self):
+        bets = [
+            {"bet_odds": -110, "close_odds": "-130,+110"},
+            {"bet_odds": 0.45, "close_odds": "0.52,0.50", "format": "probability"},
+        ]
+        result = clv({"params": {"bets": bets}})
+        assert result["status"] is True
+        assert abs(result["data"]["bets"][1]["clv"] - 0.132898) < 1e-6
+
+    def test_list_error_names_the_bet(self):
+        bets = [{"bet_odds": -110, "close_odds": -120}, {"bet_odds": 50, "close_odds": -120}]
+        result = clv({"params": {"bets": bets}})
+        assert result["status"] is False
+        assert result["message"].startswith("bets[1]: bet_odds: Invalid American odds")
+        # The hint names this command's parameter, not convert_odds' from_format.
+        assert "format='decimal'" in result["message"]
+        assert "from_format" not in result["message"]
+
+    def test_bets_and_single_bet_together_rejected(self):
+        result = clv({"params": {"bets": "[]", "bet_odds": -110, "close_odds": -120}})
+        assert result["status"] is False
+        assert "not both" in result["message"]
+
+    def test_missing_close(self):
+        result = clv({"params": {"bet_odds": -110}})
+        assert result["status"] is False
+
+    def test_outcome_out_of_range(self):
+        result = clv({"params": {"bet_odds": -110, "close_odds": "-130,+110", "outcome": 2}})
+        assert result["status"] is False
+        assert "out of range" in result["message"]
+
+    def test_fractional_outcome_rejected(self):
+        # 0.9 must not truncate to outcome 0 and silently pick the other side.
+        result = clv({"params": {"bet_odds": -110, "close_odds": "-130,+110", "outcome": 0.9}})
+        assert result["status"] is False
+        assert "outcome must be a whole number" in result["message"]
+
+    def test_outcome_with_single_close_rejected(self):
+        result = clv({"params": {"bet_odds": -110, "close_odds": -130, "outcome": 1}})
+        assert result["status"] is False
+        assert "every outcome of the closing market" in result["message"]
+
+    def test_empty_close_slot_rejected(self):
+        # "-130,,+110" would otherwise shift +110 to a different outcome index.
+        for close in ("-130,,+110", "-130,+110,", [-130, None, 110]):
+            result = clv({"params": {"bet_odds": -110, "close_odds": close}})
+            assert result["status"] is False
+            assert "empty slot" in result["message"]
+
+    def test_invalid_close_odds(self):
+        result = clv({"params": {"bet_odds": -110, "close_odds": "-130,50"}})
+        assert result["status"] is False
+        assert result["message"].startswith("close_odds: Invalid American odds")
+
+    def test_overflowing_numbers_are_errors(self):
+        result = clv({"params": {"bet_odds": 10**400, "close_odds": "-130,+110"}})
+        assert result["status"] is False
+        assert result["message"].startswith("bet_odds must be a number")
+        result = clv({"params": {"bets": '[{"bet_odds": -110, "close_odds": "-130,+110", "outcome": 1e999}]'}})
+        assert result["status"] is False
+        assert result["message"].startswith("bets[0]: outcome must be a whole number")
+
+    def test_non_finite_clv_is_an_error(self):
+        # A tiny probability price makes close / taken overflow to infinity.
+        result = clv({"params": {"bet_odds": 5e-324, "close_odds": "0.5,0.5", "format": "probability"}})
+        assert result["status"] is False
+        assert "finite" in result["message"]
+
+    def test_bad_json(self):
+        result = clv({"params": {"bets": "[{bet_odds: -110}"}})
+        assert result["status"] is False
+        assert "JSON array" in result["message"]

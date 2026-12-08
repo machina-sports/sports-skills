@@ -1,6 +1,7 @@
 ## [Unreleased]
 
 ### Added
+- **betting: `clv`.** Closing-line value of one bet, or of a list of bets with the mean: the odds taken against the closing price, devigged when every outcome of the closing market is given (`outcome` picks your side). A single closing price is used as quoted, and the result says so. Pure computation, standard library only.
 - **ChatGPT / Codex plugin.** A root `plugin.json` in the Agent Plugins format and a marketplace at `.agents/plugins/marketplace.json`: `codex plugin marketplace add machina-sports/sports-skills`, then `codex plugin add sports-skills@machina-sports`.
 - **Gemini CLI extension.** A root `gemini-extension.json`: `gemini extensions install https://github.com/machina-sports/sports-skills --ref main` (without `--ref`, Gemini CLI installs the latest GitHub release, and no release ships the manifest yet). It ships the skills in `skills/` and loads `AGENTS.md` as context.
 

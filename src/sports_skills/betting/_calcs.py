@@ -13,10 +13,13 @@ Functions:
 6. find_arbitrage   — detect guaranteed-profit opportunities across sources
 7. parlay_analysis  — multi-leg parlay EV and Kelly analysis
 8. line_movement    — quantify open→close line shifts
+9. matchup_probability — win probability from two BPI ratings
+10. clv             — closing-line value of a bet (or a list of bets)
 """
 
 from __future__ import annotations
 
+import json
 import math
 
 # ============================================================
@@ -40,7 +43,7 @@ def _error(message, data=None):
 _MIN_AMERICAN = 100
 
 
-def _invalid_american(*values: float) -> str | None:
+def _invalid_american(*values: float, format_param: str = "from_format") -> str | None:
     """Return an error message if any value is not a valid American price.
 
     The American scale runs from +100 (even money) upward for underdogs and from
@@ -59,7 +62,7 @@ def _invalid_american(*values: float) -> str | None:
     return (
         f"Invalid American odds: {shown}. American prices must be <= -100 or >= +100 "
         "(nothing lies between). If these are decimal odds or probabilities, pass "
-        "them with from_format='decimal' or from_format='probability'."
+        f"them with {format_param}='decimal' or {format_param}='probability'."
     )
 
 
@@ -100,6 +103,36 @@ def _prob_to_decimal(prob: float) -> float:
     if prob <= 0:
         return 0.0
     return 1.0 / prob
+
+
+def _implied_probs(
+    odds_list: list[float], fmt: str, format_param: str = "from_format"
+) -> tuple[list[float] | None, str | None]:
+    """Implied probabilities of finite prices in ``fmt``, or an error message."""
+    if fmt == "american":
+        bad = _invalid_american(*odds_list, format_param=format_param)
+        if bad:
+            return None, bad
+        raw_probs = [_american_to_prob(o) for o in odds_list]
+    elif fmt == "decimal":
+        if any(o <= 1.0 for o in odds_list):
+            return None, "Decimal odds must be greater than 1.0"
+        raw_probs = [_decimal_to_prob(o) for o in odds_list]
+    elif fmt == "probability":
+        if not all(0 < o < 1 for o in odds_list):
+            return None, "Probability must be between 0 and 1 (exclusive)"
+        raw_probs = list(odds_list)
+    else:
+        return None, f"Unknown format '{fmt}'. Use 'american', 'decimal', or 'probability'"
+    if any(p <= 0 for p in raw_probs):
+        return None, "All implied probabilities must be positive"
+    return raw_probs, None
+
+
+def _multiplicative_fair(raw_probs: list[float]) -> tuple[list[float], float]:
+    """Multiplicative de-vig: fair[i] = raw[i] / sum(raw). Returns (fair_probs, overround)."""
+    overround = sum(raw_probs)
+    return [p / overround for p in raw_probs], overround
 
 
 # ============================================================
@@ -199,29 +232,11 @@ def devig(request_data: dict) -> dict:
     fmt = str(params.get("format", "american")).lower()
 
     # Convert all to implied probabilities
-    if fmt == "american":
-        bad = _invalid_american(*odds_list)
-        if bad:
-            return _error(bad)
-        raw_probs = [_american_to_prob(o) for o in odds_list]
-    elif fmt == "decimal":
-        if any(o <= 1.0 for o in odds_list):
-            return _error("Decimal odds must be greater than 1.0")
-        raw_probs = [_decimal_to_prob(o) for o in odds_list]
-    elif fmt == "probability":
-        if not all(0 < o < 1 for o in odds_list):
-            return _error("Probability must be between 0 and 1 (exclusive)")
-        raw_probs = list(odds_list)
-    else:
-        return _error(
-            f"Unknown format '{fmt}'. Use 'american', 'decimal', or 'probability'"
-        )
+    raw_probs, err = _implied_probs(odds_list, fmt)
+    if err:
+        return _error(err)
 
-    if any(p <= 0 for p in raw_probs):
-        return _error("All implied probabilities must be positive")
-
-    overround = sum(raw_probs)
-    fair_probs = [p / overround for p in raw_probs]
+    fair_probs, overround = _multiplicative_fair(raw_probs)
     vig_pct = (overround - 1.0) * 100
 
     outcomes = []
@@ -906,3 +921,250 @@ def matchup_probability(request_data: dict) -> dict:
         },
         f"Team A: {win_prob_a:.1%} | Team B: {win_prob_b:.1%} (BPI diff: {bpi_diff:+.1f})",
     )
+
+
+# ============================================================
+# 10. Closing Line Value (CLV)
+# ============================================================
+
+
+_CLV_EXAMPLE = 'e.g. \'[{"bet_odds": -110, "close_odds": "-130,+110"}]\''
+# A CLV closer to zero than this is float noise from an exact tie and reads as 0.
+_CLV_TIE = 1e-12
+
+
+def _shown(value) -> str:
+    """A short repr for error messages (inputs can be huge integers)."""
+    try:
+        text = repr(value)
+    except ValueError:  # int too large to print
+        return "a number too large to use"
+    return text if len(text) <= 40 else text[:37] + "..."
+
+
+def _to_float(value, field: str) -> tuple[float | None, str | None]:
+    """A finite float, or a field-specific error message."""
+    if isinstance(value, bool):
+        return None, f"{field} must be a number (got {_shown(value)})"
+    try:
+        number = float(value.strip() if isinstance(value, str) else value)
+    except (TypeError, ValueError, OverflowError):
+        return None, f"{field} must be a number (got {_shown(value)})"
+    if not math.isfinite(number):
+        return None, f"{field} must be a finite number"
+    return number, None
+
+
+def _to_int(value, field: str) -> tuple[int | None, str | None]:
+    """A whole number (int, integral float, or digit string), or an error message."""
+    if isinstance(value, bool):
+        return None, f"{field} must be a whole number (got {_shown(value)})"
+    if isinstance(value, int):
+        return value, None
+    if isinstance(value, float) and math.isfinite(value) and value.is_integer():
+        return int(value), None
+    if isinstance(value, str):
+        try:
+            return int(value.strip()), None
+        except ValueError:
+            pass
+    return None, f"{field} must be a whole number (got {_shown(value)})"
+
+
+def _parse_bets(raw, example: str) -> tuple[list | None, str | None]:
+    """Parse ``bets`` from a JSON string (CLI/MCP) or a list (Python)."""
+    if raw is None or raw == "":
+        return None, f"bets is required: a JSON array of objects, {example}"
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except ValueError as e:
+            return None, f"bets must be a JSON array of objects ({e}), {example}"
+    if not isinstance(raw, list) or not raw:
+        return None, f"bets must be a non-empty JSON array of objects, {example}"
+    for i, bet in enumerate(raw):
+        if not isinstance(bet, dict):
+            return None, f"bets[{i}] must be an object, {example}"
+    return raw, None
+
+
+def _parse_close_odds(close_odds) -> tuple[list[float] | None, str | None]:
+    """Closing prices as floats; an empty slot would shift every later outcome index."""
+    if close_odds is None or close_odds == "":
+        return None, (
+            "close_odds is required: every outcome of the closing market comma-separated "
+            "(e.g. '-130,+110') to de-vig it, or just your side's closing price (e.g. -125)"
+        )
+    if isinstance(close_odds, str):
+        parts = close_odds.split(",")
+    elif isinstance(close_odds, (list, tuple)):
+        parts = list(close_odds)
+    else:
+        parts = [close_odds]
+    closes = []
+    for j, part in enumerate(parts):
+        if part is None or (isinstance(part, str) and not part.strip()):
+            return None, (
+                f"close_odds has an empty slot at position {j}. List every outcome of the same "
+                "closing market, e.g. '-130,+110'"
+            )
+        number, err = _to_float(part, "close_odds")
+        if err:
+            return None, err
+        closes.append(number)
+    if not closes:
+        return None, "close_odds is required"
+    return closes, None
+
+
+def _clv_one(bet_odds, close_odds, outcome, fmt: str) -> tuple[dict | None, float, str | None]:
+    """CLV of one bet. Returns (row, unrounded clv, error)."""
+    if bet_odds is None or bet_odds == "":
+        return None, 0.0, "bet_odds is required (the price you took, e.g. -110)"
+    bet, err = _to_float(bet_odds, "bet_odds")
+    if err:
+        return None, 0.0, err
+    bet_probs, err = _implied_probs([bet], fmt, format_param="format")
+    if err:
+        return None, 0.0, f"bet_odds: {err}"
+    bet_prob = bet_probs[0]
+
+    closes, err = _parse_close_odds(close_odds)
+    if err:
+        return None, 0.0, err
+    idx, err = _to_int(0 if outcome is None else outcome, "outcome")
+    if err:
+        return None, 0.0, err
+    close_raw, err = _implied_probs(closes, fmt, format_param="format")
+    if err:
+        return None, 0.0, f"close_odds: {err}"
+
+    if len(closes) == 1:
+        if idx != 0:
+            msg = f"outcome {idx} needs every outcome of the closing market in close_odds; only one price was given"
+            return None, 0.0, msg
+        devigged = False
+        close_prob = close_raw[0]
+        fair_prob = None
+        vig_pct = None
+        basis_prob = close_prob
+    else:
+        if not 0 <= idx < len(closes):
+            return None, 0.0, f"outcome index {idx} out of range (0-{len(closes) - 1})"
+        fair_probs, overround = _multiplicative_fair(close_raw)
+        devigged = True
+        close_prob = close_raw[idx]
+        fair_prob = fair_probs[idx]
+        vig_pct = round((overround - 1.0) * 100, 2)
+        basis_prob = fair_prob
+
+    # Return per $1 staked if the closing probability is the true one:
+    # basis_prob * decimal_taken - 1 = basis_prob / bet_prob - 1. Computed unrounded.
+    clv_value = basis_prob / bet_prob - 1.0
+    if not math.isfinite(clv_value):
+        return None, 0.0, "bet_odds: price is too long to compute a finite CLV"
+    if abs(clv_value) < _CLV_TIE:
+        clv_value = 0.0
+    return (
+        {
+            "bet_odds": bet,
+            "bet_implied_prob": round(bet_prob, 6),
+            "close_odds": closes,
+            "outcome": idx if devigged else None,
+            "close_implied_prob": round(close_prob, 6),
+            "close_fair_prob": round(fair_prob, 6) if devigged else None,
+            "close_vig_pct": vig_pct,
+            "devigged": devigged,
+            "basis": "devigged close" if devigged else "quoted close",
+            "clv": round(clv_value, 6),
+            "clv_pct": f"{clv_value * 100:.2f}%",
+            "clv_prob": round(basis_prob - bet_prob, 6),
+            "beat_close": clv_value > 0,
+            "format": fmt,
+        },
+        clv_value,
+        None,
+    )
+
+
+def _clv_summary(rows: list[dict], values: list[float]) -> dict:
+    """Mean CLV from the unrounded per-bet values."""
+    n = len(rows)
+    mean = sum(values) / n
+    beat = sum(1 for r in rows if r["beat_close"])
+    return {
+        "n": n,
+        "mean_clv": round(mean, 6),
+        "mean_clv_pct": f"{mean * 100:.2f}%",
+        "beat_close": beat,
+        "beat_close_rate": round(beat / n, 4),
+        "quoted_close": sum(1 for r in rows if not r["devigged"]),
+    }
+
+
+def clv(request_data: dict) -> dict:
+    """Closing-line value: the odds you took versus the closing price.
+
+    clv = close_prob / bet_implied_prob - 1, the return per $1 staked if the closing
+    probability is the true one. When close_odds lists every outcome of the same
+    closing market, the close is de-vigged (multiplicative, as in ``devig``) and
+    ``outcome`` picks your side. A single closing price is used as quoted; its vig
+    makes CLV read high.
+
+    Params:
+        bet_odds (float): Odds you took (one bet).
+        close_odds (str): Every outcome of the closing market, comma-separated
+                          (e.g. "-130,+110"), or only your side's closing price.
+        outcome (int): Your side's 0-based index in close_odds (default: 0).
+        format (str): Odds format — "american" (default), "decimal", or "probability".
+        bets (str | list): Instead of the above, a JSON array of
+                           {"bet_odds", "close_odds", "outcome"?, "format"?} objects.
+    """
+    params = request_data.get("params", {})
+    fmt = str(params.get("format", "american")).lower()
+    raw_bets = params.get("bets")
+
+    if raw_bets is not None and raw_bets != "":
+        if params.get("bet_odds") is not None or params.get("close_odds") is not None:
+            return _error("Pass either bets (a list) or bet_odds + close_odds (one bet), not both")
+        bets, err = _parse_bets(raw_bets, _CLV_EXAMPLE)
+        if err:
+            return _error(err)
+        rows, values = [], []
+        for i, bet in enumerate(bets):
+            row, value, err = _clv_one(
+                bet.get("bet_odds"),
+                bet.get("close_odds"),
+                bet.get("outcome", 0),
+                str(bet.get("format", fmt)).lower(),
+            )
+            if err:
+                return _error(f"bets[{i}]: {err}")
+            rows.append(row)
+            values.append(value)
+        summary = _clv_summary(rows, values)
+        return _success(
+            {"bets": rows, **summary},
+            f"Mean CLV: {summary['mean_clv_pct']} over {summary['n']} bets | "
+            f"Beat the close: {summary['beat_close']}/{summary['n']}",
+        )
+
+    if params.get("bet_odds") is None or params.get("close_odds") is None:
+        return _error(
+            "Need bet_odds + close_odds for one bet (e.g. bet_odds=-110, close_odds='-130,+110'), "
+            f"or bets for a list, {_CLV_EXAMPLE}"
+        )
+    row, _, err = _clv_one(params["bet_odds"], params["close_odds"], params.get("outcome", 0), fmt)
+    if err:
+        return _error(err)
+    if row["devigged"]:
+        msg = (
+            f"CLV: {row['clv_pct']} vs devigged close | Close fair prob "
+            f"{row['close_fair_prob']:.1%} vs taken {row['bet_implied_prob']:.1%}"
+        )
+    else:
+        msg = (
+            f"CLV: {row['clv_pct']} vs quoted close (vig included, so CLV reads high) | Quoted close prob "
+            f"{row['close_implied_prob']:.1%} vs taken {row['bet_implied_prob']:.1%}"
+        )
+    return _success(row, msg)
