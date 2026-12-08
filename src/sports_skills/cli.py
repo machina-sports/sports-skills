@@ -256,6 +256,7 @@ _REGISTRY = {
         },
         "matchup_probability": {"required": ["bpi_a", "bpi_b"]},
         "clv": {"optional": ["bet_odds", "close_odds", "outcome", "format", "bets"]},
+        "score_bets": {"required": ["bets"], "optional": ["bins", "format"]},
     },
     "markets": {
         "get_todays_markets": {"optional": ["sport", "date"]},
@@ -736,6 +737,7 @@ _INT_PARAMS = {
     "depth",
     "min_long_edge",
     "width",
+    "bins",
 }
 
 # Int params that also accept documented string forms (see _parse_value).

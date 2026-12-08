@@ -16,6 +16,7 @@ from sports_skills.betting._calcs import kelly_criterion as _kelly_criterion
 from sports_skills.betting._calcs import line_movement as _line_movement
 from sports_skills.betting._calcs import matchup_probability as _matchup_probability
 from sports_skills.betting._calcs import parlay_analysis as _parlay_analysis
+from sports_skills.betting._calcs import score_bets as _score_bets
 
 
 def _req(**kwargs):
@@ -202,3 +203,17 @@ def clv(
             bets=bets,
         )
     )
+
+
+def score_bets(*, bets: str | list, bins: int = 10, format: str = "american") -> dict:
+    """Score settled bets: Brier score, log loss, calibration table, and mean CLV.
+
+    Args:
+        bets: JSON array of settled bets, each {"prob": 0.55, "result": 1}
+            (result 1/0, win/loss, or push/void), optionally with "bet_odds",
+            "close_odds" and "outcome" as in clv for CLV.
+        bins: Number of equal-width calibration bins over 0-1 (default: 10).
+        format: Odds format of bet_odds/close_odds — "american" (default),
+            "decimal", or "probability".
+    """
+    return _score_bets(_req(bets=bets, bins=bins, format=format))

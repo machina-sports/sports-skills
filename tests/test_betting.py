@@ -1,6 +1,7 @@
 """Tests for betting analysis calculations."""
 
 import json
+import math
 
 from sports_skills.betting._calcs import (
     clv,
@@ -12,6 +13,7 @@ from sports_skills.betting._calcs import (
     kelly_criterion,
     line_movement,
     parlay_analysis,
+    score_bets,
 )
 
 # ============================================================
@@ -704,3 +706,160 @@ class TestClv:
         result = clv({"params": {"bets": "[{bet_odds: -110}"}})
         assert result["status"] is False
         assert "JSON array" in result["message"]
+
+
+# ============================================================
+# Score Bets
+# ============================================================
+
+
+class TestScoreBets:
+    def test_coin_flip_forecasts(self):
+        # A constant 50% forecast scores (0.5 - y)^2 = 0.25 and -ln(0.5) = ln 2 = 0.693147 whatever happens.
+        bets = [{"prob": 0.5, "result": 1}, {"prob": 0.5, "result": 0}, {"prob": 0.5, "result": 0}]
+        result = score_bets({"params": {"bets": bets}})
+        assert result["status"] is True
+        assert abs(result["data"]["brier"] - 0.25) < 1e-9
+        assert abs(result["data"]["log_loss"] - math.log(2)) < 1e-6
+
+    def test_perfect_forecasts(self):
+        # Certain and right: Brier 0, log loss -ln(1 - 1e-15) ≈ 0.
+        bets = [{"prob": 1, "result": 1}, {"prob": 0, "result": 0}]
+        result = score_bets({"params": {"bets": bets}})
+        assert result["data"]["brier"] == 0
+        assert result["data"]["log_loss"] < 1e-9
+
+    def test_certain_and_wrong_is_finite(self):
+        # prob 1 that lost is clipped to 1 - 1e-15: log loss = -ln(1e-15) = 34.538776. Same for prob 0 that won.
+        for bet in ({"prob": 1.0, "result": 0}, {"prob": 0.0, "result": 1}):
+            result = score_bets({"params": {"bets": [bet]}})
+            assert result["status"] is True
+            assert result["data"]["brier"] == 1
+            assert abs(result["data"]["log_loss"] - 34.538776) < 1e-3
+
+    def test_hand_computed_log(self):
+        bets = [
+            {"prob": 0.60, "result": 1, "bet_odds": -110, "close_odds": "-130,+110"},
+            {"prob": 0.55, "result": "loss", "bet_odds": 120, "close_odds": "-130,+110", "outcome": 1},
+            {"prob": 0.70, "result": "win"},
+            {"prob": 0.40, "result": "push", "bet_odds": 150, "close_odds": 140},
+            {"prob": 0.50, "result": 0},
+        ]
+        result = score_bets({"params": {"bets": json.dumps(bets)}})
+        assert result["status"] is True
+        d = result["data"]
+        # The push is left out of the scores: 4 settled bets, 2 wins.
+        assert d["n"] == 4
+        assert d["excluded"] == 1
+        assert d["wins"] == 2
+        # mean prob = (0.6 + 0.55 + 0.7 + 0.5) / 4 = 0.5875
+        assert d["mean_prob"] == 0.5875
+        # Brier = (0.4^2 + 0.55^2 + 0.3^2 + 0.5^2) / 4 = (0.16 + 0.3025 + 0.09 + 0.25) / 4 = 0.200625
+        assert abs(d["brier"] - 0.200625) < 1e-9
+        # Log loss = -(ln 0.6 + ln 0.45 + ln 0.7 + ln 0.5) / 4
+        #          = (0.510826 + 0.798508 + 0.356675 + 0.693147) / 4 = 0.589789
+        assert abs(d["log_loss"] - 0.589789) < 1e-6
+        # Bins of 0.1: 0.50 and 0.55 share [0.5, 0.6) (mean 0.525, 0 wins); 0.6 and 0.7 sit alone.
+        assert d["calibration"] == [
+            {"bin": "0.50-0.60", "n": 2, "mean_prob": 0.525, "win_rate": 0.0, "gap": -0.525},
+            {"bin": "0.60-0.70", "n": 1, "mean_prob": 0.6, "win_rate": 1.0, "gap": 0.4},
+            {"bin": "0.70-0.80", "n": 1, "mean_prob": 0.7, "win_rate": 1.0, "gap": 0.3},
+        ]
+        # CLV counts the push too (see TestClv): (200/5533 + 3/503 + 1/24) / 3 = 0.027926.
+        assert d["clv"]["n"] == 3
+        assert d["clv"]["mean_clv"] == round((200 / 5533 + 3 / 503 + 1 / 24) / 3, 6)
+        assert d["clv"]["beat_close"] == 3
+        assert d["clv"]["quoted_close"] == 1
+
+    def test_no_close_odds_means_no_clv(self):
+        result = score_bets({"params": {"bets": [{"prob": 0.6, "result": 1, "bet_odds": -110}]}})
+        assert result["data"]["clv"] is None
+
+    def test_bin_edges(self):
+        # Bins are [k/10, (k+1)/10): just below 0.3 is in 0.20-0.30, 0.3 itself in 0.30-0.40,
+        # and 1.0 in the last bin, which is closed at 1.
+        bets = [
+            {"prob": 0.0, "result": 0},
+            {"prob": 0.29999999999, "result": 0},
+            {"prob": 0.3, "result": 0},
+            {"prob": 0.9999, "result": 1},
+            {"prob": 1.0, "result": 1},
+        ]
+        result = score_bets({"params": {"bets": bets}})
+        rows = [(row["bin"], row["n"]) for row in result["data"]["calibration"]]
+        assert rows == [("0.00-0.10", 1), ("0.20-0.30", 1), ("0.30-0.40", 1), ("0.90-1.00", 2)]
+
+    def test_bin_edge_survives_float_rounding(self):
+        # 0.29 * 100 = 28.999999999999996 in floating point; 0.29 still belongs in [0.29, 0.30).
+        result = score_bets({"params": {"bets": [{"prob": 0.29, "result": 1}], "bins": 100}})
+        assert result["data"]["calibration"][0]["bin"] == "0.29-0.30"
+
+    def test_custom_bins(self):
+        bets = [{"prob": 0.2, "result": 0}, {"prob": 0.5, "result": 1}, {"prob": 0.8, "result": 1}]
+        result = score_bets({"params": {"bets": bets, "bins": 2}})
+        assert [(row["bin"], row["n"]) for row in result["data"]["calibration"]] == [
+            ("0.00-0.50", 1),
+            ("0.50-1.00", 2),
+        ]
+
+    def test_all_pushes_and_voids_still_report_clv(self):
+        # Nothing to score, but CLV is fixed when the bet is placed, so it is still reported.
+        bets = [
+            {"prob": 0.5, "result": "void", "bet_odds": -110, "close_odds": "-130,+110"},
+            {"prob": 0.5, "result": "push"},
+        ]
+        result = score_bets({"params": {"bets": bets}})
+        assert result["status"] is True
+        d = result["data"]
+        assert d["n"] == 0
+        assert d["excluded"] == 2
+        assert d["brier"] is None
+        assert d["log_loss"] is None
+        assert d["calibration"] == []
+        assert d["clv"]["mean_clv"] == round(200 / 5533, 6)
+
+    def test_void_is_excluded_like_a_push(self):
+        bets = [{"prob": 0.6, "result": 1}, {"prob": 0.9, "result": "void"}]
+        result = score_bets({"params": {"bets": bets}})
+        assert result["data"]["n"] == 1
+        assert result["data"]["excluded"] == 1
+        assert abs(result["data"]["brier"] - 0.16) < 1e-9
+
+    def test_missing_prob(self):
+        result = score_bets({"params": {"bets": [{"result": 1}]}})
+        assert result["status"] is False
+        assert result["message"].startswith("bets[0]: prob is required")
+
+    def test_bad_result(self):
+        result = score_bets({"params": {"bets": [{"prob": 0.5, "result": "half-win"}]}})
+        assert result["status"] is False
+        assert "result must be" in result["message"]
+
+    def test_prob_out_of_range(self):
+        result = score_bets({"params": {"bets": [{"prob": 55, "result": 1}]}})
+        assert result["status"] is False
+
+    def test_overflowing_prob_is_an_error(self):
+        result = score_bets({"params": {"bets": [{"prob": 10**400, "result": 1}]}})
+        assert result["status"] is False
+        assert result["message"].startswith("bets[0]: prob must be a number")
+
+    def test_close_odds_without_bet_odds(self):
+        result = score_bets({"params": {"bets": [{"prob": 0.5, "result": 1, "close_odds": -120}]}})
+        assert result["status"] is False
+        assert "bet_odds is required" in result["message"]
+
+    def test_empty_list_shows_a_valid_example(self):
+        result = score_bets({"params": {"bets": "[]"}})
+        assert result["status"] is False
+        example = result["message"].split("e.g. ")[1].strip("'")
+        assert json.loads(example)[0] == {"prob": 0.6, "result": 1}
+
+    def test_bins_out_of_range(self):
+        result = score_bets({"params": {"bets": [{"prob": 0.5, "result": 1}], "bins": 0}})
+        assert result["status"] is False
+
+    def test_fractional_bins_rejected(self):
+        result = score_bets({"params": {"bets": [{"prob": 0.5, "result": 1}], "bins": 2.5}})
+        assert result["status"] is False
+        assert "bins must be a whole number" in result["message"]

@@ -15,6 +15,7 @@ Functions:
 8. line_movement    — quantify open→close line shifts
 9. matchup_probability — win probability from two BPI ratings
 10. clv             — closing-line value of a bet (or a list of bets)
+11. score_bets      — Brier score, log loss, calibration and CLV of a settled bet log
 """
 
 from __future__ import annotations
@@ -1168,3 +1169,163 @@ def clv(request_data: dict) -> dict:
             f"{row['close_implied_prob']:.1%} vs taken {row['bet_implied_prob']:.1%}"
         )
     return _success(row, msg)
+
+
+# ============================================================
+# 11. Score a Bet Log (Brier, log loss, calibration, CLV)
+# ============================================================
+
+
+_SCORE_EXAMPLE = 'e.g. \'[{"prob": 0.6, "result": 1}, {"prob": 0.55, "result": 0}]\''
+_LOG_LOSS_EPS = 1e-15
+_RESULT_WORDS = {
+    "win": 1,
+    "won": 1,
+    "w": 1,
+    "1": 1,
+    "loss": 0,
+    "lost": 0,
+    "lose": 0,
+    "l": 0,
+    "0": 0,
+    "push": None,
+    "void": None,
+}
+
+
+def _parse_result(value) -> tuple[int | None, str | None]:
+    """1 for a win, 0 for a loss, None for a push/void; or an error message."""
+    if isinstance(value, bool):
+        return int(value), None
+    if isinstance(value, (int, float)) and value in (0, 1):
+        return int(value), None
+    if isinstance(value, str) and value.strip().lower() in _RESULT_WORDS:
+        return _RESULT_WORDS[value.strip().lower()], None
+    return None, f"result must be 1/0, win/loss, or push/void (got {_shown(value)})"
+
+
+def _calibration_bin(prob: float, bins: int) -> int:
+    """Index k with k/bins <= prob < (k+1)/bins; the last bin also holds 1.0."""
+    k = min(int(prob * bins), bins - 1)
+    # prob * bins can round across an edge; settle it against the edges themselves.
+    while k > 0 and prob < k / bins:
+        k -= 1
+    while k < bins - 1 and prob >= (k + 1) / bins:
+        k += 1
+    return k
+
+
+def score_bets(request_data: dict) -> dict:
+    """Score a settled bet log: Brier score, log loss, calibration table, and mean CLV.
+
+    brier = mean((prob - result)^2); log_loss = -mean(result*ln(prob) + (1-result)*ln(1-prob)),
+    with prob clipped to [1e-15, 1 - 1e-15]. Calibration bins are equal-width,
+    [k/bins, (k+1)/bins), with the last bin closed at 1. Pushes and voids are left out
+    of the forecast scores but still count toward CLV, which does not depend on the result.
+
+    Params:
+        bets (str | list): JSON array of objects, one per bet:
+                           prob (your probability, 0-1), result (1/0, win/loss, push/void),
+                           and optionally bet_odds, close_odds, outcome, format (as in clv).
+        bins (int): Number of calibration bins over [0, 1] (default: 10).
+        format (str): Default odds format for bet_odds/close_odds (default: "american").
+    """
+    params = request_data.get("params", {})
+    bets, err = _parse_bets(params.get("bets"), _SCORE_EXAMPLE)
+    if err:
+        return _error(err)
+    fmt = str(params.get("format", "american")).lower()
+    bins, err = _to_int(params.get("bins", 10), "bins")
+    if err:
+        return _error(err)
+    if not 1 <= bins <= 100:
+        return _error("bins must be between 1 and 100")
+
+    scored = []  # (prob, result) for settled win/loss bets
+    clv_rows, clv_values = [], []
+    excluded = 0
+    for i, bet in enumerate(bets):
+        if bet.get("prob") is None:
+            return _error(f"bets[{i}]: prob is required (your probability for the bet, 0-1)")
+        prob, err = _to_float(bet["prob"], "prob")
+        if err:
+            return _error(f"bets[{i}]: {err}")
+        if not 0 <= prob <= 1:
+            return _error(f"bets[{i}]: prob must be between 0 and 1")
+        result, err = _parse_result(bet.get("result"))
+        if err:
+            return _error(f"bets[{i}]: {err}")
+        if bet.get("close_odds") is not None:
+            row, value, err = _clv_one(
+                bet.get("bet_odds"),
+                bet["close_odds"],
+                bet.get("outcome", 0),
+                str(bet.get("format", fmt)).lower(),
+            )
+            if err:
+                return _error(f"bets[{i}]: {err}")
+            clv_rows.append(row)
+            clv_values.append(value)
+        if result is None:
+            excluded += 1
+        else:
+            scored.append((prob, result))
+
+    clv_summary = _clv_summary(clv_rows, clv_values) if clv_rows else None
+    data = {
+        "n": len(scored),
+        "excluded": excluded,
+        "wins": None,
+        "win_rate": None,
+        "mean_prob": None,
+        "brier": None,
+        "log_loss": None,
+        "calibration": [],
+        "clv": clv_summary,
+    }
+    if not scored:
+        msg = f"No settled win/loss bets to score ({excluded} pushes/voids)"
+        if clv_summary:
+            msg += f" | Mean CLV {clv_summary['mean_clv_pct']} (n={clv_summary['n']})"
+        return _success(data, msg)
+
+    n = len(scored)
+    wins = sum(y for _, y in scored)
+    brier = sum((p - y) ** 2 for p, y in scored) / n
+    log_loss = 0.0
+    for p, y in scored:
+        q = min(max(p, _LOG_LOSS_EPS), 1.0 - _LOG_LOSS_EPS)
+        log_loss -= math.log(q) if y else math.log(1.0 - q)
+    log_loss /= n
+
+    buckets = [[] for _ in range(bins)]
+    for p, y in scored:
+        buckets[_calibration_bin(p, bins)].append((p, y))
+    for k, bucket in enumerate(buckets):
+        if not bucket:
+            continue
+        mean_prob = sum(p for p, _ in bucket) / len(bucket)
+        win_rate = sum(y for _, y in bucket) / len(bucket)
+        data["calibration"].append(
+            {
+                "bin": f"{k / bins:.2f}-{(k + 1) / bins:.2f}",
+                "n": len(bucket),
+                "mean_prob": round(mean_prob, 4),
+                "win_rate": round(win_rate, 4),
+                "gap": round(win_rate - mean_prob, 4),
+            }
+        )
+
+    data.update(
+        {
+            "wins": wins,
+            "win_rate": round(wins / n, 4),
+            "mean_prob": round(sum(p for p, _ in scored) / n, 4),
+            "brier": round(brier, 6),
+            "log_loss": round(log_loss, 6),
+        }
+    )
+    msg = f"Scored {n} bet{'s' if n != 1 else ''} | Brier {brier:.4f} | Log loss {log_loss:.4f}"
+    if clv_summary:
+        msg += f" | Mean CLV {clv_summary['mean_clv_pct']} (n={clv_summary['n']})"
+    return _success(data, msg)

@@ -28,6 +28,7 @@
 | `line_movement` | | open_odds, close_odds, open_line, close_line, market_type | Analyze open-to-close line movement |
 | `matchup_probability` | bpi_a, bpi_b | | Win probability from two BPI ratings using a logistic model |
 | `clv` | | bet_odds, close_odds, outcome, format, bets | Closing-line value of one bet, or of a JSON list in `bets` with the mean |
+| `score_bets` | bets | bins, format | Brier score, log loss, calibration table, and mean CLV for settled bets |
 
 ## Key Concepts
 
@@ -39,14 +40,18 @@
 - **Parlay**: Multi-leg bet where all legs must win. Combined probability = product of individual leg probabilities. Higher risk, higher reward.
 - **Line Movement**: How odds change between open and close. Large moves toward one side suggest sharp/professional money. Reverse line movement (ML and spread moving opposite directions) suggests a public vs sharp split.
 - **Closing-Line Value (CLV)**: How the price you took compares with the closing price. CLV = close_prob / bet_implied_prob - 1, the return per $1 staked if the closing probability is the true one (for markets that can push or void, conditional on a decisive result). `close_odds` must list every outcome of the same closing market, in a fixed order, with `outcome` as your side's 0-based index; the close is then devigged (multiplicative). A single closing price is used as quoted (`basis: "quoted close"`), and its vig makes CLV read high. Example: took -110 (11/21 = 52.38%); close -130/+110 devigs to 273/503 = 54.27%; CLV = (273/503) / (11/21) - 1 = +3.61%. Against the quoted -130 alone it would read +7.91%.
+- **Brier score**: mean of (prob - result)^2 over settled bets, with result 1 for a win and 0 for a loss. 0 is perfect; a constant 50% forecast scores 0.25. **Log loss** is -mean(result·ln(prob) + (1-result)·ln(1-prob)), with prob clipped to [1e-15, 1 - 1e-15]; it punishes confident misses harder. Pushes and voids are left out of both; if every bet is a push or void they are `null`, and CLV is still reported.
+- **Calibration table**: settled bets in `bins` equal-width bins, [k/bins, (k+1)/bins), with the last bin closed at 1. Each non-empty bin compares the mean stated probability with the actual win rate (`gap` = win_rate - mean_prob).
 
-## `bets` Format (`clv`)
+## `bets` Format (`clv`, `score_bets`)
 
-A JSON array of objects, one per bet. Pass it as a JSON string on the CLI and over MCP, or as a list in Python. Example: `[{"bet_odds": -110, "close_odds": "-130,+110"}, {"bet_odds": 120, "close_odds": "-130,+110", "outcome": 1}]`.
+A JSON array of objects, one per bet. Pass it as a JSON string on the CLI and over MCP, or as a list in Python. Examples: `clv` takes `[{"bet_odds": -110, "close_odds": "-130,+110"}, {"bet_odds": 120, "close_odds": "-130,+110", "outcome": 1}]`; `score_bets` takes `[{"prob": 0.6, "result": 1, "bet_odds": -110, "close_odds": "-130,+110"}, {"prob": 0.55, "result": 0}]`.
 
-| Field | Required | Description |
+| Field | Used by | Description |
 |---|---|---|
-| `bet_odds` | yes | Odds taken |
-| `close_odds` | yes | Every outcome of the same closing market (comma-separated string or list), or only your side's closing price |
-| `outcome` | no | Your side's 0-based index in `close_odds` (default 0); must be a whole number |
-| `format` | no | Odds format for this bet, overriding the top-level `format` |
+| `prob` | score_bets (required) | Your probability for the bet, 0-1 |
+| `result` | score_bets (required) | `1`/`0`, `win`/`loss`, or `push`/`void` (left out of the scores, still counted for CLV) |
+| `bet_odds` | clv (required), score_bets | Odds taken; in score_bets, needed with `close_odds` for CLV |
+| `close_odds` | clv (required), score_bets | Every outcome of the same closing market (comma-separated string or list), or only your side's closing price |
+| `outcome` | both | Your side's 0-based index in `close_odds` (default 0); must be a whole number |
+| `format` | both | Odds format for this bet, overriding the top-level `format` |
