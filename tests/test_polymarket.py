@@ -575,3 +575,98 @@ class TestLiveFetchGzip:
 
         assert err is None
         assert raw == b"[]"
+
+
+class TestPolymarketSignatureTypes:
+    """Verify Polymarket SignatureTypeV2 integer codes and CLI coercion."""
+
+    @pytest.fixture(autouse=True)
+    def _reset_cli_state(self):
+        from sports_skills.polymarket import _cli
+
+        saved = dict(_cli._CONFIG)
+        saved_client = _cli._client_instance
+        _cli._CONFIG.clear()
+        _cli._client_instance = None
+        try:
+            yield
+        finally:
+            _cli._CONFIG.clear()
+            _cli._CONFIG.update(saved)
+            _cli._client_instance = saved_client
+
+    @pytest.mark.parametrize(
+        ("raw", "expected"),
+        [
+            ("eoa", 0),
+            ("poly_proxy", 1),
+            ("proxy", 1),
+            ("POLY_PROXY", 1),
+            ("poly_gnosis_safe", 2),
+            ("gnosis-safe", 2),
+            ("POLY_GNOSIS_SAFE", 2),
+            ("poly_1271", 3),
+            ("0", 0),
+            ("1", 1),
+            ("2", 2),
+            ("3", 3),
+            (0, 0),
+            (1, 1),
+            (2, 2),
+            (3, 3),
+        ],
+    )
+    def test_configure_resolves_signature_type_v2_codes(self, raw, expected):
+        from sports_skills.polymarket import _cli
+
+        res = _cli.configure(signature_type=raw)
+        assert res["status"] is True
+        assert _cli._CONFIG["signature_type"] == expected
+
+    def test_cli_kwargs_digit_string_roundtrips_into_configure(self):
+        from sports_skills.polymarket import _cli
+
+        parsed = cli._parse_cli_kwargs(["--signature_type=1", "--funder=0x1111111111111111111111111111111111111111"])
+        res = _cli.configure(**parsed)
+        assert res["status"] is True
+        assert _cli._CONFIG["signature_type"] == 1
+        assert _cli._CONFIG["funder"] == "0x1111111111111111111111111111111111111111"
+
+    @pytest.mark.parametrize("bad", ["ledger", "-1", "4", "99", -1, 4, 99, True, False])
+    def test_configure_rejects_invalid_signature_type(self, bad):
+        from sports_skills.polymarket import _cli
+
+        res = _cli.configure(signature_type=bad)
+        assert res["status"] is False
+        assert "signature_type" in res["message"]
+        assert "signature_type" not in _cli._CONFIG
+
+    @pytest.mark.parametrize(("alias", "expected_code"), [("proxy", 1), ("gnosis-safe", 2)])
+    def test_get_client_passes_resolved_signature_type_to_clob_client(self, monkeypatch, alias, expected_code):
+        import sys
+        import types
+
+        from sports_skills.polymarket import _cli
+
+        captured = {}
+
+        class FakeClobClient:
+            def __init__(self, **kwargs):
+                captured.update(kwargs)
+
+            def create_or_derive_api_key(self):
+                return {"apiKey": "k"}
+
+            def set_api_creds(self, creds):
+                captured["creds"] = creds
+
+        fake_mod = types.ModuleType("py_clob_client_v2")
+        fake_mod.ClobClient = FakeClobClient
+        monkeypatch.setitem(sys.modules, "py_clob_client_v2", fake_mod)
+        monkeypatch.setenv("POLYMARKET_PRIVATE_KEY", "test-placeholder-key")
+
+        assert _cli.configure(signature_type=alias, funder="0x2222222222222222222222222222222222222222")["status"] is True
+        client = _cli._get_client()
+        assert client is not None
+        assert captured["signature_type"] == expected_code
+        assert captured["funder"] == "0x2222222222222222222222222222222222222222"
