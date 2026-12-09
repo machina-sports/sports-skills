@@ -3,7 +3,7 @@ name: betting
 description: |
   Betting analysis — odds conversion, de-vigging, edge detection, Kelly criterion, arbitrage detection, parlay analysis, and line movement. Pure computation, no API calls. Works with odds from any source: ESPN (American odds), Polymarket (decimal probabilities), Kalshi (integer probabilities).
 
-  Use when: user asks about bet sizing, expected value, edge analysis, Kelly criterion, arbitrage, parlays, line movement, closing-line value (CLV), odds conversion, or comparing odds across sources. Also use when you have odds from ESPN and a prediction market price and want to evaluate whether a bet has positive expected value.
+  Use when: user asks about bet sizing, expected value, edge analysis, Kelly criterion, arbitrage, parlays, line movement, closing-line value (CLV), scoring a bet log (Brier score, calibration), odds conversion, or comparing odds across sources. Also use when you have odds from ESPN and a prediction market price and want to evaluate whether a bet has positive expected value.
   Don't use when: user asks for live odds or market data — use polymarket, kalshi, or the sport-specific skill to fetch odds first, then use this skill to analyze them.
 license: MIT
 metadata:
@@ -26,6 +26,7 @@ sports-skills betting find_arbitrage --market_probs=0.48,0.49
 sports-skills betting parlay_analysis --legs=0.58,0.62,0.55 --parlay_odds=600
 sports-skills betting line_movement --open_odds=-140 --close_odds=-160
 sports-skills betting clv --bet_odds=-110 --close_odds=-130,+110
+sports-skills betting score_bets --bets='[{"prob":0.6,"result":1},{"prob":0.55,"result":0}]'
 ```
 
 Python SDK:
@@ -39,6 +40,7 @@ betting.find_arbitrage(market_probs="0.48,0.49")
 betting.parlay_analysis(legs="0.58,0.62,0.55", parlay_odds=600)
 betting.line_movement(open_odds=-140, close_odds=-160)
 betting.clv(bet_odds=-110, close_odds="-130,+110")
+betting.score_bets(bets=[{"prob": 0.6, "result": 1}, {"prob": 0.55, "result": 0}])
 ```
 
 ## CRITICAL: Before Any Analysis
@@ -82,6 +84,12 @@ CRITICAL: Before calling any analysis command, verify:
 2. `clv --bet_odds=-110 --close_odds=-130,+110` → close devigged to 54.3%, CLV +3.61%. Set `outcome` to your side's 0-based index when it is not the first
 3. For a bet log: `clv --bets='[{"bet_odds":-110,"close_odds":"-130,+110"},{"bet_odds":120,"close_odds":"-130,+110","outcome":1}]'` → each bet's CLV plus `mean_clv` (+2.11%) and `beat_close` (2 of 2)
 
+### Bet-Log Scoring
+
+1. Once bets settle, give each one your stated probability and the result, plus `bet_odds`/`close_odds` for CLV
+2. `score_bets --bets='[{"prob":0.6,"result":1,"bet_odds":-110,"close_odds":"-130,+110"},{"prob":0.55,"result":0,"bet_odds":120,"close_odds":"-130,+110","outcome":1},{"prob":0.7,"result":1}]'`
+3. → Brier 0.1842, log loss 0.5553, a calibration row per non-empty bin (stated probability vs win rate), and mean CLV +2.11% over the 2 bets with closing odds
+
 ## Examples
 
 Example 1: Edge check using ESPN and Polymarket prices
@@ -118,13 +126,19 @@ Actions:
 1. Call `clv(bet_odds=-110, close_odds="-130,+110")`
 Result: Present CLV (+3.61%), the devigged closing probability (54.3%) versus the 52.4% implied by the price taken, and note that steadily positive CLV is the usual sign of a winning bettor
 
-Example 6: De-vig a standard spread
+Example 6: Are my probabilities calibrated?
+User says: "Here are my settled bets with the probability I gave each one. Am I calibrated?"
+Actions:
+1. Call `score_bets(bets='[{"prob":0.6,"result":1,"bet_odds":-110,"close_odds":"-130,+110"},{"prob":0.55,"result":0,"bet_odds":120,"close_odds":"-130,+110","outcome":1},{"prob":0.7,"result":1}]')`
+Result: Present the Brier score (0.1842; a constant 50% forecast scores 0.25, lower is better), log loss (0.5553), the calibration rows with a large `gap`, and mean CLV (+2.11%). With this few bets, say the sample is far too small to judge calibration
+
+Example 7: De-vig a standard spread
 User says: "What are the true odds for this spread? Both sides are -110"
 Actions:
 1. Call `devig(odds="-110,-110", format="american")`
 Result: Present each side as 50% fair probability, vig is ~4.5%
 
-Example 7: Odds format conversion
+Example 8: Odds format conversion
 User says: "Convert -200 to implied probability"
 Actions:
 1. Call `convert_odds(odds=-200, from_format="american")`

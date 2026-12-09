@@ -59,6 +59,10 @@ class TestParseCliKwargs:
             "outcome": 1,
         }
 
+    def test_score_bets_json_passes_through(self):
+        bets = '[{"prob": 0.6, "result": 1}, {"prob": 0.4, "result": 0}]'
+        assert _parse_cli_kwargs([f"--bets={bets}", "--bins=5"]) == {"bets": bets, "bins": 5}
+
     def test_valueless_flag_fails_loudly(self, capsys):
         with pytest.raises(SystemExit):
             _parse_cli_kwargs(["--query"])
