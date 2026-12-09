@@ -22,14 +22,15 @@ import os
 _CONFIG: dict = {}
 _client_instance = None
 
-# Mapping from human-readable names to clob-client integer signature codes.
+# Mapping from human-readable names to clob-client SignatureTypeV2 integer codes.
 _SIG_TYPE_MAP = {
     "eoa": 0,
-    "poly_gnosis_safe": 1,
-    "poly_proxy": 2,
+    "poly_proxy": 1,
+    "poly_gnosis_safe": 2,
+    "poly_1271": 3,
     # Legacy aliases from the old CLI wrapper:
-    "proxy": 2,
-    "gnosis-safe": 1,
+    "proxy": 1,
+    "gnosis-safe": 2,
 }
 
 
@@ -47,8 +48,9 @@ def configure(
     Args:
         private_key: Polygon wallet private key, if supplied programmatically by
             trusted application code rather than an agent prompt.
-        signature_type: Signature type — 0 / "eoa" (default), 1 / "gnosis-safe",
-            or 2 / "proxy".
+        signature_type: Signature type (0 / "eoa" default, 1 / "proxy" or
+            "poly_proxy", 2 / "gnosis-safe" or "poly_gnosis_safe", or
+            3 / "poly_1271").
         funder: Funding address (the wallet holding collateral). Required for
             proxy / email (Magic) wallets where the signer differs from the
             funds holder; defaults to the signing address for EOA wallets.
@@ -61,15 +63,24 @@ def configure(
         _CONFIG["funder"] = funder
         _client_instance = None
     if signature_type is not None:
+        resolved: int | None = None
         if isinstance(signature_type, str):
-            resolved = _SIG_TYPE_MAP.get(signature_type.lower())
-            if resolved is None:
-                return _error(
-                    f"Unknown signature_type '{signature_type}'. "
-                    f"Use one of: {', '.join(_SIG_TYPE_MAP.keys())} or an int 0-2."
-                )
-            signature_type = resolved
-        _CONFIG["signature_type"] = signature_type
+            stripped = signature_type.strip()
+            if stripped.isdigit():
+                val = int(stripped)
+                if val in (0, 1, 2, 3):
+                    resolved = val
+            else:
+                resolved = _SIG_TYPE_MAP.get(stripped.lower())
+        elif isinstance(signature_type, int) and not isinstance(signature_type, bool):
+            if signature_type in (0, 1, 2, 3):
+                resolved = signature_type
+        if resolved is None:
+            return _error(
+                f"Unknown signature_type '{signature_type}'. "
+                f"Use one of: {', '.join(_SIG_TYPE_MAP.keys())} or an int 0-3."
+            )
+        _CONFIG["signature_type"] = resolved
         _client_instance = None
     return _success(
         {"configured": list(_CONFIG.keys())},
