@@ -625,7 +625,11 @@ def _assert_observed_scores(games, sport):
         for competitor in event["competitors"]:
             entry = game[competitor["home_away"]]
             team = competitor["team"]
-            assert (entry["name"], entry["abbreviation"], entry["id"]) == (team["name"], team["abbreviation"], team["id"])
+            assert (entry["name"], entry["abbreviation"], entry["id"]) == (
+                team["name"],
+                team["abbreviation"],
+                team["id"],
+            )
             observed = competitor.get("score", _NO_SCORE)
             where = (sport, game["event_id"], competitor["home_away"])
             if observed is _NO_SCORE or observed is None:
@@ -2355,8 +2359,7 @@ class TestTodaysMarketsFindsKalshiGames:
         self, mock_schedules, mock_kalshi, mock_poly, mock_prophetx
     ):
         mock_schedules.return_value = (
-            [_scheduled_game("nba", "MIA", "Miami Heat", "PHI", "Philadelphia 76ers",
-                             "2026-11-25T22:00Z")],
+            [_scheduled_game("nba", "MIA", "Miami Heat", "PHI", "Philadelphia 76ers", "2026-11-25T22:00Z")],
             [],
         )
         this_game = _kalshi_game_event("KXNBAGAME", "26NOV25MIAPHI", ("MIA", "PHI"))
@@ -2385,8 +2388,7 @@ class TestTodaysMarketsFindsKalshiGames:
         # dated by both days — and matched the next night's game, teams
         # swapped, as well as its own. Kalshi dates a ticker by the venue day.
         mock_schedules.return_value = (
-            [_scheduled_game("nhl", "SEA", "Seattle Kraken", "EDM", "Edmonton Oilers",
-                             "2026-11-28T01:00Z")],
+            [_scheduled_game("nhl", "SEA", "Seattle Kraken", "EDM", "Edmonton Oilers", "2026-11-28T01:00Z")],
             [],
         )
         mock_kalshi.return_value = [
@@ -2420,3 +2422,85 @@ class TestTodaysMarketsFindsKalshiGames:
         get_todays_markets({"params": {"sport": "nba"}})
         assert mock_kalshi.call_args[0][0] == "Heat 76ers"
         assert "series_ticker" not in mock_kalshi.call_args.kwargs
+
+
+class TestVenueSearchesRunSideBySide:
+    """Each venue search is network-bound: the five run at once, not one after another."""
+
+    @staticmethod
+    def _slow(result, seconds=0.3):
+        def search(*_args, **_kwargs):
+            import time
+
+            time.sleep(seconds)
+            return result
+
+        return search
+
+    def test_search_entity_waits_for_the_slowest_venue_only(self):
+        import time
+
+        slow = self._slow
+        with (
+            patch("sports_skills.markets._connector._search_kalshi", slow([{"source": "kalshi"}])),
+            patch("sports_skills.markets._connector._search_polymarket", slow([{"source": "polymarket"}])),
+            patch("sports_skills.markets._connector._search_prophetx", slow([])),
+            patch("sports_skills.markets._connector._search_novig", slow([])),
+            patch("sports_skills.markets._connector._search_gemini", slow([])),
+        ):
+            started = time.monotonic()
+            result = search_entity({"params": {"query": "Lakers", "sport": "nba"}})
+            elapsed = time.monotonic() - started
+        assert result["status"] is True
+        assert result["data"]["kalshi"] == [{"source": "kalshi"}]
+        assert result["data"]["polymarket"] == [{"source": "polymarket"}]
+        assert result["data"]["total_results"] == 2
+        assert elapsed < 1.0, f"venues ran one after another ({elapsed:.2f}s)"
+
+    def test_search_entity_reports_each_failed_venue(self):
+        def broken(*_args, **_kwargs):
+            raise RuntimeError("down")
+
+        with (
+            patch("sports_skills.markets._connector._search_kalshi", broken),
+            patch("sports_skills.markets._connector._search_polymarket", return_value=[{"source": "polymarket"}]),
+            patch("sports_skills.markets._connector._search_prophetx", broken),
+            patch("sports_skills.markets._connector._search_novig", return_value=[]),
+            patch("sports_skills.markets._connector._search_gemini", return_value=[]),
+        ):
+            result = search_entity({"params": {"query": "Lakers"}})
+        warnings = result.get("warnings") or result["data"].get("warnings") or []
+        text = " ".join(str(w) for w in warnings)
+        assert "Kalshi search failed: down" in text
+        assert "ProphetX search failed: down" in text
+        assert result["data"]["polymarket"] == [{"source": "polymarket"}]
+        assert result["data"]["kalshi"] == []
+
+    def test_todays_markets_searches_every_game_at_once_and_keeps_game_order(self):
+        import time
+
+        games = [
+            {"sport": "nba", "name": f"G{i}", "home": {"name": f"H{i}"}, "away": {"name": f"A{i}"}} for i in range(4)
+        ]
+
+        def poly(query, _sport=None, report=None):
+            time.sleep(0.3)
+            return [{"q": query}]
+
+        slow = self._slow
+        with (
+            patch("sports_skills.markets._connector._fetch_all_schedules", return_value=(games, [])),
+            patch("sports_skills.markets._connector._scheduled_game_identity", return_value=None),
+            patch("sports_skills.markets._connector._search_kalshi", slow([])),
+            patch("sports_skills.markets._connector._search_polymarket", poly),
+            patch("sports_skills.markets._connector._search_prophetx", slow([])),
+            patch("sports_skills.markets._connector._search_novig", slow([])),
+            patch("sports_skills.markets._connector._search_gemini", slow([])),
+        ):
+            started = time.monotonic()
+            result = get_todays_markets({"params": {"sport": "nba"}})
+            elapsed = time.monotonic() - started
+        names = [g["name"] for g in result["data"]["games"]]
+        assert names == ["G0", "G1", "G2", "G3"]
+        assert [g["polymarket_markets"] for g in result["data"]["games"]] == [[{"q": f"A{i} H{i}"}] for i in range(4)]
+        assert elapsed < 1.5, f"games were searched one after another ({elapsed:.2f}s)"

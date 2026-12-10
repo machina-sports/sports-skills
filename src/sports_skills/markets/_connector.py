@@ -13,6 +13,7 @@ from __future__ import annotations
 import difflib
 import logging
 import re
+from concurrent.futures import ThreadPoolExecutor
 
 logger = logging.getLogger("sports_skills.markets")
 
@@ -298,6 +299,30 @@ def _fetch_all_schedules(sports: list[str], date: str | None) -> tuple[list[dict
             warnings.append(f"Failed to fetch {sport}: {exc}")
 
     return all_games, warnings
+
+
+# Venue searches are network-bound and independent: each venue has its own
+# thread-safe rate limiter and cache, so they run side by side. Results are
+# always read back in submission order, so output order never depends on
+# which venue answered first.
+_VENUE_WORKERS = 12
+
+
+def _run_parallel(calls: list) -> list:
+    """Run zero-argument callables concurrently; return (result, exception) pairs in order."""
+    if not calls:
+        return []
+
+    def _guard(call):
+        try:
+            return call(), None
+        except Exception as exc:  # each venue's failure is reported by its caller
+            return None, exc
+
+    if len(calls) == 1:
+        return [_guard(calls[0])]
+    with ThreadPoolExecutor(max_workers=min(_VENUE_WORKERS, len(calls))) as pool:
+        return list(pool.map(_guard, calls))
 
 
 # ============================================================
@@ -1372,8 +1397,10 @@ def get_todays_markets(request_data: dict) -> dict:
             "No games found for the selected sport(s) and date.",
         )
 
-    # Search prediction markets for each game
-    dashboard = []
+    # Search prediction markets for each game: every (game, venue) search runs
+    # side by side, then each game's results and warnings are read back in order.
+    plans = []
+    calls = []
     for game in games:
         # ESPN display names match nothing on these venues: neither titles a
         # game "Dallas Mavericks Denver Nuggets", and Kalshi titles games by
@@ -1387,54 +1414,48 @@ def get_todays_markets(request_data: dict) -> dict:
             search_query = _matchup_query(identity)
         else:
             search_query = f"{away_name} {home_name}" if away_name and home_name else game.get("name", "")
-
-        kalshi_matches = []
-        poly_matches = []
-        prophetx_matches = []
-
-        try:
-            if identity:
-                kalshi_matches = _on_the_venue_day(
-                    _search_kalshi_game(identity, game["sport"]), identity
-                )
-            else:
-                kalshi_matches = _search_kalshi(search_query, game["sport"])
-        except Exception as exc:
-            warnings.append(f"Kalshi search failed for '{search_query}': {exc}")
-
-        try:
-            poly_matches = _search_polymarket(search_query, game["sport"])
-        except Exception as exc:
-            warnings.append(f"Polymarket search failed for '{search_query}': {exc}")
-
-        try:
-            prophetx_matches = _search_prophetx(search_query, game["sport"])
-        except Exception as exc:
-            warnings.append(f"ProphetX search failed for '{search_query}': {exc}")
-
-        novig_matches = []
+        sport_key = game["sport"]
         novig_report: dict = {}
-        try:
-            novig_matches = _search_novig(search_query, game["sport"], report=novig_report)
-        except Exception as exc:
-            warnings.append(f"Novig search failed for '{search_query}': {exc}")
-        warnings.extend(_novig_warnings(novig_report, search_query))
-
-        gemini_matches = []
         gemini_report: dict = {}
-        try:
-            gemini_matches = _search_gemini(search_query, game["sport"], report=gemini_report)
-        except Exception as exc:
-            warnings.append(f"Gemini search failed for '{search_query}': {exc}")
-        warnings.extend(_gemini_warnings(gemini_report, search_query))
+        plans.append((game, search_query, novig_report, gemini_report))
+        if identity:
+            calls.append(lambda i=identity, sp=sport_key: _on_the_venue_day(_search_kalshi_game(i, sp), i))
+        else:
+            calls.append(lambda q=search_query, sp=sport_key: _search_kalshi(q, sp))
+        calls.append(lambda q=search_query, sp=sport_key: _search_polymarket(q, sp))
+        calls.append(lambda q=search_query, sp=sport_key: _search_prophetx(q, sp))
+        calls.append(lambda q=search_query, sp=sport_key, r=novig_report: _search_novig(q, sp, report=r))
+        calls.append(lambda q=search_query, sp=sport_key, r=gemini_report: _search_gemini(q, sp, report=r))
+
+    outcomes = _run_parallel(calls)
+    dashboard = []
+    for index, (game, search_query, novig_report, gemini_report) in enumerate(plans):
+        found = {}
+        for offset, (name, label) in enumerate(
+            (
+                ("kalshi", "Kalshi"),
+                ("polymarket", "Polymarket"),
+                ("prophetx", "ProphetX"),
+                ("novig", "Novig"),
+                ("gemini", "Gemini"),
+            )
+        ):
+            result, exc = outcomes[index * 5 + offset]
+            if exc is not None:
+                warnings.append(f"{label} search failed for '{search_query}': {exc}")
+            found[name] = result or []
+            if name == "novig":
+                warnings.extend(_novig_warnings(novig_report, search_query))
+            elif name == "gemini":
+                warnings.extend(_gemini_warnings(gemini_report, search_query))
 
         game_entry = {
             **game,
-            "kalshi_markets": kalshi_matches,
-            "polymarket_markets": poly_matches,
-            "prophetx_markets": prophetx_matches,
-            "novig_markets": novig_matches,
-            "gemini_markets": gemini_matches,
+            "kalshi_markets": found["kalshi"],
+            "polymarket_markets": found["polymarket"],
+            "prophetx_markets": found["prophetx"],
+            "novig_markets": found["novig"],
+            "gemini_markets": found["gemini"],
         }
         dashboard.append(game_entry)
 
@@ -1468,41 +1489,38 @@ def search_entity(request_data: dict) -> dict:
     if sport:
         sport = str(sport).lower()
 
-    kalshi_results = []
-    poly_results = []
-    prophetx_results = []
     warnings = []
-
-    try:
-        kalshi_results = _search_kalshi(query, sport)
-    except Exception as exc:
-        warnings.append(f"Kalshi search failed: {exc}")
-
-    try:
-        poly_results = _search_polymarket(query, sport)
-    except Exception as exc:
-        warnings.append(f"Polymarket search failed: {exc}")
-
-    try:
-        prophetx_results = _search_prophetx(query, sport)
-    except Exception as exc:
-        warnings.append(f"ProphetX search failed: {exc}")
-
-    novig_results = []
     novig_report: dict = {}
-    try:
-        novig_results = _search_novig(query, sport, report=novig_report)
-    except Exception as exc:
-        warnings.append(f"Novig search failed: {exc}")
-    warnings.extend(_novig_warnings(novig_report, query))
-
-    gemini_results = []
     gemini_report: dict = {}
-    try:
-        gemini_results = _search_gemini(query, sport, report=gemini_report)
-    except Exception as exc:
-        warnings.append(f"Gemini search failed: {exc}")
+    (
+        (kalshi_results, kalshi_exc),
+        (poly_results, poly_exc),
+        (prophetx_results, prophetx_exc),
+        (novig_results, novig_exc),
+        (gemini_results, gemini_exc),
+    ) = _run_parallel(
+        [
+            lambda: _search_kalshi(query, sport),
+            lambda: _search_polymarket(query, sport),
+            lambda: _search_prophetx(query, sport),
+            lambda: _search_novig(query, sport, report=novig_report),
+            lambda: _search_gemini(query, sport, report=gemini_report),
+        ]
+    )
+    for label, exc in (("Kalshi", kalshi_exc), ("Polymarket", poly_exc), ("ProphetX", prophetx_exc)):
+        if exc is not None:
+            warnings.append(f"{label} search failed: {exc}")
+    if novig_exc is not None:
+        warnings.append(f"Novig search failed: {novig_exc}")
+    warnings.extend(_novig_warnings(novig_report, query))
+    if gemini_exc is not None:
+        warnings.append(f"Gemini search failed: {gemini_exc}")
     warnings.extend(_gemini_warnings(gemini_report, query))
+    kalshi_results = kalshi_results or []
+    poly_results = poly_results or []
+    prophetx_results = prophetx_results or []
+    novig_results = novig_results or []
+    gemini_results = gemini_results or []
 
     total = len(kalshi_results) + len(poly_results) + len(prophetx_results) + len(novig_results) + len(gemini_results)
 
@@ -1704,24 +1722,31 @@ def compare_odds(request_data: dict) -> dict:
     search_query = _matchup_query(identity)
     found: dict[str, list] = {}
 
-    for name, search in (
+    venues = (
         ("kalshi", lambda _query, sport, report=None: _search_kalshi_game(identity, sport, report=report)),
         ("polymarket", _search_polymarket),
         ("prophetx", _search_prophetx),
         ("novig", _search_novig),
         ("gemini", _search_gemini),
-    ):
-        # Discovery coverage does not prove settlement equivalence. Only NBA
-        # full-game winner contracts have been verified for this comparison.
-        if name == "gemini" and sport != "nba":
+    )
+    # Discovery coverage does not prove settlement equivalence. Only NBA
+    # full-game winner contracts have been verified for this comparison.
+    searched = [(name, search) for name, search in venues if not (name == "gemini" and sport != "nba")]
+    transports = {name: {} for name, _ in searched}
+    outcomes = _run_parallel(
+        [lambda s=search, t=transports[name]: s(search_query, sport, report=t) for name, search in searched]
+    )
+    results_by_name = dict(zip((name for name, _ in searched), outcomes))
+    for name, _search in venues:
+        if name not in results_by_name:
             found[name] = []
             continue
-        transport: dict = {}
-        try:
-            results = search(search_query, sport, report=transport) or []
-        except Exception as exc:
+        results, exc = results_by_name[name]
+        transport = transports[name]
+        if exc is not None:
             results, transport = [], {"transport": "error", "detail": str(exc)}
             warnings.append(f"{name} search failed: {exc}")
+        results = results or []
         found[name] = results
         if transport.get("transport") == "skipped":
             continue  # the venue lists no markets for this sport: not attempted
