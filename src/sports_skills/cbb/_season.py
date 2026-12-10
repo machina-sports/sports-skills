@@ -2,8 +2,9 @@
 
 ESPN's statistics API (``statistics/byathlete`` and ``statistics/byteam``,
 ``group=50`` = Division I) returns season totals for every player or team in
-one call. Team rows carry two entries per category — the team's own totals,
-then its opponents' — so the four factors can be computed both ways.
+one call. Team rows carry two entries per category, splitId 0 for the team's own
+totals and splitId 900 for its opponents', so the four factors can be computed
+both ways. Teams outside Division I carry only their own.
 
 These are raw season figures, not tempo- or opponent-adjusted ratings.
 """
@@ -20,6 +21,7 @@ from sports_skills._shaping import ShapingError, shape_rows
 
 _BASE = "https://site.web.api.espn.com/apis/common/v3/sports/basketball/mens-college-basketball/statistics"
 _DIVISION_I = 50
+_OPPONENT_SPLIT = "900"
 _TTL = 3600
 
 # Sortable player stats and the category ESPN files each under.
@@ -87,15 +89,14 @@ def _number(value: Any) -> float | None:
         return None
 
 
-def _stats_by_category(entry: dict[str, Any], names: list[list[str]]) -> tuple[dict[str, Any], dict[str, Any]]:
-    """(own, opponents') totals: categories alternate own then opponent, the opponent entry unnamed."""
+def _stats_by_category(entry: dict[str, Any], keys: dict[str, list[str]]) -> tuple[dict[str, Any], dict[str, Any]]:
+    """(own, opponents') totals: each category comes for the team (splitId 0), then its opponents (splitId 900)."""
     own: dict[str, Any] = {}
     opp: dict[str, Any] = {}
-    for i, category in enumerate(entry.get("categories") or []):
-        keys = names[i] if i < len(names) and names[i] else (names[i - 1] if i else [])
+    for category in entry.get("categories") or []:
         values = category.get("totals") or category.get("values") or []
-        target = opp if i < len(names) and not names[i] and i else own
-        target.update({k: _number(v) for k, v in zip(keys, values)})
+        target = opp if str(category.get("splitId")) == _OPPONENT_SPLIT else own
+        target.update({k: _number(v) for k, v in zip(keys.get(category.get("name"), []), values)})
     return own, opp
 
 
@@ -197,10 +198,11 @@ def get_team_four_factors(request_data: dict[str, Any]) -> dict[str, Any]:
     if season:
         query["season"] = season
     data = _fetch("byteam", query)
-    names = [c.get("names") or [] for c in data.get("categories") or []]
+    # The top-level layout follows the first team, which may lack opponent rows: match categories by name.
+    keys = {c["name"]: c["names"] for c in data.get("categories") or [] if c.get("name") and c.get("names")}
     rows = []
     for entry in data.get("teams") or []:
-        own, opp = _stats_by_category(entry, names)
+        own, opp = _stats_by_category(entry, keys)
         row = _four_factors(entry.get("team") or {}, own, opp)
         if row:
             rows.append(row)

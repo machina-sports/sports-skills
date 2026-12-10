@@ -27,9 +27,18 @@ def _team(tid, name, abbr, own, opp):
     keys_general = ["gamesPlayed", "defensiveRebounds"]
     keys_off = ["points", "fieldGoalsMade", "fieldGoalsAttempted", "threePointFieldGoalsMade", "freeThrowsAttempted",
                 "turnovers", "offensiveRebounds"]
-    return {"team": {"id": tid, "displayName": name, "abbreviation": abbr},
-            "categories": [{"totals": [str(own[k]) for k in keys_general]}, {"totals": [str(opp[k]) for k in keys_general]},
-                           {"totals": [str(own[k]) for k in keys_off]}, {"totals": [str(opp[k]) for k in keys_off]}]}
+    def category(name, split, stats, keys):
+        return {"name": name, "splitId": split, "totals": [str(stats[k]) for k in keys]}
+
+    # ESPN sends each category for the team (splitId 0), then for its opponents (splitId 900).
+    # Teams outside Division I carry only their own.
+    categories = [category("general", "0", own, keys_general)]
+    if opp:
+        categories.append(category("general", "900", opp, keys_general))
+    categories.append(category("offensive", "0", own, keys_off))
+    if opp:
+        categories.append(category("offensive", "900", opp, keys_off))
+    return {"team": {"id": tid, "displayName": name, "abbreviation": abbr}, "categories": categories}
 
 
 DUKE = dict(gamesPlayed=10, defensiveRebounds=300, points=800, fieldGoalsMade=300, fieldGoalsAttempted=600,
@@ -93,6 +102,25 @@ def test_four_factors_for_and_against(served):
     assert duke["scoring_margin"] == 20.0
     possessions = ((600 - 120 + 100 + 88) + (560 - 90 + 140 + 66)) / 2
     assert duke["off_efficiency"] == round(100 * 800 / possessions, 2)
+
+
+def test_four_factors_when_a_team_without_opponents_comes_first(monkeypatch):
+    # ESPN lays out the top-level categories like the first team. In 2024 and 2026 that team is
+    # outside Division I and has no opponent rows, so the layout lists each category once.
+    payload = {
+        "requestedSeason": {"year": 2026},
+        "categories": [TEAMS["categories"][0], TEAMS["categories"][2]],
+        "teams": [_team("2000", "Colorado Colorado Springs Mountain Lions", "UCCS", DUKES, None),
+                  _team("150", "Duke Blue Devils", "DUKE", DUKE, DUKE_OPP)],
+    }
+    monkeypatch.setattr(_season, "_http_fetch", lambda url, **kwargs: (json.dumps(payload).encode(), None))
+    monkeypatch.setattr(_season, "_cache_get", lambda key: None)
+    monkeypatch.setattr(_season, "_cache_set", lambda key, value, ttl=300: None)
+    out = _season.get_team_four_factors({"params": {"season": 2026}})
+    assert [t["team"] for t in out["teams"]] == ["Duke Blue Devils"]
+    duke = out["teams"][0]
+    assert duke["opp_efg_pct"] == round(100 * (220 + 30) / 560, 4)
+    assert duke["orb_pct"] == round(100 * 120 / (120 + 250), 4)
 
 
 def test_default_sort_is_net_efficiency(served):
