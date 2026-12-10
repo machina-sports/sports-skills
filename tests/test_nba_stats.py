@@ -249,9 +249,7 @@ class TestPlayerGameLog:
         assert row["team_abbreviation_espn"] == "BOS"
 
     def test_team_filter_on_player_rows(self, offline):
-        out = _stats.get_nbastats_game_log(
-            {"params": {"season": 2024, "player_or_team": "player", "team": "GS"}}
-        )
+        out = _stats.get_nbastats_game_log({"params": {"season": 2024, "player_or_team": "player", "team": "GS"}})
         assert out["count"] == 4
         assert all(r["team_abbreviation"] == "GSW" for r in out["games"])
 
@@ -278,9 +276,7 @@ class TestPlayerGameLog:
             {"params": {"season": 2024, "player": "2544", "sort_by": "pts", "limit": 1, "fields": "pts"}}
         )
         assert out["total_rows"] == 5 and out["returned_rows"] == 1
-        assert set(out["games"][0]) == {
-            "game_id", "game_date", "player_id", "team_abbreviation", "matchup", "pts"
-        }
+        assert set(out["games"][0]) == {"game_id", "game_date", "player_id", "team_abbreviation", "matchup", "pts"}
 
     def test_opponent_and_home_away_from_matchup(self, offline):
         league = _stats.get_nbastats_game_log({"params": {"season": 2024, "player_or_team": "player"}})
@@ -311,9 +307,7 @@ class TestPlayerGameLog:
         assert _stats._matchup_sides(matchup) == expected
 
     def test_player_with_team_mode_is_reported(self, offline):
-        out = _stats.get_nbastats_game_log(
-            {"params": {"player_or_team": "team", "player": "LeBron James"}}
-        )
+        out = _stats.get_nbastats_game_log({"params": {"player_or_team": "team", "player": "LeBron James"}})
         assert out["error"] is True and "player_or_team" in out["message"]
         assert offline == []
 
@@ -390,9 +384,7 @@ class TestShotChart:
         assert log["games"][0]["game_date"] == "2024-10-22"
 
     def test_limit_flags_truncation(self, offline):
-        out = _stats.get_nbastats_shot_chart(
-            {"params": {"player_id": "203999", "season": 2024, "limit": 3}}
-        )
+        out = _stats.get_nbastats_shot_chart({"params": {"player_id": "203999", "season": 2024, "limit": 3}})
         assert out["count"] == 3
         assert out["truncated"] is True
         assert "truncated" in out["warnings"][0]
@@ -494,6 +486,35 @@ class TestGuard:
         monkeypatch.setattr(_stats, "_cache_get", lambda k: None)
         with pytest.raises(_stats._NbaStatsThrottled, match="tarpitted"):
             _stats._request("leaguegamelog", {})
+
+    def test_timeout_fails_later_calls_fast(self, monkeypatch):
+        """After a tarpit, the next call (even in a new process) fails without waiting on the host."""
+        calls = []
+
+        def fake_fetch(url, **kw):
+            calls.append(url)
+            return None, {"error": True, "message": "The read operation timed out"}
+
+        monkeypatch.setattr(_stats, "_http_fetch", fake_fetch)
+        monkeypatch.setattr(_stats, "_cache_get", lambda k: None)
+        with pytest.raises(_stats._NbaStatsThrottled):
+            _stats._request("leaguegamelog", {})
+        with pytest.raises(_stats._NbaStatsThrottled, match="tarpitted"):
+            _stats._request("leaguegamelog", {"Season": "2024-25"})
+        assert len(calls) == 1
+
+    def test_cooldown_expires(self, monkeypatch):
+        import os
+
+        path = _stats._cooldown_file()
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        open(path, "w").close()
+        old = os.path.getmtime(path) - _stats._COOLDOWN_SECONDS - 1
+        os.utime(path, (old, old))
+        monkeypatch.setattr(_stats, "_http_fetch", lambda url, **kw: (b"{}", None))
+        monkeypatch.setattr(_stats, "_cache_get", lambda k: None)
+        monkeypatch.setattr(_stats, "_cache_set", lambda *a, **k: None)
+        assert _stats._request("leaguegamelog", {}) == {}
 
     def test_non_timeout_error_is_plain(self, monkeypatch):
         def fake_fetch(url, **kw):

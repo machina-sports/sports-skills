@@ -58,7 +58,7 @@ def test_package_root_directly_exports_news_and_volleyball():
 
 @pytest.mark.parametrize("module", ["sports_skills.news", "sports_skills.volleyball"])
 def test_package_root_propagates_public_module_import_errors(module):
-    """Root imports are eager: failures in public modules must not be masked."""
+    """Root exports are lazy, but a failing public module must not be masked."""
     script = f"""
 import importlib.abc
 import importlib.util
@@ -81,6 +81,7 @@ class FailingFinder(importlib.abc.MetaPathFinder):
 
 sys.meta_path.insert(0, FailingFinder())
 import sports_skills
+getattr(sports_skills, target.rsplit(".", 1)[1])
 """
     env = os.environ.copy()
     env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1] / "src")
@@ -93,6 +94,23 @@ import sports_skills
     )
     assert result.returncode != 0
     assert f"ImportError: root-import-sentinel:{module}" in result.stderr
+
+
+def test_package_root_import_skips_sport_modules():
+    """Importing the package (every CLI call does) loads no sport module, so no fastf1 or pandas."""
+    script = "import sys, sports_skills.cli; print(sorted(m for m in sys.modules if m in ('fastf1', 'pandas', 'sports_skills.f1', 'sports_skills.nba')))"
+    env = os.environ.copy()
+    env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1] / "src")
+    result = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, env=env, timeout=10)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "[]"
+
+
+def test_package_root_rejects_unknown_attribute():
+    import sports_skills
+
+    with pytest.raises(AttributeError):
+        sports_skills.not_a_sport  # noqa: B018
 
 
 def test_cli_entrypoint():
