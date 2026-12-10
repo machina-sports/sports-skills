@@ -1,10 +1,11 @@
-## [Unreleased]
+## [0.45.2]
 
 ### Added
-- **football: `get_player_season_stats` returns season totals.** `season_totals` has this season's totals per competition (starts, goals, assists, shots, cards...) from ESPN's overview, plus `all_competitions`; `league_totals` has the requested league's season from ESPN's core statistics (appearances, starts, sub-ins, minutes, goals, assists, shots...). If the core read fails the call still answers, with a warning. Each recent match now carries its date, competition and opponent. Existing fields are unchanged.
+- **football: `get_player_season_stats` returns season totals** (#345). `season_totals` has this season's totals per competition (starts, goals, assists, shots, cards...) from ESPN's overview, plus `all_competitions`; `league_totals` has the requested league's season from ESPN's core statistics (appearances, starts, sub-ins, minutes, goals, assists, shots...). If the core read fails the call still answers, with a warning. Each recent match now carries its date, competition and opponent. Existing fields are unchanged.
 
 ### Fixed
-- **football: `get_player_game_log` reads the whole league season.** ESPN splits a soccer season between its log without a season and `?season=N`: for a Brazilian Serie A player the second held only Libertadores matches, so the log showed cup games labelled regular and dropped the league. Both logs are now read and merged by event id, and only the requested league's matches are kept (by the league code in each event). Rows carry `empty_stat_line` for matches ESPN lists with every stat at 0, usually an unused substitute, and a warning counts them.
+- **ESPN game logs accept ESPN's numeric season types** (#343). `season_type` takes `1`/`2`/`3`/`5` (preseason, regular, postseason, play-in), as the team schedule already does, instead of an error that cost a retry.
+- **football: `get_player_game_log` reads the whole league season** (#345). ESPN splits a soccer season between its log without a season and `?season=N`: for a Brazilian Serie A player the second held only Libertadores matches, so the log showed cup games labelled regular and dropped the league. Both logs are now read and merged by event id, and only the requested league's matches are kept (by the league code in each event). Rows carry `empty_stat_line` for matches ESPN lists with every stat at 0, usually an unused substitute, and a warning counts them.
 
 ## [0.45.1]
 
