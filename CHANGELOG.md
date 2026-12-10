@@ -9,6 +9,9 @@
 ### Changed
 - **`polymarket-trading` is opt-in and no longer ships in the plugins.** It places orders and needs a wallet, so it moved from `skills/` to `opt-in-skills/polymarket-trading/`. The Claude Code plugin, the Codex plugin and the Gemini extension load only `skills/`, so none of them carries it, and `npx skills add machina-sports/sports-skills` no longer lists it. Install it on purpose with `npx skills add https://github.com/machina-sports/sports-skills/tree/main/opt-in-skills/polymarket-trading`. The `sports-skills polymarket-trading` CLI module is unchanged. A test keeps any skill the catalog marks as moving money out of `skills/`.
 
+### Fixed
+- **prophetx: league codes keep only their league.** `search_markets` and `get_todays_events` with `nba` returned College Basketball games, because a league code resolved to its whole sport. Now a league code keeps only the tournaments named for that league, read from every page of ProphetX's ~480 tournaments, so `cfb` and `wnba` (past the first 200) are found. `mls` matches ProphetX's "Major League Soccer", and `seriea` and `worldcup` no longer take "Brazilian Serie A" and "Club World Cup". Sport codes (`basketball`) are unchanged.
+
 ## [0.43.0]
 
 ### Added
