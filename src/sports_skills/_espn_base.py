@@ -572,7 +572,99 @@ def _game_log_season_type(display_name):
     return "regular" if name else "other"
 
 
-def espn_player_game_log(sport_path, params):
+def _fetch_game_log(sport_path, player_id, season):
+    """ESPN's athlete gamelog payload for one season (or ESPN's default) -> (data, error)."""
+    url = f"https://site.web.api.espn.com/apis/common/v3/sports/{sport_path}/athletes/{player_id}/gamelog"
+    if season is not None:
+        url += "?" + urllib.parse.urlencode({"season": season})
+    data = _cache_get(url)
+    if data is None:
+        raw, err = _http_fetch(url, headers={"User-Agent": _USER_AGENT}, rate_limiter=_espn_rate_limiter)
+        if err:
+            if err.get("status_code") == 404:
+                return None, {
+                    "error": True,
+                    "message": f"ESPN has no player {player_id} here. Get ids from get_team_roster.",
+                }
+            return None, err
+        try:
+            data = json.loads(raw.decode())
+        except (json.JSONDecodeError, ValueError):
+            return None, {"error": True, "message": "ESPN gamelog returned invalid JSON"}
+        _cache_set(url, data, ttl=300)
+    return _as_dict(data), None
+
+
+def _game_log_named_season(data):
+    """The season a gamelog payload says it holds (``"2026"``), or ``""``."""
+    seasons = [f for f in data.get("filters") or [] if _as_dict(f).get("name") == "season"]
+    return _as_dict(seasons[0]).get("value", "") if seasons else ""
+
+
+def _event_league_code(event):
+    """ESPN's league code (``bra.1``) from a gamelog event's links, or ``""``.
+
+    The event's ``leagueAbbreviation`` is a name (``"Brazil Serie A"``); the code is
+    only in its app link (``...showGame?...&leagueAbbrev=bra.1&...``).
+    """
+    for link in event.get("links") or []:
+        match = re.search(r"[?&]leagueAbbrev=([^&]+)", str(_as_dict(link).get("href") or ""))
+        if match:
+            return urllib.parse.unquote(match.group(1))
+    return ""
+
+
+def _game_log_rows(data, season_type, league=None):
+    """Rows of one gamelog payload. With ``league``, events of another league are left out."""
+    names = data.get("names") if isinstance(data.get("names"), list) else []
+    events = _as_dict(data.get("events"))
+    games = []
+    for group in data.get("seasonTypes") or []:
+        group_type = _game_log_season_type(_as_dict(group).get("displayName"))
+        if season_type != "all" and group_type != season_type:
+            continue
+        for category in _as_dict(group).get("categories") or []:
+            for line in _as_dict(category).get("events") or []:
+                event = _as_dict(events.get(str(_as_dict(line).get("eventId"))))
+                if not event:
+                    continue
+                if league is not None:
+                    code = _event_league_code(event)
+                    if code and code != league:
+                        continue
+                opponent = _as_dict(event.get("opponent"))
+                home = event.get("homeTeamId") is not None and event.get("homeTeamId") != opponent.get("id")
+                ours, theirs = (
+                    (event.get("homeTeamScore"), event.get("awayTeamScore"))
+                    if home
+                    else (event.get("awayTeamScore"), event.get("homeTeamScore"))
+                )
+                stats = line.get("stats") if isinstance(line.get("stats"), list) else []
+                row = {
+                    "game_id": str(event.get("id", "")),
+                    "game_date": event.get("gameDate", ""),
+                    # A soccer log can mix league and cup matches: each row says which.
+                    "competition": event.get("leagueName") or event.get("leagueShortName") or "",
+                    "team_abbreviation": _as_dict(event.get("team")).get("abbreviation", ""),
+                    "opponent": opponent.get("abbreviation", ""),
+                    "opponent_id": str(opponent.get("id", "")),
+                    "opponent_name": opponent.get("displayName", ""),
+                    "home_away": "home" if home else "away",
+                    "result": event.get("gameResult", ""),
+                    "team_score": ours,
+                    "opponent_score": theirs,
+                    "season_type": group_type,
+                    "note": event.get("eventNote", ""),
+                    "stats": dict(zip(names, stats)),
+                }
+                if league is not None:
+                    # ESPN lists an unused substitute's match with every stat at 0.
+                    row["empty_stat_line"] = bool(stats) and all(str(v).strip() in ("0", "0.0", "") for v in stats)
+                games.append(row)
+    return games
+
+
+def espn_player_game_log(sport_path, params, league=None):
     """One player's season, game by game, from ESPN's athlete gamelog.
 
     One request: ``site.web.api.espn.com/apis/common/v3/sports/{sport_path}/athletes/{id}/gamelog``.
@@ -581,6 +673,15 @@ def espn_player_game_log(sport_path, params):
     ESPN's for the player (a college quarterback has passing and rushing), so they
     differ by sport and position. Rows are oldest first; ``sort_by``, ``descending``,
     ``limit`` and ``fields`` shape them.
+
+    ``league`` (soccer: ESPN's code, ``bra.1``) reads two logs, because ESPN splits a
+    soccer season between them: the log without a season (a Brazilian player's Serie
+    A matches, or only an NWSL player's Challenge Cup match) and ``season=N`` (only
+    that player's Libertadores matches, or the NWSL player's 28 league matches). N is
+    the season asked for, or the one the season-less log names. The events are merged
+    by id and only ``league``'s matches are kept. Each row then carries
+    ``empty_stat_line``: every stat is 0, which is how ESPN lists a match the player
+    sat on the bench for.
     """
     player_id = str(params.get("player_id") or "").strip()
     if not player_id.isdigit():
@@ -604,79 +705,58 @@ def espn_player_game_log(sport_path, params):
             ),
         }
 
-    url = f"https://site.web.api.espn.com/apis/common/v3/sports/{sport_path}/athletes/{player_id}/gamelog"
-    if season is not None:
-        url += "?" + urllib.parse.urlencode({"season": season})
-    data = _cache_get(url)
-    if data is None:
-        raw, err = _http_fetch(url, headers={"User-Agent": _USER_AGENT}, rate_limiter=_espn_rate_limiter)
+    if league is None:
+        data, err = _fetch_game_log(sport_path, player_id, season)
         if err:
-            if err.get("status_code") == 404:
-                return {"error": True, "message": f"ESPN has no player {player_id} here. Get ids from get_team_roster."}
             return err
-        try:
-            data = json.loads(raw.decode())
-        except (json.JSONDecodeError, ValueError):
-            return {"error": True, "message": "ESPN gamelog returned invalid JSON"}
-        _cache_set(url, data, ttl=300)
-
-    data = _as_dict(data)
-    names = data.get("names") if isinstance(data.get("names"), list) else []
-    events = _as_dict(data.get("events"))
-    games = []
-    for group in data.get("seasonTypes") or []:
-        group_type = _game_log_season_type(_as_dict(group).get("displayName"))
-        if season_type != "all" and group_type != season_type:
-            continue
-        for category in _as_dict(group).get("categories") or []:
-            for line in _as_dict(category).get("events") or []:
-                event = _as_dict(events.get(str(_as_dict(line).get("eventId"))))
-                if not event:
-                    continue
-                opponent = _as_dict(event.get("opponent"))
-                home = event.get("homeTeamId") is not None and event.get("homeTeamId") != opponent.get("id")
-                ours, theirs = (
-                    (event.get("homeTeamScore"), event.get("awayTeamScore"))
-                    if home
-                    else (event.get("awayTeamScore"), event.get("homeTeamScore"))
-                )
-                stats = line.get("stats") if isinstance(line.get("stats"), list) else []
-                games.append(
-                    {
-                        "game_id": str(event.get("id", "")),
-                        "game_date": event.get("gameDate", ""),
-                        # A soccer log can mix league and cup matches: each row says which.
-                        "competition": event.get("leagueName") or event.get("leagueShortName") or "",
-                        "team_abbreviation": _as_dict(event.get("team")).get("abbreviation", ""),
-                        "opponent": opponent.get("abbreviation", ""),
-                        "opponent_id": str(opponent.get("id", "")),
-                        "opponent_name": opponent.get("displayName", ""),
-                        "home_away": "home" if home else "away",
-                        "result": event.get("gameResult", ""),
-                        "team_score": ours,
-                        "opponent_score": theirs,
-                        "season_type": group_type,
-                        "note": event.get("eventNote", ""),
-                        "stats": dict(zip(names, stats)),
-                    }
-                )
+        games = _game_log_rows(data, season_type)
+        named = _game_log_named_season(data)
+    else:
+        current, err = _fetch_game_log(sport_path, player_id, None)
+        if err and season is None:
+            return err
+        named = _game_log_named_season(current or {})
+        if season is None and str(named).isdigit():
+            season = int(named)
+        payloads = []
+        if season is not None:
+            data, err = _fetch_game_log(sport_path, player_id, season)
+            if err:
+                return err
+            payloads.append(data)
+        if current is not None and (season is None or str(named) == str(season)):
+            payloads.append(current)
+        games, seen = [], set()
+        for payload in payloads:
+            for row in _game_log_rows(payload, season_type, league=league):
+                if row["game_id"] not in seen:
+                    seen.add(row["game_id"])
+                    games.append(row)
     games.sort(key=lambda g: (g["game_date"], g["game_id"]))
+    unused = sum(1 for g in games if g.get("empty_stat_line"))
 
     try:
         games, shaping = shape_rows(games, params, identity=GAME_LOG_IDENTITY, nested="stats")
     except ShapingError as exc:
         return {"error": True, "message": str(exc)}
-    seasons = [f for f in data.get("filters") or [] if _as_dict(f).get("name") == "season"]
     result = {
         "player_id": player_id,
-        "season": season if season is not None else (seasons[0].get("value", "") if seasons else ""),
+        "season": season if season is not None else named,
         "season_type": season_type,
         "games": games,
         "count": len(games),
         **shaping,
     }
-    if not games:
-        result["warnings"] = [f"no {season_type} games for player {player_id} in this season"]
+    warnings = []
+    if not result["games"]:
+        warnings.append(f"no {season_type} games for player {player_id} in this season")
+    if unused:
+        warnings.append(
+            f"{unused} match(es) have every stat at 0 (empty_stat_line): ESPN lists a match the player"
+            " sat out on the bench this way, so they are likely not appearances."
+        )
+    if warnings:
+        result["warnings"] = warnings
     return result
 
 

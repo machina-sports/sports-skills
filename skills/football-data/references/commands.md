@@ -164,9 +164,12 @@ skills. Empty result carries an explanatory `message`.
   `serie-a-brazil` or `premier-league`) or ESPN code (for example, `bra.1` or
   `eng.1`). Defaults to the Premier League.
 
-Returns ESPN's "Last 5 Matches" gamelog across competitions, not a full-season
-total. Filter its `event_id` values against a schedule when you need matches from
-one competition.
+Returns `season_totals` (this season per competition, from ESPN's overview, with
+`all_competitions` summed), `league_totals` (the requested league's season from
+ESPN's core statistics: appearances, starts, subIns, minutes, goals, assists,
+shots; `null` with a `warnings` entry when unavailable) and `matches`, ESPN's
+last ~5 matches across competitions, each with `game_date`, `competition` and
+`opponent_name`. For every match in one league use `get_player_game_log`.
 
 ### get_player_profile
 - `fpl_id` (str, optional): FPL player ID (PL players only)

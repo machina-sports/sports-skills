@@ -271,21 +271,24 @@ Get transfer history for specific players via Transfermarkt.
 - `tm_player_ids` (list, required): Transfermarkt player IDs
 
 ### get_player_season_stats
-Get player season stats via ESPN.
+Get a player's season totals and recent matches via ESPN.
 - `player_id` (str, required): ESPN athlete ID
 - `league_slug` (str, optional): sports-skills league slug (`serie-a-brazil`, `premier-league`, …) or ESPN code (`bra.1`, `eng.1`). Defaults to the Premier League.
 
-The gamelog only carries the player's most recent matches (about five), across competitions; filter by `event_id` against a schedule when you need one competition.
+Returns:
+- `season_totals`: `competitions[]` (`competition`, `league` code, `team_id`, `stats` keyed by ESPN names: `starts`, `totalGoals`, `goalAssists`, `totalShots`, `shotsOnTarget`, `foulsCommitted`, `foulsSuffered`, `offsides`, `yellowCards`, `redCards`) from ESPN's overview, and `all_competitions`, their sum. National-team competitions count when ESPN lists them.
+- `league_totals`: `{league, season, stats}` for the requested league's current season, from `sports.core.api.espn.com/v2/sports/soccer/leagues/{league}/seasons/{season}/types/1/athletes/{id}/statistics`: `appearances`, `starts`, `subIns`, `subOuts`, `minutes`, `totalGoals`, `goalAssists`, `totalShots`, `shotsOnTarget`, `penaltyKickGoals`, `headedGoals`, `shotAssists`, passes, fouls, offsides and cards. `null` with a `warnings` entry when ESPN has none; the call still answers.
+- `matches`: ESPN's last ~5 matches across competitions, each with `event_id`, `game_date`, `competition`, `opponent`, `opponent_name`, `home_away`, `result`, `score`, `link` and `stats` (`appearances`, `totalGoals`, ...). Use `get_player_game_log` for every match in one league.
 
 ### get_player_game_log
-Get one player's matches in one league and season via ESPN's athlete gamelog (`site.web.api.espn.com/apis/common/v3/sports/soccer/{league}/athletes/{id}/gamelog`). Unlike `get_player_season_stats`, every row is dated and only the named league's matches are returned.
+Get one player's matches in one league and season via ESPN's athlete gamelog (`site.web.api.espn.com/apis/common/v3/sports/soccer/{league}/athletes/{id}/gamelog`). Unlike `get_player_season_stats`, every one of the named league's matches is returned, dated. ESPN splits a soccer season between the log without a season and `?season=N` (a Brazilian player's Serie A matches are in the first, their Libertadores matches in the second), so both are read, merged by event id, and only matches whose ESPN league code is the requested one are kept.
 - `player_id` (str, required): ESPN athlete ID
 - `league_slug` (str, required): sports-skills league slug (`premier-league`, …) or ESPN code (`usa.1`, `usa.nwsl`, `eng.w.1`). There is no default league.
-- `season` (int, optional): Season year as ESPN files it (`2026` for MLS 2026, `2026` for the 2026-27 WSL). Without it, ESPN's season for that player is read first and then requested explicitly (two requests), because ESPN's unseasoned answer can be partial.
+- `season` (int, optional): Season year as ESPN files it (`2026` for MLS 2026, `2026` for the 2026-27 WSL). Without it, the season the unseasoned log names is used. Always two requests.
 - `season_type` (str, optional): `regular` (default), `postseason` (conference or league playoffs), `preseason` or `all`. A cup inside a league's log (e.g. `2026 NWSL Challenge Cup`) has `season_type` `other` and appears only with `all`.
 - `sort_by`, `descending`, `limit`, `fields` (optional): Row shaping, as in the other game logs.
 
-Returns `games[]`, oldest first: `game_id`, `game_date`, `team_abbreviation`, `opponent`, `opponent_id`, `opponent_name`, `home_away`, `result` (`W`/`D`/`L`), `team_score`, `opponent_score`, `season_type`, `note`, and `stats` keyed by ESPN's stat names (`totalGoals`, `goalAssists`, `totalShots`, `shotsOnTarget`, `foulsCommitted`, `foulsSuffered`, `offsides`, `yellowCards`, `redCards`). Cavan Sullivan (384397) has 31 regular-season and 3 playoff rows in MLS 2025.
+Returns `games[]`, oldest first: `game_id`, `game_date`, `team_abbreviation`, `opponent`, `opponent_id`, `opponent_name`, `home_away`, `result` (`W`/`D`/`L`), `team_score`, `opponent_score`, `season_type`, `note`, `competition`, `empty_stat_line` (every stat is 0: how ESPN lists a match the player sat out on the bench; a warning counts them) and `stats` keyed by ESPN's stat names (`totalGoals`, `goalAssists`, `totalShots`, `shotsOnTarget`, `foulsCommitted`, `foulsSuffered`, `offsides`, `yellowCards`, `redCards`). Cavan Sullivan (384397) has 31 regular-season and 3 playoff rows in MLS 2025.
 
 ### get_player_profile
 Get player profile via FPL and/or Transfermarkt.

@@ -1,0 +1,298 @@
+{
+ "filters": [
+  {
+   "displayName": "Season",
+   "name": "season",
+   "value": "2026",
+   "options": [
+    {
+     "value": "2026",
+     "displayValue": "2026"
+    },
+    {
+     "value": "2023",
+     "displayValue": "2023"
+    },
+    {
+     "value": "2022",
+     "displayValue": "2022"
+    }
+   ]
+  },
+  {
+   "displayName": "League",
+   "name": "league",
+   "value": "bra.1",
+   "options": [
+    {
+     "value": "bra.1",
+     "displayValue": "Brazilian Serie A",
+     "shortDisplayName": "Brazil Serie A"
+    },
+    {
+     "value": "conmebol.libertadores",
+     "displayValue": "CONMEBOL Libertadores",
+     "shortDisplayName": "CONMEBOL Libertadores"
+    },
+    {
+     "value": "bra.copa_do_brazil",
+     "displayValue": "Copa do Brasil",
+     "shortDisplayName": "Copa do Brazil"
+    },
+    {
+     "value": "bra.supercopa_do_brazil",
+     "displayValue": "Brazilian Supercopa Rei",
+     "shortDisplayName": "Supercopa Rei"
+    }
+   ]
+  }
+ ],
+ "names": [
+  "totalGoals",
+  "goalAssists",
+  "totalShots",
+  "shotsOnTarget",
+  "foulsCommitted",
+  "foulsSuffered",
+  "offsides",
+  "yellowCards",
+  "redCards"
+ ],
+ "labels": [
+  "G",
+  "A",
+  "SHOT",
+  "SOG",
+  "FC",
+  "FA",
+  "OFF",
+  "YC",
+  "RC"
+ ],
+ "events": {
+  "401841345": {
+   "id": "401841345",
+   "gameDate": "2026-12-03T00:30:00.000+00:00",
+   "homeTeamId": "4936",
+   "awayTeamId": "874",
+   "homeTeamScore": "0",
+   "awayTeamScore": "3",
+   "gameResult": "W",
+   "score": "3-0",
+   "leagueName": "Brazilian Serie A",
+   "leagueShortName": "Brazil Serie A",
+   "opponent": {
+    "id": "4936",
+    "displayName": "Remo",
+    "abbreviation": "REMO"
+   },
+   "team": {
+    "abbreviation": "COR"
+   },
+   "links": [
+    {
+     "rel": [
+      "summary",
+      "desktop",
+      "event"
+     ],
+     "href": "https://www.espn.com/football/match/_/gameId/401841345/corinthians-remo"
+    },
+    {
+     "rel": [
+      "summary",
+      "sportscenter",
+      "app",
+      "event"
+     ],
+     "href": "sportscenter://x-callback-url/showGame?sportName=soccer&leagueAbbrev=bra.1&gameId=401841345"
+    }
+   ]
+  },
+  "401841316": {
+   "id": "401841316",
+   "gameDate": "2026-11-19T00:30:00.000+00:00",
+   "homeTeamId": "874",
+   "awayTeamId": "6086",
+   "homeTeamScore": "4",
+   "awayTeamScore": "0",
+   "gameResult": "W",
+   "score": "4-0",
+   "leagueName": "Brazilian Serie A",
+   "leagueShortName": "Brazil Serie A",
+   "opponent": {
+    "id": "6086",
+    "displayName": "Botafogo",
+    "abbreviation": "BOT"
+   },
+   "team": {
+    "abbreviation": "COR"
+   },
+   "links": [
+    {
+     "rel": [
+      "summary",
+      "desktop",
+      "event"
+     ],
+     "href": "https://www.espn.com/football/match/_/gameId/401841316/botafogo-corinthians"
+    },
+    {
+     "rel": [
+      "summary",
+      "sportscenter",
+      "app",
+      "event"
+     ],
+     "href": "sportscenter://x-callback-url/showGame?sportName=soccer&leagueAbbrev=bra.1&gameId=401841316"
+    }
+   ]
+  },
+  "401841115": {
+   "id": "401841115",
+   "gameDate": "2026-05-10T21:30:00.000+00:00",
+   "homeTeamId": "874",
+   "awayTeamId": "2026",
+   "homeTeamScore": "3",
+   "awayTeamScore": "2",
+   "gameResult": "W",
+   "score": "3-2",
+   "leagueName": "Brazilian Serie A",
+   "leagueShortName": "Brazil Serie A",
+   "opponent": {
+    "id": "2026",
+    "displayName": "São Paulo",
+    "abbreviation": "SAO"
+   },
+   "team": {
+    "abbreviation": "COR"
+   },
+   "links": [
+    {
+     "rel": [
+      "summary",
+      "desktop",
+      "event"
+     ],
+     "href": "https://www.espn.com/football/match/_/gameId/401841115/sao-paulo-corinthians"
+    },
+    {
+     "rel": [
+      "summary",
+      "sportscenter",
+      "app",
+      "event"
+     ],
+     "href": "sportscenter://x-callback-url/showGame?sportName=soccer&leagueAbbrev=bra.1&gameId=401841115"
+    }
+   ]
+  },
+  "401841018": {
+   "id": "401841018",
+   "gameDate": "2026-03-15T19:00:00.000+00:00",
+   "homeTeamId": "2674",
+   "awayTeamId": "874",
+   "homeTeamScore": "1",
+   "awayTeamScore": "1",
+   "gameResult": "D",
+   "score": "1-1",
+   "leagueName": "Brazilian Serie A",
+   "leagueShortName": "Brazil Serie A",
+   "opponent": {
+    "id": "2674",
+    "displayName": "Santos",
+    "abbreviation": "SAN"
+   },
+   "team": {
+    "abbreviation": "COR"
+   },
+   "links": [
+    {
+     "rel": [
+      "summary",
+      "desktop",
+      "event"
+     ],
+     "href": "https://www.espn.com/football/match/_/gameId/401841018/corinthians-santos"
+    },
+    {
+     "rel": [
+      "summary",
+      "sportscenter",
+      "app",
+      "event"
+     ],
+     "href": "sportscenter://x-callback-url/showGame?sportName=soccer&leagueAbbrev=bra.1&gameId=401841018"
+    }
+   ]
+  }
+ },
+ "seasonTypes": [
+  {
+   "displayName": "2026 Brasileiro Serie A ",
+   "categories": [
+    {
+     "displayName": "2026 Brasileiro Serie A  Stats",
+     "events": [
+      {
+       "eventId": "401841345",
+       "stats": [
+        "1",
+        "0",
+        "4",
+        "2",
+        "1",
+        "2",
+        "1",
+        "0",
+        "0"
+       ]
+      },
+      {
+       "eventId": "401841316",
+       "stats": [
+        "3",
+        "1",
+        "8",
+        "3",
+        "0",
+        "3",
+        "0",
+        "1",
+        "0"
+       ]
+      },
+      {
+       "eventId": "401841115",
+       "stats": [
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0"
+       ]
+      },
+      {
+       "eventId": "401841018",
+       "stats": [
+        "0",
+        "1",
+        "1",
+        "1",
+        "1",
+        "3",
+        "1",
+        "1",
+        "0"
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}
