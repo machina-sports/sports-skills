@@ -97,6 +97,14 @@ def test_cfb_season_type_filters(espn):
     assert {g["season_type"] for g in regular["games"]} == {"regular"}
 
 
+def test_numeric_espn_season_type_codes(espn):
+    espn("cfb_4432577_2022")
+    by_code = cfb.get_player_game_log(player_id="4432577", season=2022, season_type=3)["data"]
+    assert (by_code["season_type"], by_code["count"]) == ("postseason", 1)
+    bad = cfb.get_player_game_log(player_id="4432577", season=2022, season_type=7)
+    assert "Omit it for the regular season" in bad["message"]
+
+
 def test_cbb_season_names_and_home_side(espn):
     espn("cbb_5041939_2025")
     data = cbb.get_player_game_log(player_id="5041939", season=2025, season_type="all")["data"]

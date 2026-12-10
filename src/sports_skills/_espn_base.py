@@ -536,6 +536,14 @@ def espn_fitt_request(sport_path, resource, params=None):
 #: ``season_type`` values accepted by ``espn_player_game_log``.
 _GAME_LOG_SEASON_TYPES = ("regular", "postseason", "preseason", "playin", "all")
 
+#: ESPN's numeric ``seasontype`` codes, which the team schedule accepts too.
+_GAME_LOG_SEASON_TYPE_ALIASES = {
+    "1": "preseason",
+    "2": "regular",
+    "3": "postseason",
+    "5": "playin",
+}
+
 #: Columns ``fields`` always keeps on a game-log row.
 GAME_LOG_IDENTITY = ("game_id", "game_date", "competition", "team_abbreviation", "opponent")
 
@@ -586,10 +594,14 @@ def espn_player_game_log(sport_path, params):
     else:
         season = None
     season_type = str(params.get("season_type") or "regular").strip().lower()
+    season_type = _GAME_LOG_SEASON_TYPE_ALIASES.get(season_type, season_type)
     if season_type not in _GAME_LOG_SEASON_TYPES:
         return {
             "error": True,
-            "message": f"Invalid season_type {params.get('season_type')!r}. Valid values: {', '.join(_GAME_LOG_SEASON_TYPES)}",
+            "message": (
+                f"Invalid season_type {params.get('season_type')!r}. Valid values: {', '.join(_GAME_LOG_SEASON_TYPES)}"
+                " (or ESPN's codes 1-3, 5). Omit it for the regular season."
+            ),
         }
 
     url = f"https://site.web.api.espn.com/apis/common/v3/sports/{sport_path}/athletes/{player_id}/gamelog"
