@@ -1,3 +1,9 @@
+## [0.45.1]
+
+### Fixed
+- **Blank shaping params count as not given** (#340). `fields`, `sort_by` and `limit` passed as `""` (as agents often fill optional params) now mean the param was not given, instead of an error that cost a retry.
+- **ESPN game logs name each row's competition** (#340). Every game log row carries `competition`, the event's league name, so a soccer log that mixes league and cup matches can tell them apart. Field selection always keeps it.
+
 ## [0.45.0]
 
 ### Added

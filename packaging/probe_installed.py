@@ -14,7 +14,7 @@ import sys
 import types
 from pathlib import Path
 
-VERSION = "0.45.0"
+VERSION = "0.45.1"
 SCOREBOARD_SPORTS = ("nba", "nfl", "mlb", "nhl", "wnba", "cfb", "cbb")
 POLYMARKET_TODAYS_PARAMS = ("offset", "date", "timezone", "sports_market_types", "compact")
 GLEAGUE_SOURCES = ("__init__.py", "_cdn.py", "_connector.py", "_stats.py")
@@ -433,6 +433,14 @@ if not additive["status"] or abs(additive["data"]["outcomes"][0]["fair_prob"] - 
 shin = betting_calcs.devig({"params": {"odds": "0.6,0.3,0.2", "format": "probability", "method": "shin"}})
 if not shin["status"] or abs(shin["data"]["shin_z"] - 0.050670960845) > 1e-9:
     raise SystemExit("betting devig shin drift")
+
+# 0.45.1: blank shaping params mean "not given"; game logs keep the competition column.
+shaping = importlib.import_module("sports_skills._shaping")
+blank_rows, blank_meta = shaping.shape_rows([{"a": 1}], {"fields": "", "sort_by": " ", "limit": ""})
+if blank_rows != [{"a": 1}] or blank_meta != {}:
+    raise SystemExit("blank shaping params drift")
+if "competition" not in espn_base.GAME_LOG_IDENTITY:
+    raise SystemExit("game log competition identity drift")
 
 request = b'{"requires":[],"optional":[]}'
 successes = (
