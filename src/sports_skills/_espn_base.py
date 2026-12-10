@@ -113,6 +113,7 @@ _espn_rate_limiter = RateLimiter(max_tokens=2, refill_rate=2.0)
 # HTTP Helpers — Retry, Error Handling
 # ============================================================
 
+
 def _default_user_agent():
     """Build the outbound User-Agent for ESPN requests.
 
@@ -343,16 +344,12 @@ def espn_request(sport_path, resource="scoreboard", params=None, max_retries=_MA
     err = None
     for host in _SITE_API_HOSTS:
         url = f"https://{host}/apis/site/v2/sports/{sport_path}/{resource}{query}"
-        raw, err = _http_fetch(
-            url, headers=headers, rate_limiter=_espn_rate_limiter, max_retries=max_retries
-        )
+        raw, err = _http_fetch(url, headers=headers, rate_limiter=_espn_rate_limiter, max_retries=max_retries)
         if err:
             # Only worth another host when this one refused to serve us at all.
             # A 404 means the resource genuinely does not exist anywhere.
             if err.get("status_code") in _HOST_FALLBACK_CODES:
-                logger.debug(
-                    "HTTP %s from %s; trying mirror host", err.get("status_code"), host
-                )
+                logger.debug("HTTP %s from %s; trying mirror host", err.get("status_code"), host)
                 continue
             return err
         try:
@@ -540,7 +537,7 @@ def espn_fitt_request(sport_path, resource, params=None):
 _GAME_LOG_SEASON_TYPES = ("regular", "postseason", "preseason", "playin", "all")
 
 #: Columns ``fields`` always keeps on a game-log row.
-GAME_LOG_IDENTITY = ("game_id", "game_date", "team_abbreviation", "opponent")
+GAME_LOG_IDENTITY = ("game_id", "game_date", "competition", "team_abbreviation", "opponent")
 
 
 def _game_log_season_type(display_name):
@@ -636,6 +633,8 @@ def espn_player_game_log(sport_path, params):
                     {
                         "game_id": str(event.get("id", "")),
                         "game_date": event.get("gameDate", ""),
+                        # A soccer log can mix league and cup matches: each row says which.
+                        "competition": event.get("leagueName") or event.get("leagueShortName") or "",
                         "team_abbreviation": _as_dict(event.get("team")).get("abbreviation", ""),
                         "opponent": opponent.get("abbreviation", ""),
                         "opponent_id": str(opponent.get("id", "")),
@@ -705,14 +704,9 @@ def espn_summary(sport_path, event_id, max_retries=_MAX_RETRIES):
     cached = _cache_get(cache_key)
     if cached is not None:
         return cached if cached else None
-    url = (
-        f"https://site.web.api.espn.com/apis/site/v2/sports/{sport_path}"
-        f"/summary?event={event_id}"
-    )
+    url = f"https://site.web.api.espn.com/apis/site/v2/sports/{sport_path}/summary?event={event_id}"
     headers = {"User-Agent": _USER_AGENT}
-    raw, err = _http_fetch(
-        url, headers=headers, rate_limiter=_espn_rate_limiter, max_retries=max_retries
-    )
+    raw, err = _http_fetch(url, headers=headers, rate_limiter=_espn_rate_limiter, max_retries=max_retries)
     if err:
         logger.debug(
             "ESPN summary failed for %s/%s: %s",
@@ -730,9 +724,7 @@ def espn_summary(sport_path, event_id, max_retries=_MAX_RETRIES):
     if not isinstance(data, dict):
         _cache_set(cache_key, {}, ttl=60)
         return None
-    data[SUMMARY_RETRIEVED_AT_KEY] = datetime.datetime.now(datetime.timezone.utc).strftime(
-        "%Y-%m-%dT%H:%M:%SZ"
-    )
+    data[SUMMARY_RETRIEVED_AT_KEY] = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     ttl = _LIVE_SUMMARY_TTL if summary_game_state(data) == "in" else 300
     _cache_set(cache_key, data, ttl=ttl)
     return data
@@ -741,6 +733,7 @@ def espn_summary(sport_path, event_id, max_retries=_MAX_RETRIES):
 # ============================================================
 # Athlete $ref resolver (shared across NHL, MLB, WNBA, NBA)
 # ============================================================
+
 
 def normalize_score(score):
     """Competitor score as ESPN's string.
@@ -790,7 +783,9 @@ def scoreboard_season(data):
     if isinstance(season, dict) and season:
         return {"year": season.get("year", ""), "type": season.get("type", "")}
     leagues = data.get("leagues")
-    league_season = leagues[0].get("season") if isinstance(leagues, list) and leagues and isinstance(leagues[0], dict) else None
+    league_season = (
+        leagues[0].get("season") if isinstance(leagues, list) and leagues and isinstance(leagues[0], dict) else None
+    )
     if not isinstance(league_season, dict):
         return {"year": "", "type": ""}
     season_type = league_season.get("type", "")
@@ -956,12 +951,9 @@ def _dig(container, *keys):
 # Closing/current lines beat the opening line, which only moves in when the
 # provider published nothing newer.
 _MONEYLINE_LEVELS = (
-    ("close", lambda e: (_dig(e, "moneyline", "home", "close", "odds"),
-                         _dig(e, "moneyline", "away", "close", "odds"))),
-    ("current", lambda e: (_dig(e, "homeTeamOdds", "moneyLine"),
-                           _dig(e, "awayTeamOdds", "moneyLine"))),
-    ("open", lambda e: (_dig(e, "moneyline", "home", "open", "odds"),
-                        _dig(e, "moneyline", "away", "open", "odds"))),
+    ("close", lambda e: (_dig(e, "moneyline", "home", "close", "odds"), _dig(e, "moneyline", "away", "close", "odds"))),
+    ("current", lambda e: (_dig(e, "homeTeamOdds", "moneyLine"), _dig(e, "awayTeamOdds", "moneyLine"))),
+    ("open", lambda e: (_dig(e, "moneyline", "home", "open", "odds"), _dig(e, "moneyline", "away", "open", "odds"))),
 )
 
 
@@ -1023,7 +1015,7 @@ def _resolve_athlete_ref(ref_url: str) -> dict:
 
     # Extract ID directly from URL (e.g. .../athletes/12345)
     athlete_id = ""
-    match = re.search(r'/athletes/(\d+)', ref_url)
+    match = re.search(r"/athletes/(\d+)", ref_url)
     if match:
         athlete_id = match.group(1)
 
@@ -1309,10 +1301,7 @@ def fetch_season(loader, season_year, explicit):
     fallback = loader(prior)
     if not isinstance(fallback, dict) or fallback.get("error"):
         return data, season_year, None
-    note = (
-        f"season {season_year} has no data yet; returned {prior}. "
-        f"Pass the season explicitly to query {season_year}."
-    )
+    note = f"season {season_year} has no data yet; returned {prior}. Pass the season explicitly to query {season_year}."
     logger.debug("season %s empty; fell back to %s", season_year, prior)
     return fallback, prior, note
 
@@ -1401,10 +1390,7 @@ def espn_core_request(sport_path, resource_path, ttl=300):
     if cached is not None:
         return cached
 
-    url = (
-        f"https://sports.core.api.espn.com/v2/sports/{sport}"
-        f"/leagues/{league}/{resource_path}"
-    )
+    url = f"https://sports.core.api.espn.com/v2/sports/{sport}/leagues/{league}/{resource_path}"
     headers = {"User-Agent": _USER_AGENT}
     raw, err = _http_fetch(url, headers=headers, rate_limiter=_espn_rate_limiter)
     if err:
@@ -1446,8 +1432,12 @@ def espn_rankings_week(data):
     ``espn_week_rankings`` is always a regular-season week.
     """
     if data.get("week"):
-        return {"week": data["week"], "week_label": f"Week {data['week']}", "season_type": "Regular Season",
-                "regular_season_weeks": None}
+        return {
+            "week": data["week"],
+            "week_label": f"Week {data['week']}",
+            "season_type": "Regular Season",
+            "regular_season_weeks": None,
+        }
     requested = data.get("requestedSeason") or {}
     week = requested.get("week") or data.get("latestWeek") or {}
     value = str(week.get("value") or week.get("number") or "")
@@ -1565,28 +1555,32 @@ def normalize_injuries(data):
             athlete_id = str(athlete_id) if type(athlete_id) in (str, int) else None
             if not athlete_id or athlete_id != athlete_id.strip():
                 athlete_id = None
-            injuries.append({
-                "name": athlete.get("displayName", ""),
-                "position": _as_dict(athlete.get("position")).get("abbreviation", ""),
-                "status": inj.get("status", ""),
-                # ESPN's top-level ``type`` is the status again ("out"); the
-                # injury itself ("Ankle") is ``details.type``.
-                "type": details.get("type") or inj_type.get("description", inj_type.get("name", "")),
-                "detail": details.get("detail", ""),
-                "side": details.get("side", ""),
-                "return_date": details.get("returnDate", ""),
-                "athlete_id": athlete_id,
-                "identity_status": "provider-native" if athlete_id else "unresolved",
-                "id_namespace": "espn" if athlete_id else None,
-            })
+            injuries.append(
+                {
+                    "name": athlete.get("displayName", ""),
+                    "position": _as_dict(athlete.get("position")).get("abbreviation", ""),
+                    "status": inj.get("status", ""),
+                    # ESPN's top-level ``type`` is the status again ("out"); the
+                    # injury itself ("Ankle") is ``details.type``.
+                    "type": details.get("type") or inj_type.get("description", inj_type.get("name", "")),
+                    "detail": details.get("detail", ""),
+                    "side": details.get("side", ""),
+                    "return_date": details.get("returnDate", ""),
+                    "athlete_id": athlete_id,
+                    "identity_status": "provider-native" if athlete_id else "unresolved",
+                    "id_namespace": "espn" if athlete_id else None,
+                }
+            )
             records += 1
             native += athlete_id is not None
-        teams.append({
-            "team": team_entry.get("displayName", ""),
-            "team_id": str(team_entry.get("id", "")),
-            "injuries": injuries,
-            "count": len(injuries),
-        })
+        teams.append(
+            {
+                "team": team_entry.get("displayName", ""),
+                "team_id": str(team_entry.get("id", "")),
+                "injuries": injuries,
+                "count": len(injuries),
+            }
+        )
     return {
         "teams": teams,
         "count": len(teams),
@@ -1606,12 +1600,14 @@ def normalize_transactions(data):
     transactions = []
     for txn in data.get("transactions", []):
         team = txn.get("team", {})
-        transactions.append({
-            "date": txn.get("date", ""),
-            "team": team.get("displayName", ""),
-            "team_abbreviation": team.get("abbreviation", ""),
-            "description": txn.get("description", ""),
-        })
+        transactions.append(
+            {
+                "date": txn.get("date", ""),
+                "team": team.get("displayName", ""),
+                "team_abbreviation": team.get("abbreviation", ""),
+                "description": txn.get("description", ""),
+            }
+        )
     return {"transactions": transactions, "count": len(transactions)}
 
 
@@ -1640,10 +1636,12 @@ def normalize_core_stats(data):
                 entry["per_game"] = stat["perGameValue"]
                 entry["per_game_display"] = stat.get("perGameDisplayValue", "")
             stats.append(entry)
-        categories.append({
-            "name": cat.get("displayName", cat.get("name", "")),
-            "stats": stats,
-        })
+        categories.append(
+            {
+                "name": cat.get("displayName", cat.get("name", "")),
+                "stats": stats,
+            }
+        )
     return {"categories": categories, "count": len(categories)}
 
 
@@ -1741,22 +1739,28 @@ def normalize_depth_chart(data):
             pos_info = pos_data.get("position", {})
             athletes = []
             for i, ath in enumerate(pos_data.get("athletes", [])):
-                athletes.append({
-                    "depth": i + 1,
-                    "id": str(ath.get("id", "")),
-                    "name": ath.get("displayName", ""),
-                })
-            positions.append({
-                "key": pos_key,
-                "name": pos_info.get("displayName", pos_info.get("name", pos_key)),
-                "abbreviation": pos_info.get("abbreviation", pos_key.upper()),
-                "athletes": athletes,
-            })
-        charts.append({
-            "name": chart.get("name", ""),
-            "positions": positions,
-            "count": len(positions),
-        })
+                athletes.append(
+                    {
+                        "depth": i + 1,
+                        "id": str(ath.get("id", "")),
+                        "name": ath.get("displayName", ""),
+                    }
+                )
+            positions.append(
+                {
+                    "key": pos_key,
+                    "name": pos_info.get("displayName", pos_info.get("name", pos_key)),
+                    "abbreviation": pos_info.get("abbreviation", pos_key.upper()),
+                    "athletes": athletes,
+                }
+            )
+        charts.append(
+            {
+                "name": chart.get("name", ""),
+                "positions": positions,
+                "count": len(positions),
+            }
+        )
     return {"charts": charts, "count": len(charts)}
 
 
@@ -1804,9 +1808,7 @@ def normalize_boxscore(boxscore):
                 continue
             if isinstance(s.get("stats"), list):
                 team_stats[label] = {
-                    stat.get("name", ""): stat.get("displayValue", "")
-                    for stat in s["stats"]
-                    if isinstance(stat, dict)
+                    stat.get("name", ""): stat.get("displayValue", "") for stat in s["stats"] if isinstance(stat, dict)
                 }
             else:
                 team_stats[label] = s.get("displayValue", "")
@@ -1823,32 +1825,38 @@ def normalize_boxscore(boxscore):
             athletes_stats = []
             for ath in stat_group.get("athletes", []):
                 athlete = ath.get("athlete", {})
-                athletes_stats.append({
-                    "name": athlete.get("displayName", ""),
-                    "jersey": athlete.get("jersey", ""),
-                    "position": athlete.get("position", {}).get("abbreviation", ""),
-                    "starter": ath.get("starter", False),
-                    "did_not_play": ath.get("didNotPlay", False),
-                    "stats": dict(zip(labels, ath.get("stats", []))),
-                })
+                athletes_stats.append(
+                    {
+                        "name": athlete.get("displayName", ""),
+                        "jersey": athlete.get("jersey", ""),
+                        "position": athlete.get("position", {}).get("abbreviation", ""),
+                        "starter": ath.get("starter", False),
+                        "did_not_play": ath.get("didNotPlay", False),
+                        "stats": dict(zip(labels, ath.get("stats", []))),
+                    }
+                )
             totals = stat_group.get("totals", [])
-            statistics.append({
-                # MLB names its tables in "type" (batting, pitching), not "name".
-                "category": stat_group.get("name") or stat_group.get("type", ""),
-                "labels": labels,
-                "athletes": athletes_stats,
-                "totals": dict(zip(labels, totals)) if totals else {},
-            })
+            statistics.append(
+                {
+                    # MLB names its tables in "type" (batting, pitching), not "name".
+                    "category": stat_group.get("name") or stat_group.get("type", ""),
+                    "labels": labels,
+                    "athletes": athletes_stats,
+                    "totals": dict(zip(labels, totals)) if totals else {},
+                }
+            )
 
-        result.append({
-            "team": {
-                "id": tid,
-                "name": team.get("displayName", ""),
-                "abbreviation": team.get("abbreviation", ""),
-            },
-            "team_stats": team_stats,
-            "statistics": statistics,
-        })
+        result.append(
+            {
+                "team": {
+                    "id": tid,
+                    "name": team.get("displayName", ""),
+                    "abbreviation": team.get("abbreviation", ""),
+                },
+                "team_stats": team_stats,
+                "statistics": statistics,
+            }
+        )
     return result
 
 
@@ -1887,19 +1895,21 @@ def normalize_scoring_plays(summary_data, competitors=None):
         team = sp.get("team", {})
         tid = str(team.get("id", ""))
         info = team_lookup.get(tid, {})
-        scoring_plays.append({
-            "period": sp.get("period", {}).get("number", ""),
-            "clock": sp.get("clock", {}).get("displayValue", ""),
-            "type": sp.get("type", {}).get("text", ""),
-            "text": sp.get("text", ""),
-            "team": {
-                "id": tid,
-                "name": team.get("displayName") or team.get("name") or info.get("name", ""),
-                "abbreviation": team.get("abbreviation") or info.get("abbreviation", ""),
-            },
-            "home_score": sp.get("homeScore", ""),
-            "away_score": sp.get("awayScore", ""),
-        })
+        scoring_plays.append(
+            {
+                "period": sp.get("period", {}).get("number", ""),
+                "clock": sp.get("clock", {}).get("displayValue", ""),
+                "type": sp.get("type", {}).get("text", ""),
+                "text": sp.get("text", ""),
+                "team": {
+                    "id": tid,
+                    "name": team.get("displayName") or team.get("name") or info.get("name", ""),
+                    "abbreviation": team.get("abbreviation") or info.get("abbreviation", ""),
+                },
+                "home_score": sp.get("homeScore", ""),
+                "away_score": sp.get("awayScore", ""),
+            }
+        )
     return scoring_plays
 
 
@@ -2127,15 +2137,19 @@ def _resolve_leaders(categories: list, limit=None) -> list:
             else:
                 value = display_value
 
-            leaders_list.append({
-                # ESPN's core leaders carry no rank; the list is in rank order.
-                "rank": leader.get("rank") or position,
-                "id": athlete_id,
-                "name": name,
-                "value": value,
-            })
-        result.append({
-            "name": cat.get("displayName", cat.get("name", "")),
-            "leaders": leaders_list,
-        })
+            leaders_list.append(
+                {
+                    # ESPN's core leaders carry no rank; the list is in rank order.
+                    "rank": leader.get("rank") or position,
+                    "id": athlete_id,
+                    "name": name,
+                    "value": value,
+                }
+            )
+        result.append(
+            {
+                "name": cat.get("displayName", cat.get("name", "")),
+                "leaders": leaders_list,
+            }
+        )
     return result

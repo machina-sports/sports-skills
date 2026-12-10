@@ -152,6 +152,10 @@ class TestShapeRows:
         with pytest.raises(ShapingError, match="fields is empty"):
             shape_rows(ROWS, {"fields": " , "})
 
+    def test_blank_params_mean_not_given(self):
+        rows, meta = shape_rows(ROWS, {"fields": "", "sort_by": " ", "limit": ""})
+        assert rows == ROWS and meta == {}
+
     def test_empty_rows_skip_column_validation(self):
         rows, meta = shape_rows([], {"sort_by": "anything", "fields": "x", "limit": 5})
         assert rows == [] and meta == {"total_rows": 0, "returned_rows": 0}
@@ -277,8 +281,16 @@ class TestNflversePlayerStats:
         data = out["data"]
         assert "total_rows" not in data and "returned_rows" not in data
         assert list(data) == [
-            "provider", "provider_impl", "season", "summary_level", "week",
-            "player_id", "team", "position", "players", "count",
+            "provider",
+            "provider_impl",
+            "season",
+            "summary_level",
+            "week",
+            "player_id",
+            "team",
+            "position",
+            "players",
+            "count",
         ]
         assert data["players"][0] == {
             "player_id": "00-0026498",
@@ -426,4 +438,3 @@ class TestMlbPlayByPlay:
         plain = mlb_stats.get_mlbstats_play_by_play({"params": {"game_pk": "775296"}})
         assert out["plays"][0]["rbi"] == max(p["rbi"] for p in plain["plays"] if p["rbi"] is not None)
         assert "total_rows" not in plain
-
