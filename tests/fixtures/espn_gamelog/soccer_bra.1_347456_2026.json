@@ -1,0 +1,202 @@
+{
+ "filters": [
+  {
+   "displayName": "Season",
+   "name": "season",
+   "value": "2026",
+   "options": [
+    {
+     "value": "2026",
+     "displayValue": "2026"
+    },
+    {
+     "value": "2023",
+     "displayValue": "2023"
+    },
+    {
+     "value": "2022",
+     "displayValue": "2022"
+    }
+   ]
+  },
+  {
+   "displayName": "League",
+   "name": "league",
+   "value": "bra.1",
+   "options": [
+    {
+     "value": "bra.1",
+     "displayValue": "Brazilian Serie A",
+     "shortDisplayName": "Brazil Serie A"
+    },
+    {
+     "value": "conmebol.libertadores",
+     "displayValue": "CONMEBOL Libertadores",
+     "shortDisplayName": "CONMEBOL Libertadores"
+    },
+    {
+     "value": "bra.copa_do_brazil",
+     "displayValue": "Copa do Brasil",
+     "shortDisplayName": "Copa do Brazil"
+    },
+    {
+     "value": "bra.supercopa_do_brazil",
+     "displayValue": "Brazilian Supercopa Rei",
+     "shortDisplayName": "Supercopa Rei"
+    }
+   ]
+  }
+ ],
+ "names": [
+  "totalGoals",
+  "goalAssists",
+  "totalShots",
+  "shotsOnTarget",
+  "foulsCommitted",
+  "foulsSuffered",
+  "offsides",
+  "yellowCards",
+  "redCards"
+ ],
+ "labels": [
+  "G",
+  "A",
+  "SHOT",
+  "SOG",
+  "FC",
+  "FA",
+  "OFF",
+  "YC",
+  "RC"
+ ],
+ "events": {
+  "401912540": {
+   "id": "401912540",
+   "gameDate": "2026-09-17T00:30:00.000+00:00",
+   "homeTeamId": "874",
+   "awayTeamId": "8",
+   "homeTeamScore": "0",
+   "awayTeamScore": "1",
+   "gameResult": "L",
+   "score": "1-0",
+   "leagueName": "CONMEBOL Libertadores",
+   "leagueShortName": "CONMEBOL Libertadores",
+   "opponent": {
+    "id": "8",
+    "displayName": "Estudiantes de La Plata",
+    "abbreviation": "EST"
+   },
+   "team": {
+    "abbreviation": "COR"
+   },
+   "links": [
+    {
+     "rel": [
+      "summary",
+      "desktop",
+      "event"
+     ],
+     "href": "https://www.espn.com/football/match/_/gameId/401912540/estudiantes-de-la-plata-corinthians"
+    },
+    {
+     "rel": [
+      "summary",
+      "sportscenter",
+      "app",
+      "event"
+     ],
+     "href": "sportscenter://x-callback-url/showGame?sportName=soccer&leagueAbbrev=conmebol.libertadores&gameId=401912540"
+    }
+   ]
+  },
+  "401865504": {
+   "id": "401865504",
+   "gameDate": "2026-05-01T00:00:00.000+00:00",
+   "homeTeamId": "874",
+   "awayTeamId": "2683",
+   "homeTeamScore": "2",
+   "awayTeamScore": "0",
+   "gameResult": "W",
+   "score": "2-0",
+   "leagueName": "CONMEBOL Libertadores",
+   "leagueShortName": "CONMEBOL Libertadores",
+   "opponent": {
+    "id": "2683",
+    "displayName": "Peñarol",
+    "abbreviation": "PEN"
+   },
+   "team": {
+    "abbreviation": "COR"
+   },
+   "links": [
+    {
+     "rel": [
+      "summary",
+      "desktop",
+      "event"
+     ],
+     "href": "https://www.espn.com/football/match/_/gameId/401865504/penarol-corinthians"
+    },
+    {
+     "rel": [
+      "summary",
+      "sportscenter",
+      "app",
+      "event"
+     ],
+     "href": "sportscenter://x-callback-url/showGame?sportName=soccer&leagueAbbrev=conmebol.libertadores&gameId=401865504"
+    }
+   ]
+  }
+ },
+ "seasonTypes": [
+  {
+   "displayName": "Group Stage",
+   "categories": [
+    {
+     "displayName": "Group Stage Stats",
+     "events": [
+      {
+       "eventId": "401865504",
+       "stats": [
+        "0",
+        "0",
+        "1",
+        "0",
+        "0",
+        "4",
+        "0",
+        "0",
+        "0"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "displayName": "Quarterfinals",
+   "categories": [
+    {
+     "displayName": "Quarterfinals Stats",
+     "events": [
+      {
+       "eventId": "401912540",
+       "stats": [
+        "0",
+        "0",
+        "2",
+        "1",
+        "2",
+        "3",
+        "0",
+        "0",
+        "0"
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

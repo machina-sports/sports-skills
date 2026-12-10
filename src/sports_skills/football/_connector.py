@@ -4744,13 +4744,104 @@ def get_player_profile(request_data):
     return {"player": player}
 
 
-def get_player_season_stats(request_data):
-    """Get a player's recent gamelog (ESPN "Last 5 Matches") via the overview endpoint.
+def _stat_number(value):
+    """ESPN's ``"9"`` / ``9.0`` / ``"0.4"`` -> 9 / 9 / 0.4; anything else unchanged."""
+    if isinstance(value, bool):
+        return value
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return value
+    return int(number) if number.is_integer() else number
 
-    Returns appearances, goals, assists, shots, shots on target, fouls,
-    offsides, and cards for each of the last ~5 matches the player played,
-    across competitions. ``league_slug`` accepts the sports-skills slug
-    (``serie-a-brazil``) or ESPN's code (``bra.1``).
+
+#: Stats ``league_totals`` keeps from ESPN's core athlete statistics, by ESPN name.
+_LEAGUE_TOTAL_STATS = (
+    "appearances",
+    "starts",
+    "subIns",
+    "subOuts",
+    "minutes",
+    "totalGoals",
+    "goalAssists",
+    "totalShots",
+    "shotsOnTarget",
+    "penaltyKickGoals",
+    "headedGoals",
+    "shotAssists",
+    "totalPasses",
+    "accuratePasses",
+    "foulsCommitted",
+    "foulsSuffered",
+    "offsides",
+    "yellowCards",
+    "redCards",
+)
+
+
+def _season_totals(statistics):
+    """Per-competition totals from the overview's ``statistics.splits``, plus their sum."""
+    statistics = _as_dict(statistics)
+    names = statistics.get("names") or []
+    competitions = []
+    all_competitions = {}
+    for split in statistics.get("splits") or []:
+        split = _as_dict(split)
+        stats = {name: _stat_number(value) for name, value in zip(names, split.get("stats") or [])}
+        competitions.append(
+            {
+                "competition": split.get("displayName", ""),
+                "league": split.get("leagueSlug", ""),
+                "team_id": str(split.get("teamId", "")),
+                "stats": stats,
+            }
+        )
+        for name, value in stats.items():
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                all_competitions[name] = all_competitions.get(name, 0) + value
+    return {
+        "stat_names": list(names),
+        "stat_display_names": list(statistics.get("displayNames") or []),
+        "competitions": competitions,
+        "all_competitions": all_competitions,
+    }
+
+
+def _league_totals(player_id, league, season):
+    """One league season's totals from ESPN's core athlete statistics -> (totals, warning)."""
+    url = (
+        f"https://sports.core.api.espn.com/v2/sports/soccer/leagues/{league}"
+        f"/seasons/{season}/types/1/athletes/{player_id}/statistics"
+    )
+    raw, err = _http_fetch(url, headers={"User-Agent": _USER_AGENT}, rate_limiter=_espn_rate_limiter)
+    if err:
+        return None, f"league_totals unavailable: ESPN has no {league} {season} statistics for this player ({err.get('message', 'request failed')})."
+    try:
+        data = json.loads(raw.decode())
+    except (json.JSONDecodeError, ValueError):
+        return None, "league_totals unavailable: ESPN returned invalid JSON."
+    found = {}
+    for category in _as_dict(_as_dict(data).get("splits")).get("categories") or []:
+        for stat in _as_dict(category).get("stats") or []:
+            stat = _as_dict(stat)
+            if stat.get("name") in _LEAGUE_TOTAL_STATS and stat.get("name") not in found:
+                found[stat["name"]] = _stat_number(stat.get("value"))
+    if not found:
+        return None, f"league_totals unavailable: ESPN's {league} {season} statistics for this player are empty."
+    return {"league": league, "season": season, "stats": {n: found[n] for n in _LEAGUE_TOTAL_STATS if n in found}}, None
+
+
+def get_player_season_stats(request_data):
+    """A player's season: totals per competition, league totals, and the last ~5 matches.
+
+    From ESPN's athlete overview: ``season_totals`` (each competition's starts,
+    goals, assists, shots, cards and fouls this season, and their sum across all
+    competitions) and ``matches`` (ESPN's "Last 5 Matches" across competitions, each
+    with its date, competition and opponent). From ESPN's core statistics:
+    ``league_totals`` for the requested league's current season (appearances,
+    starts, sub-ins, minutes, goals, assists, shots...); if that read fails the
+    call still answers, with a warning. ``league_slug`` accepts the sports-skills
+    slug (``serie-a-brazil``) or ESPN's code (``bra.1``).
     """
     params = request_data.get("params", {})
     player_id = params.get("player_id") or params.get("command_attribute", {}).get(
@@ -4786,16 +4877,39 @@ def get_player_season_stats(request_data):
     except (json.JSONDecodeError, ValueError):
         return {"error": True, "message": "ESPN returned invalid JSON"}
 
+    season_totals = _season_totals(data.get("statistics"))
+    warnings = []
+    # The league's split is named for its season ("2026 Futebol Brasileiro",
+    # "2025-26 English Premier League"); ESPN's core API files it under the first year.
+    season = None
+    for competition in season_totals["competitions"]:
+        found = re.match(r"(\d{4})", competition["competition"])
+        if competition["league"] == league_slug and found:
+            season = int(found.group(1))
+            break
+    if season is None:
+        league_totals = None
+        warnings.append(f"league_totals unavailable: the player has no {league_slug} season in ESPN's overview.")
+    else:
+        league_totals, warning = _league_totals(player_id, league_slug, season)
+        if warning:
+            warnings.append(warning)
+
     # Parse gameLog from overview
     game_log = data.get("gameLog", {})
     stats_blocks = game_log.get("statistics", [])
     if not stats_blocks:
-        return {
+        result = {
             "player_id": str(player_id),
             "league": league_slug,
             "matches": [],
-            "message": "No season statistics available for this player.",
+            "season_totals": season_totals,
+            "league_totals": league_totals,
+            "message": "No recent matches available for this player.",
         }
+        if warnings:
+            result["warnings"] = warnings
+        return result
 
     stat_block = stats_blocks[0]
     labels = stat_block.get("labels", [])
@@ -4819,9 +4933,22 @@ def get_player_season_stats(request_data):
 
         match_entry = {"event_id": event_id, "stats": stats}
 
-        # Add event metadata (links) if available
+        # Add event metadata (date, competition, opponent, links) if available
         meta = events_meta.get(event_id, {})
         if meta:
+            opponent = _as_dict(meta.get("opponent"))
+            home = meta.get("homeTeamId") is not None and meta.get("homeTeamId") != opponent.get("id")
+            match_entry.update(
+                {
+                    "game_date": meta.get("gameDate", ""),
+                    "competition": meta.get("leagueName") or meta.get("leagueShortName") or "",
+                    "opponent": opponent.get("abbreviation", ""),
+                    "opponent_name": opponent.get("displayName", ""),
+                    "home_away": "home" if home else "away",
+                    "result": meta.get("gameResult", ""),
+                    "score": meta.get("score", ""),
+                }
+            )
             for link in meta.get("links", []):
                 if "summary" in link.get("rel", []):
                     match_entry["link"] = link.get("href", "")
@@ -4837,8 +4964,13 @@ def get_player_season_stats(request_data):
         "stat_display_names": display_names,
         "matches": matches,
         "count": len(matches),
+        "season_totals": season_totals,
+        "league_totals": league_totals,
     }
-    _cache_set(cache_key, result, ttl=600)
+    if warnings:
+        result["warnings"] = warnings
+    else:
+        _cache_set(cache_key, result, ttl=600)
     return result
 
 
@@ -5030,9 +5162,9 @@ def search_player(request_data):
 def get_player_game_log(request_data):
     """One player's matches in one league and season, from ESPN's athlete gamelog.
 
-    Unlike get_player_season_stats (ESPN's last ~5 matches across competitions,
-    without dates), the league is required and only that league's matches are
-    returned, each dated. Never defaults to a league.
+    Unlike get_player_season_stats (season totals and ESPN's last ~5 matches
+    across competitions), the league is required and every one of that league's
+    matches is returned, each dated. Never defaults to a league.
     """
     params = dict(request_data.get("params", {}))
     league_slug = str(params.pop("league_slug", None) or "").strip()
@@ -5041,14 +5173,7 @@ def get_player_game_log(request_data):
             "error": True,
             "message": "league_slug is required: the sports-skills slug (premier-league) or ESPN's code (usa.1).",
         }
-    sport_path = f"soccer/{_espn_league_code(league_slug)}"
-    if params.get("season") in (None, ""):
-        # Without a season ESPN can answer a partial view (an NWSL player's 2026 log
-        # held only one Challenge Cup match, while season=2026 held 28). Read the
-        # season ESPN names there, then ask for that season explicitly.
-        probe = espn_player_game_log(sport_path, {"player_id": params.get("player_id"), "season_type": "all"})
-        if probe.get("error"):
-            return probe
-        if str(probe.get("season") or "").isdigit():
-            params["season"] = int(probe["season"])
-    return espn_player_game_log(sport_path, params)
+    league = _espn_league_code(league_slug)
+    # ESPN splits a soccer season across two logs (with and without ?season=):
+    # espn_player_game_log reads both and keeps only this league's matches.
+    return espn_player_game_log(f"soccer/{league}", params, league=league)

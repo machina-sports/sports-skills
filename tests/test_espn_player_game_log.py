@@ -5,7 +5,9 @@ Fixtures are ESPN's responses (links and logos stripped) for Jonquel Jones'
 2024-25 Duke season, Dyson Daniels' (play-in) and Anthony Edwards' (playoffs)
 2024-25 NBA seasons, Patrick Mahomes' 2024 NFL season, and three soccer logs:
 Cavan Sullivan's 2025 MLS season (playoffs), Sam Coffey's 2026-27 WSL season and
-Jaedyn Shaw's 2026 NWSL season (with and without an explicit season).
+Jaedyn Shaw's 2026 NWSL season (with and without an explicit season), and a
+Corinthians forward's 2026 logs: Serie A without a season, Libertadores with one
+(trimmed to the fields read).
 """
 
 import json
@@ -236,9 +238,9 @@ def test_soccer_needs_a_league_and_reads_only_that_league(espn):
 
     espn("soccer_usa.1_384397_2025")
     data = football.get_player_game_log(player_id="384397", league_slug="usa.1", season=2025, season_type="all")["data"]
-    assert espn.calls == [
-        "https://site.web.api.espn.com/apis/common/v3/sports/soccer/usa.1/athletes/384397/gamelog?season=2025"
-    ]
+    # A soccer season is split across ESPN's two logs, so both are read.
+    base = "https://site.web.api.espn.com/apis/common/v3/sports/soccer/usa.1/athletes/384397/gamelog"
+    assert espn.calls == [base, base + "?season=2025"]
     # "Eastern Conference Playoffs - Round One" and "- Semifinals" are the postseason.
     types = [g["season_type"] for g in data["games"]]
     assert (types.count("regular"), types.count("postseason")) == (31, 3)
@@ -291,3 +293,62 @@ def test_soccer_cli_requires_the_league():
         "required": ["player_id", "league_slug"],
         "optional": ["season", "season_type", "sort_by", "descending", "limit", "fields"],
     }
+
+
+def _serve_logs(monkeypatch, payloads):
+    """Serve ESPN gamelog fixtures by URL tail (``gamelog`` / ``gamelog?season=2026``)."""
+    calls = []
+
+    def fetch(url, **kwargs):
+        calls.append(url)
+        return (FIXTURES / payloads[url.rsplit("/", 1)[1]]).read_bytes(), None
+
+    monkeypatch.setattr(_espn_base, "_http_fetch", fetch)
+    monkeypatch.setattr(_espn_base, "_cache", {})
+    return calls
+
+
+BRA = {
+    "gamelog": "soccer_bra.1_347456_current.json",
+    "gamelog?season=2026": "soccer_bra.1_347456_2026.json",
+}
+
+
+def test_soccer_merges_both_logs_and_keeps_only_the_league(monkeypatch):
+    # Without a season ESPN answers Serie A; season=2026 answers only Libertadores.
+    calls = _serve_logs(monkeypatch, BRA)
+    data = football.get_player_game_log(player_id="347456", league_slug="serie-a-brazil")["data"]
+
+    base = "https://site.web.api.espn.com/apis/common/v3/sports/soccer/bra.1/athletes/347456/gamelog"
+    assert calls == [base, base + "?season=2026"]
+    assert data["season"] == 2026
+    assert {g["competition"] for g in data["games"]} == {"Brazilian Serie A"}
+    assert [g["game_id"] for g in data["games"]] == ["401841018", "401841115", "401841316", "401841345"]
+    assert sum(int(g["stats"]["totalGoals"]) for g in data["games"]) == 4
+    assert all(g["season_type"] == "regular" for g in data["games"])
+
+
+def test_soccer_marks_an_all_zero_stat_line(monkeypatch):
+    _serve_logs(monkeypatch, BRA)
+    data = football.get_player_game_log(player_id="347456", league_slug="bra.1", season=2026)["data"]
+    unused = [g["game_id"] for g in data["games"] if g["empty_stat_line"]]
+    assert unused == ["401841115"]
+    assert "1 match(es) have every stat at 0" in data["warnings"][0]
+
+
+def test_soccer_other_league_reads_its_own_matches(monkeypatch):
+    # The same two logs, asked for the Libertadores, keep only its matches.
+    _serve_logs(monkeypatch, BRA)
+    cup = football.get_player_game_log(
+        player_id="347456", league_slug="conmebol.libertadores", season=2026, season_type="all"
+    )["data"]
+    assert {g["competition"] for g in cup["games"]} == {"CONMEBOL Libertadores"}
+    assert cup["count"] == 2
+
+
+def test_soccer_season_less_log_of_another_season_is_not_merged(monkeypatch):
+    # Asked for 2025: the season-less log (2026) must not add its matches.
+    payloads = {"gamelog": "soccer_bra.1_347456_current.json", "gamelog?season=2025": "soccer_bra.1_347456_2026.json"}
+    _serve_logs(monkeypatch, payloads)
+    data = football.get_player_game_log(player_id="347456", league_slug="bra.1", season=2025, season_type="all")["data"]
+    assert data["count"] == 0 and data["season"] == 2025

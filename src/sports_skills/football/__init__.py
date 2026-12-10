@@ -416,11 +416,18 @@ def get_player_profile(
 
 
 def get_player_season_stats(*, player_id: str, league_slug: str | None = None) -> dict:
-    """Get a player's recent gamelog (ESPN "Last 5 Matches") with per-match stats.
+    """Get a player's season totals and recent matches via ESPN.
 
-    Returns appearances, goals, assists, shots, shots on target, fouls,
-    offsides, and cards for each of the last ~5 matches the player played,
-    across competitions (league, cups, continental). It is not a season total.
+    season_totals: this season's totals per competition (competition, league
+    code, starts, goals, assists, shots, shots on target, fouls, offsides,
+    cards) from ESPN's overview, and all_competitions, their sum (national-team
+    competitions count when ESPN lists them). league_totals: the requested
+    league's current season from ESPN's core statistics (appearances, starts,
+    subIns, subOuts, minutes, goals, assists, shots, passes, cards...); null
+    with a warning when ESPN has none. matches: ESPN's last ~5 matches across
+    competitions, each with game_date, competition, opponent, opponent_name,
+    home_away, result, score and per-match stats (appearances, goals,
+    assists...).
 
     Args:
         player_id: ESPN athlete ID.
@@ -447,17 +454,21 @@ def get_player_game_log(
     One row per match, oldest first: game_id, game_date, team_abbreviation,
     opponent (abbreviation), opponent_id, opponent_name, home_away, result
     ("W"/"D"/"L"), team_score and opponent_score (the player's side first),
-    season_type, note, and the match's stat line in stats, keyed by ESPN's stat
-    names (totalGoals, goalAssists, totalShots, shotsOnTarget, ...). Only the
-    named league's matches; get_player_season_stats is the last ~5 across
-    competitions, without dates.
+    season_type, note, competition, the match's stat line in stats, keyed by
+    ESPN's stat names (totalGoals, goalAssists, totalShots, shotsOnTarget, ...),
+    and empty_stat_line: every stat is 0, which is how ESPN lists a match the
+    player sat out on the bench. ESPN splits a soccer season between its log
+    without a season and season=N (a Brazilian player's Serie A and
+    Libertadores), so both are read, merged, and only the named league's
+    matches kept. For season and per-competition totals use
+    get_player_season_stats.
 
     Args:
         player_id: ESPN athlete ID.
         league_slug: Required. sports-skills league slug ("premier-league") or
             ESPN's code ("usa.1", "usa.nwsl", "eng.w.1"). No default league.
         season: Season year as ESPN files it (2026 for MLS 2026). Defaults to the
-            player's current season in that league.
+            season ESPN names for the player in that league.
         season_type: "regular" (default), "postseason" (playoffs), "preseason" or
             "all". A cup inside a league's log (e.g. NWSL Challenge Cup) is only
             in "all".

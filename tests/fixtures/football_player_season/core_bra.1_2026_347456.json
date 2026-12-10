@@ -1,0 +1,61 @@
+{
+ "splits": {
+  "categories": [
+   {
+    "name": "general",
+    "stats": [
+     {
+      "name": "appearances",
+      "value": 25.0
+     },
+     {
+      "name": "minutes",
+      "value": 1657.0
+     },
+     {
+      "name": "starts",
+      "value": 17.0
+     },
+     {
+      "name": "subIns",
+      "value": 8.0
+     },
+     {
+      "name": "subOuts",
+      "value": 11.0
+     }
+    ]
+   },
+   {
+    "name": "goalKeeping",
+    "stats": [
+     {
+      "name": "goalsConceded",
+      "value": 19.0
+     }
+    ]
+   },
+   {
+    "name": "offensive",
+    "stats": [
+     {
+      "name": "goalAssists",
+      "value": 3.0
+     },
+     {
+      "name": "shotsOnTarget",
+      "value": 21.0
+     },
+     {
+      "name": "totalGoals",
+      "value": 9.0
+     },
+     {
+      "name": "totalShots",
+      "value": 54.0
+     }
+    ]
+   }
+  ]
+ }
+}

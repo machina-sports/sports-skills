@@ -86,7 +86,8 @@ Rule of thumb: **ESPN answers "what happened" everywhere; the enrichment sources
 
 ### Gotchas (from live testing)
 - **`get_team_profile` returns the squad.** `data.players[]` carries the current roster with ESPN athlete ids, shirt numbers and ages — use it instead of collecting names match by match.
-- **`get_player_season_stats` takes the same league slug as everything else** (`serie-a-brazil`, not only ESPN's `bra.1`), and its gamelog is the last ~5 matches across competitions, not a season total.
+- **`get_player_season_stats` takes the same league slug as everything else** (`serie-a-brazil`, not only ESPN's `bra.1`), and returns `season_totals` (per competition plus `all_competitions`) and `league_totals` (appearances, starts, minutes, goals, assists for the requested league) — use those for "how many goals this season", not its `matches`, which are only the last ~5 across competitions.
+- **`get_player_game_log` keeps only the named league's matches.** Rows with `empty_stat_line: true` are matches ESPN lists with every stat at 0, usually an unused substitute: don't count them as appearances.
 - **Scored penalties are `penalty_goal` in the timeline.** Count `goal` + `penalty_goal` + `own_goal` when reconciling with the score.
 - **Stoppage time is `added_time`.** A 45+2' event has `minute: 45, added_time: 2` (0 outside stoppage time).
 - **Pass IDs, not ambiguous names.** For H2H/strength/forecast, resolve teams with `search_team` first and pass the numeric `team_id`. Names like "Paris Saint-Germain" can collapse onto the wrong club (Paris FC) during name resolution.
@@ -136,7 +137,7 @@ When a piece of the composition isn't covered (e.g. xG outside the top 5, H2H fo
 | `get_event_players_statistics` | Player-level match stats with optional xG |
 | `get_missing_players` | Injured/doubtful players (Premier League only) |
 | `get_season_transfers` | Transfer history via Transfermarkt |
-| `get_player_season_stats` | Player season stats via ESPN |
+| `get_player_season_stats` | Player season totals per competition, league totals and last ~5 matches via ESPN |
 | `get_player_game_log` | One player's dated matches in one league and season via ESPN (`league_slug` required) |
 | `get_player_profile` | Player profile (FPL and/or Transfermarkt) |
 
