@@ -24,7 +24,7 @@ def offline(monkeypatch):
     """Serve every endpoint from its captured fixture; record what was asked."""
     calls = []
 
-    def fake_request(endpoint, params, ttl=600):
+    def fake_request(endpoint, params, ttl=600, timeout=None):
         calls.append((endpoint, params))
         if params.get("PlayerOrTeam") == "P":
             return _fixture(f"{endpoint}_player")
@@ -625,3 +625,83 @@ class TestLiveFallbackMapsToEspnEventId:
         out = nba.get_live_boxscore(game_id="0022400001")
         assert out["status"] is False and summaries == []
         assert "no ESPN event for LAL @ BOS on 2024-11-12" in out["message"]
+
+
+class TestFindPlayerWhenStatsNbaIsDown:
+    """stats.nba.com tarpits datacenter IPs; the player search falls back to ESPN."""
+
+    ESPN = {
+        "items": [
+            {
+                "type": "player",
+                "id": "3112335",
+                "displayName": "Nikola Jokic",
+                "leagueRelationships": [{"core": {"slug": "nba"}}],
+            },
+            {"type": "team", "id": "7", "displayName": "Denver Nuggets"},
+            {
+                "type": "player",
+                "id": "999",
+                "displayName": "Nikola Jokic Jr.",
+                "leagueRelationships": [{"core": {"slug": "nba-development"}}],
+            },
+        ]
+    }
+
+    def test_espn_ids_come_back_labelled_as_espn(self):
+        import json as _json
+        from unittest.mock import patch as _patch
+
+        from sports_skills.nba import _stats as stats
+
+        def throttled():
+            raise stats._NbaStatsThrottled(stats._THROTTLED_MESSAGE)
+
+        urls = []
+
+        def fetch(url, **_kwargs):
+            urls.append(url)
+            return _json.dumps(self.ESPN).encode(), None
+
+        with (
+            _patch.object(stats, "_all_players", lambda timeout=None: throttled()),
+            _patch.object(stats, "_http_fetch", fetch),
+        ):
+            out = stats.find_nba_player({"params": {"name": "Nikola Jokic"}})
+        assert out["provider"] == "espn"
+        assert out["players"] == [{"espn_athlete_id": "3112335", "name": "Nikola Jokic"}]
+        assert "get_player_stats" in out["note"]
+        assert len(urls) == 1 and "league=nba" in urls[0]
+
+    def test_throttled_error_stands_when_espn_finds_nobody(self):
+        from unittest.mock import patch as _patch
+
+        from sports_skills.nba import _stats as stats
+
+        def throttled():
+            raise stats._NbaStatsThrottled(stats._THROTTLED_MESSAGE)
+
+        with (
+            _patch.object(stats, "_all_players", lambda timeout=None: throttled()),
+            _patch.object(stats, "_http_fetch", lambda url, **_k: (None, {"error": True, "message": "down"})),
+        ):
+            out = stats.find_nba_player({"params": {"name": "Nobody"}})
+        assert out["error"] is True
+        assert "stats.nba.com did not answer" in out["message"]
+
+    def test_registry_wait_is_short_and_starts_no_cooldown(self, monkeypatch):
+        from sports_skills.nba import _stats as stats
+
+        seen = {}
+
+        def fetch(url, **kwargs):
+            if "stats.nba.com" in url:
+                seen["timeout"] = kwargs.get("timeout")
+                return None, {"error": True, "message": "The read operation timed out"}
+            return b'{"items": []}', None
+
+        monkeypatch.setattr(stats, "_http_fetch", fetch)
+        out = stats.find_nba_player({"params": {"name": "Nikola Jokic"}})
+        assert out["error"] is True
+        assert seen["timeout"] == stats._REGISTRY_FALLBACK_TIMEOUT
+        assert not stats._cooling_down()

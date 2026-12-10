@@ -24,9 +24,11 @@ from datetime import datetime
 from typing import Any
 
 from sports_skills._espn_base import (
+    _USER_AGENT,
     RateLimiter,
     _cache_get,
     _cache_set,
+    _espn_rate_limiter,
     _http_fetch,
 )
 from sports_skills._premium import UPGRADE_MARKER
@@ -279,8 +281,12 @@ def _start_cooldown() -> None:
         pass
 
 
-def _request(endpoint: str, params: dict[str, Any], ttl: int = 600) -> dict[str, Any]:
+def _request(endpoint: str, params: dict[str, Any], ttl: int = 600, timeout: float | None = None) -> dict[str, Any]:
     """Fetch one stats.nba.com endpoint. Rate-limited and cached.
+
+    ``timeout`` shortens the wait for a caller with a fallback. A timeout that
+    short is not proof of a tarpit, so it raises the throttled error without
+    starting the shared cool-down.
 
     ``max_retries=0`` is deliberate: this host throttles by silently letting
     connections time out once a client's per-IP request volume trips its bot
@@ -299,14 +305,15 @@ def _request(endpoint: str, params: dict[str, Any], ttl: int = 600) -> dict[str,
         url,
         headers=_STATS_HEADERS,
         rate_limiter=_stats_rate_limiter,
-        timeout=_TIMEOUT,
+        timeout=timeout or _TIMEOUT,
         max_retries=0,
         decode_gzip=True,
     )
     if err:
         message = str(err.get("message", ""))
         if "timed out" in message.lower() or "timeout" in message.lower():
-            _start_cooldown()
+            if timeout is None:
+                _start_cooldown()
             raise _NbaStatsThrottled(_THROTTLED_MESSAGE)
         raise _NbaStatsError(err.get("message", "request failed"))
     try:
@@ -360,11 +367,16 @@ def _team_warnings(team: str | None, raw_team: Any, count: int) -> list[str]:
 _PLAYERS_TTL = 21600
 
 
-def _all_players() -> list[dict[str, Any]]:
+# find_nba_player has an ESPN fallback, so it waits less for the registry.
+_REGISTRY_FALLBACK_TIMEOUT = 5
+
+
+def _all_players(timeout: float | None = None) -> list[dict[str, Any]]:
     data = _request(
         "commonallplayers",
         {"IsOnlyCurrentSeason": 0, "LeagueID": "00", "Season": _season_str(None)},
         ttl=_PLAYERS_TTL,
+        timeout=timeout,
     )
     return _records(data, "CommonAllPlayers")
 
@@ -405,15 +417,68 @@ def _resolve_player(player_id: Any, player: Any) -> tuple[str, str]:
 # ============================================================
 
 
+_ESPN_SEARCH = "https://site.api.espn.com/apis/common/v3/search"
+
+
+def _espn_players(name: str, limit: int = 10) -> list[dict[str, Any]]:
+    """NBA players from ESPN's search, for when stats.nba.com does not answer."""
+    query = urllib.parse.urlencode(
+        {"query": name, "type": "player", "sport": "basketball", "league": "nba", "limit": limit}
+    )
+    raw, err = _http_fetch(
+        f"{_ESPN_SEARCH}?{query}",
+        headers={"User-Agent": _USER_AGENT},
+        rate_limiter=_espn_rate_limiter,
+        timeout=8,
+        max_retries=1,
+    )
+    if err or not raw:
+        return []
+    try:
+        data = json.loads(raw.decode())
+    except (json.JSONDecodeError, ValueError, UnicodeDecodeError):
+        return []
+    players = []
+    for item in data.get("items") or []:
+        if item.get("type") != "player" or not item.get("id"):
+            continue
+        slugs = {
+            str((rel.get("core") or {}).get("slug") or "").lower() for rel in item.get("leagueRelationships") or []
+        }
+        if slugs and "nba" not in slugs:
+            continue
+        players.append({"espn_athlete_id": str(item["id"]), "name": item.get("displayName")})
+    return players
+
+
 @_guard
 def find_nba_player(request_data: dict[str, Any]) -> dict[str, Any]:
     params = request_data.get("params", {})
     name = params.get("name")
     if not name:
         raise _NbaStatsError("name is required")
+    try:
+        registry = _all_players(timeout=_REGISTRY_FALLBACK_TIMEOUT)
+    except _NbaStatsThrottled:
+        # stats.nba.com tarpits datacenter IPs. ESPN still knows the players:
+        # its ids serve the ESPN-backed tools (get_player_stats), not get_nbastats_*.
+        players = _espn_players(str(name).strip())
+        if not players:
+            raise
+        return {
+            "provider": "espn",
+            "query": name,
+            "players": players,
+            "count": len(players),
+            "note": (
+                "stats.nba.com did not answer, so these are ESPN athlete ids from ESPN's search: "
+                "use them with get_player_stats. They are not NBA.com ids, so get_nbastats_* "
+                "functions cannot take them."
+            ),
+        }
     needle = _fold(str(name).strip())
     matches = []
-    for row in _all_players():
+    for row in registry:
         if needle in _fold(row.get("display_first_last", "")):
             matches.append(
                 {

@@ -21,7 +21,7 @@ from datetime import datetime, timezone
 
 import requests
 
-from sports_skills import _replay, _response
+from sports_skills import _replay, _response, _shared_cache
 
 BASE_URL = "https://api.novig.com/v3/public"
 
@@ -93,7 +93,9 @@ _ID_RE = re.compile(r"^[0-9A-Za-z-]{1,64}$")
 _cache = {}
 _throttle_lock = threading.Lock()
 _last_request = [0.0]
-_MIN_INTERVAL = 0.25
+# One request per 0.1 s at most. At 0.25 s, the venue searches of a day's
+# slate (one per game, run side by side) queued ~33 waits, ~8 s, on this lock.
+_MIN_INTERVAL = 0.1
 
 
 def _get(path, params=None, ttl=15, meta=None):
@@ -110,6 +112,12 @@ def _get(path, params=None, ttl=15, meta=None):
         if meta is not None:
             meta["retrieved_at"] = hit[2]
         return hit[0]
+    # Each CLI call is a new process: fall back to the cache other processes filled.
+    shared = _shared_cache.get(f"novig:{url}")
+    if isinstance(shared, dict) and "data" in shared:
+        if meta is not None:
+            meta["retrieved_at"] = shared.get("retrieved_at")
+        return shared["data"]
     raw, err = _replay.fetch(url, lambda: _live_fetch(url))
     if err is not None:
         return err
@@ -121,6 +129,7 @@ def _get(path, params=None, ttl=15, meta=None):
         _cache.clear()
     retrieved_at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
     _cache[url] = (data, time.monotonic() + ttl, retrieved_at)
+    _shared_cache.put(f"novig:{url}", {"data": data, "retrieved_at": retrieved_at}, ttl)
     if meta is not None:
         meta["retrieved_at"] = retrieved_at
     return data

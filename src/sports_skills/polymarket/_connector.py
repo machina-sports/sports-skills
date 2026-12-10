@@ -10,7 +10,7 @@ from datetime import date as _date
 from datetime import datetime
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from sports_skills import _replay
+from sports_skills import _replay, _shared_cache
 
 # ============================================================
 # Configuration
@@ -45,13 +45,13 @@ _cache_lock = threading.Lock()
 def _cache_get(key):
     with _cache_lock:
         entry = _cache.get(key)
-        if entry is None:
-            return None
-        value, expiry = entry
-        if time.monotonic() > expiry:
+        if entry is not None:
+            value, expiry = entry
+            if time.monotonic() <= expiry:
+                return value
             del _cache[key]
-            return None
-        return value
+    # Each CLI call is a new process: fall back to the cache other processes filled.
+    return _shared_cache.get(f"polymarket:{key}")
 
 
 def _cache_set(key, value, ttl=300):
@@ -62,6 +62,7 @@ def _cache_set(key, value, ttl=300):
             for k in expired:
                 del _cache[k]
         _cache[key] = (value, time.monotonic() + ttl)
+    _shared_cache.put(f"polymarket:{key}", value, ttl)
 
 
 # ============================================================
