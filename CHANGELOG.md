@@ -1,7 +1,14 @@
-## [Unreleased]
+## [0.45.0]
 
 ### Added
 - **betting: `devig` methods.** Select additive, power or Shin alongside the default multiplicative method, with fitted parameters for power and Shin.
+
+### Changed
+- **Faster startup: sport modules import on first use** (#338). `import sports_skills` no longer imports every sport module (F1 pulled in fastf1 and pandas), so each CLI call starts about 1.5 s sooner. `sports_skills.f1` is still `None` without the F1 extra.
+
+### Fixed
+- **nba: stats.nba.com calls fail fast while the host is throttling** (#338). After a timeout, calls in the next 10 minutes return the same throttled error at once instead of each waiting the 12 s timeout. The marker lives in the user cache directory, so it holds across CLI processes.
+- **cbb: four factors match categories by name and split** (#337). When ESPN listed a team without opponent rows first, the opponent figures were read from the wrong categories; categories are now matched by name, with splitId 900 as the opponents' totals.
 
 ## [0.44.0]
 

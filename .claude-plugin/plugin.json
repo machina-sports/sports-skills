@@ -1,6 +1,6 @@
 {
   "name": "sports-skills",
-  "version": "0.44.0",
+  "version": "0.45.0",
   "description": "Live sports data for Claude Code: scores, standings, schedules, rosters, play-by-play, odds, prediction markets and news for football, NFL, NBA, WNBA, NHL, MLB, F1, tennis, golf, college sports and more. No API keys.",
   "author": {
     "name": "Machina Sports",

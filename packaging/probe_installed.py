@@ -14,7 +14,7 @@ import sys
 import types
 from pathlib import Path
 
-VERSION = "0.44.0"
+VERSION = "0.45.0"
 SCOREBOARD_SPORTS = ("nba", "nfl", "mlb", "nhl", "wnba", "cfb", "cbb")
 POLYMARKET_TODAYS_PARAMS = ("offset", "date", "timezone", "sports_market_types", "compact")
 GLEAGUE_SOURCES = ("__init__.py", "_cdn.py", "_connector.py", "_stats.py")
@@ -424,6 +424,15 @@ scored = betting_calcs.score_bets(
 # Brier = ((0.6 - 1)^2 + 0.25^2) / 2 = 0.11125.
 if not scored["status"] or abs(scored["data"]["brier"] - 0.11125) > 1e-9:
     raise SystemExit("betting score_bets drift")
+
+# 0.45.0: devig methods, checked against closed forms on a 0.6/0.3/0.2 book.
+additive = betting_calcs.devig({"params": {"odds": "0.6,0.3,0.2", "format": "probability", "method": "additive"}})
+# Additive removes the 0.1 overround evenly: 0.6 - 0.1/3 = 17/30.
+if not additive["status"] or abs(additive["data"]["outcomes"][0]["fair_prob"] - 17 / 30) > 1e-6:
+    raise SystemExit("betting devig additive drift")
+shin = betting_calcs.devig({"params": {"odds": "0.6,0.3,0.2", "format": "probability", "method": "shin"}})
+if not shin["status"] or abs(shin["data"]["shin_z"] - 0.050670960845) > 1e-9:
+    raise SystemExit("betting devig shin drift")
 
 request = b'{"requires":[],"optional":[]}'
 successes = (
