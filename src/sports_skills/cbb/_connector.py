@@ -35,6 +35,7 @@ from sports_skills._espn_base import (
     normalize_score,
     normalize_scoring_plays,
     normalize_summary_odds,
+    schedule_bookends,
     scoreboard_season,
     standings_fields,
     team_logo,
@@ -525,6 +526,7 @@ def get_team_schedule(request_data):
             "abbreviation": team_info.get("abbreviation", ""),
         },
         "events": events,
+        **schedule_bookends(events),
         # Prefer the requested season: ESPN's envelope reports the *current*
         # season regardless of the season filter applied to the events.
         "season": _echo_season(season, data),

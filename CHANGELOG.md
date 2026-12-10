@@ -1,3 +1,8 @@
+## [Unreleased]
+
+### Added
+- **ESPN team schedules name the last and next game.** `get_team_schedule` (nba, wnba, nfl, mlb, nhl, cfb, cbb) adds `last_game` (the finished game with the latest start) and `next_game` (the earliest game not finished; a live game counts). The schedule lists games oldest first, so an agent reading "the last game" off the top of the list sometimes answered with the season opener. Existing fields are unchanged; either is `null` when there is no such game.
+
 ## [0.45.3]
 
 ### Changed

@@ -426,6 +426,31 @@ def espn_team_schedule(sport_path, team_id, season=None, season_type=None, all_t
     return merged
 
 
+def schedule_bookends(events):
+    """The team's latest finished game and its next one, from normalized events.
+
+    A season schedule lists games oldest first, so an agent reading "the last
+    game" off the top of the list gets the season opener. These two fields
+    name the right rows: ``last_game`` is the finished game with the latest
+    start, ``next_game`` the earliest game not yet finished (live counts).
+    Either is None when there is no such game.
+    """
+    finished = []
+    upcoming = []
+    for event in events or []:
+        if not isinstance(event, dict):
+            continue
+        start = event.get("start_time") or ""
+        status = event.get("status")
+        if status == "closed":
+            finished.append((start, event))
+        elif status not in ("postponed", "cancelled"):
+            upcoming.append((start, event))
+    last = max(finished, key=lambda pair: pair[0])[1] if finished else None
+    nxt = min(upcoming, key=lambda pair: pair[0])[1] if upcoming else None
+    return {"last_game": last, "next_game": nxt}
+
+
 def article_team_ids(article, sport_id):
     """ESPN team IDs tagged on a news article for one league.
 
