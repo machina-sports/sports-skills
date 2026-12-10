@@ -14,7 +14,7 @@ import sys
 import types
 from pathlib import Path
 
-VERSION = "0.45.1"
+VERSION = "0.45.2"
 SCOREBOARD_SPORTS = ("nba", "nfl", "mlb", "nhl", "wnba", "cfb", "cbb")
 POLYMARKET_TODAYS_PARAMS = ("offset", "date", "timezone", "sports_market_types", "compact")
 GLEAGUE_SOURCES = ("__init__.py", "_cdn.py", "_connector.py", "_stats.py")
@@ -441,6 +441,16 @@ if blank_rows != [{"a": 1}] or blank_meta != {}:
     raise SystemExit("blank shaping params drift")
 if "competition" not in espn_base.GAME_LOG_IDENTITY:
     raise SystemExit("game log competition identity drift")
+
+# 0.45.2: soccer season totals and merged league game logs (football needs its
+# dependencies to import, so its installed source is checked), and ESPN's numeric season types.
+football_source = (Path(espn_base.__file__).parent / "football" / "_connector.py").read_text(encoding="utf-8")
+if "def _season_totals(statistics):" not in football_source or "league=league" not in football_source:
+    raise SystemExit("football season totals drift")
+if espn_base._GAME_LOG_SEASON_TYPE_ALIASES.get("3") != "postseason" or espn_base._event_league_code(
+    {"links": [{"href": "sportscenter://x/showGame?gameId=1&leagueAbbrev=bra.1"}]}
+) != "bra.1":
+    raise SystemExit("game log league and season type drift")
 
 request = b'{"requires":[],"optional":[]}'
 successes = (
