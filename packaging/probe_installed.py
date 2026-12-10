@@ -14,7 +14,7 @@ import sys
 import types
 from pathlib import Path
 
-VERSION = "0.43.0"
+VERSION = "0.44.0"
 SCOREBOARD_SPORTS = ("nba", "nfl", "mlb", "nhl", "wnba", "cfb", "cbb")
 POLYMARKET_TODAYS_PARAMS = ("offset", "date", "timezone", "sports_market_types", "compact")
 GLEAGUE_SOURCES = ("__init__.py", "_cdn.py", "_connector.py", "_stats.py")
@@ -411,6 +411,19 @@ if (
     or connector._kalshi_team_code("nfl", "JAX") != "JAC"
 ):
     raise SystemExit("kalshi team code drift")
+
+# 0.44.0: closing-line value and bet-log scoring, checked against exact fractions.
+betting_calcs = importlib.import_module("sports_skills.betting._calcs")
+clv_result = betting_calcs.clv({"params": {"bet_odds": -110, "close_odds": "-130,+110"}})
+# Fair close 273/503 against 11/21 taken: CLV = 200/5533.
+if not clv_result["status"] or abs(clv_result["data"]["clv"] - 200 / 5533) > 1e-6:
+    raise SystemExit("betting clv drift")
+scored = betting_calcs.score_bets(
+    {"params": {"bets": [{"prob": 0.6, "result": "win"}, {"prob": 0.25, "result": "loss"}]}}
+)
+# Brier = ((0.6 - 1)^2 + 0.25^2) / 2 = 0.11125.
+if not scored["status"] or abs(scored["data"]["brier"] - 0.11125) > 1e-9:
+    raise SystemExit("betting score_bets drift")
 
 request = b'{"requires":[],"optional":[]}'
 successes = (
