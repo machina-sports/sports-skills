@@ -58,6 +58,7 @@ def test_wnba_regular_season_rows_oldest_first(espn):
     assert {k: v for k, v in first.items() if k != "stats"} == {
         "game_id": "401736116",
         "game_date": "2025-05-17T17:00:00.000+00:00",
+        "competition": "Women's National Basketball Association",
         "team_abbreviation": "NY",
         "opponent": "LV",
         "opponent_id": "17",
@@ -116,7 +117,7 @@ def test_shaping_sorts_limits_and_keeps_identity(espn):
 
     assert (data["total_rows"], data["returned_rows"], data["count"]) == (5, 2, 2)
     assert [g["stats"] for g in data["games"]] == [{"points": "30"}, {"points": "27"}]
-    assert set(data["games"][0]) == {"game_id", "game_date", "team_abbreviation", "opponent", "stats"}
+    assert set(data["games"][0]) == {"game_id", "game_date", "competition", "team_abbreviation", "opponent", "stats"}
 
 
 def test_default_season_reads_espns_season(espn):
@@ -269,7 +270,9 @@ def test_soccer_without_a_season_asks_for_espns_season_explicitly(monkeypatch):
 
 def test_a_cup_inside_a_league_log_is_other(espn):
     espn("soccer_usa.nwsl_346600_current")
-    every = football.get_player_game_log(player_id="346600", league_slug="usa.nwsl", season=2026, season_type="all")["data"]
+    every = football.get_player_game_log(player_id="346600", league_slug="usa.nwsl", season=2026, season_type="all")[
+        "data"
+    ]
     regular = football.get_player_game_log(player_id="346600", league_slug="usa.nwsl", season=2026)["data"]
     assert [g["season_type"] for g in every["games"]] == ["other"]
     assert regular["count"] == 0

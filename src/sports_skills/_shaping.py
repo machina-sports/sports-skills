@@ -105,9 +105,7 @@ def _get(row: Mapping[str, Any], column: str, nested: str | None) -> Any:
 
 
 def _unknown(kind: str, names: Iterable[str], valid: list[str]) -> ShapingError:
-    return ShapingError(
-        f"Unknown {kind} {', '.join(repr(n) for n in names)}. Valid columns: {', '.join(valid)}"
-    )
+    return ShapingError(f"Unknown {kind} {', '.join(repr(n) for n in names)}. Valid columns: {', '.join(valid)}")
 
 
 def shape_rows(
@@ -128,9 +126,15 @@ def shape_rows(
     Returns ``(rows, meta)``; ``meta`` is empty when no shaping param was given.
     Raises ``ShapingError`` for invalid values or unknown columns.
     """
-    sort_by = params.get("sort_by")
-    limit = params.get("limit")
-    fields = params.get("fields")
+
+    # Agents often fill optional params with "": a blank value means "not given".
+    def given(key: str) -> Any:
+        value = params.get(key)
+        return None if isinstance(value, str) and not value.strip() else value
+
+    sort_by = given("sort_by")
+    limit = given("limit")
+    fields = given("fields")
     if sort_by is None and limit is None and fields is None:
         return rows, {}
 
