@@ -19,7 +19,7 @@
 | Command | Required | Optional | Description |
 |---|---|---|---|
 | `convert_odds` | odds, from_format | | Convert between American, decimal, probability |
-| `devig` | odds | format | Remove vig from sportsbook odds → fair probabilities |
+| `devig` | odds | format, method | Remove vig from sportsbook odds → fair probabilities |
 | `find_edge` | fair_prob, market_prob | | Compute edge, EV, and Kelly from two probabilities |
 | `kelly_criterion` | fair_prob, market_prob | | Kelly fraction for optimal bet sizing |
 | `evaluate_bet` | book_odds, market_prob | book_format, outcome | Full pipeline: devig → edge → Kelly |
@@ -29,6 +29,21 @@
 | `matchup_probability` | bpi_a, bpi_b | | Win probability from two BPI ratings using a logistic model |
 | `clv` | | bet_odds, close_odds, outcome, format, bets | Closing-line value of one bet, or of a JSON list in `bets` with the mean |
 | `score_bets` | bets | bins, format | Brier score, log loss, calibration table, and mean CLV for settled bets |
+
+## Devig methods
+
+`method` accepts `multiplicative` (default), `additive`, `power`, or `shin`.
+Explicit selection returns `method`; power also returns `power_k` and Shin returns
+`shin_z`. Omitting `method` preserves the existing response. Additive subtracts
+an equal share of the margin and rejects negative fair probabilities. Power fits
+an exponent and Shin fits an insider fraction. These three methods require a
+sum of implied probabilities of at least 1; multiplicative also accepts an
+underround. Output probabilities are rounded to six decimals. `power_k` and
+`shin_z` are solved to within 1e-12 relative error of the exact root.
+With an explicit `method`, a fair probability too close to 0 or 1 to express
+as finite American odds returns an error naming the outcome. An additive fair
+probability of exactly 0 is returned with `fair_american` 0.0, the value the
+default method already gives a zero probability.
 
 ## Key Concepts
 
