@@ -1,3 +1,8 @@
+## [Unreleased]
+
+### Added
+- **betting: `devig` methods.** Select additive, power or Shin alongside the default multiplicative method, with fitted parameters for power and Shin.
+
 ## [0.44.0]
 
 ### Added

@@ -233,7 +233,7 @@ _REGISTRY = {
     },
     "betting": {
         "convert_odds": {"required": ["odds"], "optional": ["from_format"]},
-        "devig": {"required": ["odds"], "optional": ["format"]},
+        "devig": {"required": ["odds"], "optional": ["format", "method"]},
         "find_edge": {"required": ["fair_prob", "market_prob"]},
         "kelly_criterion": {"required": ["fair_prob", "market_prob"]},
         "evaluate_bet": {

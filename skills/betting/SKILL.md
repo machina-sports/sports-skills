@@ -20,6 +20,7 @@ Before writing queries, consult `references/api-reference.md` for odds formats, 
 ```bash
 sports-skills betting convert_odds --odds=-150 --from_format=american
 sports-skills betting devig --odds=-150,+130 --format=american
+sports-skills betting devig --odds=0.6,0.3,0.2 --format=probability --method=shin
 sports-skills betting find_edge --fair_prob=0.58 --market_prob=0.52
 sports-skills betting evaluate_bet --book_odds=-150,+130 --market_prob=0.52
 sports-skills betting find_arbitrage --market_probs=0.48,0.49
@@ -35,6 +36,7 @@ from sports_skills import betting
 
 betting.convert_odds(odds=-150, from_format="american")
 betting.devig(odds="-150,+130", format="american")
+betting.devig(odds="0.6,0.3,0.2", format="probability", method="power")
 betting.find_edge(fair_prob=0.58, market_prob=0.52)
 betting.find_arbitrage(market_probs="0.48,0.49")
 betting.parlay_analysis(legs="0.58,0.62,0.55", parlay_odds=600)
@@ -42,6 +44,10 @@ betting.line_movement(open_odds=-140, close_odds=-160)
 betting.clv(bet_odds=-110, close_odds="-130,+110")
 betting.score_bets(bets=[{"prob": 0.6, "result": 1}, {"prob": 0.55, "result": 0}])
 ```
+
+`devig` defaults to multiplicative. Pass `method` to choose `additive`, `power` or `shin`;
+power returns `power_k` and Shin returns `shin_z`. These three need a fair book or overround
+(sum of implied probabilities >= 1), and additive rejects negative fair probabilities.
 
 ## CRITICAL: Before Any Analysis
 

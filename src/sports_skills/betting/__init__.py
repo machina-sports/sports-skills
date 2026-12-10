@@ -34,15 +34,20 @@ def convert_odds(*, odds: float, from_format: str = "american") -> dict:
     return _convert_odds(_req(odds=odds, from_format=from_format))
 
 
-def devig(*, odds: str, format: str = "american") -> dict:
+def devig(*, odds: str, format: str = "american", method: str = None) -> dict:
     """Remove vig/juice from sportsbook odds to get fair probabilities.
 
     Args:
         odds: Comma-separated odds for ALL outcomes (e.g. "-150,+130" for a
             2-way market, "-110,-110" for spread/total).
         format: Odds format — "american" (default), "decimal", or "probability".
+        method: Multiplicative (default), additive, power, or shin. Non-multiplicative
+            methods reject underrounds; additive also rejects negative results.
     """
-    return _devig(_req(odds=odds, format=format))
+    params = {"odds": odds, "format": format}
+    if method is not None:
+        params["method"] = method
+    return _devig(_req(**params))
 
 
 def find_edge(*, fair_prob: float, market_prob: float) -> dict:

@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import json
 import math
+from fractions import Fraction
 
 # ============================================================
 # Response Helpers
@@ -136,6 +137,71 @@ def _multiplicative_fair(raw_probs: list[float]) -> tuple[list[float], float]:
     return [p / overround for p in raw_probs], overround
 
 
+def _bisect(residual, lo: float, hi: float) -> float:
+    """Root of a decreasing ``residual`` on [lo, hi], narrowed to adjacent floats."""
+    for _ in range(2200):
+        mid = (lo + hi) / 2
+        if not lo < mid < hi:
+            break
+        if residual(mid) > 0:
+            lo = mid
+        else:
+            hi = mid
+    return (lo + hi) / 2
+
+
+def _devig_power(raw_probs: list[float], excess: Fraction) -> tuple[list[float], float]:
+    """Solve sum(r_i ** k) = 1 by bisection (Štrumbelj, 2014).
+
+    ``excess`` is the exact sum(r_i) - 1. The residual writes the largest term as
+    ``expm1`` and adds the rest with ``fsum``, so it is centred on zero and keeps
+    its accuracy when one price is close to 1.
+    """
+    if excess == 0:
+        return list(raw_probs), 1.0
+    logs = [math.log1p(p - 1) if p >= 0.5 else math.log(p) for p in raw_probs]
+    top = max(range(len(logs)), key=logs.__getitem__)
+
+    def residual(k: float) -> float:
+        return math.fsum([math.expm1(k * logs[top])] + [math.exp(k * v) for i, v in enumerate(logs) if i != top])
+
+    hi = 2.0
+    while residual(hi) > 0 and hi < 2.0**60:
+        hi *= 2
+    k = _bisect(residual, 1.0, hi)
+    return [math.exp(k * v) for v in logs], k
+
+
+def _devig_shin(raw_probs: list[float], excess: Fraction) -> tuple[list[float], float]:
+    """Solve Shin's insider model for z (Shin, 1993; Štrumbelj, 2014).
+
+    For r_i, S = sum(r) and m_i = r_i / S, p_i = (sqrt(z² + 4(1-z) r_i m_i) - z)
+    / (2(1-z)). The residual is sum(p_i - m_i), with each difference rewritten so
+    it carries no cancellation: p_i - m_i = 4 m_i r_i (r_i e - z(1 - r_i + e))
+    / (S (2r_i - z + D_i)(D_i + z)), where e = S - 1 exactly and D_i is the
+    square root. That keeps z accurate to relative precision even when it is tiny.
+    """
+    if excess == 0:
+        return list(raw_probs), 0.0
+    e = float(excess)
+    total = float(1 + excess)
+    shares = [p / total for p in raw_probs]
+
+    def root(p: float, z: float) -> float:
+        return math.hypot(z, 2 * p * math.sqrt((1 - z) / total))
+
+    def residual(z: float) -> float:
+        terms = []
+        for p, m in zip(raw_probs, shares):
+            d = root(p, z)
+            gap = (p * e - z * ((1 - p) + e)) / total
+            terms.append(m * (4 * p / (2 * p + max(d - z, 0.0))) / (d + z) * gap)
+        return math.fsum(terms)
+
+    z = _bisect(residual, 0.0, 1.0)
+    return [m * (2 * p / (root(p, z) + z)) for p, m in zip(raw_probs, shares)], z
+
+
 # ============================================================
 # 1. Convert Odds
 # ============================================================
@@ -202,13 +268,17 @@ def convert_odds(request_data: dict) -> dict:
 def devig(request_data: dict) -> dict:
     """Remove vig/juice from sportsbook odds to get fair probabilities.
 
-    Uses the multiplicative (proportional) method:
-    fair_prob[i] = raw_prob[i] / sum(raw_probs)
+    Multiplicative is the default; additive, power and Shin are also available.
+    Additive rejects negative probabilities. Non-multiplicative methods require
+    a book with sum of implied probabilities at least one. With an explicit
+    method, a fair probability that cannot be expressed as finite American odds
+    is an error, except an exact additive zero, reported with fair_american 0.0.
 
     Params:
         odds (str): Comma-separated odds for all outcomes
                      (e.g. "-150,+130" for a 2-way, or "-110,-110" for spread/total).
         format (str): Odds format — "american" (default), "decimal", or "probability".
+        method (str): "multiplicative", "additive", "power", or "shin".
     """
     params = request_data.get("params", {})
     raw = params.get("odds", "")
@@ -237,13 +307,43 @@ def devig(request_data: dict) -> dict:
     if err:
         return _error(err)
 
+    method = str(params.get("method", "multiplicative")).lower()
+    if method not in ("multiplicative", "additive", "power", "shin"):
+        return _error("Unknown method. Use 'multiplicative', 'additive', 'power', or 'shin'")
     fair_probs, overround = _multiplicative_fair(raw_probs)
+    # Exact sum(r) - 1 of the parsed floats, so boundaries are decided before rounding.
+    excess = sum(map(Fraction, raw_probs)) - 1
+    if method != "multiplicative" and excess < 0:
+        return _error(f"{method} requires an overround or fair book (sum of implied probabilities >= 1)")
+    if method in ("power", "shin") and any(p >= 1 for p in raw_probs):
+        return _error(f"{method} requires implied probabilities strictly between 0 and 1")
+    parameter = {}
+    exact_zero = set()
+    if method == "additive":
+        exact = [Fraction(p) - excess / len(raw_probs) for p in raw_probs]
+        if any(p < 0 for p in exact):
+            return _error("additive method produces a negative fair probability")
+        exact_zero = {i for i, p in enumerate(exact) if p == 0}
+        fair_probs = [float(p) for p in exact]
+    elif method == "power":
+        fair_probs, k = _devig_power(raw_probs, excess)
+        parameter["power_k"] = k
+    elif method == "shin":
+        fair_probs, z = _devig_shin(raw_probs, excess)
+        parameter["shin_z"] = z
+    if "method" in params:
+        # An exact additive zero keeps the 0.0 price the default path gives a zero
+        # probability; any other probability must convert to finite American odds.
+        for i, p in enumerate(fair_probs):
+            if i not in exact_zero and not (0 < p < 1 and math.isfinite(_prob_to_american(p))):
+                return _error(
+                    f"{method} gives outcome {i} a fair probability too close to 0 or 1 to express as finite odds"
+                )
+    metadata = {"method": method, **parameter} if "method" in params else {}
     vig_pct = (overround - 1.0) * 100
 
     outcomes = []
-    for i, (odds_val, raw_p, fair_p) in enumerate(
-        zip(odds_list, raw_probs, fair_probs)
-    ):
+    for i, (odds_val, raw_p, fair_p) in enumerate(zip(odds_list, raw_probs, fair_probs)):
         outcomes.append(
             {
                 "outcome": i,
@@ -260,6 +360,7 @@ def devig(request_data: dict) -> dict:
             "overround": round(overround, 6),
             "vig_pct": round(vig_pct, 2),
             "format": fmt,
+            **metadata,
         },
         f"Vig: {vig_pct:.2f}% | Fair probs: {', '.join(f'{p:.1%}' for p in fair_probs)}",
     )
