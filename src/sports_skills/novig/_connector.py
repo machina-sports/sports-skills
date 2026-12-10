@@ -93,7 +93,9 @@ _ID_RE = re.compile(r"^[0-9A-Za-z-]{1,64}$")
 _cache = {}
 _throttle_lock = threading.Lock()
 _last_request = [0.0]
-_MIN_INTERVAL = 0.25
+# One request per 0.1 s at most. At 0.25 s, the venue searches of a day's
+# slate (one per game, run side by side) queued ~33 waits, ~8 s, on this lock.
+_MIN_INTERVAL = 0.1
 
 
 def _get(path, params=None, ttl=15, meta=None):

@@ -2,11 +2,12 @@
 
 ### Changed
 - **markets: venue searches run side by side** (#348). `search_entity`, `compare_odds` and `get_todays_markets` searched Kalshi, Polymarket, ProphetX, Novig and Gemini one after another (and `get_todays_markets` one game after another). They now run in a small thread pool, so a call takes as long as its slowest venue. Output order is unchanged.
-- **Prediction-market responses are shared across processes.** Each CLI call is a new process, so the in-memory caches of the Kalshi, Polymarket, ProphetX, Novig and Gemini connectors never served a second call. Their responses are now also kept on disk, for the same TTLs, under the user cache directory (`$SPORTS_SKILLS_CACHE_DIR`, else `$XDG_CACHE_HOME/sports-skills/shared`). `SPORTS_SKILLS_SHARED_CACHE=off` turns it off; it is never used while `SPORTS_SKILLS_REPLAY` is active.
+- **Prediction-market responses are shared across processes.** Each CLI call is a new process, so the in-memory caches of the Kalshi, Polymarket, ProphetX, Novig and Gemini connectors never served a second call. Their responses are now also kept on disk, for the same TTLs, under the user cache directory (`$SPORTS_SKILLS_CACHE_DIR`, else `$XDG_CACHE_HOME/sports-skills/shared`). Entries older than an hour are swept, and the oldest go while it holds more than 64 MB. `SPORTS_SKILLS_SHARED_CACHE=off` turns it off; it is never used while `SPORTS_SKILLS_REPLAY` is active.
+- **novig, gemini: at most one request per 0.1 s (was 0.25 s).** With the venue searches side by side, a day's slate queued ~33 Novig and ~15 Gemini waits (~11 s) on these locks.
 - **prophetx: rate limiter raised to 8 requests, 4 per second.** At 2 per second one NBA lookup (~23 requests) spent about 6 s waiting, with no 429 ever observed. 429s and 5xx are still retried with backoff.
 
 ### Fixed
-- **nba: `find_nba_player` answers when stats.nba.com does not.** When the host is throttling, the search falls back to ESPN and returns ESPN athlete ids (labelled `espn_athlete_id`, `provider: "espn"`), which `get_player_stats` takes, instead of only the throttled error.
+- **nba: `find_nba_player` answers when stats.nba.com does not.** When the host is throttling, the search falls back to ESPN and returns ESPN athlete ids (labelled `espn_athlete_id`, `provider: "espn"`), which `get_player_stats` takes, instead of only the throttled error. It waits 5 s for the NBA registry (not 12 s), and that shorter timeout does not start the stats.nba.com cool-down.
 
 ## [0.45.2]
 

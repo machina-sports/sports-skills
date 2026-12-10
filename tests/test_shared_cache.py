@@ -101,3 +101,20 @@ def test_gemini_reads_the_shared_copy():
         gemini._cache.clear()
         assert gemini._get("/v1/x", ttl=30) == {"ok": 1}
     assert len(calls) == 1
+
+
+def test_sweep_drops_expired_then_oldest_over_the_size_cap(tmp_path, monkeypatch):
+    directory = tmp_path / "shared"
+    monkeypatch.setenv("SPORTS_SKILLS_CACHE_DIR", str(directory))
+    monkeypatch.setattr(_shared_cache, "_MAX_BYTES", 250)
+    monkeypatch.setattr(_shared_cache.random, "random", lambda: 1.0)  # no sweep while filling
+    now = time.time()
+    for i, key in enumerate(["a", "b", "c", "d"]):
+        _shared_cache.put(key, "x" * 60, ttl=60)
+        os.utime(_shared_cache._path(key), (now - 100 + i, now - 100 + i))
+    stale = _shared_cache._path("a")
+    os.utime(stale, (now - 2 * 3600, now - 2 * 3600))
+    _shared_cache._sweep(str(directory))
+    assert _shared_cache.get("a") is None  # older than the max age
+    left = [k for k in "bcd" if _shared_cache.get(k) is not None]
+    assert left[-1] == "d" and len(left) < 3  # oldest went first until under the cap

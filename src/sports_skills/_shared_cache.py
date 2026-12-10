@@ -29,9 +29,11 @@ from sports_skills import _replay
 ENABLE_ENV = "SPORTS_SKILLS_SHARED_CACHE"
 DIR_ENV = "SPORTS_SKILLS_CACHE_DIR"
 
-# Entries are swept now and then; nothing is kept longer than this.
-_MAX_AGE_SECONDS = 6 * 3600
-_SWEEP_CHANCE = 0.02
+# Entries are swept now and then: expired ones go, and the oldest go while the
+# directory holds more than the size cap (venue catalogs are a few MB a slate).
+_MAX_AGE_SECONDS = 3600
+_MAX_BYTES = 64 * 1024 * 1024
+_SWEEP_CHANCE = 0.05
 
 
 def enabled() -> bool:
@@ -104,10 +106,23 @@ def _sweep(directory: str) -> None:
         names = os.listdir(directory)
     except OSError:
         return
+    kept = []
     for name in names:
         path = os.path.join(directory, name)
         try:
-            if os.path.getmtime(path) < cutoff:
+            info = os.stat(path)
+            if info.st_mtime < cutoff:
                 os.unlink(path)
+            else:
+                kept.append((info.st_mtime, info.st_size, path))
+        except OSError:
+            continue
+    total = sum(size for _, size, _ in kept)
+    for _, size, path in sorted(kept):
+        if total <= _MAX_BYTES:
+            break
+        try:
+            os.unlink(path)
+            total -= size
         except OSError:
             continue

@@ -24,7 +24,7 @@ def offline(monkeypatch):
     """Serve every endpoint from its captured fixture; record what was asked."""
     calls = []
 
-    def fake_request(endpoint, params, ttl=600):
+    def fake_request(endpoint, params, ttl=600, timeout=None):
         calls.append((endpoint, params))
         if params.get("PlayerOrTeam") == "P":
             return _fixture(f"{endpoint}_player")
@@ -663,7 +663,10 @@ class TestFindPlayerWhenStatsNbaIsDown:
             urls.append(url)
             return _json.dumps(self.ESPN).encode(), None
 
-        with _patch.object(stats, "_all_players", throttled), _patch.object(stats, "_http_fetch", fetch):
+        with (
+            _patch.object(stats, "_all_players", lambda timeout=None: throttled()),
+            _patch.object(stats, "_http_fetch", fetch),
+        ):
             out = stats.find_nba_player({"params": {"name": "Nikola Jokic"}})
         assert out["provider"] == "espn"
         assert out["players"] == [{"espn_athlete_id": "3112335", "name": "Nikola Jokic"}]
@@ -679,9 +682,26 @@ class TestFindPlayerWhenStatsNbaIsDown:
             raise stats._NbaStatsThrottled(stats._THROTTLED_MESSAGE)
 
         with (
-            _patch.object(stats, "_all_players", throttled),
+            _patch.object(stats, "_all_players", lambda timeout=None: throttled()),
             _patch.object(stats, "_http_fetch", lambda url, **_k: (None, {"error": True, "message": "down"})),
         ):
             out = stats.find_nba_player({"params": {"name": "Nobody"}})
         assert out["error"] is True
         assert "stats.nba.com did not answer" in out["message"]
+
+    def test_registry_wait_is_short_and_starts_no_cooldown(self, monkeypatch):
+        from sports_skills.nba import _stats as stats
+
+        seen = {}
+
+        def fetch(url, **kwargs):
+            if "stats.nba.com" in url:
+                seen["timeout"] = kwargs.get("timeout")
+                return None, {"error": True, "message": "The read operation timed out"}
+            return b'{"items": []}', None
+
+        monkeypatch.setattr(stats, "_http_fetch", fetch)
+        out = stats.find_nba_player({"params": {"name": "Nikola Jokic"}})
+        assert out["error"] is True
+        assert seen["timeout"] == stats._REGISTRY_FALLBACK_TIMEOUT
+        assert not stats._cooling_down()
