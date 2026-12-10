@@ -1,3 +1,9 @@
+## [Unreleased]
+
+### Fixed
+- **ESPN game logs accept a season span** (nba, wnba, cbb, nfl, cfb, soccer). `season="2024-25"` (or `"2024/2025"`) returned "Invalid season" and cost the caller a retry. A span now becomes the year ESPN files the season under: the end year for basketball and hockey, the start year elsewhere.
+- **nba: `get_player_game_log` explains an NBA.com id.** ESPN answers 404 for the ids `find_nba_player` and the `get_nbastats_*` tools return; the error now says so and points to `get_nbastats_game_log(player=...)`.
+
 ## [0.45.3]
 
 ### Changed
