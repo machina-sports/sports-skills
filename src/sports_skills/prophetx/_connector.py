@@ -56,6 +56,9 @@ _PAGE_LIMIT = 50
 _MAX_TOURNAMENT_PAGES = 4
 _MAX_EVENT_PAGES_PER_TOURNAMENT = 3
 _MAX_TOURNAMENTS_SCANNED = 12
+# A league alias reads every tournament page: College Football and WNBA sit
+# past the first 200 of ~480 tournaments.
+_MAX_LEAGUE_TOURNAMENT_PAGES = 20
 _MAX_MARKET_EVENTS = 5
 
 # Sport ids observed on /v1/tournaments (sport is a nested object per tournament).
@@ -91,19 +94,18 @@ SPORT_ALIASES = {
     "wta": "tennis",
 }
 
-# League aliases collapse to a whole sport (epl -> soccer returns ALL soccer
-# tournaments), and composite commands scan at most _MAX_TOURNAMENTS_SCANNED
-# of them — without ranking, "Premier League" sits past the cap and a
-# sport=epl search never reaches it. These hints pull the intended
-# tournament(s) to the front of the scan order.
+# League aliases resolve to a whole sport (epl -> soccer). search_markets and
+# get_todays_events keep only the tournaments whose name starts with the hint,
+# as whole words: "serie a" takes "Serie A", not "Brazilian Serie A"; "nba"
+# does not take "WNBA". Hints are ProphetX's tournament names.
 LEAGUE_HINTS = {
     "epl": "premier league",
-    "ucl": "champions league",
+    "ucl": "uefa champions league",
     "laliga": "la liga",
     "bundesliga": "bundesliga",
     "seriea": "serie a",
     "ligue1": "ligue 1",
-    "mls": "mls",
+    "mls": "major league soccer",
     "worldcup": "world cup",
     "nfl": "nfl",
     "cfb": "college football",
@@ -541,7 +543,7 @@ def _normalize_market(market, event_id=None, api_version="v1"):
 # ============================================================
 
 
-def _fetch_tournaments_paged(max_items, ttl=600):
+def _fetch_tournaments_paged(max_items, ttl=600, max_pages=_MAX_TOURNAMENT_PAGES):
     """Collect /v1/tournaments pages following the integer `next` cursor.
 
     Returns (tournaments, next_cursor, error): error only when the FIRST page
@@ -549,7 +551,7 @@ def _fetch_tournaments_paged(max_items, ttl=600):
     """
     tournaments = []
     cursor = None
-    for _ in range(_MAX_TOURNAMENT_PAGES):
+    for _ in range(max_pages):
         if len(tournaments) >= max_items:
             break
         params = {"limit": min(_PAGE_LIMIT, max_items - len(tournaments))}
@@ -647,14 +649,34 @@ def _league_hint(sport):
     return LEAGUE_HINTS.get(code)
 
 
-def _only_league(tournaments, sport):
-    """A league alias resolves to its whole sport (nba -> basketball); keep only
-    that league's tournaments. Word match so "nba" does not take "WNBA"."""
+def _scan_tournaments(sport):
+    """(tournaments, error_response) to scan for ``sport``.
+
+    A league alias resolves to its whole sport (nba -> basketball), so keep only
+    the tournaments named for that league, read from every page. A sport code, or
+    no sport, keeps the first 200 tournaments as before.
+    """
     hint = _league_hint(sport)
     if not hint:
-        return tournaments
-    pattern = re.compile(rf"\b{re.escape(hint)}\b")
-    return [t for t in tournaments if pattern.search(t["name"].lower())]
+        params = {"limit": 200, "sport": sport} if sport else {"limit": 200}
+        result = get_tournaments({"params": params})
+        if not result.get("status"):
+            return None, result
+        return result["data"]["tournaments"], None
+    _, sport_id = _resolve_sport(sport)
+    tournaments, _, err = _fetch_tournaments_paged(
+        _MAX_LEAGUE_TOURNAMENT_PAGES * _PAGE_LIMIT, max_pages=_MAX_LEAGUE_TOURNAMENT_PAGES
+    )
+    if err:
+        return None, err
+    pattern = re.compile(rf"{re.escape(hint)}\b")
+    league = [
+        _normalize_tournament(t)
+        for t in tournaments
+        if (t.get("sport") or {}).get("id") == sport_id and pattern.match(str(t.get("name", "")).lower())
+    ]
+    # The league itself ("NBA") ahead of its side tournaments ("NBA Props"), inside the scan cap.
+    return sorted(league, key=lambda t: t["name"].lower() != hint), None
 
 
 def _parse_scheduled(value):
@@ -872,15 +894,9 @@ def search_markets(request_data):
         limit = min(int(params.get("limit", 50)), 200)
         api_version = str(params.get("api_version", "v1")).lower()
 
-        if sport:
-            tournaments_result = get_tournaments({"params": {"limit": 200, "sport": sport}})
-        else:
-            tournaments_result = get_tournaments({"params": {"limit": 200}})
-        if not tournaments_result.get("status"):
-            return tournaments_result
-        tournaments = tournaments_result["data"]["tournaments"]
-
-        tournaments = _only_league(tournaments, sport)
+        tournaments, err = _scan_tournaments(sport)
+        if err:
+            return err
         if query_tokens:
             # Rank query-name matches ahead of the scan cap so they are actually reached.
             tournaments = sorted(
@@ -971,14 +987,10 @@ def get_todays_events(request_data):
         sport = params.get("sport")
         limit = min(int(params.get("limit", 50)), 200)
 
-        if sport:
-            tournaments_result = get_tournaments({"params": {"limit": 200, "sport": sport}})
-        else:
-            tournaments_result = get_tournaments({"params": {"limit": 200}})
-        if not tournaments_result.get("status"):
-            return tournaments_result
-        tournaments = tournaments_result["data"]["tournaments"]
-        tournaments = _only_league(tournaments, sport)[:_MAX_TOURNAMENTS_SCANNED]
+        tournaments, err = _scan_tournaments(sport)
+        if err:
+            return err
+        tournaments = tournaments[:_MAX_TOURNAMENTS_SCANNED]
 
         today = datetime.now(timezone.utc).date()
         events_today = []

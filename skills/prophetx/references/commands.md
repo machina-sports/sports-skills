@@ -38,6 +38,8 @@ RIGHT: "ProphetX lists Moneyline/Spread/Total (+189 props) for Bengals at Eagles
   common on in-play markets).
 - Forgetting `api_version=v2` when the user asks about player props or
   alternate lines — v1 only carries the core catalog.
-- Passing a league code where a sport is needed: `epl`/`mls`/`worldcup` alias
-  to `soccer` and return ALL soccer tournaments — filter by tournament name
-  from the results.
+- League codes (`nba`, `epl`, `mls`, `worldcup`, ...) in `search_markets` and
+  `get_todays_events` keep only that league's tournaments (`nba` gives "NBA",
+  "NBA Props", ..., not College Basketball or WNBA). `get_tournaments` still
+  returns the whole sport for an alias — filter by tournament name there. A
+  league out of season can return nothing.

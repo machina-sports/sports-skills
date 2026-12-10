@@ -702,6 +702,65 @@ class TestSearchAndToday:
         assert sorted(e["id"] for e in result["data"]["events"]) == [61, 62, 63]
 
     @patch("sports_skills.prophetx._connector._request")
+    def test_league_alias_reads_tournaments_past_the_first_200(self, mock_request):
+        # ProphetX lists ~480 tournaments; WNBA sat at #298 and College Football at #205.
+        fillers = [_tournament(1000 + i, f"Filler {i:03d}", 2, "Basketball") for i in range(250)]
+        wnba = _tournament(64, "WNBA", 2, "Basketball")
+        pages = [fillers[i : i + 50] for i in range(0, 250, 50)] + [[wnba]]
+
+        def route(endpoint, params=None, ttl=60):
+            if endpoint == "/v1/tournaments":
+                page = (params or {}).get("next") or 0
+                return _tournaments_page(pages[page], page + 1 if page + 1 < len(pages) else None)
+            raise AssertionError(f"unexpected endpoint {endpoint}")
+
+        mock_request.side_effect = route
+        tournaments, err = _connector._scan_tournaments("wnba")
+        assert err is None
+        assert [t["id"] for t in tournaments] == [64]
+
+    @patch("sports_skills.prophetx._connector._request")
+    def test_league_alias_scans_the_league_before_its_side_tournaments(self, mock_request):
+        mock_request.return_value = _tournaments_page(
+            [_tournament(1, "NBA Props", 2, "Basketball"), _tournament(2, "NBA", 2, "Basketball")], None
+        )
+        tournaments, err = _connector._scan_tournaments("nba")
+        assert err is None
+        assert [t["name"] for t in tournaments] == ["NBA", "NBA Props"]
+
+    @pytest.mark.parametrize(
+        ("alias", "kept"),
+        [
+            ("mls", ["Major League Soccer"]),
+            ("ucl", ["UEFA Champions League"]),
+            ("seriea", ["Serie A"]),
+            ("worldcup", ["World Cup"]),
+            ("bundesliga", ["Bundesliga"]),
+            ("epl", ["Premier League"]),
+        ],
+    )
+    @patch("sports_skills.prophetx._connector._request")
+    def test_league_hint_matches_the_tournament_name_from_its_start(self, mock_request, alias, kept):
+        names = [
+            "Major League Soccer",
+            "UEFA Champions League",
+            "Serie A",
+            "Brazilian Serie A",
+            "World Cup",
+            "Club World Cup",
+            "Bundesliga",
+            "2. Bundesliga",
+            "Premier League",
+            "Egyptian Premier League",
+        ]
+        mock_request.return_value = _tournaments_page(
+            [_tournament(i, name, 1, "Soccer") for i, name in enumerate(names)], None
+        )
+        tournaments, err = _connector._scan_tournaments(alias)
+        assert err is None
+        assert [t["name"] for t in tournaments] == kept
+
+    @patch("sports_skills.prophetx._connector._request")
     def test_sports_config_groups_by_sport(self, mock_request):
         mock_request.return_value = _tournaments_page(
             [
