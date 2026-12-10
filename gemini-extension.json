@@ -1,6 +1,6 @@
 {
   "name": "sports-skills",
-  "version": "0.45.2",
+  "version": "0.45.3",
   "description": "Live sports data for Gemini CLI: scores, standings, schedules, rosters, play-by-play, odds, prediction markets and news for football, NFL, NBA, WNBA, NHL, MLB, F1, tennis, golf, college sports and more. No API keys.",
   "contextFileName": "AGENTS.md"
 }
