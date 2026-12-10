@@ -14,7 +14,9 @@ from __future__ import annotations
 import functools
 import json
 import logging
+import os
 import re
+import time
 import unicodedata
 import urllib.parse
 from collections.abc import Mapping
@@ -62,6 +64,17 @@ _stats_rate_limiter = RateLimiter(max_tokens=1, refill_rate=0.5)
 
 # Fail fast: a tarpitted connection would otherwise hold an agent for minutes.
 _TIMEOUT = 12
+
+# Once the host tarpits this machine, the next calls would each wait the full
+# timeout again. Each CLI call is a new process, so the cool-down is a marker
+# file: while it is fresh, calls fail at once with the same throttled error.
+_COOLDOWN_SECONDS = 600
+
+
+def _cooldown_file() -> str:
+    base = os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache")
+    return os.path.join(base, "sports-skills", "nbastats-throttled")
+
 
 # ESPN and NBA.com disagree on six team abbreviations. Both spellings are
 # accepted everywhere a team filter exists; rows carry both systems so results
@@ -180,8 +193,7 @@ def _season_str(season: Any) -> str:
         year = int(text)
         return f"{year}-{(year + 1) % 100:02d}"
     raise _NbaStatsError(
-        f"Invalid season {season!r}. Pass the starting year (e.g. 2024) or the "
-        "NBA form (e.g. '2024-25')."
+        f"Invalid season {season!r}. Pass the starting year (e.g. 2024) or the NBA form (e.g. '2024-25')."
     )
 
 
@@ -241,6 +253,32 @@ class _NbaStatsThrottled(_NbaStatsError):
     """stats.nba.com is tarpitting this client — a per-IP reputation state."""
 
 
+_THROTTLED_MESSAGE = (
+    "stats.nba.com did not answer. It throttles by client and volume "
+    "(datacenter IPs and busy callers get silently tarpitted), so wait "
+    "a while before retrying — repeated retries extend the penalty. "
+    "Recent responses may still be cached; the ESPN-backed and "
+    "get_live_* commands in this module are unaffected."
+)
+
+
+def _cooling_down() -> bool:
+    try:
+        return time.time() - os.path.getmtime(_cooldown_file()) < _COOLDOWN_SECONDS
+    except OSError:
+        return False
+
+
+def _start_cooldown() -> None:
+    path = _cooldown_file()
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w"):
+            pass
+    except OSError:
+        pass
+
+
 def _request(endpoint: str, params: dict[str, Any], ttl: int = 600) -> dict[str, Any]:
     """Fetch one stats.nba.com endpoint. Rate-limited and cached.
 
@@ -255,6 +293,8 @@ def _request(endpoint: str, params: dict[str, Any], ttl: int = 600) -> dict[str,
     cached = _cache_get(cache_key)
     if cached is not None:
         return cached
+    if _cooling_down():
+        raise _NbaStatsThrottled(_THROTTLED_MESSAGE)
     raw, err = _http_fetch(
         url,
         headers=_STATS_HEADERS,
@@ -266,13 +306,8 @@ def _request(endpoint: str, params: dict[str, Any], ttl: int = 600) -> dict[str,
     if err:
         message = str(err.get("message", ""))
         if "timed out" in message.lower() or "timeout" in message.lower():
-            raise _NbaStatsThrottled(
-                "stats.nba.com did not answer. It throttles by client and volume "
-                "(datacenter IPs and busy callers get silently tarpitted), so wait "
-                "a while before retrying — repeated retries extend the penalty. "
-                "Recent responses may still be cached; the ESPN-backed and "
-                "get_live_* commands in this module are unaffected."
-            )
+            _start_cooldown()
+            raise _NbaStatsThrottled(_THROTTLED_MESSAGE)
         raise _NbaStatsError(err.get("message", "request failed"))
     try:
         data = json.loads(raw.decode())
@@ -351,15 +386,9 @@ def _resolve_player(player_id: Any, player: Any) -> tuple[str, str]:
     if not player:
         raise _NbaStatsError("Pass player_id or player (a name to search for).")
     needle = _fold(str(player).strip())
-    matches = [
-        row
-        for row in _all_players()
-        if needle in _fold(row.get("display_first_last", ""))
-    ]
+    matches = [row for row in _all_players() if needle in _fold(row.get("display_first_last", ""))]
     if not matches:
-        raise _NbaStatsError(
-            f"No NBA player matched {player!r}. Try find_nba_player to search the registry."
-        )
+        raise _NbaStatsError(f"No NBA player matched {player!r}. Try find_nba_player to search the registry.")
     if len(matches) > 1:
         names = ", ".join(str(m.get("display_first_last")) for m in matches[:6])
         raise _NbaStatsError(
@@ -448,9 +477,7 @@ def get_nbastats_game_log(request_data: dict[str, Any]) -> dict[str, Any]:
     if _lookup(_PLAYER_OR_TEAM, mode, "team", "player_or_team") == "P":
         return _game_log_players(params, season, season_type, raw_team, team, raw_player)
     if raw_player is not None:
-        raise _NbaStatsError(
-            "player selects player rows; pass player_or_team='player' (or omit it) with player."
-        )
+        raise _NbaStatsError("player selects player rows; pass player_or_team='player' (or omit it) with player.")
 
     data = _request(
         "leaguegamelog",
@@ -671,16 +698,36 @@ def get_nbastats_team_stats(request_data: dict[str, Any]) -> dict[str, Any]:
 # NBA.com's canonical franchise names by abbreviation — used to filter tables
 # that carry names but not abbreviations.
 _TEAM_NAMES = {
-    "ATL": "Atlanta Hawks", "BOS": "Boston Celtics", "BKN": "Brooklyn Nets",
-    "CHA": "Charlotte Hornets", "CHI": "Chicago Bulls", "CLE": "Cleveland Cavaliers",
-    "DAL": "Dallas Mavericks", "DEN": "Denver Nuggets", "DET": "Detroit Pistons",
-    "GSW": "Golden State Warriors", "HOU": "Houston Rockets", "IND": "Indiana Pacers",
-    "LAC": "LA Clippers", "LAL": "Los Angeles Lakers", "MEM": "Memphis Grizzlies",
-    "MIA": "Miami Heat", "MIL": "Milwaukee Bucks", "MIN": "Minnesota Timberwolves",
-    "NOP": "New Orleans Pelicans", "NYK": "New York Knicks", "OKC": "Oklahoma City Thunder",
-    "ORL": "Orlando Magic", "PHI": "Philadelphia 76ers", "PHX": "Phoenix Suns",
-    "POR": "Portland Trail Blazers", "SAC": "Sacramento Kings", "SAS": "San Antonio Spurs",
-    "TOR": "Toronto Raptors", "UTA": "Utah Jazz", "WAS": "Washington Wizards",
+    "ATL": "Atlanta Hawks",
+    "BOS": "Boston Celtics",
+    "BKN": "Brooklyn Nets",
+    "CHA": "Charlotte Hornets",
+    "CHI": "Chicago Bulls",
+    "CLE": "Cleveland Cavaliers",
+    "DAL": "Dallas Mavericks",
+    "DEN": "Denver Nuggets",
+    "DET": "Detroit Pistons",
+    "GSW": "Golden State Warriors",
+    "HOU": "Houston Rockets",
+    "IND": "Indiana Pacers",
+    "LAC": "LA Clippers",
+    "LAL": "Los Angeles Lakers",
+    "MEM": "Memphis Grizzlies",
+    "MIA": "Miami Heat",
+    "MIL": "Milwaukee Bucks",
+    "MIN": "Minnesota Timberwolves",
+    "NOP": "New Orleans Pelicans",
+    "NYK": "New York Knicks",
+    "OKC": "Oklahoma City Thunder",
+    "ORL": "Orlando Magic",
+    "PHI": "Philadelphia 76ers",
+    "PHX": "Phoenix Suns",
+    "POR": "Portland Trail Blazers",
+    "SAC": "Sacramento Kings",
+    "SAS": "San Antonio Spurs",
+    "TOR": "Toronto Raptors",
+    "UTA": "Utah Jazz",
+    "WAS": "Washington Wizards",
 }
 
 
@@ -918,12 +965,36 @@ def _minimum(params: dict[str, Any], key: str) -> float | None:
 def _dashboard_params(season: str, season_type: str, measure: str, per_mode: str) -> dict[str, Any]:
     """The full parameter set the leaguedash* endpoints insist on, even blank."""
     return {
-        "Conference": "", "DateFrom": "", "DateTo": "", "Division": "", "GameScope": "", "GameSegment": "",
-        "LastNGames": 0, "LeagueID": "00", "Location": "", "MeasureType": measure, "Month": 0,
-        "OpponentTeamID": 0, "Outcome": "", "PORound": "", "PaceAdjust": "N", "PerMode": per_mode,
-        "Period": 0, "PlayerExperience": "", "PlayerPosition": "", "PlusMinus": "N", "Rank": "N",
-        "Season": season, "SeasonSegment": "", "SeasonType": season_type, "ShotClockRange": "",
-        "StarterBench": "", "TeamID": "", "TwoWay": "", "VsConference": "", "VsDivision": "",
+        "Conference": "",
+        "DateFrom": "",
+        "DateTo": "",
+        "Division": "",
+        "GameScope": "",
+        "GameSegment": "",
+        "LastNGames": 0,
+        "LeagueID": "00",
+        "Location": "",
+        "MeasureType": measure,
+        "Month": 0,
+        "OpponentTeamID": 0,
+        "Outcome": "",
+        "PORound": "",
+        "PaceAdjust": "N",
+        "PerMode": per_mode,
+        "Period": 0,
+        "PlayerExperience": "",
+        "PlayerPosition": "",
+        "PlusMinus": "N",
+        "Rank": "N",
+        "Season": season,
+        "SeasonSegment": "",
+        "SeasonType": season_type,
+        "ShotClockRange": "",
+        "StarterBench": "",
+        "TeamID": "",
+        "TwoWay": "",
+        "VsConference": "",
+        "VsDivision": "",
     }
 
 
@@ -950,7 +1021,9 @@ def get_nbastats_lineups(request_data: dict[str, Any]) -> dict[str, Any]:
     min_minutes = _minimum(params, "min_minutes")
     min_possessions = _minimum(params, "min_possessions")
 
-    data = _request("leaguedashlineups", {**_dashboard_params(season, season_type, measure, per_mode), "GroupQuantity": group_size})
+    data = _request(
+        "leaguedashlineups", {**_dashboard_params(season, season_type, measure, per_mode), "GroupQuantity": group_size}
+    )
     rows = _keep_team(_records(data, "Lineups"), team)
     if min_minutes is not None:
         rows = [r for r in rows if (r.get("min") or 0) >= min_minutes]
@@ -994,7 +1067,9 @@ def get_nbastats_player_dashboard(request_data: dict[str, Any]) -> dict[str, Any
     per_game_minutes = per_mode == "PerGame" and measure != "Usage"
     for row in rows:
         games = row.get("gp") or 0
-        row["min_per_game"] = (row.get("min") or 0) if per_game_minutes else round((row.get("min") or 0) / games, 1) if games else 0
+        row["min_per_game"] = (
+            (row.get("min") or 0) if per_game_minutes else round((row.get("min") or 0) / games, 1) if games else 0
+        )
     if min_mpg is not None:
         rows = [r for r in rows if r["min_per_game"] >= min_mpg]
     if min_games is not None:
