@@ -647,6 +647,16 @@ def _league_hint(sport):
     return LEAGUE_HINTS.get(code)
 
 
+def _only_league(tournaments, sport):
+    """A league alias resolves to its whole sport (nba -> basketball); keep only
+    that league's tournaments. Word match so "nba" does not take "WNBA"."""
+    hint = _league_hint(sport)
+    if not hint:
+        return tournaments
+    pattern = re.compile(rf"\b{re.escape(hint)}\b")
+    return [t for t in tournaments if pattern.search(t["name"].lower())]
+
+
 def _parse_scheduled(value):
     try:
         return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
@@ -870,17 +880,13 @@ def search_markets(request_data):
             return tournaments_result
         tournaments = tournaments_result["data"]["tournaments"]
 
-        hint = _league_hint(sport)
-        if hint or query:
-            # Rank the intended league (from the alias) and query-name matches
-            # ahead of the scan cap so they are actually reached.
-            def tournament_rank(t):
-                name = t["name"].lower()
-                hint_rank = 0 if hint and hint in name else 1
-                query_rank = 0 if query_tokens and all(tok in name for tok in query_tokens) else 1
-                return (hint_rank, query_rank)
-
-            tournaments = sorted(tournaments, key=tournament_rank)
+        tournaments = _only_league(tournaments, sport)
+        if query_tokens:
+            # Rank query-name matches ahead of the scan cap so they are actually reached.
+            tournaments = sorted(
+                tournaments,
+                key=lambda t: 0 if all(tok in t["name"].lower() for tok in query_tokens) else 1,
+            )
         tournaments = tournaments[:_MAX_TOURNAMENTS_SCANNED]
 
         candidate_events = []
@@ -972,13 +978,7 @@ def get_todays_events(request_data):
         if not tournaments_result.get("status"):
             return tournaments_result
         tournaments = tournaments_result["data"]["tournaments"]
-        hint = _league_hint(sport)
-        if hint:
-            # A league alias resolves to its whole sport (nba -> basketball); keep only
-            # that league's tournaments. Word match so "nba" does not take "WNBA".
-            pattern = re.compile(rf"\b{re.escape(hint)}\b")
-            tournaments = [t for t in tournaments if pattern.search(t["name"].lower())]
-        tournaments = tournaments[:_MAX_TOURNAMENTS_SCANNED]
+        tournaments = _only_league(tournaments, sport)[:_MAX_TOURNAMENTS_SCANNED]
 
         today = datetime.now(timezone.utc).date()
         events_today = []

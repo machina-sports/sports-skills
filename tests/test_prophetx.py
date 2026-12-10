@@ -598,6 +598,32 @@ class TestSearchAndToday:
         assert result["data"]["markets"][0]["event_name"] == "Arsenal vs Coventry"
 
     @patch("sports_skills.prophetx._connector._request")
+    def test_search_league_alias_keeps_only_that_league(self, mock_request):
+        def route(endpoint, params=None, ttl=60):
+            if endpoint == "/v1/tournaments":
+                return _tournaments_page(
+                    [
+                        _tournament(61, "College Basketball", 2, "Basketball"),
+                        _tournament(62, "NBA", 2, "Basketball"),
+                    ],
+                    None,
+                )
+            if endpoint.startswith("/v1/tournaments/61/events"):
+                return {"next": None, "data": [_event(610, name="Duke at Kansas")]}
+            if endpoint.startswith("/v1/tournaments/62/events"):
+                return {"next": None, "data": [_event(620, name="Knicks at Hornets")]}
+            if endpoint.startswith("/v1/events/610/markets"):
+                return {"data": {"markets": [_market_v1(610)]}}
+            if endpoint.startswith("/v1/events/620/markets"):
+                return {"data": {"markets": [_market_v1(620)]}}
+            raise AssertionError(f"unexpected endpoint {endpoint}")
+
+        mock_request.side_effect = route
+        result = search_markets({"params": {"sport": "nba"}})
+        assert result["status"] is True
+        assert [m["event_name"] for m in result["data"]["markets"]] == ["Knicks at Hornets"]
+
+    @patch("sports_skills.prophetx._connector._request")
     def test_search_status_filter_applies_non_open_values(self, mock_request):
         closed = _market_v1(19742)
         closed["id"] = 258
