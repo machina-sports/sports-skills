@@ -24,7 +24,7 @@ from datetime import datetime, timezone
 
 import requests
 
-from sports_skills import _replay, _response
+from sports_skills import _replay, _response, _shared_cache
 
 BASE_URL = "https://api.gemini.com/v1/prediction-markets"
 
@@ -83,8 +83,14 @@ def _get(path, params=None, ttl=15, meta=None):
         url += "?" + urllib.parse.urlencode(params)
     cacheable = _replay.mode() == _replay.OFF
     hit = _cache.get(url) if cacheable else None
+    shared = None if hit and hit[1] > time.monotonic() or not cacheable else _shared_cache.get(f"gemini:{url}")
     if hit and hit[1] > time.monotonic():
         raw, retrieved_at = hit[0], hit[2]
+    elif isinstance(shared, dict) and isinstance(shared.get("text"), str):
+        # Each CLI call is a new process: another process already fetched it.
+        raw, retrieved_at = shared["text"].encode("utf-8"), shared.get("retrieved_at")
+        hit = (raw, time.monotonic() + ttl, retrieved_at)
+        _cache[url] = hit
     else:
         raw, err = _replay.fetch(url, lambda: _live_fetch(url))
         if err is not None:
@@ -99,6 +105,10 @@ def _get(path, params=None, ttl=15, meta=None):
         if len(_cache) > 500:
             _cache.clear()
         _cache[url] = (raw, time.monotonic() + ttl, retrieved_at)
+        try:
+            _shared_cache.put(f"gemini:{url}", {"text": raw.decode("utf-8"), "retrieved_at": retrieved_at}, ttl)
+        except UnicodeDecodeError:
+            pass
     if meta is not None:
         meta["retrieved_at"] = retrieved_at
     return data

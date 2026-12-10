@@ -246,8 +246,10 @@ class TestRequestLayer:
         assert mock_acquire.called
 
     def test_rate_limiter_is_conservative(self):
-        assert _connector._rate_limiter.max_tokens <= 4
-        assert _connector._rate_limiter.refill_rate <= 2.0
+        # 8 tokens at 4/s: one NBA lookup (~23 requests) no longer waits ~6 s,
+        # still well under any rate a public API would throttle at.
+        assert _connector._rate_limiter.max_tokens <= 8
+        assert _connector._rate_limiter.refill_rate <= 4.0
 
 
 # ============================================================

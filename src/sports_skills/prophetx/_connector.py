@@ -37,7 +37,7 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 
-from sports_skills import _replay
+from sports_skills import _replay, _shared_cache
 
 # ============================================================
 # Configuration
@@ -129,13 +129,13 @@ _cache_lock = threading.Lock()
 def _cache_get(key):
     with _cache_lock:
         entry = _cache.get(key)
-        if entry is None:
-            return None
-        value, expiry = entry
-        if time.monotonic() > expiry:
+        if entry is not None:
+            value, expiry = entry
+            if time.monotonic() <= expiry:
+                return value
             del _cache[key]
-            return None
-        return value
+    # Each CLI call is a new process: fall back to the cache other processes filled.
+    return _shared_cache.get(f"prophetx:{key}")
 
 
 def _cache_set(key, value, ttl=300):
@@ -146,10 +146,13 @@ def _cache_set(key, value, ttl=300):
             for k in expired:
                 del _cache[k]
         _cache[key] = (value, time.monotonic() + ttl)
+    _shared_cache.put(f"prophetx:{key}", value, ttl)
 
 
 # ============================================================
-# Rate Limiter (Token Bucket) — conservative: no published limits upstream
+# Rate Limiter (Token Bucket) — no published limits upstream. 2 req/s made one
+# NBA lookup (~23 requests) spend ~6 s waiting with no 429 ever seen; 429s
+# and 5xx are still retried with backoff below.
 # ============================================================
 
 
@@ -174,7 +177,7 @@ class _RateLimiter:
         self.acquire()
 
 
-_rate_limiter = _RateLimiter(max_tokens=4, refill_rate=2.0)
+_rate_limiter = _RateLimiter(max_tokens=8, refill_rate=4.0)
 
 
 # ============================================================

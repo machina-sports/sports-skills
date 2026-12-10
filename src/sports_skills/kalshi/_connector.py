@@ -13,7 +13,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from sports_skills import _replay
+from sports_skills import _replay, _shared_cache
 from sports_skills._espn_base import _summarize_http_error
 
 # ============================================================
@@ -33,13 +33,13 @@ _cache_lock = threading.Lock()
 def _cache_get(key):
     with _cache_lock:
         entry = _cache.get(key)
-        if entry is None:
-            return None
-        value, expiry = entry
-        if time.monotonic() > expiry:
+        if entry is not None:
+            value, expiry = entry
+            if time.monotonic() <= expiry:
+                return value
             del _cache[key]
-            return None
-        return value
+    # Each CLI call is a new process: fall back to the cache other processes filled.
+    return _shared_cache.get(f"kalshi:{key}")
 
 
 def _cache_set(key, value, ttl=300):
@@ -50,6 +50,7 @@ def _cache_set(key, value, ttl=300):
             for k in expired:
                 del _cache[k]
         _cache[key] = (value, time.monotonic() + ttl)
+    _shared_cache.put(f"kalshi:{key}", value, ttl)
 
 
 # ============================================================
