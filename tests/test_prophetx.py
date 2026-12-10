@@ -647,6 +647,35 @@ class TestSearchAndToday:
         assert result["data"]["events"][0]["id"] == 1
 
     @patch("sports_skills.prophetx._connector._request")
+    def test_todays_events_league_alias_keeps_only_that_league(self, mock_request):
+        from datetime import datetime, timezone
+
+        today = datetime.now(timezone.utc).strftime("%Y-%m-%dT12:00:00Z")
+        leagues = {
+            61: "College Basketball",
+            62: "NBA",
+            63: "WNBA",
+        }
+
+        def route(endpoint, params=None, ttl=60):
+            if endpoint == "/v1/tournaments":
+                return _tournaments_page(
+                    [_tournament(tid, name, 2, "Basketball") for tid, name in leagues.items()], None
+                )
+            for tid in leagues:
+                if endpoint.startswith(f"/v1/tournaments/{tid}/events"):
+                    return {"next": None, "data": [_event(tid, scheduled=today)]}
+            raise AssertionError(f"unexpected endpoint {endpoint}")
+
+        mock_request.side_effect = route
+        result = get_todays_events({"params": {"sport": "nba"}})
+        assert [e["id"] for e in result["data"]["events"]] == [62]
+
+        mock_request.side_effect = route
+        result = get_todays_events({"params": {"sport": "basketball"}})
+        assert sorted(e["id"] for e in result["data"]["events"]) == [61, 62, 63]
+
+    @patch("sports_skills.prophetx._connector._request")
     def test_sports_config_groups_by_sport(self, mock_request):
         mock_request.return_value = _tournaments_page(
             [

@@ -29,6 +29,7 @@ Upstream behavior verified live (2026-08-13, re-verified 2026-08-16):
 
 import json
 import random
+import re
 import threading
 import time
 import urllib.error
@@ -973,7 +974,10 @@ def get_todays_events(request_data):
         tournaments = tournaments_result["data"]["tournaments"]
         hint = _league_hint(sport)
         if hint:
-            tournaments = sorted(tournaments, key=lambda t: 0 if hint in t["name"].lower() else 1)
+            # A league alias resolves to its whole sport (nba -> basketball); keep only
+            # that league's tournaments. Word match so "nba" does not take "WNBA".
+            pattern = re.compile(rf"\b{re.escape(hint)}\b")
+            tournaments = [t for t in tournaments if pattern.search(t["name"].lower())]
         tournaments = tournaments[:_MAX_TOURNAMENTS_SCANNED]
 
         today = datetime.now(timezone.utc).date()
