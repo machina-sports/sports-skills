@@ -9,12 +9,14 @@ import importlib.resources
 import inspect
 import io
 import json
+import os
 import re
 import sys
+import tempfile
 import types
 from pathlib import Path
 
-VERSION = "0.45.2"
+VERSION = "0.45.3"
 SCOREBOARD_SPORTS = ("nba", "nfl", "mlb", "nhl", "wnba", "cfb", "cbb")
 POLYMARKET_TODAYS_PARAMS = ("offset", "date", "timezone", "sports_market_types", "compact")
 GLEAGUE_SOURCES = ("__init__.py", "_cdn.py", "_connector.py", "_stats.py")
@@ -451,6 +453,18 @@ if espn_base._GAME_LOG_SEASON_TYPE_ALIASES.get("3") != "postseason" or espn_base
     {"links": [{"href": "sportscenter://x/showGame?gameId=1&leagueAbbrev=bra.1"}]}
 ) != "bra.1":
     raise SystemExit("game log league and season type drift")
+
+# 0.45.3: the shared cross-process cache round-trips (and is skipped when off).
+shared_cache = importlib.import_module("sports_skills._shared_cache")
+with tempfile.TemporaryDirectory() as _cache_dir:
+    os.environ[shared_cache.DIR_ENV] = _cache_dir
+    shared_cache.put("probe:key", {"v": 1}, 60)
+    if shared_cache.get("probe:key") != {"v": 1}:
+        raise SystemExit("shared cache drift")
+    os.environ[shared_cache.ENABLE_ENV] = "off"
+    if shared_cache.get("probe:key") is not None:
+        raise SystemExit("shared cache off switch drift")
+    del os.environ[shared_cache.ENABLE_ENV], os.environ[shared_cache.DIR_ENV]
 
 request = b'{"requires":[],"optional":[]}'
 successes = (
