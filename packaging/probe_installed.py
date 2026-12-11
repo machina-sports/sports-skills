@@ -16,7 +16,7 @@ import tempfile
 import types
 from pathlib import Path
 
-VERSION = "0.45.4"
+VERSION = "0.45.5"
 SCOREBOARD_SPORTS = ("nba", "nfl", "mlb", "nhl", "wnba", "cfb", "cbb")
 POLYMARKET_TODAYS_PARAMS = ("offset", "date", "timezone", "sports_market_types", "compact")
 GLEAGUE_SOURCES = ("__init__.py", "_cdn.py", "_connector.py", "_stats.py")
@@ -484,6 +484,9 @@ if (
     or espn_base._game_log_season("2025-27", "basketball/nba") is not None
 ):
     raise SystemExit("game log season span drift")
+# 0.45.5: season_type is published as a string, so agents can send its documented words.
+if '_STRING_SCHEMA_PARAMS = {"season_type"}' not in cli_source or "if name in _STRING_SCHEMA_PARAMS:" not in cli_source:
+    raise SystemExit("season_type schema drift")
 
 request = b'{"requires":[],"optional":[]}'
 successes = (
