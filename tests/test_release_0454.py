@@ -19,9 +19,9 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = "0.45.4"
 TAG = f"v{VERSION}"
-REVIEWED_SOURCE_COMMIT = "94bf2d048d6f18954ce1513311e3d426f4fadd0b"
-REVIEWED_SOURCE_TREE = "327aa245bae1529b748a692ae4f69cc94b468261"
-SOURCE_DATE_EPOCH = 1796947391
+REVIEWED_SOURCE_COMMIT = "fd9253a94c9852eb13124b2e6b695e080b094db9"
+REVIEWED_SOURCE_TREE = "4f287f799683fbdc1ced9bb75140cf612608a729"
+SOURCE_DATE_EPOCH = 1796947574
 AUTHORITY = ROOT / "release" / VERSION / "SHA256SUMS"
 REVIEW_RECEIPT = ROOT / "release" / VERSION / "review-receipt.json"
 WHEEL_NAME = f"sports_skills-{VERSION}-py3-none-any.whl"
@@ -138,6 +138,8 @@ def test_every_active_version_surface_is_0454():
     assert "## [Unreleased]" not in changelog
     entry, previous = changelog.split("\n## [0.45.3]\n", 1)
     assert "**ESPN team schedules name the last and next game** (#352)" in entry
+    assert "**ESPN game logs accept a season span** (#353;" in entry
+    assert "**nba: `get_player_game_log` explains an NBA.com id** (#353)" in entry
     assert "**markets: venue searches run side by side** (#348)" in previous
 
 
@@ -942,3 +944,15 @@ def test_installed_probe_runs_the_installed_schedule_bookends():
     probe = (ROOT / "packaging/probe_installed.py").read_text(encoding="utf-8")
     assert "espn_base.schedule_bookends(" in probe and "schedule bookends drift" in probe
     assert probe.index("espn_base.schedule_bookends(") < probe.index("for operation, fixture_id, mode in successes:")
+
+
+def test_artifacts_ship_game_log_season_spans_and_the_nba_id_hint(release_builds):
+    espn = _shipped_source(release_builds, ESPN_BASE)
+    assert "def _game_log_season(value, sport_path):" in espn
+    assert 'call get_nbastats_game_log(player=<id or name>) instead.' in espn
+
+
+def test_installed_probe_runs_the_installed_game_log_season_spans():
+    probe = (ROOT / "packaging/probe_installed.py").read_text(encoding="utf-8")
+    assert 'espn_base._game_log_season("2024-25", "basketball/nba") != 2025' in probe
+    assert probe.index("espn_base._game_log_season(") < probe.index("for operation, fixture_id, mode in successes:")

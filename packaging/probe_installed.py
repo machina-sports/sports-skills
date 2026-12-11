@@ -479,6 +479,13 @@ if (_bookends["last_game"] or {}).get("start_time") != "2026-12-09T00:00Z" or (_
     "start_time"
 ) != "2026-12-13T00:00Z":
     raise SystemExit("schedule bookends drift")
+# 0.45.4: game logs take a season span as ESPN's year (end year for basketball and hockey).
+if (
+    espn_base._game_log_season("2024-25", "basketball/nba") != 2025
+    or espn_base._game_log_season("2024/2025", "football/nfl") != 2024
+    or espn_base._game_log_season("2024-26", "basketball/nba") is not None
+):
+    raise SystemExit("game log season span drift")
 
 request = b'{"requires":[],"optional":[]}'
 successes = (
