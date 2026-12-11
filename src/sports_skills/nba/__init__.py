@@ -452,8 +452,9 @@ def get_nbastats_game_log(
     unrelated.
 
     Args:
-        season: Season starting year (e.g. 2024) or NBA form ("2024-25").
-            Defaults to the current season.
+        season: Prefer the span "2024-25": it means the same season on every NBA tool.
+            A bare year is the year the season starts (2024 for 2024-25), unlike the ESPN
+            tools, which count by the year it ends. Defaults to the current season.
         team: Optional team abbreviation filter. ESPN spellings ("GS", "NY",
             "NO", "SA", "UTAH", "WSH") are translated to NBA.com's.
         season_type: "regular" (default), "playoffs", "preseason", or "playin". Also accepts
@@ -526,8 +527,9 @@ def get_nbastats_team_stats(
     ESPN-backed get_team_stats does not provide.
 
     Args:
-        season: Season starting year (e.g. 2024) or NBA form ("2024-25").
-            Defaults to the current season.
+        season: Prefer the span "2024-25": it means the same season on every NBA tool.
+            A bare year is the year the season starts (2024 for 2024-25), unlike the ESPN
+            tools, which count by the year it ends. Defaults to the current season.
         team: Optional team abbreviation filter. ESPN spellings are translated.
         measure: "base" (default), "advanced", "four_factors", "misc",
             "scoring", "opponent", or "defense".
@@ -577,8 +579,9 @@ def get_nbastats_shot_chart(
     Args:
         player_id: NBA person id. Find it with find_nba_player.
         player: Player name to resolve instead of player_id.
-        season: Season starting year (e.g. 2024) or NBA form ("2024-25").
-            Defaults to the current season.
+        season: Prefer the span "2024-25": it means the same season on every NBA tool.
+            A bare year is the year the season starts (2024 for 2024-25), unlike the ESPN
+            tools, which count by the year it ends. Defaults to the current season.
         season_type: "regular" (default), "playoffs", "preseason", or "playin". Also accepts
             stats.nba.com spellings ("Regular Season", "Playoffs", "PlayIn") and 2/4/5.
         sort_by: Optional column to sort rows by, e.g. shot_distance. Numeric-aware;
@@ -648,8 +651,9 @@ def get_player_game_log(
 
     Args:
         player_id: ESPN athlete ID. Find it with get_team_roster.
-        season: The year the season ends (2025 for 2024-25); "2024-25" is
-            also accepted. Defaults to the current season.
+        season: Prefer the span "2024-25": it means the same season on every NBA tool.
+            A bare year is the year the season ends (2025 for 2024-25), unlike the
+            get_nbastats_* tools. Defaults to the current season.
         season_type: "regular" (default), "postseason", "playin", "preseason"
             or "all". Play-in games are not regular-season games.
         sort_by: Optional column to sort rows by, e.g. points (stat keys are
@@ -692,7 +696,8 @@ def get_nbastats_lineups(
     """League-wide lineup stats via the NBA Stats backend (five-man units by default).
 
     Args:
-        season: Season starting year (e.g. 2025 for 2025-26) or NBA form ("2025-26"). Defaults to the current season.
+        season: Prefer the span "2025-26": it means the same season on every NBA tool. A bare year
+            is the year the season starts (2025 for 2025-26), unlike the ESPN tools. Defaults to the current season.
         group_size: Players per lineup: 5 (default), 4, 3 or 2.
         measure: "base" (default; minutes, points, plus-minus) or "advanced" (net rating, possessions, pace).
         per_mode: "totals" (default), "per_game", or "per_36".
@@ -733,7 +738,8 @@ def get_nbastats_player_dashboard(
     """League-wide player stats via the NBA Stats backend: usage, true shooting, ratings and more.
 
     Args:
-        season: Season starting year (e.g. 2025 for 2025-26) or NBA form ("2025-26"). Defaults to the current season.
+        season: Prefer the span "2025-26": it means the same season on every NBA tool. A bare year
+            is the year the season starts (2025 for 2025-26), unlike the ESPN tools. Defaults to the current season.
         measure: "base" (default), "advanced" (usage, true shooting, ratings), "usage", "four_factors", "misc", "scoring", "opponent", or "defense".
         per_mode: "per_game" (default), "totals", or "per_36".
         season_type: "regular" (default), "playoffs", "preseason", or "playin".
@@ -771,7 +777,8 @@ def get_nbastats_team_clutch(
     """League-wide team stats in clutch minutes only (last 5 minutes, score within 5), via NBA Stats.
 
     Args:
-        season: Season starting year (e.g. 2025 for 2025-26) or NBA form ("2025-26"). Defaults to the current season.
+        season: Prefer the span "2025-26": it means the same season on every NBA tool. A bare year
+            is the year the season starts (2025 for 2025-26), unlike the ESPN tools. Defaults to the current season.
         team: Optional team abbreviation filter. ESPN spellings are translated.
         measure: "base" (default) or "advanced" (clutch net, offensive and defensive rating), "four_factors", "misc", "scoring", "opponent", or "defense".
         per_mode: "totals" (default), "per_game", or "per_36".

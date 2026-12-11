@@ -119,7 +119,7 @@ Returns `categories[]` with detailed stats including value, rank, and per-game a
 ### get_player_game_log
 Get one player's games in a season via ESPN's athlete gamelog (`site.web.api.espn.com/apis/common/v3/sports/basketball/nba/athletes/{id}/gamelog`, one request). Unlike `get_nbastats_game_log`, it takes the ESPN athlete id and does not read stats.nba.com.
 - `player_id` (str, required): ESPN athlete ID. Find it with `get_team_roster`.
-- `season` (int, optional): The year the season ends (`2025` for 2024-25). Defaults to current.
+- `season` (int or str, optional): Prefer the span `"2024-25"`, which means the same season on every NBA tool. A bare year is the year the season ends (`2025` for 2024-25), unlike the `get_nbastats_*` tools. Defaults to current. The response adds `season_label` (`"2024-25"`), and a warning when a bare year is the one value the two conventions read differently.
 - `season_type` (str, optional): `regular` (default), `postseason`, `playin`, `preseason` or `all`. Play-in games are their own type, not regular-season games.
 - `sort_by`, `descending`, `limit`, `fields` (optional): Row shaping (`sort_by` then `limit`; `fields` always keeps `game_id`, `game_date`, `team_abbreviation`, `opponent`). Stat keys are addressable directly. With any set, the response adds `total_rows` and `returned_rows`.
 
@@ -156,7 +156,7 @@ Returns the matching player's current box-score line.
 
 ### get_nbastats_game_log
 Get the league game log via the NBA Stats backend (stats.nba.com): one row per team per game, or per player per game.
-- `season` (int or str, optional): Season starting year (`2024`) or NBA form (`"2024-25"`). Defaults to current.
+- `season` (int or str, optional): Prefer the NBA form (`"2024-25"`). A bare year is the season's starting year (`2024`); a year after the current season's start is read as its end year (the ESPN count). Defaults to current.
 - `team` (str, optional): Team abbreviation filter; ESPN spellings (`GS`, `NY`, `NO`, `SA`, `UTAH`, `WSH`) are translated.
 - `season_type` (str, optional): `regular` (default), `playoffs`, `preseason`, or `playin`.
 - `player_or_team` (str, optional): `team` (default) or `player`. `player` without `player` returns every player's games (about 26,000 rows a season); narrow it with `team` or the shaping params.

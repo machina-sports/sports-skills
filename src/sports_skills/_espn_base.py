@@ -628,6 +628,40 @@ def _game_log_season(value, sport_path):
     return end if sport_path.startswith(_END_YEAR_SEASON_SPORTS) else start
 
 
+def _season_span_label(season, sport_path):
+    """``"2025-26"`` for an end-year league's season ``2026``; ``""`` where seasons do not span."""
+    text = str(season or "").strip()
+    if not text.isdigit() or not sport_path.startswith(_END_YEAR_SEASON_SPORTS):
+        return ""
+    end = int(text)
+    return f"{end - 1}-{end % 100:02d}"
+
+
+def _start_year_season_note(requested, sport_path):
+    """A note when a bare year could mean two seasons, or ``""``.
+
+    ESPN files basketball and hockey seasons under the year they end, while
+    NBA.com (the get_nbastats_* tools) and most people count by the year they
+    start. In December 2026, ``season=2026`` therefore means last season
+    (2025-26) here and the current one (2026-27) there: a full, plausible game
+    log for the wrong season. Only that one value is ambiguous, so only it gets
+    the note; a span such as ``"2026-27"`` never does.
+    """
+    if isinstance(requested, bool) or not sport_path.startswith(_END_YEAR_SEASON_SPORTS):
+        return ""
+    text = str(requested if requested is not None else "").strip()
+    if not text.isdigit():
+        return ""
+    current_end = _end_year_season()
+    if int(text) != current_end - 1:
+        return ""
+    return (
+        f"season={text} is the {current_end - 2}-{(current_end - 1) % 100:02d} season here: ESPN counts seasons by"
+        f" the year they end. For the current {current_end - 1}-{current_end % 100:02d} season pass"
+        f' season="{current_end - 1}-{current_end % 100:02d}" (or {current_end}, or omit it).'
+    )
+
+
 def _fetch_game_log(sport_path, player_id, season):
     """ESPN's athlete gamelog payload for one season (or ESPN's default) -> (data, error)."""
     url = f"https://site.web.api.espn.com/apis/common/v3/sports/{sport_path}/athletes/{player_id}/gamelog"
@@ -806,7 +840,13 @@ def espn_player_game_log(sport_path, params, league=None):
         "count": len(games),
         **shaping,
     }
+    label = _season_span_label(result["season"], sport_path)
+    if label:
+        result["season_label"] = label
     warnings = []
+    note = _start_year_season_note(params.get("season"), sport_path)
+    if note:
+        warnings.append(note)
     if not result["games"]:
         warnings.append(f"no {season_type} games for player {player_id} in this season")
     if unused:
