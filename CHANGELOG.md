@@ -1,7 +1,7 @@
-## [Unreleased]
+## [0.45.5]
 
 ### Fixed
-- **`season_type` is published as a string in the tool schemas.** It was typed `integer` while its description lists words (`regular`, `postseason`, `preseason`, `playin`). An agent could not send a word, so it guessed ESPN codes and sometimes sent `1` (preseason) or `3` (postseason): a team's "last game" came back as a preseason game, or no game at all. This affected 42 tools (NBA, WNBA, NFL, NHL, college team schedules, game logs and stats reports). Digit strings are still accepted as codes.
+- **`season_type` is published as a string in the tool schemas** (#357). It was typed `integer` while its description lists words (`regular`, `postseason`, `preseason`, `playin`). An agent could not send a word, so it guessed ESPN codes and sometimes sent `1` (preseason) or `3` (postseason): a team's "last game" came back as a preseason game, or no game at all. This affected 42 tools (NBA, WNBA, NFL, NHL, college team schedules, game logs and stats reports). Digit strings are still accepted as codes.
 
 ## [0.45.4]
 
