@@ -145,6 +145,7 @@ def test_default_season_reads_espns_season(espn):
         ({"player_id": ""}, "player_id is required"),
         ({"player_id": "abc"}, "player_id is required"),
         ({"player_id": "2999101", "season": "next"}, "Invalid season 'next'"),
+        ({"player_id": "2999101", "season": "2025-27"}, "Invalid season '2025-27'"),
         ({"player_id": "2999101", "season_type": "playoffs"}, "Invalid season_type 'playoffs'"),
     ],
 )
@@ -158,7 +159,7 @@ def test_unknown_player_and_unknown_field_are_text_errors(espn):
     espn(error={"error": True, "status_code": 404, "message": "HTTP 404"})
     result = wnba.get_player_game_log(player_id="999999999")
     assert result["status"] is False
-    assert result["message"] == "ESPN has no player 999999999 here. Get ids from get_team_roster."
+    assert result["message"] == "ESPN has no player 999999999 here. Get ESPN athlete ids from get_team_roster."
 
     espn("cfb_4432577_2022")
     result = cfb.get_player_game_log(player_id="4432577", season=2022, fields="bogus")
@@ -352,3 +353,28 @@ def test_soccer_season_less_log_of_another_season_is_not_merged(monkeypatch):
     _serve_logs(monkeypatch, payloads)
     data = football.get_player_game_log(player_id="347456", league_slug="bra.1", season=2025, season_type="all")["data"]
     assert data["count"] == 0 and data["season"] == 2025
+
+
+@pytest.mark.parametrize(
+    ("module", "season", "asked"),
+    [
+        (nba, "2024-25", "2025"),
+        (nba, "2024/2025", "2025"),
+        (nba, "2099-00", "2100"),
+        (cbb, "2024-25", "2025"),
+        (nfl, "2024-25", "2024"),
+        (cfb, "2022-23", "2022"),
+        (nba, " 2025 ", "2025"),
+    ],
+)
+def test_a_season_span_becomes_the_year_espn_files_it_under(espn, module, season, asked):
+    espn(payload={"filters": []})
+    module.get_player_game_log(player_id="4594268", season=season)
+    assert espn.calls[-1].endswith(f"/athletes/4594268/gamelog?season={asked}")
+
+
+def test_nba_unknown_player_points_nba_com_ids_to_the_stats_log(espn):
+    espn(error={"error": True, "status_code": 404, "message": "HTTP 404"})
+    result = nba.get_player_game_log(player_id="1630567")
+    assert result["status"] is False
+    assert "NBA.com ids" in result["message"] and "get_nbastats_game_log" in result["message"]

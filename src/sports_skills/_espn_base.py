@@ -597,6 +597,37 @@ def _game_log_season_type(display_name):
     return "regular" if name else "other"
 
 
+#: ESPN files these leagues' seasons under the year they end (2026 for 2025-26).
+_END_YEAR_SEASON_SPORTS = ("basketball/", "hockey/")
+
+_SPANNING_SEASON = re.compile(r"^(\d{4})\s*[-/]\s*(\d{2}|\d{4})$")
+
+
+def _game_log_season(value, sport_path):
+    """A game log ``season`` as ESPN's year, or None when it is not a season.
+
+    Takes a year (``2025``) or a span (``"2025-26"``, ``"2025/2026"``). A span
+    becomes the end year where ESPN files seasons that way (basketball, hockey)
+    and the start year elsewhere (NFL, college football, soccer).
+    """
+    text = str(value).strip()
+    if isinstance(value, bool):
+        return None
+    if text.isdigit():
+        return int(text)
+    match = _SPANNING_SEASON.match(text)
+    if not match:
+        return None
+    start = int(match.group(1))
+    tail = match.group(2)
+    end = int(tail) if len(tail) == 4 else (start // 100) * 100 + int(tail)
+    if end < start:
+        end += 100
+    if end != start + 1:
+        return None
+    return end if sport_path.startswith(_END_YEAR_SEASON_SPORTS) else start
+
+
 def _fetch_game_log(sport_path, player_id, season):
     """ESPN's athlete gamelog payload for one season (or ESPN's default) -> (data, error)."""
     url = f"https://site.web.api.espn.com/apis/common/v3/sports/{sport_path}/athletes/{player_id}/gamelog"
@@ -607,10 +638,13 @@ def _fetch_game_log(sport_path, player_id, season):
         raw, err = _http_fetch(url, headers={"User-Agent": _USER_AGENT}, rate_limiter=_espn_rate_limiter)
         if err:
             if err.get("status_code") == 404:
-                return None, {
-                    "error": True,
-                    "message": f"ESPN has no player {player_id} here. Get ids from get_team_roster.",
-                }
+                message = f"ESPN has no player {player_id} here. Get ESPN athlete ids from get_team_roster."
+                if sport_path == "basketball/nba":
+                    message += (
+                        " find_nba_player and the get_nbastats_* tools use NBA.com ids, which ESPN does not know:"
+                        " with an NBA.com id, call get_nbastats_game_log(player=<id or name>) instead."
+                    )
+                return None, {"error": True, "message": message}
             return None, err
         try:
             data = json.loads(raw.decode())
@@ -713,10 +747,10 @@ def espn_player_game_log(sport_path, params, league=None):
         return {"error": True, "message": "player_id is required: ESPN's numeric athlete id, from get_team_roster."}
     season = params.get("season")
     if season not in (None, ""):
-        try:
-            season = int(season)
-        except (TypeError, ValueError):
+        parsed = _game_log_season(season, sport_path)
+        if parsed is None:
             return {"error": True, "message": f"Invalid season {season!r}: use a year such as 2025."}
+        season = parsed
     else:
         season = None
     season_type = str(params.get("season_type") or "regular").strip().lower()

@@ -3,6 +3,10 @@
 ### Added
 - **ESPN team schedules name the last and next game** (#352). `get_team_schedule` (nba, wnba, nfl, mlb, nhl, cfb, cbb) adds `last_game` (the finished game with the latest start) and `next_game` (the earliest game not finished; a live game counts). The schedule lists games oldest first, so an agent reading "the last game" off the top of the list sometimes answered with the season opener. Existing fields are unchanged; either is `null` when there is no such game.
 
+### Fixed
+- **ESPN game logs accept a season span** (nba, wnba, cbb, nfl, cfb, soccer). `season="2024-25"` (or `"2024/2025"`) returned "Invalid season" and cost the caller a retry. A span now becomes the year ESPN files the season under: the end year for basketball and hockey, the start year elsewhere.
+- **nba: `get_player_game_log` explains an NBA.com id.** ESPN answers 404 for the ids `find_nba_player` and the `get_nbastats_*` tools return; the error now says so and points to `get_nbastats_game_log(player=...)`.
+
 ## [0.45.3]
 
 ### Changed

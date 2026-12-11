@@ -648,8 +648,8 @@ def get_player_game_log(
 
     Args:
         player_id: ESPN athlete ID. Find it with get_team_roster.
-        season: The year the season ends (2025 for 2024-25). Defaults to the
-            current season.
+        season: The year the season ends (2025 for 2024-25); "2024-25" is
+            also accepted. Defaults to the current season.
         season_type: "regular" (default), "postseason", "playin", "preseason"
             or "all". Play-in games are not regular-season games.
         sort_by: Optional column to sort rows by, e.g. points (stat keys are
