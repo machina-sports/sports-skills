@@ -177,31 +177,44 @@ def _owner() -> str:
 
 
 def _claim(key: str) -> bool:
-    """Take the right to fetch ``key``. True if this caller should fetch it."""
+    """Take the right to fetch ``key``. True if this caller should fetch it.
+
+    The claim file is written whole under a temporary name and hard-linked into
+    place, which fails if a claim exists: no one can ever read a half-written
+    claim (an empty owner) and wrongly call it stale.
+    """
     path = _lock_path(key)
+    directory = _directory()
     try:
-        os.makedirs(_directory(), mode=0o700, exist_ok=True)
-        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-    except FileExistsError:
-        if not _stale(path):
-            return False
-        try:
-            os.unlink(path)
-        except OSError:
-            pass
-        try:
-            fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-        except OSError:
-            return False
+        os.makedirs(directory, mode=0o700, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=directory, prefix=".claim-")
     except OSError:
         return True  # no usable cache directory: just fetch
     try:
-        os.write(fd, _owner().encode())
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(_owner())
+        for _ in range(2):
+            try:
+                os.link(tmp, path)
+            except FileExistsError:
+                if not _stale(path):
+                    return False
+                try:
+                    os.unlink(path)
+                except OSError:
+                    pass
+                continue
+            except OSError:
+                return True  # no hard links here: fetch without a claim
+            with _claims_lock:
+                _claims.add(key)
+            return True
+        return False
     finally:
-        os.close(fd)
-    with _claims_lock:
-        _claims.add(key)
-    return True
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
 
 
 def _stale(path: str) -> bool:
@@ -257,6 +270,15 @@ def _release_all() -> None:
         release(key)
 
 
+def _recheck(key: str):
+    """After a claim: the key may have been stored, and its claim dropped, in
+    between our miss and our claim. Serve it then, instead of fetching again."""
+    value = get(key)
+    if value is not None:
+        release(key)
+    return value
+
+
 def get_or_wait(key: str, wait: float | None = None):
     """Like ``get``, but on a miss only one caller fetches.
 
@@ -272,7 +294,7 @@ def get_or_wait(key: str, wait: float | None = None):
     if budget <= 0:
         return None
     if _claim(key):
-        return None
+        return _recheck(key)
     deadline = time.monotonic() + budget
     while time.monotonic() < deadline:
         time.sleep(_POLL_SECONDS)
@@ -280,7 +302,7 @@ def get_or_wait(key: str, wait: float | None = None):
         if value is not None:
             return value
         if not os.path.exists(_lock_path(key)):
-            # The fetcher gave up without storing anything: take over.
+            # The fetcher is done: it stored the key (just read again) or gave up.
             if _claim(key):
-                return None
+                return _recheck(key)
     return get(key)
