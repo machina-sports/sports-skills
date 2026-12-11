@@ -9,6 +9,10 @@
   - `get_nbastats_*` read a bare year that names a season not yet started (`2027` in December 2026) as its end year, the current season, instead of an empty future one.
   - `get_player_game_log` adds `season_label` (`"2025-26"`) and, for the one ambiguous value (the current season's start year), a warning naming the season it returned and how to ask for the current one.
   - Every NBA `season` description recommends the span form (`"2025-26"`), which means the same season on every tool.
+## [0.45.5]
+
+### Fixed
+- **`season_type` is published as a string in the tool schemas** (#357). It was typed `integer` while its description lists words (`regular`, `postseason`, `preseason`, `playin`). An agent could not send a word, so it guessed ESPN codes and sometimes sent `1` (preseason) or `3` (postseason): a team's "last game" came back as a preseason game, or no game at all. This affected 42 tools (NBA, WNBA, NFL, NHL, college team schedules, game logs and stats reports). Digit strings are still accepted as codes.
 
 ## [0.45.4]
 

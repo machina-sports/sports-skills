@@ -743,6 +743,13 @@ _INT_PARAMS = {
 # Int params that also accept documented string forms (see _parse_value).
 _DUAL_FORM_INT_PARAMS = {"season", "season_type"}
 
+# Published as strings in the tool schemas. `season_type` is documented with
+# words ("regular", "postseason", "preseason", "playin", "playoffs"); typed as
+# an integer, a model cannot send a word and guesses ESPN codes instead
+# (1 = preseason, 3 = postseason), which silently reads the wrong part of the
+# season. Digit strings are still coerced on the command line.
+_STRING_SCHEMA_PARAMS = {"season_type"}
+
 # Params that should be parsed as float
 _FLOAT_PARAMS = {
     "odds",
@@ -1056,6 +1063,8 @@ def _param_type(name):
     """Return JSON Schema type string for a parameter based on known sets."""
     if name in _BOOL_PARAMS:
         return "boolean"
+    if name in _STRING_SCHEMA_PARAMS:
+        return "string"
     if name in _INT_PARAMS:
         return "integer"
     if name in _SCALAR_FLOAT_PARAMS:
