@@ -13,21 +13,32 @@ cache already uses, so the next process starts warm.
   replaying always reach the network layer they are meant to capture.
 * Writes are atomic (temp file + rename); a read that fails for any reason is
   a miss. Nothing here ever raises into a connector.
+* Single flight: ``get_or_wait`` lets one process fetch a missing key while
+  the others wait for it (``SPORTS_SKILLS_SHARED_CACHE_WAIT`` seconds, default
+  8; 0 turns waiting off). Thirteen parallel ``compare_odds`` calls on a cold
+  machine otherwise fetch the same venue catalog thirteen times and queue on
+  the venue's rate limit. A waiter that runs out of time fetches by itself, so
+  waiting never fails a call; a claim whose process is gone is taken over.
 """
 
 from __future__ import annotations
 
+import atexit
 import hashlib
 import json
 import os
 import random
 import tempfile
+import threading
 import time
 
 from sports_skills import _replay
 
 ENABLE_ENV = "SPORTS_SKILLS_SHARED_CACHE"
 DIR_ENV = "SPORTS_SKILLS_CACHE_DIR"
+WAIT_ENV = "SPORTS_SKILLS_SHARED_CACHE_WAIT"
+_DEFAULT_WAIT_SECONDS = 8.0
+_POLL_SECONDS = 0.1
 
 # Entries are swept now and then: expired ones go, and the oldest go while the
 # directory holds more than the size cap (venue catalogs are a few MB a slate).
@@ -76,7 +87,17 @@ def get(key: str):
 
 
 def put(key: str, value, ttl: float) -> None:
-    """Store ``value`` (JSON-serializable) under ``key`` for ``ttl`` seconds."""
+    """Store ``value`` (JSON-serializable) under ``key`` for ``ttl`` seconds.
+
+    Storing a key also lets go of this process's claim on it, if any.
+    """
+    try:
+        _put(key, value, ttl)
+    finally:
+        release(key)
+
+
+def _put(key: str, value, ttl: float) -> None:
     if ttl <= 0 or not enabled():
         return
     directory = _directory()
@@ -126,3 +147,140 @@ def _sweep(directory: str) -> None:
             total -= size
         except OSError:
             continue
+
+
+# ------------------------------------------------------------------
+# Single flight across processes
+# ------------------------------------------------------------------
+
+_claims: set[str] = set()
+_claims_lock = threading.Lock()
+
+
+def wait_seconds() -> float:
+    raw = (os.environ.get(WAIT_ENV) or "").strip()
+    if not raw:
+        return _DEFAULT_WAIT_SECONDS
+    try:
+        value = float(raw)
+    except ValueError:
+        return _DEFAULT_WAIT_SECONDS
+    return value if value >= 0 else _DEFAULT_WAIT_SECONDS
+
+
+def _lock_path(key: str) -> str:
+    return _path(key)[: -len(".json")] + ".lock"
+
+
+def _owner() -> str:
+    return f"{os.getpid()}:{threading.get_ident()}"
+
+
+def _claim(key: str) -> bool:
+    """Take the right to fetch ``key``. True if this caller should fetch it."""
+    path = _lock_path(key)
+    try:
+        os.makedirs(_directory(), mode=0o700, exist_ok=True)
+        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    except FileExistsError:
+        if not _stale(path):
+            return False
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+        try:
+            fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        except OSError:
+            return False
+    except OSError:
+        return True  # no usable cache directory: just fetch
+    try:
+        os.write(fd, _owner().encode())
+    finally:
+        os.close(fd)
+    with _claims_lock:
+        _claims.add(key)
+    return True
+
+
+def _stale(path: str) -> bool:
+    """A claim is stale when its process is gone, when it is this very thread's
+    own abandoned claim, or when it is older than the wait."""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            owner = fh.read().strip()
+        age = time.time() - os.stat(path).st_mtime
+    except OSError:
+        return True
+    if age > max(wait_seconds(), 1.0):
+        return True
+    if owner == _owner():
+        return True
+    pid_text = owner.split(":", 1)[0]
+    try:
+        pid = int(pid_text)
+    except ValueError:
+        return True
+    if pid == os.getpid():
+        return False  # another thread of this process is fetching it
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    except OSError:
+        return False
+    return False
+
+
+def release(key: str) -> None:
+    """Let go of this process's claim on ``key`` (after a failed fetch, say)."""
+    with _claims_lock:
+        if key not in _claims:
+            return
+        _claims.discard(key)
+    path = _lock_path(key)
+    try:
+        with open(path, encoding="utf-8") as fh:
+            owner = fh.read().strip()
+        if owner.split(":", 1)[0] == str(os.getpid()):
+            os.unlink(path)
+    except OSError:
+        pass
+
+
+@atexit.register
+def _release_all() -> None:
+    with _claims_lock:
+        keys = list(_claims)
+    for key in keys:
+        release(key)
+
+
+def get_or_wait(key: str, wait: float | None = None):
+    """Like ``get``, but on a miss only one caller fetches.
+
+    Returns the cached value, or None when the caller should fetch the key
+    itself and then ``put`` it (or ``release`` it if the fetch failed). When
+    another process is already fetching the key, this waits up to ``wait``
+    seconds for its result before telling the caller to fetch anyway.
+    """
+    value = get(key)
+    if value is not None or not enabled():
+        return value
+    budget = wait_seconds() if wait is None else max(0.0, wait)
+    if budget <= 0:
+        return None
+    if _claim(key):
+        return None
+    deadline = time.monotonic() + budget
+    while time.monotonic() < deadline:
+        time.sleep(_POLL_SECONDS)
+        value = get(key)
+        if value is not None:
+            return value
+        if not os.path.exists(_lock_path(key)):
+            # The fetcher gave up without storing anything: take over.
+            if _claim(key):
+                return None
+    return get(key)

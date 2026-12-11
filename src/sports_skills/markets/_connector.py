@@ -11,9 +11,14 @@ the existing kalshi, polymarket, and sport-specific modules.
 from __future__ import annotations
 
 import difflib
+import functools
+import json
 import logging
+import os
 import re
 from concurrent.futures import ThreadPoolExecutor
+
+from sports_skills import _shared_cache
 
 logger = logging.getLogger("sports_skills.markets")
 
@@ -1367,6 +1372,61 @@ def _scheduled_game_identity(game: dict) -> dict | None:
     )
 
 
+# A whole answer for one game (compare_odds) or one slate (get_todays_markets)
+# is reused for a short while: an agent asks for the same game again within
+# one question, and many people ask about tonight's same few games. Venue
+# responses underneath keep their own, shorter caches.
+ODDS_CACHE_ENV = "SPORTS_SKILLS_ODDS_CACHE_SECONDS"
+_DEFAULT_ODDS_CACHE_SECONDS = 60.0
+
+
+def _odds_cache_seconds() -> float:
+    raw = (os.environ.get(ODDS_CACHE_ENV) or "").strip()
+    if not raw:
+        return _DEFAULT_ODDS_CACHE_SECONDS
+    try:
+        value = float(raw)
+    except ValueError:
+        return _DEFAULT_ODDS_CACHE_SECONDS
+    return value if value >= 0 else _DEFAULT_ODDS_CACHE_SECONDS
+
+
+def _odds_cached(name: str, fields: tuple[str, ...]):
+    """Serve ``name``'s successful results from the shared cache, keyed by ``fields``.
+
+    Concurrent callers for the same key wait for the first one instead of
+    repeating its venue searches. Failures are never stored.
+    """
+
+    def wrap(fn):
+        @functools.wraps(fn)
+        def cached(request_data: dict) -> dict:
+            ttl = _odds_cache_seconds()
+            params = (request_data or {}).get("params") or {}
+            if ttl <= 0 or not isinstance(params, dict):
+                return fn(request_data)
+            parts = {f: str(params.get(f) or "").strip().lower() for f in fields}
+            key = f"markets:{name}:{json.dumps(parts, sort_keys=True)}"
+            hit = _shared_cache.get_or_wait(key)
+            if isinstance(hit, dict):
+                return hit
+            try:
+                result = fn(request_data)
+            except BaseException:
+                _shared_cache.release(key)
+                raise
+            if isinstance(result, dict) and result.get("status"):
+                _shared_cache.put(key, result, ttl)
+            else:
+                _shared_cache.release(key)
+            return result
+
+        return cached
+
+    return wrap
+
+
+@_odds_cached("get_todays_markets", ("sport", "date"))
 def get_todays_markets(request_data: dict) -> dict:
     """Fetch ESPN schedule, search Kalshi, Polymarket, ProphetX, Novig and Gemini, return unified dashboard.
 
@@ -1651,6 +1711,7 @@ def _poly_us_legs(us_event: dict, identity: dict, side_for_label) -> tuple[list,
     return legs, market, ""
 
 
+@_odds_cached("compare_odds", ("sport", "event_id"))
 def compare_odds(request_data: dict) -> dict:
     """ESPN odds + prediction market prices, normalized side-by-side.
 

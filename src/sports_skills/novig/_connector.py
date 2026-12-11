@@ -113,17 +113,20 @@ def _get(path, params=None, ttl=15, meta=None):
             meta["retrieved_at"] = hit[2]
         return hit[0]
     # Each CLI call is a new process: fall back to the cache other processes filled.
-    shared = _shared_cache.get(f"novig:{url}")
+    # Only one process fetches a missing URL; the rest wait for its result.
+    shared = _shared_cache.get_or_wait(f"novig:{url}")
     if isinstance(shared, dict) and "data" in shared:
         if meta is not None:
             meta["retrieved_at"] = shared.get("retrieved_at")
         return shared["data"]
     raw, err = _replay.fetch(url, lambda: _live_fetch(url))
     if err is not None:
+        _shared_cache.release(f"novig:{url}")
         return err
     try:
         data = json.loads(raw.decode())
     except (ValueError, UnicodeDecodeError) as exc:
+        _shared_cache.release(f"novig:{url}")
         return {"error": True, "message": f"Malformed JSON from upstream: {exc}"}
     if len(_cache) > 500:
         _cache.clear()

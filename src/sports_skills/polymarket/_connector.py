@@ -42,7 +42,7 @@ _cache = {}
 _cache_lock = threading.Lock()
 
 
-def _cache_get(key):
+def _cache_get(key, wait=False):
     with _cache_lock:
         entry = _cache.get(key)
         if entry is not None:
@@ -51,6 +51,9 @@ def _cache_get(key):
                 return value
             del _cache[key]
     # Each CLI call is a new process: fall back to the cache other processes filled.
+    # With wait=True only one process fetches a missing key; the rest wait for it.
+    if wait:
+        return _shared_cache.get_or_wait(f"polymarket:{key}")
     return _shared_cache.get(f"polymarket:{key}")
 
 
@@ -110,7 +113,7 @@ _USER_AGENT = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.3
 def _gamma_request(endpoint, params=None, ttl=120):
     """Gamma API request (public, no auth). Cached."""
     cache_key = f"gamma:{endpoint}:{json.dumps(params or {}, sort_keys=True)}"
-    cached = _cache_get(cache_key)
+    cached = _cache_get(cache_key, wait=True)
     if cached is not None:
         return cached
 
@@ -126,7 +129,7 @@ def _gamma_request(endpoint, params=None, ttl=120):
 def _clob_request(endpoint, params=None, ttl=30):
     """CLOB API request (public reads, no auth). Cached with shorter TTL."""
     cache_key = f"clob:{endpoint}:{json.dumps(params or {}, sort_keys=True)}"
-    cached = _cache_get(cache_key)
+    cached = _cache_get(cache_key, wait=True)
     if cached is not None:
         return cached
 
@@ -142,7 +145,7 @@ def _clob_request(endpoint, params=None, ttl=30):
 def _us_request(endpoint, params=None, ttl=60):
     """Polymarket US public gateway request (no auth). Cached."""
     cache_key = f"us:{endpoint}:{json.dumps(params or {}, sort_keys=True)}"
-    cached = _cache_get(cache_key)
+    cached = _cache_get(cache_key, wait=True)
     if cached is not None:
         return cached
 
@@ -158,10 +161,12 @@ def _us_request(endpoint, params=None, ttl=60):
 def _get_json(url, rate_limiter, cache_key, ttl):
     raw, err = _http_fetch(url, rate_limiter)
     if err is not None:
+        _shared_cache.release(f"polymarket:{cache_key}")
         return err
     try:
         data = json.loads(raw.decode())
     except Exception as e:
+        _shared_cache.release(f"polymarket:{cache_key}")
         return {"error": True, "message": str(e)}
     _cache_set(cache_key, data, ttl=ttl)
     return data
@@ -1138,7 +1143,9 @@ def get_todays_events(request_data):
             for raw, market in zip(markets, normalized["markets"]):
                 if not isinstance(raw.get("active"), bool) or not isinstance(raw.get("closed"), bool):
                     market["status"] = "unknown"
-                if not all(isinstance(raw.get(key), bool) for key in ("active", "closed", "acceptingOrders", "enableOrderBook")):
+                if not all(
+                    isinstance(raw.get(key), bool) for key in ("active", "closed", "acceptingOrders", "enableOrderBook")
+                ):
                     unknown_market_state.append(str(raw.get("id") or raw.get("slug") or ""))
             if compact:
                 normalized["markets"] = [
