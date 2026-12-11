@@ -16,7 +16,7 @@ import tempfile
 import types
 from pathlib import Path
 
-VERSION = "0.45.3"
+VERSION = "0.45.4"
 SCOREBOARD_SPORTS = ("nba", "nfl", "mlb", "nhl", "wnba", "cfb", "cbb")
 POLYMARKET_TODAYS_PARAMS = ("offset", "date", "timezone", "sports_market_types", "compact")
 GLEAGUE_SOURCES = ("__init__.py", "_cdn.py", "_connector.py", "_stats.py")
@@ -465,6 +465,20 @@ with tempfile.TemporaryDirectory() as _cache_dir:
     if shared_cache.get("probe:key") is not None:
         raise SystemExit("shared cache off switch drift")
     del os.environ[shared_cache.ENABLE_ENV], os.environ[shared_cache.DIR_ENV]
+
+# 0.45.4: team schedules name the latest finished game and the next one.
+_bookends = espn_base.schedule_bookends(
+    [
+        {"start_time": "2026-10-21T00:00Z", "status": "closed"},
+        {"start_time": "2026-12-09T00:00Z", "status": "closed"},
+        {"start_time": "2026-12-12T00:00Z", "status": "postponed"},
+        {"start_time": "2026-12-13T00:00Z", "status": "scheduled"},
+    ]
+)
+if (_bookends["last_game"] or {}).get("start_time") != "2026-12-09T00:00Z" or (_bookends["next_game"] or {}).get(
+    "start_time"
+) != "2026-12-13T00:00Z":
+    raise SystemExit("schedule bookends drift")
 
 request = b'{"requires":[],"optional":[]}'
 successes = (
