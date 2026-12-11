@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "sports-skills",
-  "version": "0.45.3",
+  "version": "0.45.4",
   "description": "Live sports data for AI agents: scores, standings, schedules, rosters, play-by-play, odds, prediction markets and news for football, NFL, NBA, WNBA, NHL, MLB, F1, tennis, golf, college sports and more. No API keys.",
   "author": {
     "name": "Machina Sports",
