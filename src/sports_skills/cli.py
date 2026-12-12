@@ -1106,6 +1106,13 @@ def _generate_schema(module_name):
         properties = {}
         for param in required + optional:
             ptype = _param_type(param)
+            # Only these NBA commands accept spans such as "2025-26".
+            if (
+                module_name == "nba"
+                and param == "season"
+                and (cmd_name == "get_player_game_log" or cmd_name.startswith("get_nbastats_"))
+            ):
+                ptype = "string"
             prop = {"type": ptype}
             if ptype == "array":
                 prop["items"] = {"type": "string"}

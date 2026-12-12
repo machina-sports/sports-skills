@@ -48,3 +48,29 @@ def test_game_log_response_carries_label_and_note():
         out = _espn_base.espn_player_game_log("basketball/nba", {"player_id": "1", "season": 2026})
     assert out["season"] == 2026 and out["season_label"] == "2025-26"
     assert any("ESPN counts seasons by the year they end" in w for w in out["warnings"])
+
+
+def test_wnba_calendar_year_does_not_get_an_nba_span_or_warning():
+    with (
+        patch.object(_espn_base.datetime, "datetime", _Dec2026),
+        patch.object(_espn_base, "_fetch_game_log", return_value=({}, None)),
+    ):
+        out = _espn_base.espn_player_game_log("basketball/wnba", {"player_id": "1", "season": 2026})
+    assert out["season"] == 2026 and "season_label" not in out
+    assert out["warnings"] == ["no regular games for player 1 in this season"]
+
+
+def test_nba_tool_schemas_allow_the_recommended_season_span():
+    from sports_skills import cli
+
+    tools = cli._generate_schema("nba")["tools"]
+    seasons = {
+        tool["command"]: tool["parameters"]["properties"]["season"]["type"]
+        for tool in tools
+        if "season" in tool["parameters"]["properties"]
+    }
+    assert seasons["get_player_game_log"] == seasons["get_nbastats_game_log"] == "string"
+    assert all(kind == "string" for command, kind in seasons.items() if command.startswith("get_nbastats_"))
+    assert seasons["get_standings"] == "integer"
+    assert cli._parse_value("season", "2025-26") == "2025-26"
+    assert cli._parse_value("season", "2026") == 2026

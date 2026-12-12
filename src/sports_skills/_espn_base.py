@@ -631,7 +631,10 @@ def _game_log_season(value, sport_path):
 def _season_span_label(season, sport_path):
     """``"2025-26"`` for an end-year league's season ``2026``; ``""`` where seasons do not span."""
     text = str(season or "").strip()
-    if not text.isdigit() or not sport_path.startswith(_END_YEAR_SEASON_SPORTS):
+    # WNBA game logs use a single calendar year, even though the path is basketball.
+    if sport_path == "basketball/wnba" or not sport_path.startswith(_END_YEAR_SEASON_SPORTS):
+        return ""
+    if not re.fullmatch(r"\d{4}", text):
         return ""
     end = int(text)
     return f"{end - 1}-{end % 100:02d}"
@@ -647,18 +650,16 @@ def _start_year_season_note(requested, sport_path):
     log for the wrong season. Only that one value is ambiguous, so only it gets
     the note; a span such as ``"2026-27"`` never does.
     """
-    if isinstance(requested, bool) or not sport_path.startswith(_END_YEAR_SEASON_SPORTS):
-        return ""
-    text = str(requested if requested is not None else "").strip()
-    if not text.isdigit():
+    label = _season_span_label(requested, sport_path)
+    if not label:
         return ""
     current_end = _end_year_season()
-    if int(text) != current_end - 1:
+    if int(requested) != current_end - 1:
         return ""
+    current = _season_span_label(current_end, sport_path)
     return (
-        f"season={text} is the {current_end - 2}-{(current_end - 1) % 100:02d} season here: ESPN counts seasons by"
-        f" the year they end. For the current {current_end - 1}-{current_end % 100:02d} season pass"
-        f' season="{current_end - 1}-{current_end % 100:02d}" (or {current_end}, or omit it).'
+        f"season={current_end - 1} is the {label} season here: ESPN counts seasons by the year they end."
+        f' For the current {current} season pass season="{current}" (or {current_end}, or omit it).'
     )
 
 

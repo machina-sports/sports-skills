@@ -23,9 +23,10 @@ cache already uses, so the next process starts warm.
 
 from __future__ import annotations
 
-import atexit
+import errno
 import hashlib
 import json
+import math
 import os
 import random
 import tempfile
@@ -75,11 +76,9 @@ def get(key: str):
             entry = json.load(fh)
         if entry.get("key") != key:
             return None
-        if time.time() >= float(entry["expires_at"]):
-            try:
-                os.unlink(path)
-            except OSError:
-                pass
+        # A concurrent put may already have replaced the file. Leave removal to the sweep.
+        expires = float(entry["expires_at"])
+        if not math.isfinite(expires) or time.time() >= expires:
             return None
         return entry["value"]
     except Exception:
@@ -89,7 +88,7 @@ def get(key: str):
 def put(key: str, value, ttl: float) -> None:
     """Store ``value`` (JSON-serializable) under ``key`` for ``ttl`` seconds.
 
-    Storing a key also lets go of this process's claim on it, if any.
+    Storing a key also lets go of the calling thread's claim on it, if any.
     """
     try:
         _put(key, value, ttl)
@@ -98,7 +97,7 @@ def put(key: str, value, ttl: float) -> None:
 
 
 def _put(key: str, value, ttl: float) -> None:
-    if ttl <= 0 or not enabled():
+    if ttl <= 0 or not math.isfinite(ttl) or not enabled():
         return
     directory = _directory()
     try:
@@ -129,12 +128,14 @@ def _sweep(directory: str) -> None:
         return
     kept = []
     for name in names:
+        if not name.endswith(".json"):
+            continue
         path = os.path.join(directory, name)
         try:
             info = os.stat(path)
             if info.st_mtime < cutoff:
                 os.unlink(path)
-            else:
+            elif not name.startswith(".tmp-"):
                 kept.append((info.st_mtime, info.st_size, path))
         except OSError:
             continue
@@ -153,8 +154,11 @@ def _sweep(directory: str) -> None:
 # Single flight across processes
 # ------------------------------------------------------------------
 
-_claims: set[str] = set()
-_claims_lock = threading.Lock()
+# Only the caller that acquired a lock may release it. A timed-out thread
+# can still fetch and call put/release without disturbing the original owner.
+_claims = threading.local()
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=lambda: _claims.__dict__.clear())
 
 
 def wait_seconds() -> float:
@@ -165,109 +169,63 @@ def wait_seconds() -> float:
         value = float(raw)
     except ValueError:
         return _DEFAULT_WAIT_SECONDS
-    return value if value >= 0 else _DEFAULT_WAIT_SECONDS
+    return value if math.isfinite(value) and value >= 0 else _DEFAULT_WAIT_SECONDS
 
 
 def _lock_path(key: str) -> str:
     return _path(key)[: -len(".json")] + ".lock"
 
 
-def _owner() -> str:
-    return f"{os.getpid()}:{threading.get_ident()}"
-
-
 def _claim(key: str) -> bool:
-    """Take the right to fetch ``key``. True if this caller should fetch it.
-
-    The claim file is written whole under a temporary name and hard-linked into
-    place, which fails if a claim exists: no one can ever read a half-written
-    claim (an empty owner) and wrongly call it stale.
-    """
+    """Return False only when another fetcher holds the key. Fail open on IO errors."""
     path = _lock_path(key)
-    directory = _directory()
+    held = _claims.__dict__
+    if path in held:
+        return True
     try:
-        os.makedirs(directory, mode=0o700, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(dir=directory, prefix=".claim-")
+        os.makedirs(_directory(), mode=0o700, exist_ok=True)
+        flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_TEMPORARY", 0)
+        lock = os.fdopen(os.open(path, flags, 0o600), "r+b")
     except OSError:
-        return True  # no usable cache directory: just fetch
+        return True
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write(_owner())
-        for _ in range(2):
-            try:
-                os.link(tmp, path)
-            except FileExistsError:
-                if not _stale(path):
-                    return False
-                try:
-                    os.unlink(path)
-                except OSError:
-                    pass
-                continue
-            except OSError:
-                return True  # no hard links here: fetch without a claim
-            with _claims_lock:
-                _claims.add(key)
-            return True
-        return False
+        # Kernel locks disappear on process exit, even after a crash. No PID
+        # probing or age limit that could evict a slow but active fetcher.
+        if os.name == "nt":
+            import msvcrt
+
+            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            # A previous owner may have unlinked the file between open and flock.
+            if not os.path.samestat(os.fstat(lock.fileno()), os.stat(path)):
+                return False
+        held[path] = lock
+        return True
+    except OSError as exc:
+        return exc.errno not in (errno.EAGAIN, errno.EACCES, errno.ENOENT)
+    except ImportError:
+        return True
     finally:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-
-
-def _stale(path: str) -> bool:
-    """A claim is stale when its process is gone, when it is this very thread's
-    own abandoned claim, or when it is older than the wait."""
-    try:
-        with open(path, encoding="utf-8") as fh:
-            owner = fh.read().strip()
-        age = time.time() - os.stat(path).st_mtime
-    except OSError:
-        return True
-    if age > max(wait_seconds(), 1.0):
-        return True
-    if owner == _owner():
-        return True
-    pid_text = owner.split(":", 1)[0]
-    try:
-        pid = int(pid_text)
-    except ValueError:
-        return True
-    if pid == os.getpid():
-        return False  # another thread of this process is fetching it
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return True
-    except OSError:
-        return False
-    return False
+        if path not in held:
+            lock.close()
 
 
 def release(key: str) -> None:
-    """Let go of this process's claim on ``key`` (after a failed fetch, say)."""
-    with _claims_lock:
-        if key not in _claims:
-            return
-        _claims.discard(key)
+    """Drop only the calling thread's claim, after either success or failure."""
     path = _lock_path(key)
+    lock = _claims.__dict__.pop(path, None)
+    if lock is None:
+        return
     try:
-        with open(path, encoding="utf-8") as fh:
-            owner = fh.read().strip()
-        if owner.split(":", 1)[0] == str(os.getpid()):
-            os.unlink(path)
+        with lock:
+            # Unlink while exclusively locked. Windows deletes on last close.
+            if os.name != "nt" and os.path.samestat(os.fstat(lock.fileno()), os.stat(path)):
+                os.unlink(path)
     except OSError:
         pass
-
-
-@atexit.register
-def _release_all() -> None:
-    with _claims_lock:
-        keys = list(_claims)
-    for key in keys:
-        release(key)
 
 
 def _recheck(key: str):
@@ -291,18 +249,15 @@ def get_or_wait(key: str, wait: float | None = None):
     if value is not None or not enabled():
         return value
     budget = wait_seconds() if wait is None else max(0.0, wait)
-    if budget <= 0:
+    if budget <= 0 or not math.isfinite(budget):
         return None
-    if _claim(key):
-        return _recheck(key)
     deadline = time.monotonic() + budget
-    while time.monotonic() < deadline:
-        time.sleep(_POLL_SECONDS)
+    while not _claim(key):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return get(key)
+        time.sleep(min(remaining, _POLL_SECONDS))
         value = get(key)
         if value is not None:
             return value
-        if not os.path.exists(_lock_path(key)):
-            # The fetcher is done: it stored the key (just read again) or gave up.
-            if _claim(key):
-                return _recheck(key)
-    return get(key)
+    return _recheck(key)
