@@ -6,6 +6,7 @@ import pytest
 
 from sports_skills.markets._connector import (
     _list_gemini_games,
+    _list_prophetx_games,
     _parse_at_time,
     _parse_kalshi_game_event,
     _parse_poly_game_slug,
@@ -359,6 +360,25 @@ class TestMatchMarkets:
         }
         assert [g["title"] for g in _list_gemini_games("epl")] == ["Chelsea vs Man City"]
         assert _list_gemini_games("cricket") is None
+
+    def test_prophetx_listing_reads_events_not_markets(self, monkeypatch):
+        px = "sports_skills.prophetx._connector"
+        monkeypatch.setattr(f"{px}._scan_tournaments", lambda _s: ([{"id": 1, "name": "NBA"}], None))
+        game = {
+            "id": 9,
+            "name": "Milwaukee Bucks at Memphis Grizzlies",
+            "scheduled": "2026-12-12T22:00:00Z",
+            "competitors": [
+                {"id": 1, "displayName": "Memphis Grizzlies", "seq": 0},
+                {"id": 2, "displayName": "Milwaukee Bucks", "seq": 1},
+            ],
+        }
+        futures = {"id": 10, "name": "2026-27 NBA Finals Winner", "scheduled": "2027-06-17T23:00:00Z"}
+        monkeypatch.setattr(f"{px}._fetch_events_paged", lambda _id, _n: ([game, futures], None))
+
+        assert _list_prophetx_games("nba") == [
+            {"event_id": 9, "title": "Milwaukee Bucks at Memphis Grizzlies", "start_time": "2026-12-12T22:00:00Z"}
+        ]
 
     def test_unsupported_sport(self):
         result = match_markets({"params": {"sport": "cricket"}})

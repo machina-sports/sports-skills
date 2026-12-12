@@ -8,6 +8,7 @@
 - **markets: `compare_odds` and `get_todays_markets` reuse a whole answer for 60 s.** Successful results are kept per game (`sport`, `event_id`) and per slate (`sport`, `date`) in the shared cache, and concurrent calls for the same game wait for the first one. `SPORTS_SKILLS_ODDS_CACHE_SECONDS` sets the time (`0` turns it off). Requests with extra inputs such as US market data bypass this cache. Errors and partial results with source failures are retried.
 
 ### Fixed
+- **markets: `match_markets` reaches every ProphetX game.** It listed ProphetX through `search_markets`, which fetches ~150 markets per game and hit its limit after one or two games (2 of 30 NBA matches). It now reads the league's events without markets: 8 of 8 listed NBA games on 12/12.
 - **nba: one season, two year counts.** ESPN tools count an NBA season by the year it ends and the `get_nbastats_*` tools by the year it starts, so a bare `2026` read last season on one side and this season on the other, with no sign of it. Now:
   - `get_nbastats_*` read a bare year that names a season not yet started (`2027` in December 2026) as its end year, the current season, instead of an empty future one.
   - `get_player_game_log` adds `season_label` (`"2025-26"`) and, for the one ambiguous value (the current season's start year), a warning naming the season it returned and how to ask for the current one.

@@ -3396,19 +3396,28 @@ def _list_novig_games(sport: str) -> list[dict]:
 
 
 def _list_prophetx_games(sport: str) -> list[dict]:
-    """ProphetX's soonest games for a sport, one entry per event of its markets."""
-    from sports_skills import prophetx
+    """ProphetX's listed games for a league: the events of its tournaments, no markets.
 
-    result = prophetx.search_markets(sport=sport, limit=200)
-    if not result.get("status"):
-        raise RuntimeError(result.get("message", "ProphetX listing returned an error"))
-    games: dict = {}
-    for m in (result.get("data") or {}).get("markets") or []:
-        games.setdefault(
-            m.get("event_id"),
-            {"event_id": m.get("event_id"), "title": m.get("event_name", ""), "start_time": m.get("event_scheduled")},
-        )
-    return list(games.values())
+    ``search_markets`` fetches ~150 markets per game and stops at its market
+    limit after the first one or two games, so the events are read directly.
+    Futures and other events without two competitors are left out.
+    """
+    from sports_skills.prophetx import _connector as px
+
+    tournaments, err = px._scan_tournaments(sport)
+    if err:
+        raise RuntimeError(err.get("message", "ProphetX listing returned an error"))
+    games, first_error = [], None
+    for tournament in tournaments[: px._MAX_TOURNAMENTS_SCANNED]:
+        events, err = px._fetch_events_paged(tournament["id"], px._PAGE_LIMIT)
+        first_error = first_error or err
+        for event in events or []:
+            e = px._normalize_event(event, tournament=tournament)
+            if e["home"] and e["away"]:
+                games.append({"event_id": e["id"], "title": e["name"], "start_time": e["scheduled"]})
+    if not games and first_error:
+        raise RuntimeError(first_error.get("message", "ProphetX listing returned an error"))
+    return games
 
 
 def _list_gemini_games(sport: str) -> list[dict] | None:
