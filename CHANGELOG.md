@@ -1,4 +1,4 @@
-## [Unreleased]
+## [0.45.6]
 
 ### Added
 - **markets: `match_markets` adds Novig, ProphetX and Gemini.** Each Kalshi–Polymarket match now includes the game's `novig`, `prophetx` and `gemini` event when available. Listings must match both teams and the Kalshi start time or, for untimed tickers, the Eastern date. Ambiguous or failed lookups return `null` with a warning. Prices and settlement checks are unchanged.

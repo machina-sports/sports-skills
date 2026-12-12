@@ -1,0 +1,968 @@
+"""Release gates for the sports-skills 0.45.6 distribution candidate."""
+
+import ast
+import email
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import tarfile
+import textwrap
+import time
+import zipfile
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+VERSION = "0.45.6"
+TAG = f"v{VERSION}"
+REVIEWED_SOURCE_COMMIT = "21e9b775ee32305b247808cacc9f3a9fa9255b12"
+REVIEWED_SOURCE_TREE = "30c86951190b8e02c8de93ed03860436dafe946d"
+SOURCE_DATE_EPOCH = 1797098481
+AUTHORITY = ROOT / "release" / VERSION / "SHA256SUMS"
+REVIEW_RECEIPT = ROOT / "release" / VERSION / "review-receipt.json"
+WHEEL_NAME = f"sports_skills-{VERSION}-py3-none-any.whl"
+SDIST_NAME = f"sports_skills-{VERSION}.tar.gz"
+MARKETS_CONNECTOR = "sports_skills/markets/_connector.py"
+NBA_CONNECTOR = "sports_skills/nba/_connector.py"
+CBB_CONNECTOR = "sports_skills/cbb/_connector.py"
+FOOTBALL_CONNECTOR = "sports_skills/football/_connector.py"
+ESPN_BASE = "sports_skills/_espn_base.py"
+MLB_CONNECTOR = "sports_skills/mlb/_connector.py"
+GOLF_CONNECTOR = "sports_skills/golf/_connector.py"
+SCOREBOARD_SPORTS = ("nba", "nfl", "mlb", "nhl", "wnba", "cfb", "cbb")
+GLEAGUE_SOURCES = {
+    "sports_skills/gleague/__init__.py",
+    "sports_skills/gleague/_cdn.py",
+    "sports_skills/gleague/_connector.py",
+    "sports_skills/gleague/_stats.py",
+}
+GLEAGUE_COMMANDS = (
+    "get_teams",
+    "get_scoreboard",
+    "get_schedule",
+    "get_standings",
+    "get_team_roster",
+    "get_team_schedule",
+    "get_game_summary",
+    "get_play_by_play",
+    "get_news",
+    "get_live_boxscore",
+    "get_live_playbyplay",
+    "find_nba_player",
+    "get_nbastats_game_log",
+    "get_nbastats_player_career",
+    "get_nbastats_team_stats",
+    "get_nbastats_shot_chart",
+    "get_nbastats_play_by_play",
+    "get_nbastats_advanced_boxscore",
+    "get_nbastats_leaders",
+)
+POLYMARKET_TODAYS_PARAMS = ("offset", "date", "timezone", "compact", "sports_market_types")
+
+
+def _sha256(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _authority_rows():
+    rows = AUTHORITY.read_text(encoding="ascii").splitlines()
+    assert len(rows) == 2
+    parsed = []
+    for row in rows:
+        match = re.fullmatch(r"([0-9a-f]{64})  ([^/\\]+)", row)
+        assert match is not None, row
+        parsed.append(match.groups())
+    assert [name for _, name in parsed] == [WHEEL_NAME, SDIST_NAME]
+    return dict(parsed)
+
+
+def _build(output):
+    env = os.environ.copy()
+    env["SOURCE_DATE_EPOCH"] = str(SOURCE_DATE_EPOCH)
+    subprocess.run(
+        [sys.executable, str(ROOT / "packaging/release.py"), str(ROOT), str(output)],
+        check=True,
+        cwd=ROOT,
+        env=env,
+    )
+    assert sorted(path.name for path in output.iterdir()) == sorted([SDIST_NAME, WHEEL_NAME])
+    return output / WHEEL_NAME, output / SDIST_NAME
+
+
+def _assert_checksum_file_is_not_an_artifact_input(wheel, sdist):
+    with zipfile.ZipFile(wheel) as archive:
+        assert not any(name.endswith("SHA256SUMS") for name in archive.namelist())
+    with tarfile.open(sdist, "r:gz") as archive:
+        assert not any(name.endswith("SHA256SUMS") for name in archive.getnames())
+
+
+def _polymarket_surface(wrapper_source, cli_source):
+    wrapper = {
+        node.name: [arg.arg for arg in node.args.kwonlyargs]
+        for node in ast.parse(wrapper_source).body
+        if isinstance(node, ast.FunctionDef)
+    }
+    registry = next(
+        node.value
+        for node in ast.parse(cli_source).body
+        if isinstance(node, ast.Assign) and [getattr(target, "id", None) for target in node.targets] == ["_REGISTRY"]
+    )
+    modules = {key.value: value for key, value in zip(registry.keys, registry.values)}
+    cli = ast.literal_eval(modules["polymarket"])
+    return wrapper, cli
+
+
+@pytest.fixture(scope="session")
+def release_builds(tmp_path_factory):
+    first = tmp_path_factory.mktemp("release-build-a")
+    second = tmp_path_factory.mktemp("release-build-b")
+    return _build(first), _build(second)
+
+
+def test_every_active_version_surface_is_0456():
+    pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    package = (ROOT / "src/sports_skills/__init__.py").read_text(encoding="utf-8")
+    phase1 = (ROOT / "src/sports_skills/canonical/_phase1.py").read_text(encoding="utf-8")
+    lock = (ROOT / "uv.lock").read_text(encoding="utf-8")
+    changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+
+    assert re.search(r'^version = "0\.45\.6"$', pyproject, re.MULTILINE)
+    assert re.search(r'^__version__ = "0\.45\.6"$', package, re.MULTILINE)
+    assert '"package_version": "0.45.6"' in phase1
+    assert re.search(r'(?ms)^name = "sports-skills"\nversion = "0\.45\.6"$', lock)
+    assert changelog.startswith("## [0.45.6]\n")
+    assert "## [Unreleased]" not in changelog
+    entry, previous = changelog.split("\n## [0.45.5]\n", 1)
+    assert "match_markets` adds Novig, ProphetX and Gemini" in entry
+    assert "**`season_type` is published as a string in the tool schemas** (#357)" in previous
+
+
+
+def test_release_source_and_epoch_match_review_receipt():
+    receipt = json.loads(REVIEW_RECEIPT.read_text(encoding="ascii"))
+    assert type(receipt) is dict
+    assert receipt == {
+        "schema": "sports-skills-release-review-receipt-v1",
+        "reviewed_source_commit": REVIEWED_SOURCE_COMMIT,
+        "reviewed_source_tree": REVIEWED_SOURCE_TREE,
+        "source_date_epoch": SOURCE_DATE_EPOCH,
+    }
+    assert {key: type(value) for key, value in receipt.items()} == {
+        "schema": str,
+        "reviewed_source_commit": str,
+        "reviewed_source_tree": str,
+        "source_date_epoch": int,
+    }
+
+    release_source = (ROOT / "packaging/release.py").read_text(encoding="utf-8")
+    verify_source = (ROOT / "packaging/verify_release.py").read_text(encoding="utf-8")
+    pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    workflow = (ROOT / ".github/workflows/publish.yml").read_text(encoding="utf-8")
+    assert f'REVIEWED_SOURCE_COMMIT = "{receipt["reviewed_source_commit"]}"' in release_source
+    assert f"SOURCE_DATE_EPOCH = {receipt['source_date_epoch']}" in release_source
+    assert f'VERSION = "{VERSION}"' in release_source
+    assert f'SOURCE_COMMIT = "{receipt["reviewed_source_commit"]}"' in verify_source
+    assert f'VERSION = "{VERSION}"' in verify_source
+    assert (
+        '"Reviewed source" = '
+        f'"https://github.com/machina-sports/sports-skills/tree/{receipt["reviewed_source_commit"]}"'
+    ) in pyproject
+    assert f'REVIEWED_SOURCE_COMMIT: "{receipt["reviewed_source_commit"]}"' in workflow
+    assert f'SOURCE_DATE_EPOCH: "{receipt["source_date_epoch"]}"' in workflow
+
+
+def test_previous_release_receipt_is_unchanged():
+    receipt = json.loads((ROOT / "release/0.45.5/review-receipt.json").read_text(encoding="ascii"))
+    assert receipt == {
+        "schema": "sports-skills-release-review-receipt-v1",
+        "reviewed_source_commit": "056d76cfdd9cafc270c19779e1becf72bcc264e0",
+        "reviewed_source_tree": "bf87fb4e96476696bdbb9ce1b9583a096cdbe8e7",
+        "source_date_epoch": 1796960240,
+    }
+
+
+def test_both_builds_reproduce_the_checksum_authority(release_builds):
+    authority = _authority_rows()
+    for wheel, sdist in release_builds:
+        assert authority == {_sha256(wheel): WHEEL_NAME, _sha256(sdist): SDIST_NAME}
+        _assert_checksum_file_is_not_an_artifact_input(wheel, sdist)
+
+
+def test_two_clean_builds_are_byte_identical(release_builds):
+    (wheel_a, sdist_a), (wheel_b, sdist_b) = release_builds
+    assert wheel_a.read_bytes() == wheel_b.read_bytes()
+    assert sdist_a.read_bytes() == sdist_b.read_bytes()
+
+
+def test_artifact_metadata_provenance_license_and_dependencies_are_exact(release_builds):
+    wheel, _ = release_builds[0]
+    with zipfile.ZipFile(wheel) as archive:
+        metadata_name = next(name for name in archive.namelist() if name.endswith(".dist-info/METADATA"))
+        metadata = email.message_from_bytes(archive.read(metadata_name))
+
+    assert metadata["Name"] == "sports-skills"
+    assert metadata["Version"] == VERSION
+    assert metadata["Requires-Python"] == ">=3.9.10"
+    assert metadata.get_all("License-Expression") == ["MIT"]
+    assert metadata.get_all("License-File") == ["LICENSE"]
+    assert metadata.get_all("Project-URL") == [
+        f"Reviewed source, https://github.com/machina-sports/sports-skills/tree/{REVIEWED_SOURCE_COMMIT}"
+    ]
+    assert not any(
+        requirement.casefold().startswith(("machina-sports-canonical", "machina_sports_canonical"))
+        for requirement in metadata.get_all("Requires-Dist", [])
+    )
+
+
+def test_artifact_member_metadata_and_package_inventory_are_exact(release_builds):
+    wheel, sdist = release_builds[0]
+    source_files = {
+        path.relative_to(ROOT / "src").as_posix()
+        for path in (ROOT / "src/sports_skills").rglob("*")
+        if path.is_file() and path.suffix not in {".pyc", ".pyo"} and "__pycache__" not in path.parts
+    }
+
+    with zipfile.ZipFile(wheel) as archive:
+        names = set(archive.namelist())
+        packaged = {name for name in names if name.startswith("sports_skills/")}
+        assert packaged == source_files
+        assert not any("__pycache__" in name or name.endswith((".pyc", ".pyo")) for name in names)
+        assert not any(name.startswith(("tests/", ".hermes/", "release/")) for name in names)
+        expected_time = time.gmtime(SOURCE_DATE_EPOCH)[:5] + (SOURCE_DATE_EPOCH % 60 // 2 * 2,)
+        assert {item.date_time for item in archive.infolist()} == {expected_time}
+
+    with tarfile.open(sdist, "r:gz") as archive:
+        members = archive.getmembers()
+        prefix = f"sports_skills-{VERSION}/"
+        packaged = {
+            member.name.removeprefix(prefix + "src/")
+            for member in members
+            if member.isfile() and member.name.startswith(prefix + "src/sports_skills/")
+        }
+        assert packaged == source_files
+        assert {member.mtime for member in members} == {SOURCE_DATE_EPOCH}
+        assert {member.uid for member in members} == {0}
+        assert {member.gid for member in members} == {0}
+        assert {member.uname for member in members} == {""}
+        assert {member.gname for member in members} == {""}
+        assert not any(
+            part in member.name
+            for member in members
+            for part in ("/.git/", "/.hermes/", "/release/", "/tests/", "/__pycache__/")
+        )
+
+
+def test_artifacts_ship_the_score_preserving_markets_connector(release_builds):
+    wheel, sdist = release_builds[0]
+    with zipfile.ZipFile(wheel) as archive:
+        wheel_connector = archive.read(MARKETS_CONNECTOR).decode("utf-8")
+    with tarfile.open(sdist, "r:gz") as archive:
+        sdist_connector = archive.extractfile(f"sports_skills-{VERSION}/src/{MARKETS_CONNECTOR}").read().decode("utf-8")
+
+    assert wheel_connector == sdist_connector == (ROOT / "src" / MARKETS_CONNECTOR).read_text(encoding="utf-8")
+    tree = ast.parse(wheel_connector)
+    module_imports = {
+        name
+        for node in tree.body
+        if isinstance(node, (ast.Import, ast.ImportFrom))
+        for name in ([alias.name for alias in node.names] if isinstance(node, ast.Import) else [node.module])
+    }
+    assert not any(name and name.startswith(("requests", "feedparser")) for name in module_imports)
+    extract = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "_extract_games")
+    assert '"score": c.get("score")' in ast.get_source_segment(wheel_connector, extract)
+
+
+def test_artifacts_ship_the_league_calendar_nba_connector(release_builds):
+    wheel, sdist = release_builds[0]
+    with zipfile.ZipFile(wheel) as archive:
+        wheel_connector = archive.read(NBA_CONNECTOR).decode("utf-8")
+    with tarfile.open(sdist, "r:gz") as archive:
+        sdist_connector = archive.extractfile(f"sports_skills-{VERSION}/src/{NBA_CONNECTOR}").read().decode("utf-8")
+
+    assert wheel_connector == sdist_connector == (ROOT / "src" / NBA_CONNECTOR).read_text(encoding="utf-8")
+    tree = ast.parse(wheel_connector)
+    functions = {node.name: node for node in tree.body if isinstance(node, ast.FunctionDef)}
+    assert 'LEAGUE_TZ = ZoneInfo("America/New_York")' in wheel_connector
+    assert '"game_date": _league_date(' in ast.get_source_segment(wheel_connector, functions["_normalize_event"])
+    plays = ast.get_source_segment(wheel_connector, functions["_normalize_plays"])
+    assert "_summary_teams(summary_data)" in plays and '"team": abbreviation.get(' in plays
+    assert '"day": day_info.get("date", "") or (date or "")' in ast.get_source_segment(
+        wheel_connector, functions["get_scoreboard"]
+    )
+
+
+def test_artifacts_ship_the_bpi_paginating_cbb_connector(release_builds):
+    wheel, sdist = release_builds[0]
+    with zipfile.ZipFile(wheel) as archive:
+        wheel_connector = archive.read(CBB_CONNECTOR).decode("utf-8")
+    with tarfile.open(sdist, "r:gz") as archive:
+        sdist_connector = archive.extractfile(f"sports_skills-{VERSION}/src/{CBB_CONNECTOR}").read().decode("utf-8")
+
+    assert wheel_connector == sdist_connector == (ROOT / "src" / CBB_CONNECTOR).read_text(encoding="utf-8")
+    tree = ast.parse(wheel_connector)
+    functions = {node.name: node for node in tree.body if isinstance(node, ast.FunctionDef)}
+    for name in ("_fetch_bpi_for_team", "get_power_index", "get_tournament_projections"):
+        body = ast.get_source_segment(wheel_connector, functions[name])
+        assert 'pagination.get("pages", 1)' in body
+        assert "pageCount" not in body
+
+
+def test_artifacts_ship_the_liga_mx_football_connector(release_builds):
+    wheel, sdist = release_builds[0]
+    with zipfile.ZipFile(wheel) as archive:
+        wheel_connector = archive.read(FOOTBALL_CONNECTOR).decode("utf-8")
+    with tarfile.open(sdist, "r:gz") as archive:
+        sdist_connector = (
+            archive.extractfile(f"sports_skills-{VERSION}/src/{FOOTBALL_CONNECTOR}").read().decode("utf-8")
+        )
+
+    assert wheel_connector == sdist_connector == (ROOT / "src" / FOOTBALL_CONNECTOR).read_text(encoding="utf-8")
+    tree = ast.parse(wheel_connector)
+    functions = {node.name: node for node in tree.body if isinstance(node, ast.FunctionDef)}
+    assert '"fduk": "MEX"' in wheel_connector
+    assert '"MEX": {"season_start_month": 7}' in wheel_connector
+    assert "if div in _FDUK_EXTRA_DIVS:" in ast.get_source_segment(wheel_connector, functions["_fduk_fetch_season"])
+    assert "clubelo_covers=False" in ast.get_source_segment(wheel_connector, functions["get_team_strength"])
+
+
+def _shipped_source(release_builds, member):
+    wheel, sdist = release_builds[0]
+    with zipfile.ZipFile(wheel) as archive:
+        wheel_source = archive.read(member).decode("utf-8")
+    with tarfile.open(sdist, "r:gz") as archive:
+        sdist_source = archive.extractfile(f"sports_skills-{VERSION}/src/{member}").read().decode("utf-8")
+    assert wheel_source == sdist_source == (ROOT / "src" / member).read_text(encoding="utf-8")
+    return wheel_source
+
+
+def test_artifacts_ship_the_news_injury_and_schedule_helpers(release_builds):
+    source = _shipped_source(release_builds, ESPN_BASE)
+    functions = {node.name: node for node in ast.parse(source).body if isinstance(node, ast.FunctionDef)}
+    assert {"article_team_ids", "espn_news", "broadcast_names", "competitor_record"} <= set(functions)
+    assert 'params={"team": team_id} if team_id else None' in ast.get_source_segment(source, functions["espn_news"])
+    assert '_ATHLETE_LINK_ID = re.compile(r"/player/(?:\\w+/)?_/id/(\\d+)(?:/|$)")' in source
+    assert 'if athlete.get("id") not in (None, ""):' in ast.get_source_segment(source, functions["_injured_athlete_id"])
+    for league in ("nba", "nhl", "mlb", "wnba", "cfb", "cbb"):
+        connector = (ROOT / "src/sports_skills" / league / "_connector.py").read_text(encoding="utf-8")
+        assert "return espn_news(SPORT_PATH, " in connector
+    for league in ("nba", "nhl", "nfl", "mlb", "wnba", "cfb", "cbb"):
+        connector = (ROOT / "src/sports_skills" / league / "_connector.py").read_text(encoding="utf-8")
+        assert '"record": competitor_record(c),' in connector and "broadcasts = broadcast_names(comp)" in connector
+
+
+def test_artifacts_ship_mlb_bats_throws_and_nba_event_summary(release_builds):
+    mlb = _shipped_source(release_builds, MLB_CONNECTOR)
+    assert '"bats_throws": _bats_throws(athlete),' in mlb
+    nba = _shipped_source(release_builds, NBA_CONNECTOR)
+    assert "def get_event_summary(request_data):" in nba
+    cli = _shipped_source(release_builds, "sports_skills/cli.py")
+    nba_registry = cli.split('    "nba": {\n', 1)[1].split("\n    },\n", 1)[0]
+    assert '"get_event_summary": {"required": ["event_id"]}' in nba_registry
+    assert '"--start-time-precision"' in cli
+
+
+def test_artifacts_ship_the_espn_shape_and_leaders_fixes(release_builds):
+    source = _shipped_source(release_builds, ESPN_BASE)
+    functions = {node.name for node in ast.parse(source).body if isinstance(node, ast.FunctionDef)}
+    assert {"team_logo", "scoreboard_season", "leaders_limit", "_league_team_names"} <= functions
+    assert "def _resolve_leaders(categories: list, limit=None) -> list:" in source
+    assert 'if inj.get("status") == "Active":' in source
+    cbb = _shipped_source(release_builds, "sports_skills/cbb/_connector.py")
+    assert '"conf_title_pct", "sos_rank"' in cbb
+    for league in ("nba", "nhl", "nfl", "mlb", "wnba", "cfb", "cbb"):
+        connector = _shipped_source(release_builds, f"sports_skills/{league}/_connector.py")
+        assert '"logo": team_logo(team),' in connector
+    for league in ("nba", "nhl", "nfl", "mlb", "wnba"):
+        connector = _shipped_source(release_builds, f"sports_skills/{league}/_connector.py")
+        assert "leaders_limit(params)" in connector
+    cli = _shipped_source(release_builds, "sports_skills/cli.py")
+    assert cli.count('"get_leaders": {"optional": ["season", "limit"]}') == 5
+
+
+def test_artifacts_ship_the_player_game_log(release_builds):
+    source = _shipped_source(release_builds, ESPN_BASE)
+    assert "def espn_player_game_log(sport_path, params, league=None):" in source
+    assert "/apis/common/v3/sports/{sport_path}/athletes/{player_id}/gamelog" in source
+    cli = _shipped_source(release_builds, "sports_skills/cli.py")
+    entry = '"get_player_game_log": {"required": ["player_id"], "optional": ["season", "season_type", *_SHAPING]}'
+    for league in ("wnba", "cfb", "cbb", "nba", "nfl"):
+        connector = _shipped_source(release_builds, f"sports_skills/{league}/_connector.py")
+        assert 'return espn_player_game_log(SPORT_PATH, request_data.get("params", {}))' in connector
+        wrapper = _shipped_source(release_builds, f"sports_skills/{league}/__init__.py")
+        assert "def get_player_game_log(" in wrapper
+        registry = cli.split(f'    "{league}": {{\n', 1)[1].split("\n    },\n", 1)[0]
+        assert entry in registry
+    football = _shipped_source(release_builds, FOOTBALL_CONNECTOR)
+    assert "return espn_player_game_log(f\"soccer/{league}\", params, league=league)" in football
+    assert "league_slug is required" in football
+    assert "def get_player_game_log(" in _shipped_source(release_builds, "sports_skills/football/__init__.py")
+    football_registry = cli.split('    "football": {\n', 1)[1].split("\n    },\n", 1)[0]
+    assert '"required": ["player_id", "league_slug"]' in football_registry
+    assert '"playin"' in source and '"Playoff" in name' in source
+
+
+def test_artifacts_ship_polymarket_gzip_and_kalshi_ticker_matching(release_builds):
+    polymarket = _shipped_source(release_builds, "sports_skills/polymarket/_connector.py")
+    assert 'req.add_header("Accept-Encoding", "gzip")' in polymarket
+    assert "raw = gzip.decompress(raw)" in polymarket
+    markets = _shipped_source(release_builds, "sports_skills/markets/_connector.py")
+    assert "def _search_kalshi_game(identity: dict, sport: str, report: dict | None = None)" in markets
+    assert 'series_ticker=f"{series}GAME"' in markets
+    assert '"nba": {"GS": "GSW", "NO": "NOP", "NY": "NYK", "SA": "SAS", "UTAH": "UTA", "WSH": "WAS"}' in markets
+    assert "_search_kalshi_game(identity, sport, report=report)" in markets
+
+
+def test_artifacts_ship_golf_positions_and_the_dashboard_game_identity(release_builds):
+    golf = _shipped_source(release_builds, GOLF_CONNECTOR)
+    assert '_LEADERBOARD_URL = "https://site.web.api.espn.com/apis/site/v2/sports/golf/leaderboard"' in golf
+    assert "def _leaderboard_positions(event_id):" in golf
+    # a withdrawal arrives as STATUS_CUT and is only named in the short detail
+    assert '"WD": "withdrawn",' in golf
+    # ESPN leaves isTie set on golfers it shows no position for
+    assert '"is_tie": ranked and bool(position.get("isTie")),' in golf
+    assert '_normalize_tournament(events[0], _leaderboard_positions(events[0].get("id")))' in golf
+
+    markets = _shipped_source(release_builds, MARKETS_CONNECTOR)
+    assert "def _scheduled_game_identity(game: dict) -> dict | None:" in markets
+    assert "def _on_the_venue_day(events: list[dict], identity: dict) -> list[dict]:" in markets
+    assert '"venue_date": _venue_day(start),' in markets
+    assert "_on_the_venue_day(_search_kalshi_game(i,sp,report=r),i)" in "".join(markets.split())
+    # no start time proves no ticker, so the game series is not read at all
+    assert 'if series and identity.get("dates"):' in markets
+
+
+def test_artifacts_ship_rematch_start_and_gemini_la_labels(release_builds):
+    markets = _shipped_source(release_builds, "sports_skills/markets/_connector.py")
+    assert 'if scheduled and not _same_start(scheduled, identity["start_utc"]):' in markets
+    assert '"game_start_time": market.get("game_start_time") or event.get("game_start_time"),' in markets
+    assert '{"Los Angeles C": "LA Clippers", "Los Angeles L": "Los Angeles Lakers"}.get(label, label)' in markets
+    assert '_side_for_label(team_label) != o["side"]' in markets
+
+
+def test_artifacts_ship_polymarket_dated_reads_and_broad_sport_listing(release_builds):
+    wheel, sdist = release_builds[0]
+    wrapper_name = "sports_skills/polymarket/__init__.py"
+    with zipfile.ZipFile(wheel) as archive:
+        wheel_wrapper = archive.read(wrapper_name).decode("utf-8")
+        wheel_cli = archive.read("sports_skills/cli.py").decode("utf-8")
+    with tarfile.open(sdist, "r:gz") as archive:
+        prefix = f"sports_skills-{VERSION}/src/"
+        sdist_wrapper = archive.extractfile(prefix + wrapper_name).read().decode("utf-8")
+        sdist_cli = archive.extractfile(prefix + "sports_skills/cli.py").read().decode("utf-8")
+
+    assert wheel_wrapper == sdist_wrapper == (ROOT / "src" / wrapper_name).read_text(encoding="utf-8")
+    assert wheel_cli == sdist_cli == (ROOT / "src/sports_skills/cli.py").read_text(encoding="utf-8")
+    for wrapper_source, cli_source in ((wheel_wrapper, wheel_cli), (sdist_wrapper, sdist_cli)):
+        wrapper, cli = _polymarket_surface(wrapper_source, cli_source)
+        assert cli["get_todays_events"]["required"] == ["sport"]
+        assert set(POLYMARKET_TODAYS_PARAMS) <= set(cli["get_todays_events"]["optional"])
+        assert {"sport", *POLYMARKET_TODAYS_PARAMS} <= set(wrapper["get_todays_events"])
+        assert "sport" in cli["get_sports_events"]["optional"]
+        assert "sport" in wrapper["get_sports_events"]
+
+
+def test_artifacts_ship_gleague_modules_cli_registry_and_storefront(release_builds):
+    wheel, sdist = release_builds[0]
+    with zipfile.ZipFile(wheel) as archive:
+        assert GLEAGUE_SOURCES | {"sports_skills/_storefront.py"} <= set(archive.namelist())
+        cli = archive.read("sports_skills/cli.py").decode("utf-8")
+
+    with tarfile.open(sdist, "r:gz") as archive:
+        assert {f"sports_skills-{VERSION}/src/{name}" for name in GLEAGUE_SOURCES} <= set(archive.getnames())
+
+    assert cli == (ROOT / "src/sports_skills/cli.py").read_text(encoding="utf-8")
+    gleague = cli.split('    "gleague": {\n', 1)[1].split("\n    },\n", 1)[0]
+    assert tuple(re.findall(r'(?m)^        "(\w+)": ', gleague)) == GLEAGUE_COMMANDS
+    assert 'if args.module == "storefront":' in cli
+
+
+def test_artifacts_ship_gemini_module_and_cli_registry_entries(release_builds):
+    wheel, sdist = release_builds[0]
+    required = {"sports_skills/gemini/__init__.py", "sports_skills/gemini/_connector.py"}
+    with zipfile.ZipFile(wheel) as archive:
+        assert required <= set(archive.namelist())
+        cli = archive.read("sports_skills/cli.py").decode("utf-8")
+
+    with tarfile.open(sdist, "r:gz") as archive:
+        assert {f"sports_skills-{VERSION}/src/{name}" for name in required} <= set(archive.getnames())
+
+    assert cli == (ROOT / "src/sports_skills/cli.py").read_text(encoding="utf-8")
+    gemini = cli.split('    "gemini": {\n', 1)[1].split("\n    },\n", 1)[0]
+    for command in ("get_events", "get_event", "search_markets", "get_todays_events"):
+        assert f'"{command}": ' in gemini
+
+
+def test_artifacts_ship_the_mma_module_and_the_new_league_commands(release_builds):
+    wheel, sdist = release_builds[0]
+    required = {
+        "sports_skills/mma/__init__.py",
+        "sports_skills/mma/_connector.py",
+        "sports_skills/mma/_espn.py",
+        "sports_skills/mma/_wikipedia.py",
+        "sports_skills/metadata/_wikidata.py",
+        "sports_skills/mcp_server.py",
+    }
+    with zipfile.ZipFile(wheel) as archive:
+        assert required <= set(archive.namelist())
+    with tarfile.open(sdist, "r:gz") as archive:
+        assert {f"sports_skills-{VERSION}/src/{name}" for name in required} <= set(archive.getnames())
+
+    cli = _shipped_source(release_builds, "sports_skills/cli.py")
+    mma = cli.split('    "mma": {\n', 1)[1].split("\n    },\n", 1)[0]
+    for command in ("get_events", "get_fight_card", "get_fighter_bouts", "get_stat_leaders"):
+        assert f'"{command}": ' in mma
+    for command in (
+        "get_nflverse_nextgen_stats",
+        "get_nflverse_snap_counts",
+        "get_nflverse_pass_rate_over_expected",
+        "get_nhlstats_skater_report",
+        "get_nbastats_lineups",
+        "get_wnbastats_player_stats",
+        "get_statcast_leaderboard",
+        "get_season_results",
+        "get_team_four_factors",
+        "get_strokes_gained",
+    ):
+        assert f'"{command}": ' in cli
+
+    football = _shipped_source(release_builds, FOOTBALL_CONNECTOR)
+    assert "def _build_leaders_from_espn(" in football
+    mcp_server = _shipped_source(release_builds, "sports_skills/mcp_server.py")
+    assert '"mma": ' in mcp_server and "LOCAL_FILE_PARAMS" in mcp_server
+    assert 'sys.argv[1] == "mcp"' in cli
+    assert "Understat is not answering right now" in football
+    assert "def espn_rankings_week(" in _shipped_source(release_builds, ESPN_BASE)
+
+
+def test_artifacts_ship_clv_score_bets_signature_types_and_prophetx_leagues(release_builds):
+    betting = _shipped_source(release_builds, "sports_skills/betting/_calcs.py")
+    assert "def clv(request_data: dict) -> dict:" in betting
+    assert "def score_bets(request_data: dict) -> dict:" in betting
+    wrapper = _shipped_source(release_builds, "sports_skills/betting/__init__.py")
+    assert "def clv(" in wrapper and "def score_bets(" in wrapper
+    cli = _shipped_source(release_builds, "sports_skills/cli.py")
+    registry = cli.split('    "betting": {\n', 1)[1].split("\n    },\n", 1)[0]
+    assert '"clv": ' in registry and '"score_bets": ' in registry
+
+    trading = _shipped_source(release_builds, "sports_skills/polymarket/_cli.py")
+    assert '"poly_proxy": 1,' in trading and '"poly_gnosis_safe": 2,' in trading
+    assert '"proxy": 1,' in trading and '"gnosis-safe": 2,' in trading
+
+    prophetx = _shipped_source(release_builds, "sports_skills/prophetx/_connector.py")
+    assert "def _scan_tournaments(sport):" in prophetx
+    assert '"mls": "major league soccer",' in prophetx
+    assert '"ucl": "uefa champions league",' in prophetx
+
+
+def test_artifacts_ship_polymarket_us_resolution_and_comparison(release_builds):
+    wrapper = _shipped_source(release_builds, "sports_skills/polymarket/__init__.py")
+    connector = _shipped_source(release_builds, "sports_skills/polymarket/_connector.py")
+    cli = _shipped_source(release_builds, "sports_skills/cli.py")
+    assert "def resolve_us_market(" in wrapper
+    assert "def resolve_us_market(" in connector and "def _us_bbo(" in connector
+    assert '"resolve_us_market": ' in cli.split('    "polymarket": {\n', 1)[1].split("\n    },\n", 1)[0]
+
+    markets = _shipped_source(release_builds, MARKETS_CONNECTOR)
+    assert "def _lookup_poly_us_event(" in markets and "def _resolve_poly_us_source(" in markets
+    assert '"polymarket.us": "polymarket_us"' in markets
+    assert '"polymarket_us_markets": poly_us_markets' in markets
+
+    mcp_server = _shipped_source(release_builds, "sports_skills/mcp_server.py")
+    assert "redirect" in mcp_server.lower()
+    tennis = _shipped_source(release_builds, "sports_skills/tennis/_season.py")
+    assert "ATP (?:Tour )?(?:Masters )?\\d+" in tennis
+    assert "_PLACE_WINDOW_DAYS = 14" in tennis and "words & _words(c[\"name\"])" in tennis
+
+
+def test_wheel_ships_novig_module_and_cli_registry_entries(release_builds):
+    wheel, _ = release_builds[0]
+    with zipfile.ZipFile(wheel) as archive:
+        names = set(archive.namelist())
+        assert {"sports_skills/novig/__init__.py", "sports_skills/novig/_connector.py"} <= names
+        cli = archive.read("sports_skills/cli.py").decode("utf-8")
+
+    assert cli == (ROOT / "src/sports_skills/cli.py").read_text(encoding="utf-8")
+    novig = cli.split('    "novig": {\n', 1)[1].split("\n    },\n", 1)[0]
+    for command in (
+        "get_sports_config",
+        "get_events",
+        "get_event",
+        "get_markets",
+        "get_market",
+        "get_order_book",
+        "search_markets",
+        "get_todays_events",
+    ):
+        assert f'"{command}": ' in novig
+    markets = cli.split('    "markets": {\n', 1)[1].split("\n    },\n", 1)[0]
+    assert '"compare_market_url": {"required": ["url"]}' in markets
+
+
+def test_installed_wheel_imports_resources_wrappers_and_owner_inventory(release_builds, tmp_path):
+    wheel, _ = release_builds[0]
+    environment = tmp_path / "venv"
+    subprocess.run([sys.executable, "-m", "venv", str(environment)], check=True)
+    python = environment / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    subprocess.run(
+        [str(python), "-m", "pip", "install", "--no-deps", "--no-index", str(wheel)],
+        check=True,
+        cwd=tmp_path,
+    )
+    probe = textwrap.dedent(
+        f"""
+        import hashlib
+        import importlib
+        import importlib.metadata
+        import importlib.resources
+        import inspect
+        import json
+        import pathlib
+        import sys
+        import types
+
+        distribution = importlib.metadata.distribution("sports-skills")
+        assert distribution.version == "{VERSION}"
+        root = pathlib.Path(distribution.locate_file(""))
+        package = types.ModuleType("sports_skills")
+        package.__path__ = [str(root / "sports_skills")]
+        package.__package__ = "sports_skills"
+        sys.modules["sports_skills"] = package
+
+        canonical = importlib.import_module("sports_skills.canonical")
+        football = importlib.import_module("sports_skills.canonical.adapters.football")
+        nba = importlib.import_module("sports_skills.canonical.adapters.nba")
+        assert pathlib.Path(canonical.__file__).is_relative_to(root)
+        assert pathlib.Path(football.__file__).is_relative_to(root)
+        assert pathlib.Path(nba.__file__).is_relative_to(root)
+        assert str(inspect.signature(canonical.to_successor_envelope)) == "(*, operation, request_bytes, operation_arguments_bytes, output_mode, consumer_tier) -> bytes"
+        assert str(inspect.signature(canonical.to_longitudinal_envelope)) == "(*, operation, request_bytes, operation_arguments_bytes, consumer_tier) -> bytes"
+
+        vendored = importlib.resources.files("sports_skills.canonical._vendored")
+        receipt = json.loads(vendored.joinpath("VENDORED.json").read_text(encoding="utf-8"))
+        runtime = json.loads(vendored.joinpath("data/trusted_loader_manifest_v1.json").read_text(encoding="utf-8"))
+        assert receipt["runtime_files"] == runtime["runtime_files"]
+        assert receipt["required_data_files"] == runtime["required_data_files"]
+        assert receipt["private_symbols"] == runtime["private_symbols"]
+        for item in runtime["runtime_files"] + runtime["required_data_files"]:
+            payload = vendored.joinpath(item["relative_path"]).read_bytes()
+            assert len(payload) == item["byte_length"]
+            assert "sha256:" + hashlib.sha256(payload).hexdigest() == item["sha256"]
+        successor = importlib.import_module("sports_skills.canonical._vendored.successor")
+        assert all(hasattr(successor, item["symbol"]) for item in runtime["private_symbols"])
+        assert importlib.util.find_spec("machina_sports_canonical") is None
+
+        connector = importlib.import_module("sports_skills.markets._connector")
+        assert pathlib.Path(connector.__file__).is_relative_to(root)
+        for sport in {SCOREBOARD_SPORTS!r}:
+            games = connector._extract_games(
+                sport,
+                {{
+                    "status": True,
+                    "data": {{
+                        "events": [
+                            {{
+                                "id": "live",
+                                "competitors": [
+                                    {{"home_away": "home", "team": {{"id": "1"}}, "score": 0}},
+                                    {{"home_away": "away", "team": {{"id": "2"}}, "score": "0"}},
+                                ],
+                            }},
+                            {{
+                                "id": "unknown",
+                                "competitors": [
+                                    {{"home_away": "home", "team": {{"id": "3"}}}},
+                                    {{"home_away": "away", "team": {{"id": "4"}}, "score": None}},
+                                ],
+                            }},
+                        ]
+                    }},
+                }},
+            )
+            assert [(game["home"]["score"], game["away"]["score"]) for game in games] == [(0, "0"), (None, None)]
+            assert type(games[0]["home"]["score"]) is int
+        """
+    )
+    subprocess.run([str(python), "-I", "-c", probe], check=True, cwd=tmp_path)
+    # The same probe the publish workflow runs, including the gleague, storefront,
+    # polymarket and markets score-preservation checks.
+    subprocess.run([str(python), "-I", str(ROOT / "packaging/probe_installed.py")], check=True, cwd=tmp_path)
+
+
+def test_installed_probe_checks_polymarket_surface_without_importing_it():
+    probe = (ROOT / "packaging/probe_installed.py").read_text(encoding="utf-8")
+    tree = ast.parse(probe)
+    assert 'VERSION = "0.45.6"' in probe
+    assert 'POLYMARKET_TODAYS_PARAMS = ("offset", "date", "timezone", "sports_market_types", "compact")' in probe
+    assert '"sports_skills/polymarket/__init__.py"' in probe
+    imported = {
+        name
+        for node in ast.walk(tree)
+        if isinstance(node, (ast.Import, ast.ImportFrom))
+        for name in ([alias.name for alias in node.names] if isinstance(node, ast.Import) else [node.module])
+    }
+    assert not any(name and name.startswith(("requests", "sports_skills.polymarket")) for name in imported)
+    assert 'import_module("sports_skills.polymarket' not in probe
+
+
+def test_installed_probe_runs_the_installed_markets_score_normalizer():
+    probe = (ROOT / "packaging/probe_installed.py").read_text(encoding="utf-8")
+    assert 'SCOREBOARD_SPORTS = ("nba", "nfl", "mlb", "nhl", "wnba", "cfb", "cbb")' in probe
+    assert 'importlib.import_module("sports_skills.markets._connector")' in probe
+    assert 'root / "sports_skills/markets/_connector.py"' in probe
+    assert "connector._extract_games(sport, scoreboard)" in probe
+    assert '[(sport, "synthetic-1", 0, "0"), (sport, "synthetic-2", None, None)]' in probe
+    # The markets check must run before the canonical loop rebinds ``root``.
+    assert probe.index("sports_skills.markets._connector") < probe.index(
+        "for operation, fixture_id, mode in successes:"
+    )
+
+
+def test_installed_probe_runs_the_installed_nba_league_calendar_and_play_teams():
+    probe = (ROOT / "packaging/probe_installed.py").read_text(encoding="utf-8")
+    assert 'importlib.import_module("sports_skills.nba._connector")' in probe
+    assert 'root / "sports_skills/nba/_connector.py"' in probe
+    assert 'nba._league_date("2026-11-03T00:30Z")' in probe
+    assert "nba._normalize_plays(" in probe
+    # The nba check must run before the canonical loop rebinds ``root``.
+    assert probe.index("sports_skills.nba._connector") < probe.index("for operation, fixture_id, mode in successes:")
+
+
+def test_installed_probe_runs_the_installed_cbb_bpi_pagination():
+    probe = (ROOT / "packaging/probe_installed.py").read_text(encoding="utf-8")
+    assert 'importlib.import_module("sports_skills.cbb._connector")' in probe
+    assert 'root / "sports_skills/cbb/_connector.py"' in probe
+    assert "cbb.espn_fitt_request = _bpi_page" in probe
+    assert 'cbb.get_power_index({"params": {"team_id": "1110"}})' in probe
+    assert "bpi_pages != [1, 2, 3]" in probe
+    # The cbb check must run before the canonical loop rebinds ``root``.
+    assert probe.index("sports_skills.cbb._connector") < probe.index("for operation, fixture_id, mode in successes:")
+
+
+def test_installed_probe_runs_the_installed_liga_mx_season_slicer():
+    probe = (ROOT / "packaging/probe_installed.py").read_text(encoding="utf-8")
+    # football._connector needs requests, so the probe compiles the slicer from
+    # the installed bytes instead of importing the module.
+    assert 'importlib.import_module("sports_skills.football._connector")' not in probe
+    assert 'football_path = root / "sports_skills/football/_connector.py"' in probe
+    assert '"_fduk_extra_season_code", "_fduk_extra_season_csv"' in probe
+    assert 'liga_mx["_fduk_extra_season_csv"](extra, "2627")' in probe
+    assert probe.index("football_path = root") < probe.index("for operation, fixture_id, mode in successes:")
+
+
+def test_installed_probe_runs_the_installed_news_injury_and_schedule_helpers():
+    probe = (ROOT / "packaging/probe_installed.py").read_text(encoding="utf-8")
+    assert 'importlib.import_module("sports_skills._espn_base")' in probe
+    assert 'root / "sports_skills/_espn_base.py"' in probe
+    assert 'espn_base.espn_news("basketball/nba", 46, "13", ' in probe
+    assert "espn_base._injured_athlete_id(" in probe
+    assert "espn_base.broadcast_names(schedule_competition)" in probe
+    assert "espn_base.competitor_record(" in probe
+    assert probe.index("sports_skills._espn_base") < probe.index("for operation, fixture_id, mode in successes:")
+
+
+def test_installed_probe_runs_the_installed_mlb_bats_throws_and_nba_event_summary():
+    probe = (ROOT / "packaging/probe_installed.py").read_text(encoding="utf-8")
+    assert 'importlib.import_module("sports_skills.mlb._connector")' in probe
+    assert 'root / "sports_skills/mlb/_connector.py"' in probe
+    assert 'mlb._parse_athlete(hands)["bats_throws"]' in probe
+    assert 'event_summary_cli = nba_cli.get("get_event_summary")' in probe
+    assert probe.index("sports_skills.mlb._connector") < probe.index("for operation, fixture_id, mode in successes:")
+
+
+def test_publish_workflow_is_tag_triggered_build_once_and_least_privilege():
+    workflow = (ROOT / ".github/workflows/publish.yml").read_text(encoding="utf-8")
+    assert "types: [published]" not in workflow
+    assert not re.search(r"(?m)^  release:\s*$", workflow.split("jobs:", 1)[0])
+    assert re.search(r'(?ms)^on:\n  push:\n    tags:\n      - "v\*"$', workflow)
+    assert re.search(r"(?ms)^permissions:\n  contents: read$", workflow)
+    assert f'RELEASE_VERSION: "{VERSION}"' in workflow
+    assert f'REVIEWED_SOURCE_COMMIT: "{REVIEWED_SOURCE_COMMIT}"' in workflow
+    assert f'SOURCE_DATE_EPOCH: "{SOURCE_DATE_EPOCH}"' in workflow
+
+    action_refs = re.findall(r"uses:\s+[^@\s]+@([^\s#]+)", workflow)
+    assert action_refs
+    assert all(re.fullmatch(r"[0-9a-f]{40}", ref) for ref in action_refs)
+
+    build = workflow.split("  build:", 1)[1].split("  verify-installed:", 1)[0]
+    verify = workflow.split("  verify-installed:", 1)[1].split("  publish:", 1)[0]
+    publish = workflow.split("  publish:", 1)[1].split("  release:", 1)[0]
+    release = workflow.split("  release:", 1)[1]
+    assert 'test "$GITHUB_REF_NAME" = "v${RELEASE_VERSION}"' in build
+    assert 'test "$(git rev-parse HEAD)" = "$GITHUB_SHA"' in build
+    assert 'assert package["project"]["version"] == os.environ["RELEASE_VERSION"]' in build
+    assert "merge-base" not in workflow
+    assert "--is-ancestor" not in workflow
+    assert "git diff" not in workflow
+    assert "id-token: write" not in build
+    assert build.count("packaging/release.py") == 1
+    assert 'python-version: ["3.9", "3.14"]' in verify
+    assert "packaging/probe_installed.py" in verify
+    assert "needs: [build, verify-installed]" in publish
+    assert "environment: pypi" in publish
+    assert "id-token: write" in publish
+    assert "actions/checkout" not in publish
+    assert "packaging/release.py" not in publish
+    assert "python -m build" not in publish
+    assert "sha256sum --check --strict" in publish
+    assert "License-Expression" in publish and "License-File" in publish
+    assert "needs: publish" in release
+    assert "contents: write" in release
+    assert "sha256sum --check --strict" in release
+    assert "dist/*.whl" in release and "dist/*.tar.gz" in release and "SHA256SUMS" in release
+
+
+def test_ci_reaches_release_gates_on_python_39_and_current_python():
+    workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    assert "paths-ignore" not in workflow and "paths:" not in workflow
+    assert "pull_request:" in workflow and "push:" in workflow
+    assert '"3.9"' in workflow and '"3.14"' in workflow
+    test_job = workflow.split("  test:", 1)[1]
+    assert re.search(
+        r"(?m)^      - uses: actions/checkout@[^\n]+\n        with:\n          fetch-depth: 0$",
+        test_job,
+    )
+    assert "pytest -v" in workflow
+
+
+def test_installed_probe_runs_the_installed_logo_season_and_leaders_helpers():
+    probe = (ROOT / "packaging/probe_installed.py").read_text(encoding="utf-8")
+    assert "espn_base.team_logo(" in probe
+    assert "espn_base.scoreboard_season(" in probe
+    assert "espn_base.leaders_limit(" in probe
+    assert "espn_base._resolve_leaders([category], limit=3)" in probe
+    assert probe.index("espn_base.team_logo(") < probe.index("for operation, fixture_id, mode in successes:")
+
+
+def test_installed_probe_runs_the_installed_player_game_log():
+    probe = (ROOT / "packaging/probe_installed.py").read_text(encoding="utf-8")
+    assert 'espn_base.espn_player_game_log("basketball/wnba", ' in probe
+    assert 'espn_base._game_log_season_type("2024-25 Play In Regular Season") != "playin"' in probe
+    assert "espn_base._http_fetch = http_fetch" in probe
+    assert probe.index("espn_player_game_log") < probe.index("for operation, fixture_id, mode in successes:")
+
+
+def test_installed_probe_runs_the_installed_kalshi_team_codes():
+    probe = (ROOT / "packaging/probe_installed.py").read_text(encoding="utf-8")
+    assert 'connector._kalshi_ticker_identity("KXNBAGAME-26NOV17NYKTOR-NYK", "nba", knicks, "away") != ""' in probe
+    assert 'connector._kalshi_team_code("nfl", "JAX") != "JAC"' in probe
+    assert probe.index("connector._kalshi_team_code(") < probe.index("for operation, fixture_id, mode in successes:")
+
+
+def test_installed_probe_runs_the_installed_clv_and_score_bets():
+    probe = (ROOT / "packaging/probe_installed.py").read_text(encoding="utf-8")
+    assert 'betting_calcs.clv({"params": {"bet_odds": -110, "close_odds": "-130,+110"}})' in probe
+    assert "betting_calcs.score_bets(" in probe
+    assert probe.index("betting_calcs.clv(") < probe.index("for operation, fixture_id, mode in successes:")
+
+
+def test_artifacts_ship_devig_methods_lazy_imports_nba_cooldown_and_cbb_splits(release_builds):
+    betting = _shipped_source(release_builds, "sports_skills/betting/_calcs.py")
+    assert "def _devig_power(" in betting and "def _devig_shin(" in betting
+    assert '("multiplicative", "additive", "power", "shin")' in betting
+    cli = _shipped_source(release_builds, "sports_skills/cli.py")
+    registry = cli.split('    "betting": {\n', 1)[1].split("\n    },\n", 1)[0]
+    assert '"devig": {"required": ["odds"], "optional": ["format", "method"]}' in registry
+
+    package = _shipped_source(release_builds, "sports_skills/__init__.py")
+    assert "def __getattr__(name):" in package and "importlib.import_module(" in package
+    assert "from sports_skills import (" not in package
+
+    nba_stats = _shipped_source(release_builds, "sports_skills/nba/_stats.py")
+    assert "_COOLDOWN_SECONDS = 600" in nba_stats and "def _cooling_down()" in nba_stats
+
+    cbb = _shipped_source(release_builds, "sports_skills/cbb/_season.py")
+    assert '_OPPONENT_SPLIT = "900"' in cbb
+
+
+def test_installed_probe_runs_the_installed_devig_methods():
+    probe = (ROOT / "packaging/probe_installed.py").read_text(encoding="utf-8")
+    assert '"method": "additive"' in probe and '"method": "shin"' in probe
+    assert probe.index('"method": "shin"') < probe.index("for operation, fixture_id, mode in successes:")
+
+
+def test_artifacts_ship_blank_shaping_params_and_game_log_competition(release_builds):
+    shaping = _shipped_source(release_builds, "sports_skills/_shaping.py")
+    assert "isinstance(value, str) and not value.strip()" in shaping
+    espn = _shipped_source(release_builds, ESPN_BASE)
+    assert 'GAME_LOG_IDENTITY = ("game_id", "game_date", "competition", "team_abbreviation", "opponent")' in espn
+    assert '"competition": event.get("leagueName")' in espn
+
+
+def test_installed_probe_runs_the_installed_blank_shaping_and_competition_checks():
+    probe = (ROOT / "packaging/probe_installed.py").read_text(encoding="utf-8")
+    assert 'shaping.shape_rows([{"a": 1}], {"fields": "", "sort_by": " ", "limit": ""})' in probe
+    assert '"competition" not in espn_base.GAME_LOG_IDENTITY' in probe
+    assert probe.index("shaping.shape_rows(") < probe.index("for operation, fixture_id, mode in successes:")
+
+
+def test_artifacts_ship_soccer_season_totals_merged_game_logs_and_season_type_codes(release_builds):
+    football = _shipped_source(release_builds, "sports_skills/football/_connector.py")
+    assert "def _season_totals(statistics):" in football and "def _league_totals(" in football
+    espn = _shipped_source(release_builds, ESPN_BASE)
+    assert "def _event_league_code(event):" in espn and "empty_stat_line" in espn
+    assert '"5": "playin",' in espn
+
+
+def test_installed_probe_runs_the_installed_season_totals_and_season_type_codes():
+    probe = (ROOT / "packaging/probe_installed.py").read_text(encoding="utf-8")
+    assert '"def _season_totals(statistics):" not in football_source' in probe
+    assert 'espn_base._GAME_LOG_SEASON_TYPE_ALIASES.get("3")' in probe
+    assert "espn_base._event_league_code(" in probe
+    assert probe.index("football_source =") < probe.index("for operation, fixture_id, mode in successes:")
+
+
+def test_artifacts_ship_parallel_venue_searches_and_the_shared_cache(release_builds):
+    markets = _shipped_source(release_builds, MARKETS_CONNECTOR)
+    assert "def _run_parallel(calls: list) -> list:" in markets and "ThreadPoolExecutor" in markets
+    shared = _shipped_source(release_builds, "sports_skills/_shared_cache.py")
+    assert 'ENABLE_ENV = "SPORTS_SKILLS_SHARED_CACHE"' in shared and "_MAX_BYTES = 64 * 1024 * 1024" in shared
+    for venue in ("kalshi", "polymarket", "prophetx", "novig", "gemini"):
+        assert "_shared_cache" in _shipped_source(release_builds, f"sports_skills/{venue}/_connector.py")
+    assert "def _espn_players(" in _shipped_source(release_builds, "sports_skills/nba/_stats.py")
+
+
+def test_installed_probe_runs_the_installed_shared_cache():
+    probe = (ROOT / "packaging/probe_installed.py").read_text(encoding="utf-8")
+    assert 'shared_cache.put("probe:key", {"v": 1}, 60)' in probe
+    assert "shared cache off switch drift" in probe
+    assert probe.index("shared_cache.put(") < probe.index("for operation, fixture_id, mode in successes:")
+
+
+def test_artifacts_ship_schedule_bookends_and_game_log_season_spans(release_builds):
+    espn = _shipped_source(release_builds, "sports_skills/_espn_base.py")
+    assert "def schedule_bookends(events):" in espn
+    assert "def _game_log_season(value, sport_path):" in espn
+    assert "with an NBA.com id, call get_nbastats_game_log(player=<id or name>) instead." in espn
+    for league in ("nba", "wnba", "nfl", "mlb", "nhl", "cfb", "cbb"):
+        assert "schedule_bookends(" in _shipped_source(release_builds, f"sports_skills/{league}/_connector.py")
+
+
+def test_installed_probe_runs_the_installed_schedule_bookends_and_season_spans():
+    probe = (ROOT / "packaging/probe_installed.py").read_text(encoding="utf-8")
+    assert "espn_base.schedule_bookends(" in probe and "schedule bookends drift" in probe
+    assert 'espn_base._game_log_season("2024-25", "basketball/nba") != 2025' in probe
+    assert probe.index("espn_base.schedule_bookends(") < probe.index("for operation, fixture_id, mode in successes:")
+
+
+def test_artifacts_ship_season_type_as_a_string_schema(release_builds):
+    cli = _shipped_source(release_builds, "sports_skills/cli.py")
+    assert '_STRING_SCHEMA_PARAMS = {"season_type"}' in cli
+    assert cli.index("if name in _STRING_SCHEMA_PARAMS:") < cli.index("if name in _INT_PARAMS:")
+
+
+def test_installed_probe_checks_the_season_type_schema():
+    probe = (ROOT / "packaging/probe_installed.py").read_text(encoding="utf-8")
+    assert "season_type schema drift" in probe
+    assert probe.index("season_type schema drift") < probe.index("for operation, fixture_id, mode in successes:")
+
+
+def test_artifacts_ship_venue_matcher_and_per_game_cache(release_builds):
+    markets = _shipped_source(release_builds, MARKETS_CONNECTOR)
+    assert "_attach_other_venues(matches, sport, warnings)" in markets
+    assert "SPORTS_SKILLS_ODDS_CACHE_SECONDS" in markets
+    assert "def get_or_wait(" in _shipped_source(release_builds, "sports_skills/_shared_cache.py")
+    assert "listing identity drift" in (ROOT / "packaging/probe_installed.py").read_text(encoding="utf-8")
