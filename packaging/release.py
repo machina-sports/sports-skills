@@ -1,4 +1,4 @@
-"""Build the 0.45.5 wheel and sdist with one reviewed source epoch."""
+"""Build the 0.45.6 wheel and sdist with one reviewed source epoch."""
 
 import gzip
 import os
@@ -9,9 +9,9 @@ import tarfile
 import tempfile
 from pathlib import Path
 
-REVIEWED_SOURCE_COMMIT = "056d76cfdd9cafc270c19779e1becf72bcc264e0"
-SOURCE_DATE_EPOCH = 1796960240
-VERSION = "0.45.5"
+REVIEWED_SOURCE_COMMIT = "21e9b775ee32305b247808cacc9f3a9fa9255b12"
+SOURCE_DATE_EPOCH = 1797098481
+VERSION = "0.45.6"
 EXPECTED_FILES = {
     f"sports_skills-{VERSION}-py3-none-any.whl",
     f"sports_skills-{VERSION}.tar.gz",
