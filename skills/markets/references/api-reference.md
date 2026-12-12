@@ -11,7 +11,7 @@
 | `get_sport_schedule` | | sport, date | Unified ESPN schedule across one or all sports |
 | `normalize_price` | price, source | | Convert any source format to common {implied_prob, american, decimal} |
 | `evaluate_market` | sport, event_id | token_id, kalshi_ticker, outcome, fee_per_contract | ESPN odds + executable ask → devig → fee-aware edge → Kelly |
-| `match_markets` | sport | date | Pair the same game across Kalshi and Polymarket (date + team-code join, fuzzy title fallback) |
+| `match_markets` | sport | date | Pair the same game across Kalshi and Polymarket (date + team-code join, fuzzy title fallback), then add its Novig, ProphetX and Gemini event |
 | `get_market_price` | venue, ticker (kalshi) or token_id (polymarket) | at_time | Live or point-in-time price — both sides as 0-1 probabilities, one shape for both venues |
 | `get_price_history` | venue, ticker (kalshi) or token_id (polymarket) | interval, start_time, end_time | {timestamp, price} series (0-1 yes probability) at 1m/1h/1d resolution |
 | `get_live_tick` | sport, event_id | | Live market tick for an in-progress game — Kalshi home price + ESPN frame |
@@ -48,7 +48,8 @@
 | `get_todays_markets` | `gemini_markets` per game for `nba`, `wnba`, `nfl`, `cfb`, `mlb`, `nhl`; other scoreboard sports skip Gemini |
 | `compare_odds` | `nba` only; other sports leave Gemini out of `sources`. See admission rules below |
 | `normalize_price` | `source="gemini"`: 0-1 probability; values outside [0, 1] or NaN are an error |
-| `evaluate_market`, `match_markets`, `get_sport_markets`, `get_market_price`, `get_price_history`, `compare_market_url` | Not supported |
+| `match_markets` | Event listed per match under `gemini` (`event_ticker`, `title`, `start_time`) for leagues Gemini lists; listing only, not a settlement match |
+| `evaluate_market`, `get_sport_markets`, `get_market_price`, `get_price_history`, `compare_market_url` | Not supported |
 
 `compare_odds` admits a Gemini market only when it is the single active `moneyline`/`contest`/`full_contest` event of the same league, its `startTime` equals ESPN's start instant, and it has exactly two active, open, non-combo contracts whose sides agree with ESPN's teams and whose buy-YES prices are both in (0, 1). The quote is that buy-YES price from a cached public snapshot (`execution_guaranteed: false`). Everything else (spreads, totals, props, periods, combos, three-way markets, closed/settled contracts, missing/malformed prices, another start, duplicate candidates) is refused with a reason in `sources.gemini.detail`. A failed search is `error`; partial scans are reported in `sources.gemini.warnings`.
 
@@ -57,7 +58,9 @@
 - `sport` must exist on both venues: mlb, nfl, nba, nhl, wnba, cfb, cbb, epl, ucl, laliga, bundesliga, seriea, ligue1, mls, worldcup.
 - Each match returns `kalshi.market_tickers` and `polymarket.markets[]` (moneyline markets with `token_ids` and `outcomes`). US-league games have one moneyline market with team-named outcomes; soccer games have several binary ones (home/away/draw).
 - `match_method` is `code` (deterministic identifier join) or `title` (fuzzy fallback — used when the venues' team codes differ, e.g. World Cup ISO vs FIFA country codes).
-- `unmatched` lists games seen on only one venue (listing windows differ).
+- `unmatched` covers Kalshi and Polymarket only.
+- Each match also has `novig` and `prophetx` (`event_id`, `title`, `start_time`) and `gemini` (`event_ticker`, `title`, `start_time`). Each field is `null` without a unique match. Both teams must match, as must the Kalshi start time when present. A ticker without a time uses its Eastern calendar date. Multiple candidates or a failed listing add a warning.
+- These are event references from bounded listings. They do not verify settlement rules or supply prices. Use `compare_odds` for prices.
 
 ### `get_market_price` / `get_price_history` notes
 

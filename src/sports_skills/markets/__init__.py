@@ -145,13 +145,14 @@ def get_sport_schedule(*, sport: str | None = None, date: str | None = None) -> 
 
 
 def match_markets(*, sport: str, date: str | None = None) -> dict:
-    """Pair the same game across Kalshi and Polymarket.
+    """Pair Kalshi and Polymarket games and find their other venue listings.
 
     Single-game markets encode {date, away, home} deterministically in
     Kalshi event tickers and Polymarket slugs; games are joined on
     date + team codes, with fuzzy title matching as a fallback. Each
-    match carries the Kalshi market tickers and the Polymarket token IDs
-    so prices can be compared directly.
+    match carries Kalshi market tickers, Polymarket token IDs and optional
+    Novig, ProphetX and Gemini event references. These identify listings
+    only. Use compare_odds for prices.
 
     Args:
         sport: League code available on both venues (mlb, nfl, nba, nhl,
