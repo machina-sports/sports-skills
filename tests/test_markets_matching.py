@@ -6,6 +6,8 @@ import pytest
 
 from sports_skills.markets._connector import (
     _list_gemini_games,
+    _list_prophetx_games,
+    _listing_titles_match,
     _parse_at_time,
     _parse_kalshi_game_event,
     _parse_poly_game_slug,
@@ -78,6 +80,10 @@ class TestTitlesMatch:
 
     def test_non_matchup_title(self):
         assert not _titles_match("Pro Baseball Champion", "Milwaukee vs. Colorado")
+
+    def test_listing_accepts_reversed_club_aliases_without_confusing_manchester_teams(self):
+        assert _listing_titles_match("Manchester City vs Chelsea", "Chelsea vs Man City", "epl")
+        assert not _listing_titles_match("Manchester United vs Chelsea", "Chelsea vs Man City", "epl")
 
 
 class TestParseAtTime:
@@ -279,7 +285,7 @@ class TestMatchMarkets:
         mock_kalshi.get_todays_events.return_value = _KALSHI_EVENTS
         mock_poly.get_sports_events.return_value = _POLY_EVENTS
         mod = "sports_skills.markets._connector"
-        # 22:10 ET on Jun 6 is 02:10 UTC on Jun 7: both days must fit.
+        # 22:10 ET on Jun 6 is 02:10 UTC on Jun 7.
         mets = {"event_id": "nv1", "title": "New York Mets @ San Diego Padres", "start_time": "2026-06-07T02:10:00Z"}
         monkeypatch.setattr(f"{mod}._list_novig_games", lambda _s: [mets])
         monkeypatch.setattr(
@@ -319,6 +325,69 @@ class TestMatchMarkets:
         nym = next(m for m in data["matches"] if m["kalshi"]["event_ticker"].endswith("NYMSD"))
         assert nym["novig"]["event_id"] == "b"
 
+    @pytest.mark.parametrize(
+        "title,start",
+        [
+            ("Mets vs Padres", "2026-06-06T02:10:00Z"),  # previous evening in New York
+            ("Mets vs Padres", "2026-06-06T18:10:00Z"),  # earlier game of a doubleheader
+            ("New York Yankees @ San Diego Padres", "2026-06-07T02:10:00Z"),
+            ({"en": "Mets vs Padres"}, "2026-06-07T02:10:00Z"),
+        ],
+    )
+    def test_lone_listing_must_be_this_game(self, monkeypatch, title, start):
+        with patch("sports_skills.kalshi") as kalshi, patch("sports_skills.polymarket") as poly:
+            kalshi.get_todays_events.return_value = _KALSHI_EVENTS
+            poly.get_sports_events.return_value = _POLY_EVENTS
+            game = {"event_id": 1, "title": title, "start_time": start}
+            monkeypatch.setattr("sports_skills.markets._connector._list_novig_games", lambda _s: [game])
+            data = match_markets({"params": {"sport": "mlb"}})["data"]
+        assert data["match_count"] == 2
+        assert all(m["novig"] is None for m in data["matches"])
+
+    @patch("sports_skills.polymarket")
+    @patch("sports_skills.kalshi")
+    def test_untimed_ticker_uses_venue_day_and_refuses_ambiguity(self, kalshi, poly, monkeypatch):
+        kalshi.get_todays_events.return_value = {
+            "status": True,
+            "data": {"events": [{"event_ticker": "KXNBAGAME-26DEC12MILMEM", "title": "Milwaukee vs Memphis"}]},
+        }
+        poly.get_sports_events.return_value = {
+            "status": True,
+            "data": {"events": [{"slug": "nba-mil-mem-2026-12-12", "title": "Bucks vs. Grizzlies"}]},
+        }
+        game = {"event_id": 1, "title": "Memphis Grizzlies @ Milwaukee Bucks", "start_time": "2026-12-12T01:00:00Z"}
+        games = [game]
+        monkeypatch.setattr("sports_skills.markets._connector._list_novig_games", lambda _s: games)
+        request = {"params": {"sport": "nba"}}
+        assert match_markets(request)["data"]["matches"][0]["novig"] is None
+        games.append(dict(game, event_id=2, start_time="2026-12-13T01:00:00Z"))
+        assert match_markets(request)["data"]["matches"][0]["novig"]["event_id"] == 2
+        games.append(dict(game, event_id=3, start_time="2026-12-12T20:00:00Z"))
+        data = match_markets(request)["data"]
+        assert data["matches"][0]["novig"] is None
+        assert any("Novig" in w and "2 events" in w for w in data["warnings"])
+
+    @patch("sports_skills.prophetx.search_markets", side_effect=AssertionError("no market requests"))
+    @patch("sports_skills.prophetx._connector._fetch_events_paged")
+    @patch("sports_skills.prophetx._connector._scan_tournaments")
+    def test_prophetx_uses_the_league_schedule(self, scan, fetch_events, _search):
+        scan.return_value = ([{"id": 1, "name": "MLB"}, {"id": 2, "name": "MLB Props"}], None)
+        game = {
+            "name": "Mets at Padres",
+            "scheduled": "2026-06-07T02:10:00Z",
+            "competitors": [{"seq": 0, "name": "Padres"}, {"seq": 1, "name": "Mets"}],
+        }
+        events = [dict(game, id=n) for n in range(1, 8)]
+        events.extend([dict(game, id=None), {"id": 10, "name": "World Series Winner"}])
+        fetch_events.return_value = (events, None)
+        games = _list_prophetx_games("mlb")
+        assert len(games) == 7
+        assert games[-1] == {"event_id": 7, "title": "Mets at Padres", "start_time": game["scheduled"]}
+        fetch_events.assert_called_once_with(1, 100)
+        fetch_events.return_value = ([], {"status": False, "message": "offline"})
+        with pytest.raises(RuntimeError, match="offline"):
+            _list_prophetx_games("mlb")
+
     @patch("sports_skills.polymarket")
     @patch("sports_skills.kalshi")
     def test_other_venue_failure_is_a_warning(self, mock_kalshi, mock_poly, monkeypatch):
@@ -354,11 +423,18 @@ class TestMatchMarkets:
                 "events": [
                     event("Chelsea vs Man City", "moneyline", "regulation"),
                     event("Chelsea vs Man City: Total Goals", "total", "regulation"),
+                    event("Chelsea vs Man City: First Half", "moneyline", "half"),
                 ]
             },
         }
         assert [g["title"] for g in _list_gemini_games("epl")] == ["Chelsea vs Man City"]
         assert _list_gemini_games("cricket") is None
+
+    @patch("sports_skills.gemini.get_events")
+    def test_incomplete_gemini_listing_is_reported(self, get_events):
+        get_events.return_value = {"status": True, "data": {"warnings": [{"message": "incomplete"}], "events": []}}
+        with pytest.raises(RuntimeError, match="incomplete"):
+            _list_gemini_games("nba")
 
     def test_unsupported_sport(self):
         result = match_markets({"params": {"sport": "cricket"}})

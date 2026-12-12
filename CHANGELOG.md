@@ -1,7 +1,7 @@
 ## [Unreleased]
 
 ### Added
-- **markets: `match_markets` adds Novig, ProphetX and Gemini.** Each Kalshi–Polymarket match now names the same game's `novig`, `prophetx` and `gemini` event (or `null`), joined by team names and start date. Same matchup on consecutive days keeps only the one on the Kalshi venue day; ambiguous or failed venues leave `null` with a warning. Listing only, no prices and no settlement check.
+- **markets: `match_markets` adds Novig, ProphetX and Gemini.** Each Kalshi–Polymarket match now includes the game's `novig`, `prophetx` and `gemini` event when available. Listings must match both teams and the Kalshi start time or, for untimed tickers, the Eastern date. Ambiguous or failed lookups return `null` with a warning. Prices and settlement checks are unchanged.
 
 ### Changed
 - **markets: one fetch per missing venue response, across processes.** Each CLI call is a new process, so a dozen parallel `compare_odds` calls on a cold machine each fetched the same Kalshi, Polymarket, ProphetX, Novig and Gemini catalogs and queued on each venue's rate limit. The shared cache now lets one process fetch a missing response while the others wait for it (up to `SPORTS_SKILLS_SHARED_CACHE_WAIT` seconds, default 8; `0` turns waiting off). A waiter that runs out of time, or whose fetcher failed or exited, fetches by itself, so waiting never fails a call.

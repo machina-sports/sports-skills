@@ -58,8 +58,9 @@
 - `sport` must exist on both venues: mlb, nfl, nba, nhl, wnba, cfb, cbb, epl, ucl, laliga, bundesliga, seriea, ligue1, mls, worldcup.
 - Each match returns `kalshi.market_tickers` and `polymarket.markets[]` (moneyline markets with `token_ids` and `outcomes`). US-league games have one moneyline market with team-named outcomes; soccer games have several binary ones (home/away/draw).
 - `match_method` is `code` (deterministic identifier join) or `title` (fuzzy fallback — used when the venues' team codes differ, e.g. World Cup ISO vs FIFA country codes).
-- `unmatched` lists games seen on only one venue (listing windows differ).
-- Each match also has `novig` (`event_id`, `title`, `start_time`), `prophetx` (same keys) and `gemini` (`event_ticker`, `title`, `start_time`), or `null`. A venue game is attached when its title names the same two teams and it starts on the match date by the UTC or the US venue clock; when the same matchup fits on two days, only the one on the Kalshi (venue) day is kept, and anything still ambiguous is left `null` with a warning. A venue that fails adds a warning and leaves `null`. This pairs listings for discovery: it does not prove the venues settle the game identically, and it carries no prices (use `compare_odds`).
+- `unmatched` covers Kalshi and Polymarket only.
+- Each match also has `novig` and `prophetx` (`event_id`, `title`, `start_time`) and `gemini` (`event_ticker`, `title`, `start_time`). Each field is `null` without a unique match. Both teams must match, as must the Kalshi start time when present. A ticker without a time uses its Eastern calendar date. Multiple candidates or a failed listing add a warning.
+- These are event references from bounded listings. They do not verify settlement rules or supply prices. Use `compare_odds` for prices.
 
 ### `get_market_price` / `get_price_history` notes
 

@@ -3347,7 +3347,9 @@ def _parse_poly_game_slug(slug: str) -> tuple[str, str, str] | None:
 
 def _split_matchup_title(title: str) -> tuple[str, str] | None:
     """'Milwaukee vs Colorado' / 'Brazil vs. Morocco' -> (side1, side2)."""
-    parts = _VS_RE.split(title or "")
+    if not isinstance(title, str):
+        return None
+    parts = _VS_RE.split(title)
     if len(parts) != 2:
         return None
     a, b = parts[0].strip(), parts[1].strip()
@@ -3382,6 +3384,35 @@ def _poly_moneyline_markets(event: dict) -> list[dict]:
     return [m for m in (event.get("markets") or []) if m.get("sports_market_type") == "moneyline"]
 
 
+# Short club names on Gemini, keyed to Kalshi's match titles.
+_EPL_LISTING_NAMES = {
+    "man city": "manchester city",
+    "man utd": "manchester united",
+    "nottingham": "nottingham forest",
+    "hull": "hull city",
+}
+
+
+def _listing_titles_match(title: str, listing: str, sport: str) -> bool:
+    """Require both teams. Fuzzy city overlap can pair the Mets with the Yankees."""
+    left, right = _split_matchup_title(title), _split_matchup_title(listing)
+    if not left or not right:
+        return False
+
+    def same_team(a, b):
+        a, b = _normalize_name(a), _normalize_name(b)
+        if not a or not b:
+            return False
+        if sport == "epl":
+            return _EPL_LISTING_NAMES.get(a, a) == _EPL_LISTING_NAMES.get(b, b)
+        if sport in {"nba", "wnba", "nfl", "nhl", "mlb"}:
+            # Polymarket often uses just the mascot, e.g. "Bucks" vs "Milwaukee Bucks".
+            return a == b or a.endswith(" " + b) or b.endswith(" " + a)
+        return a == b
+
+    return any(same_team(left[0], a) and same_team(left[1], b) for a, b in (right, right[::-1]))
+
+
 def _list_novig_games(sport: str) -> list[dict]:
     """Novig's listed games for a league: id, title and start time only."""
     from sports_skills import novig
@@ -3392,23 +3423,30 @@ def _list_novig_games(sport: str) -> list[dict]:
     return [
         {"event_id": e.get("id"), "title": e.get("name", ""), "start_time": e.get("start_time")}
         for e in (result.get("data") or {}).get("events") or []
+        if e.get("id")
     ]
 
 
 def _list_prophetx_games(sport: str) -> list[dict]:
-    """ProphetX's soonest games for a sport, one entry per event of its markets."""
+    """Read the league schedule directly. Market search only prices the first five games."""
     from sports_skills import prophetx
+    from sports_skills.prophetx._connector import LEAGUE_HINTS, _scan_tournaments
 
-    result = prophetx.search_markets(sport=sport, limit=200)
+    tournaments, error = _scan_tournaments(sport)
+    if error:
+        raise RuntimeError(error.get("message", "ProphetX tournament lookup failed"))
+    # Ignore side tournaments such as NBA Props and NBA Futures.
+    league = next((t for t in tournaments if t["name"].lower() == LEAGUE_HINTS[sport]), None)
+    if not league:
+        return []
+    result = prophetx.get_events(tournament_id=league["id"], limit=100)
     if not result.get("status"):
         raise RuntimeError(result.get("message", "ProphetX listing returned an error"))
-    games: dict = {}
-    for m in (result.get("data") or {}).get("markets") or []:
-        games.setdefault(
-            m.get("event_id"),
-            {"event_id": m.get("event_id"), "title": m.get("event_name", ""), "start_time": m.get("event_scheduled")},
-        )
-    return list(games.values())
+    return [
+        {"event_id": e.get("id"), "title": e.get("name", ""), "start_time": e.get("scheduled")}
+        for e in (result.get("data") or {}).get("events") or []
+        if e.get("id") and e.get("home") and e.get("away") and len(e.get("competitors") or []) == 2
+    ]
 
 
 def _list_gemini_games(sport: str) -> list[dict] | None:
@@ -3421,24 +3459,26 @@ def _list_gemini_games(sport: str) -> list[dict] | None:
     result = gemini.get_events(league=sport, limit=200)
     if not result.get("status"):
         raise RuntimeError(result.get("message", "Gemini listing returned an error"))
+    data = result.get("data") or {}
+    if data.get("warnings"):
+        raise RuntimeError(data["warnings"][0]["message"])
     # Spreads, totals and props are listed as events of their own; keep the game moneyline
     # (scope full_contest in US leagues, regulation in soccer).
+    scope = "regulation" if LEAGUES[sport][1] == "soccer" else "full_contest"
     return [
         {"event_ticker": e.get("ticker"), "title": e.get("name", ""), "start_time": e.get("start_time")}
-        for e in (result.get("data") or {}).get("events") or []
-        if (e.get("market_type"), e.get("market_subject")) == ("moneyline", "contest")
+        for e in data.get("events") or []
+        if e.get("ticker")
+        and (e.get("market_type"), e.get("market_subject"), e.get("market_scope")) == ("moneyline", "contest", scope)
     ]
 
 
 def _attach_other_venues(matches: list[dict], sport: str, warnings: list[str]) -> None:
     """Add each matched game's Novig, ProphetX and Gemini event, or None.
 
-    A venue game is this game when its title names the same two teams (as the
-    Polymarket or Kalshi title does) and it starts on the match date by the UTC
-    or the US venue clock. Teams meeting on consecutive days fit both dates, so
-    several candidates are narrowed to the one on the Kalshi (venue) day; if
-    that still leaves more or fewer than one, nothing is attached and a warning
-    says so. This pairs listings; it does not prove the venues settle alike.
+    Match the Kalshi start when known, otherwise its Eastern calendar date.
+    A lone UTC-day hit can be the previous evening's game. This pairs listings
+    only and does not establish settlement equivalence.
     """
     venues = (
         ("novig", "Novig", _list_novig_games),
@@ -3446,22 +3486,21 @@ def _attach_other_venues(matches: list[dict], sport: str, warnings: list[str]) -
         ("gemini", "Gemini", _list_gemini_games),
     )
     listings = _run_parallel([functools.partial(fn, sport) for _, _, fn in venues])
-    for (name, label, _), (games, exc) in zip(venues, listings):
+    for (_, label, _), (_, exc) in zip(venues, listings):
         if exc is not None:
             warnings.append(f"{label} listing failed: {exc}")
-        for match in matches:
-            match[name] = None
-            titles = [t for t in (match["polymarket"]["title"], match["kalshi"]["title"]) if t]
+    for match in matches:
+        start, _, _ = _parse_kalshi_event_tail(match["kalshi"]["event_ticker"])
+        titles = (match["polymarket"]["title"], match["kalshi"]["title"])
+        for (name, label, _), (games, _) in zip(venues, listings):
             hits = [
                 g
                 for g in games or []
-                if match["date"] in _calendar_days(g["start_time"])
-                and any(_titles_match(t, g["title"]) for t in titles)
+                if (_same_start(g["start_time"], start) if start else _venue_day(g["start_time"]) == match["date"])
+                and any(_listing_titles_match(t, g["title"], sport) for t in titles)
             ]
-            chosen = [g for g in hits if _venue_day(g["start_time"]) == match["date"]] if len(hits) > 1 else hits
-            if len(chosen) == 1:
-                match[name] = chosen[0]
-            elif hits:
+            match[name] = hits[0] if len(hits) == 1 else None
+            if len(hits) > 1:
                 warnings.append(f"{label}: {len(hits)} events fit '{match['title']}' on {match['date']}; none attached")
 
 
