@@ -166,6 +166,13 @@ _POLY_EVENTS = {
 }
 
 
+@pytest.fixture(autouse=True)
+def _no_other_venue_listings(monkeypatch):
+    """match_markets never reaches Novig, ProphetX or Gemini unless a test stubs them."""
+    for name in ("novig", "prophetx", "gemini"):
+        monkeypatch.setattr(f"sports_skills.markets._connector._list_{name}_games", lambda _sport: [])
+
+
 class TestMatchMarkets:
     @patch("sports_skills.polymarket")
     @patch("sports_skills.kalshi")
@@ -264,6 +271,69 @@ class TestMatchMarkets:
         mock_poly.get_event_details.assert_called_once_with(
             slug="fifwc-jor-arg-2026-06-27"
         )
+
+    @patch("sports_skills.polymarket")
+    @patch("sports_skills.kalshi")
+    def test_other_venues_attached(self, mock_kalshi, mock_poly, monkeypatch):
+        mock_kalshi.get_todays_events.return_value = _KALSHI_EVENTS
+        mock_poly.get_sports_events.return_value = _POLY_EVENTS
+        mod = "sports_skills.markets._connector"
+        # 22:10 ET on Jun 6 is 02:10 UTC on Jun 7: both days must fit.
+        mets = {"event_id": "nv1", "title": "New York Mets @ San Diego Padres", "start_time": "2026-06-07T02:10:00Z"}
+        monkeypatch.setattr(f"{mod}._list_novig_games", lambda _s: [mets])
+        monkeypatch.setattr(
+            f"{mod}._list_prophetx_games",
+            lambda _s: [
+                {"event_id": 7, "title": "Milwaukee Brewers at Colorado Rockies", "start_time": "2026-06-07T01:10:00Z"},
+                # Same matchup a day later: a different meeting, never attached.
+                {"event_id": 8, "title": "Milwaukee Brewers at Colorado Rockies", "start_time": "2026-06-08T01:10:00Z"},
+            ],
+        )
+        monkeypatch.setattr(f"{mod}._list_gemini_games", lambda _s: None)
+
+        data = match_markets({"params": {"sport": "mlb"}})["data"]
+        by_ticker = {m["kalshi"]["event_ticker"]: m for m in data["matches"]}
+
+        nym = by_ticker["KXMLBGAME-26JUN062210NYMSD"]
+        assert nym["novig"] == mets
+        assert nym["prophetx"] is None
+        assert nym["gemini"] is None
+        mil = by_ticker["KXMLBGAME-26JUN062110MILCOL"]
+        assert mil["prophetx"]["event_id"] == 7
+        assert mil["novig"] is None
+
+    @patch("sports_skills.polymarket")
+    @patch("sports_skills.kalshi")
+    def test_consecutive_days_pick_the_venue_day(self, mock_kalshi, mock_poly, monkeypatch):
+        mock_kalshi.get_todays_events.return_value = _KALSHI_EVENTS
+        mock_poly.get_sports_events.return_value = _POLY_EVENTS
+        # Both fit Jun 6 (one by UTC day, one by venue day); only one is played on it.
+        games = [
+            {"event_id": "a", "title": "Mets vs Padres", "start_time": "2026-06-06T02:10:00Z"},
+            {"event_id": "b", "title": "Mets vs Padres", "start_time": "2026-06-07T02:10:00Z"},
+        ]
+        monkeypatch.setattr("sports_skills.markets._connector._list_novig_games", lambda _s: games)
+
+        data = match_markets({"params": {"sport": "mlb"}})["data"]
+        nym = next(m for m in data["matches"] if m["kalshi"]["event_ticker"].endswith("NYMSD"))
+        assert nym["novig"]["event_id"] == "b"
+
+    @patch("sports_skills.polymarket")
+    @patch("sports_skills.kalshi")
+    def test_other_venue_failure_is_a_warning(self, mock_kalshi, mock_poly, monkeypatch):
+        mock_kalshi.get_todays_events.return_value = _KALSHI_EVENTS
+        mock_poly.get_sports_events.return_value = _POLY_EVENTS
+
+        def boom(_sport):
+            raise RuntimeError("Gemini API error")
+
+        monkeypatch.setattr("sports_skills.markets._connector._list_gemini_games", boom)
+
+        result = match_markets({"params": {"sport": "mlb"}})
+        assert result["status"] is True
+        assert result["data"]["match_count"] == 2
+        assert all(m["gemini"] is None for m in result["data"]["matches"])
+        assert any("Gemini listing failed" in w for w in result["data"].get("warnings") or [])
 
     def test_unsupported_sport(self):
         result = match_markets({"params": {"sport": "cricket"}})
