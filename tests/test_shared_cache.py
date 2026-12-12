@@ -118,3 +118,44 @@ def test_sweep_drops_expired_then_oldest_over_the_size_cap(tmp_path, monkeypatch
     assert _shared_cache.get("a") is None  # older than the max age
     left = [k for k in "bcd" if _shared_cache.get(k) is not None]
     assert left[-1] == "d" and len(left) < 3  # oldest went first until under the cap
+
+
+def test_timed_out_thread_cannot_release_another_fetchers_claim():
+    from concurrent.futures import ThreadPoolExecutor
+
+    def timeout_and_fail():
+        assert _shared_cache.get_or_wait("catalog", wait=0.01) is None
+        _shared_cache.release("catalog")
+
+    assert _shared_cache.get_or_wait("catalog", wait=1) is None
+    try:
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            pool.submit(timeout_and_fail).result()
+            assert not pool.submit(_shared_cache._claim, "catalog").result()
+    finally:
+        _shared_cache.release("catalog")
+
+
+def test_bad_claim_file_cannot_break_a_fetch(tmp_path, monkeypatch):
+    monkeypatch.setenv("SPORTS_SKILLS_CACHE_DIR", str(tmp_path))
+    with open(_shared_cache._lock_path("k"), "wb") as fh:
+        fh.write(b"\xff")
+    assert _shared_cache.get_or_wait("k", wait=1) is None
+    _shared_cache.release("k")
+
+
+def test_sweep_preserves_active_claims(tmp_path, monkeypatch):
+    monkeypatch.setenv("SPORTS_SKILLS_CACHE_DIR", str(tmp_path))
+    assert _shared_cache.get_or_wait("k", wait=1) is None
+    path = _shared_cache._lock_path("k")
+    try:
+        os.utime(path, (0, 0))
+        _shared_cache._sweep(str(tmp_path))
+        assert os.path.exists(path)
+    finally:
+        _shared_cache.release("k")
+
+
+def test_invalid_wait_cannot_make_a_waiter_block_forever(monkeypatch):
+    monkeypatch.setenv("SPORTS_SKILLS_SHARED_CACHE_WAIT", "inf")
+    assert _shared_cache.wait_seconds() == _shared_cache._DEFAULT_WAIT_SECONDS

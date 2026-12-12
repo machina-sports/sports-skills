@@ -185,6 +185,9 @@ def _season_str(season: Any) -> str:
     """Coerce a season into stats.nba.com's "2024-25" form.
 
     Accepts the starting year (2024 or "2024") or the already-formatted string.
+    A bare year after the current season's start names a season that has not
+    begun, so it can only be the ESPN tools' end-year count: in December 2026,
+    2027 is read as 2026-27 (the current season), not as an empty 2027-28.
     """
     if season is None:
         season = _current_season_year()
@@ -193,6 +196,8 @@ def _season_str(season: Any) -> str:
         return text
     if re.fullmatch(r"\d{4}", text):
         year = int(text)
+        if year == _current_season_year() + 1:
+            year -= 1
         return f"{year}-{(year + 1) % 100:02d}"
     raise _NbaStatsError(
         f"Invalid season {season!r}. Pass the starting year (e.g. 2024) or the NBA form (e.g. '2024-25')."

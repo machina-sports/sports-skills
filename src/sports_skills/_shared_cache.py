@@ -13,21 +13,33 @@ cache already uses, so the next process starts warm.
   replaying always reach the network layer they are meant to capture.
 * Writes are atomic (temp file + rename); a read that fails for any reason is
   a miss. Nothing here ever raises into a connector.
+* Single flight: ``get_or_wait`` lets one process fetch a missing key while
+  the others wait for it (``SPORTS_SKILLS_SHARED_CACHE_WAIT`` seconds, default
+  8; 0 turns waiting off). Thirteen parallel ``compare_odds`` calls on a cold
+  machine otherwise fetch the same venue catalog thirteen times and queue on
+  the venue's rate limit. A waiter that runs out of time fetches by itself, so
+  waiting never fails a call; a claim whose process is gone is taken over.
 """
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
+import math
 import os
 import random
 import tempfile
+import threading
 import time
 
 from sports_skills import _replay
 
 ENABLE_ENV = "SPORTS_SKILLS_SHARED_CACHE"
 DIR_ENV = "SPORTS_SKILLS_CACHE_DIR"
+WAIT_ENV = "SPORTS_SKILLS_SHARED_CACHE_WAIT"
+_DEFAULT_WAIT_SECONDS = 8.0
+_POLL_SECONDS = 0.1
 
 # Entries are swept now and then: expired ones go, and the oldest go while the
 # directory holds more than the size cap (venue catalogs are a few MB a slate).
@@ -64,11 +76,9 @@ def get(key: str):
             entry = json.load(fh)
         if entry.get("key") != key:
             return None
-        if time.time() >= float(entry["expires_at"]):
-            try:
-                os.unlink(path)
-            except OSError:
-                pass
+        # A concurrent put may already have replaced the file. Leave removal to the sweep.
+        expires = float(entry["expires_at"])
+        if not math.isfinite(expires) or time.time() >= expires:
             return None
         return entry["value"]
     except Exception:
@@ -76,8 +86,18 @@ def get(key: str):
 
 
 def put(key: str, value, ttl: float) -> None:
-    """Store ``value`` (JSON-serializable) under ``key`` for ``ttl`` seconds."""
-    if ttl <= 0 or not enabled():
+    """Store ``value`` (JSON-serializable) under ``key`` for ``ttl`` seconds.
+
+    Storing a key also lets go of the calling thread's claim on it, if any.
+    """
+    try:
+        _put(key, value, ttl)
+    finally:
+        release(key)
+
+
+def _put(key: str, value, ttl: float) -> None:
+    if ttl <= 0 or not math.isfinite(ttl) or not enabled():
         return
     directory = _directory()
     try:
@@ -108,12 +128,14 @@ def _sweep(directory: str) -> None:
         return
     kept = []
     for name in names:
+        if not name.endswith(".json"):
+            continue
         path = os.path.join(directory, name)
         try:
             info = os.stat(path)
             if info.st_mtime < cutoff:
                 os.unlink(path)
-            else:
+            elif not name.startswith(".tmp-"):
                 kept.append((info.st_mtime, info.st_size, path))
         except OSError:
             continue
@@ -126,3 +148,116 @@ def _sweep(directory: str) -> None:
             total -= size
         except OSError:
             continue
+
+
+# ------------------------------------------------------------------
+# Single flight across processes
+# ------------------------------------------------------------------
+
+# Only the caller that acquired a lock may release it. A timed-out thread
+# can still fetch and call put/release without disturbing the original owner.
+_claims = threading.local()
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=lambda: _claims.__dict__.clear())
+
+
+def wait_seconds() -> float:
+    raw = (os.environ.get(WAIT_ENV) or "").strip()
+    if not raw:
+        return _DEFAULT_WAIT_SECONDS
+    try:
+        value = float(raw)
+    except ValueError:
+        return _DEFAULT_WAIT_SECONDS
+    return value if math.isfinite(value) and value >= 0 else _DEFAULT_WAIT_SECONDS
+
+
+def _lock_path(key: str) -> str:
+    return _path(key)[: -len(".json")] + ".lock"
+
+
+def _claim(key: str) -> bool:
+    """Return False only when another fetcher holds the key. Fail open on IO errors."""
+    path = _lock_path(key)
+    held = _claims.__dict__
+    if path in held:
+        return True
+    try:
+        os.makedirs(_directory(), mode=0o700, exist_ok=True)
+        flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_TEMPORARY", 0)
+        lock = os.fdopen(os.open(path, flags, 0o600), "r+b")
+    except OSError:
+        return True
+    try:
+        # Kernel locks disappear on process exit, even after a crash. No PID
+        # probing or age limit that could evict a slow but active fetcher.
+        if os.name == "nt":
+            import msvcrt
+
+            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            # A previous owner may have unlinked the file between open and flock.
+            if not os.path.samestat(os.fstat(lock.fileno()), os.stat(path)):
+                return False
+        held[path] = lock
+        return True
+    except OSError as exc:
+        return exc.errno not in (errno.EAGAIN, errno.EACCES, errno.ENOENT)
+    except ImportError:
+        return True
+    finally:
+        if path not in held:
+            lock.close()
+
+
+def release(key: str) -> None:
+    """Drop only the calling thread's claim, after either success or failure."""
+    path = _lock_path(key)
+    lock = _claims.__dict__.pop(path, None)
+    if lock is None:
+        return
+    try:
+        with lock:
+            # Unlink while exclusively locked. Windows deletes on last close.
+            if os.name != "nt" and os.path.samestat(os.fstat(lock.fileno()), os.stat(path)):
+                os.unlink(path)
+    except OSError:
+        pass
+
+
+def _recheck(key: str):
+    """After a claim: the key may have been stored, and its claim dropped, in
+    between our miss and our claim. Serve it then, instead of fetching again."""
+    value = get(key)
+    if value is not None:
+        release(key)
+    return value
+
+
+def get_or_wait(key: str, wait: float | None = None):
+    """Like ``get``, but on a miss only one caller fetches.
+
+    Returns the cached value, or None when the caller should fetch the key
+    itself and then ``put`` it (or ``release`` it if the fetch failed). When
+    another process is already fetching the key, this waits up to ``wait``
+    seconds for its result before telling the caller to fetch anyway.
+    """
+    value = get(key)
+    if value is not None or not enabled():
+        return value
+    budget = wait_seconds() if wait is None else max(0.0, wait)
+    if budget <= 0 or not math.isfinite(budget):
+        return None
+    deadline = time.monotonic() + budget
+    while not _claim(key):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return get(key)
+        time.sleep(min(remaining, _POLL_SECONDS))
+        value = get(key)
+        if value is not None:
+            return value
+    return _recheck(key)

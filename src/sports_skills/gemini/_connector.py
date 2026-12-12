@@ -85,7 +85,7 @@ def _get(path, params=None, ttl=15, meta=None):
         url += "?" + urllib.parse.urlencode(params)
     cacheable = _replay.mode() == _replay.OFF
     hit = _cache.get(url) if cacheable else None
-    shared = None if hit and hit[1] > time.monotonic() or not cacheable else _shared_cache.get(f"gemini:{url}")
+    shared = None if hit and hit[1] > time.monotonic() or not cacheable else _shared_cache.get_or_wait(f"gemini:{url}")
     if hit and hit[1] > time.monotonic():
         raw, retrieved_at = hit[0], hit[2]
     elif isinstance(shared, dict) and isinstance(shared.get("text"), str):
@@ -96,12 +96,16 @@ def _get(path, params=None, ttl=15, meta=None):
     else:
         raw, err = _replay.fetch(url, lambda: _live_fetch(url))
         if err is not None:
+            if cacheable:
+                _shared_cache.release(f"gemini:{url}")
             return err
         retrieved_at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
         hit = None
     try:
         data = json.loads(raw.decode())
     except (ValueError, UnicodeDecodeError) as exc:
+        if cacheable and hit is None:
+            _shared_cache.release(f"gemini:{url}")
         return {"error": True, "message": f"Malformed JSON from upstream: {exc}"}
     if cacheable and hit is None:
         if len(_cache) > 500:
@@ -110,7 +114,7 @@ def _get(path, params=None, ttl=15, meta=None):
         try:
             _shared_cache.put(f"gemini:{url}", {"text": raw.decode("utf-8"), "retrieved_at": retrieved_at}, ttl)
         except UnicodeDecodeError:
-            pass
+            _shared_cache.release(f"gemini:{url}")
     if meta is not None:
         meta["retrieved_at"] = retrieved_at
     return data

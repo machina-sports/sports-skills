@@ -82,3 +82,13 @@ def _offline_polymarket_us(monkeypatch):
         "sports_skills.markets._connector._lookup_poly_us_event",
         lambda _slug: (None, "empty", "No confirmed Polymarket US market for this game"),
     )
+
+
+@pytest.fixture(autouse=True)
+def _no_odds_answer_cache(monkeypatch):
+    """Tests call compare_odds for one game several times with different stubs.
+
+    The whole-answer odds cache would serve the first stub's result to the rest;
+    its own tests (test_odds_cache.py) turn it back on.
+    """
+    monkeypatch.setenv("SPORTS_SKILLS_ODDS_CACHE_SECONDS", "0")

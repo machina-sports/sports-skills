@@ -30,7 +30,7 @@ _cache = {}
 _cache_lock = threading.Lock()
 
 
-def _cache_get(key):
+def _cache_get(key, wait=False):
     with _cache_lock:
         entry = _cache.get(key)
         if entry is not None:
@@ -39,6 +39,9 @@ def _cache_get(key):
                 return value
             del _cache[key]
     # Each CLI call is a new process: fall back to the cache other processes filled.
+    # With wait=True only one process fetches a missing key; the rest wait for it.
+    if wait:
+        return _shared_cache.get_or_wait(f"kalshi:{key}")
     return _shared_cache.get(f"kalshi:{key}")
 
 
@@ -92,7 +95,7 @@ _USER_AGENT = "sports-skills/0.1 (Python; stdlib)"
 def _request(endpoint, params=None, ttl=120):
     """Make a GET request to the Kalshi API. Cached."""
     cache_key = f"kalshi:{endpoint}:{json.dumps(params or {}, sort_keys=True)}"
-    cached = _cache_get(cache_key)
+    cached = _cache_get(cache_key, wait=True)
     if cached is not None:
         return cached
 
@@ -104,10 +107,12 @@ def _request(endpoint, params=None, ttl=120):
 
     raw, err = _http_fetch(url)
     if err is not None:
+        _shared_cache.release(f"kalshi:{cache_key}")
         return err
     try:
         data = json.loads(raw.decode())
     except Exception as e:
+        _shared_cache.release(f"kalshi:{cache_key}")
         return {"error": True, "message": str(e)}
     _cache_set(cache_key, data, ttl=ttl)
     return data

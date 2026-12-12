@@ -11,9 +11,17 @@ the existing kalshi, polymarket, and sport-specific modules.
 from __future__ import annotations
 
 import difflib
+import functools
+import json
 import logging
+import math
+import os
 import re
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+from sports_skills import _shared_cache
 
 logger = logging.getLogger("sports_skills.markets")
 
@@ -264,10 +272,12 @@ def _extract_games(sport: str, scoreboard_data: dict) -> list[dict]:
     return games
 
 
-def _fetch_schedule(sport: str, date: str | None) -> list[dict]:
+def _fetch_schedule(sport: str, date: str | None, warnings: list[str] | None = None) -> list[dict]:
     """Lazy-import sport module, call get_scoreboard(date=...), extract games."""
     mod = _load_sport_module(sport)
     if mod is None:
+        if warnings is not None:
+            warnings.append(f"Could not load module for sport '{sport}'")
         return []
 
     kwargs = {}
@@ -278,8 +288,12 @@ def _fetch_schedule(sport: str, date: str | None) -> list[dict]:
         result = mod.get_scoreboard(**kwargs)
     except Exception as exc:
         logger.warning("Failed to fetch %s scoreboard: %s", sport, exc)
+        if warnings is not None:
+            warnings.append(f"Failed to fetch {sport}: {exc}")
         return []
 
+    if not result.get("status") and warnings is not None:
+        warnings.append(f"Failed to fetch {sport}: {result.get('message') or 'scoreboard unavailable'}")
     return _extract_games(sport, result)
 
 
@@ -293,7 +307,7 @@ def _fetch_all_schedules(sports: list[str], date: str | None) -> tuple[list[dict
             warnings.append(f"Unknown sport '{sport}', skipping")
             continue
         try:
-            games = _fetch_schedule(sport, date)
+            games = _fetch_schedule(sport, date, warnings)
             all_games.extend(games)
         except Exception as exc:
             warnings.append(f"Failed to fetch {sport}: {exc}")
@@ -1367,6 +1381,84 @@ def _scheduled_game_identity(game: dict) -> dict | None:
     )
 
 
+# A whole answer for one game (compare_odds) or one slate (get_todays_markets)
+# is reused for a short while: an agent asks for the same game again within
+# one question, and many people ask about tonight's same few games. Venue
+# responses underneath keep their own, shorter caches.
+ODDS_CACHE_ENV = "SPORTS_SKILLS_ODDS_CACHE_SECONDS"
+_DEFAULT_ODDS_CACHE_SECONDS = 60.0
+
+
+def _odds_cache_seconds() -> float:
+    raw = (os.environ.get(ODDS_CACHE_ENV) or "").strip()
+    if not raw:
+        return _DEFAULT_ODDS_CACHE_SECONDS
+    try:
+        value = float(raw)
+    except ValueError:
+        return _DEFAULT_ODDS_CACHE_SECONDS
+    return value if math.isfinite(value) and value >= 0 else _DEFAULT_ODDS_CACHE_SECONDS
+
+
+def _cacheable_odds(result) -> bool:
+    # A failed venue can still leave a useful answer. Retry it on the next read.
+    if not isinstance(result, dict) or result.get("status") is not True:
+        return False
+    data = result.get("data")
+    if not isinstance(data, dict) or data.get("warnings"):
+        return False
+    sources = data.get("sources", {})
+    return isinstance(sources, dict) and all(
+        isinstance(source, dict) and source.get("outcome") != "error" and not source.get("warnings")
+        for source in sources.values()
+    )
+
+
+def _odds_cached(name: str, fields: tuple[str, ...]):
+    """Serve ``name``'s successful results from the shared cache, keyed by ``fields``.
+
+    Concurrent callers for the same key wait for the first one instead of
+    repeating its venue searches. Failures are never stored.
+    """
+
+    def wrap(fn):
+        @functools.wraps(fn)
+        def cached(request_data: dict) -> dict:
+            ttl = _odds_cache_seconds()
+            params = request_data.get("params", {})
+            # A pasted US market carries its own validated event and quotes.
+            # Never reuse an ordinary comparison for extra inputs or vice versa.
+            if ttl <= 0 or not isinstance(params, dict) or params.keys() - fields:
+                return fn(request_data)
+            if any(value is not None and not isinstance(value, str) for value in params.values()):
+                return fn(request_data)
+            parts = {f: params.get(f) or "" for f in fields}
+            if "sport" in parts:
+                parts["sport"] = parts["sport"].lower()
+            if "date" in fields and not parts["date"]:
+                # A live scoreboard can use a different feed than an explicit date.
+                parts["today"] = datetime.now(ZoneInfo("America/New_York")).date().isoformat()
+            key = f"markets:{name}:{json.dumps(parts, sort_keys=True)}"
+            hit = _shared_cache.get_or_wait(key)
+            if _cacheable_odds(hit):
+                return hit
+            try:
+                result = fn(request_data)
+            except BaseException:
+                _shared_cache.release(key)
+                raise
+            if _cacheable_odds(result):
+                _shared_cache.put(key, result, ttl)
+            else:
+                _shared_cache.release(key)
+            return result
+
+        return cached
+
+    return wrap
+
+
+@_odds_cached("get_todays_markets", ("sport", "date"))
 def get_todays_markets(request_data: dict) -> dict:
     """Fetch ESPN schedule, search Kalshi, Polymarket, ProphetX, Novig and Gemini, return unified dashboard.
 
@@ -1399,6 +1491,13 @@ def get_todays_markets(request_data: dict) -> dict:
 
     # Search prediction markets for each game: every (game, venue) search runs
     # side by side, then each game's results and warnings are read back in order.
+    venues = (
+        ("kalshi", "Kalshi", _search_kalshi),
+        ("polymarket", "Polymarket", _search_polymarket),
+        ("prophetx", "ProphetX", _search_prophetx),
+        ("novig", "Novig", _search_novig),
+        ("gemini", "Gemini", _search_gemini),
+    )
     plans = []
     calls = []
     for game in games:
@@ -1415,39 +1514,34 @@ def get_todays_markets(request_data: dict) -> dict:
         else:
             search_query = f"{away_name} {home_name}" if away_name and home_name else game.get("name", "")
         sport_key = game["sport"]
-        novig_report: dict = {}
-        gemini_report: dict = {}
-        plans.append((game, search_query, novig_report, gemini_report))
-        if identity:
-            calls.append(lambda i=identity, sp=sport_key: _on_the_venue_day(_search_kalshi_game(i, sp), i))
-        else:
-            calls.append(lambda q=search_query, sp=sport_key: _search_kalshi(q, sp))
-        calls.append(lambda q=search_query, sp=sport_key: _search_polymarket(q, sp))
-        calls.append(lambda q=search_query, sp=sport_key: _search_prophetx(q, sp))
-        calls.append(lambda q=search_query, sp=sport_key, r=novig_report: _search_novig(q, sp, report=r))
-        calls.append(lambda q=search_query, sp=sport_key, r=gemini_report: _search_gemini(q, sp, report=r))
+        reports = {name: {} for name, _, _ in venues}
+        plans.append((game, search_query, reports))
+        for name, _, search in venues:
+            if name == "kalshi" and identity:
+                calls.append(
+                    lambda i=identity, sp=sport_key, r=reports[name]: _on_the_venue_day(
+                        _search_kalshi_game(i, sp, report=r), i
+                    )
+                )
+            else:
+                calls.append(functools.partial(search, search_query, sport_key, report=reports[name]))
 
-    outcomes = _run_parallel(calls)
+    outcomes = iter(_run_parallel(calls))
     dashboard = []
-    for index, (game, search_query, novig_report, gemini_report) in enumerate(plans):
+    for game, search_query, reports in plans:
         found = {}
-        for offset, (name, label) in enumerate(
-            (
-                ("kalshi", "Kalshi"),
-                ("polymarket", "Polymarket"),
-                ("prophetx", "ProphetX"),
-                ("novig", "Novig"),
-                ("gemini", "Gemini"),
-            )
-        ):
-            result, exc = outcomes[index * 5 + offset]
+        for name, label, _ in venues:
+            result, exc = next(outcomes)
+            report = reports[name]
             if exc is not None:
                 warnings.append(f"{label} search failed for '{search_query}': {exc}")
-            found[name] = result or []
-            if name == "novig":
-                warnings.extend(_novig_warnings(novig_report, search_query))
+            elif report.get("transport") == "error":
+                warnings.append(f"{label} search failed for '{search_query}': {report.get('detail', '')}")
+            elif name == "novig":
+                warnings.extend(_novig_warnings(report, search_query))
             elif name == "gemini":
-                warnings.extend(_gemini_warnings(gemini_report, search_query))
+                warnings.extend(_gemini_warnings(report, search_query))
+            found[name] = result or []
 
         game_entry = {
             **game,
@@ -1651,6 +1745,7 @@ def _poly_us_legs(us_event: dict, identity: dict, side_for_label) -> tuple[list,
     return legs, market, ""
 
 
+@_odds_cached("compare_odds", ("sport", "event_id"))
 def compare_odds(request_data: dict) -> dict:
     """ESPN odds + prediction market prices, normalized side-by-side.
 
