@@ -3421,9 +3421,12 @@ def _list_gemini_games(sport: str) -> list[dict] | None:
     result = gemini.get_events(league=sport, limit=200)
     if not result.get("status"):
         raise RuntimeError(result.get("message", "Gemini listing returned an error"))
+    # Spreads, totals and props are listed as events of their own; keep the game moneyline
+    # (scope full_contest in US leagues, regulation in soccer).
     return [
         {"event_ticker": e.get("ticker"), "title": e.get("name", ""), "start_time": e.get("start_time")}
         for e in (result.get("data") or {}).get("events") or []
+        if (e.get("market_type"), e.get("market_subject")) == ("moneyline", "contest")
     ]
 
 

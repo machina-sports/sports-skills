@@ -5,6 +5,7 @@ from unittest.mock import patch
 import pytest
 
 from sports_skills.markets._connector import (
+    _list_gemini_games,
     _parse_at_time,
     _parse_kalshi_game_event,
     _parse_poly_game_slug,
@@ -334,6 +335,30 @@ class TestMatchMarkets:
         assert result["data"]["match_count"] == 2
         assert all(m["gemini"] is None for m in result["data"]["matches"])
         assert any("Gemini listing failed" in w for w in result["data"].get("warnings") or [])
+
+    @patch("sports_skills.gemini.get_events")
+    def test_gemini_listing_keeps_only_the_game_moneyline(self, mock_get_events):
+        def event(name, kind, scope):
+            return {
+                "ticker": name,
+                "name": name,
+                "start_time": "2026-12-12T17:30:00Z",
+                "market_type": kind,
+                "market_subject": "contest",
+                "market_scope": scope,
+            }
+
+        mock_get_events.return_value = {
+            "status": True,
+            "data": {
+                "events": [
+                    event("Chelsea vs Man City", "moneyline", "regulation"),
+                    event("Chelsea vs Man City: Total Goals", "total", "regulation"),
+                ]
+            },
+        }
+        assert [g["title"] for g in _list_gemini_games("epl")] == ["Chelsea vs Man City"]
+        assert _list_gemini_games("cricket") is None
 
     def test_unsupported_sport(self):
         result = match_markets({"params": {"sport": "cricket"}})
