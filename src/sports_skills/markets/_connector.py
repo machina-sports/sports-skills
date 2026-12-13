@@ -3325,6 +3325,10 @@ _BOOK_CACHE_SECONDS = {"kalshi": 15, "polymarket": 30}
 # One percentage point of fair probability, after fees: smaller gaps sit inside quote noise
 # (a one-tick move is 0.01) and the uncertainty of a de-vigged sportsbook line.
 SCAN_EV_DEFAULT_MIN_EDGE = 0.01
+# ESPN statuses (_espn_base.ESPN_STATUS_MAP) of a game scheduled or under way. Postponed,
+# suspended, cancelled and delayed games may never be played as scheduled, and venues can void
+# or settle them differently, so scan_arbitrage leaves them out.
+_ARB_STATUSES = {"not_started", "live", "halftime", "period_break", "1st_half", "2nd_half"}
 SMART_MONEY_DEFAULT_MIN_USD = 1000.0
 # Kalshi has no size filter: read the most recent pages per contract (1000 trades each).
 _KALSHI_TRADE_PAGES = 3
@@ -3650,6 +3654,7 @@ def _scan_arbitrage(request_data: dict) -> dict:
     if err:
         return err
 
+    games = [game for game in games if game.get("status") in _ARB_STATUSES]
     quotes = _slate_asks(games)
     _price_fees(params.get("sport", "").lower(), quotes, fee, warnings)
     opportunities = []

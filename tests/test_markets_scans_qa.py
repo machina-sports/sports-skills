@@ -76,3 +76,19 @@ def test_q04_poly_sell_notional_is_not_what_the_other_side_paid():
     away = S._run(M.smart_money, {"sport": "nba", "min_usd": 50}, fx)["data"]["games"][0]
     away = away["venues"]["polymarket"]["sides"]["away"]
     assert away["volume_usd"] == pytest.approx(55, abs=1), away
+
+
+@pytest.mark.parametrize("status", ["postponed", "suspended", "cancelled", "delayed"])
+def test_q05_arbitrage_on_a_game_that_may_not_be_played(status):
+    fx = copy.deepcopy(S.FIXTURE)
+    fx["game"]["status"] = status
+    fx["books"][S.POLY_AWAY]["asks"][0]["price"] = 0.50
+    assert S._run(M.scan_arbitrage, {"sport": "nba"}, fx)["data"]["opportunities"] == []
+
+
+@pytest.mark.parametrize("status", ["not_started", "live", "halftime"])
+def test_q05_control_scheduled_or_in_play_game_is_still_scanned(status):  # added
+    fx = copy.deepcopy(S.FIXTURE)
+    fx["game"]["status"] = status
+    fx["books"][S.POLY_AWAY]["asks"][0]["price"] = 0.50
+    assert len(S._run(M.scan_arbitrage, {"sport": "nba"}, fx)["data"]["opportunities"]) == 1
