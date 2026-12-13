@@ -12,6 +12,9 @@
 | `normalize_price` | price, source | | Convert any source format to common {implied_prob, american, decimal} |
 | `evaluate_market` | sport, event_id | token_id, kalshi_ticker, outcome, fee_per_contract | ESPN odds + executable ask → devig → fee-aware edge → Kelly |
 | `match_markets` | sport | date | Pair the same game across Kalshi and Polymarket (date + team-code join, fuzzy title fallback), then add its Novig, ProphetX and Gemini event |
+| `scan_ev` | sport | date, fee_per_contract | Slate scan: executable Kalshi/Polymarket asks on identity-checked game-winner contracts vs ESPN's de-vigged line; only sides with positive edge |
+| `scan_arbitrage` | sport | date, fee_per_contract | Slate scan: games whose cheapest home ask + cheapest away ask (Kalshi, Polymarket) cost under $1, with a settlement-equivalence warning |
+| `smart_money` | sport | date, ticker, min_usd | Large (default $1,000+) and block trades on identity-checked game-winner contracts, summed per side and venue |
 | `get_market_price` | venue, ticker (kalshi) or token_id (polymarket) | at_time | Live or point-in-time price — both sides as 0-1 probabilities, one shape for both venues |
 | `get_price_history` | venue, ticker (kalshi) or token_id (polymarket) | interval, start_time, end_time | {timestamp, price} series (0-1 yes probability) at 1m/1h/1d resolution |
 | `get_live_tick` | sport, event_id | | Live market tick for an in-progress game — Kalshi home price + ESPN frame |
@@ -33,6 +36,16 @@
 - Fails closed on a missing ask or zero depth.
 - `market_prob` is the effective executable cost (ask + fee) the evaluation used. `sources` reports per-venue outcomes (`ok` / `empty` / `error` / `unmatched`).
 
+### `scan_ev` / `scan_arbitrage` / `smart_money` notes
+
+- Informational only: every response has `disclaimer` ("Sports intelligence only, not betting, trading, financial or investment advice."). No row is a recommendation.
+- Venues: Kalshi and Polymarket only (the two with executable order books and public trade feeds here). A contract counts only when it passes the same checks as `evaluate_market`: series/slug family, both teams, date and side. An ambiguous or failed venue is named in `skipped`; finished games are not scanned.
+- Prices are top-of-book asks (Kalshi YES ask = 1 − best NO bid; Polymarket CLOB best ask) with `depth`. Each quote has `fetched_at`; venue modules cache books for up to `max_cache_age_seconds` (Kalshi 15, Polymarket 30).
+- `fee_per_contract` (dollars per $1 contract) must be verified, as for `evaluate_market`. Without it rows are gross and say so (`fee_known: false`). `scan_arbitrage` charges it on each leg.
+- `scan_ev` prices pregame games only (`status: not_started` with an ESPN moneyline): a pregame line says nothing about a game under way. `fair_prob` is the multiplicative de-vig of that line; `edge = fair_prob − cost`.
+- `scan_arbitrage` `settlement_check` is always present: no feed proves the two venues settle the game identically (ties, postponement, overtime, voids), so both legs can lose.
+- `smart_money`: notional = contracts × the taker's execution price. A NO taker on a Kalshi team contract, or a SELL of a Polymarket team token, is counted for the other side (in a game that can tie, "not this team" and "the other team" differ). Kalshi: latest 3000 trades per contract, `scan_truncated` when more exist; Polymarket: Data API v2 `/v2/trades` by condition, up to 1000 trades at or above `min_usd`. `ticker` (Kalshi game or event ticker, Polymarket game slug) limits the scan to that game and supplies the date.
+
 ### `compare_odds` notes
 
 - `sources` gives a per-source outcome (`ok` / `empty` / `error` / `unmatched`) and `completeness` lists which sources actually priced this game's sides. A provider that errored is distinguishable from one with genuinely no markets. When nothing is usable the call fails instead of returning an empty success.
@@ -49,7 +62,7 @@
 | `compare_odds` | `nba` only; other sports leave Gemini out of `sources`. See admission rules below |
 | `normalize_price` | `source="gemini"`: 0-1 probability; values outside [0, 1] or NaN are an error |
 | `match_markets` | Event listed per match under `gemini` (`event_ticker`, `title`, `start_time`) for leagues Gemini lists; listing only, not a settlement match |
-| `evaluate_market`, `get_sport_markets`, `get_market_price`, `get_price_history`, `compare_market_url` | Not supported |
+| `evaluate_market`, `scan_ev`, `scan_arbitrage`, `smart_money`, `get_sport_markets`, `get_market_price`, `get_price_history`, `compare_market_url` | Not supported |
 
 `compare_odds` admits a Gemini market only when it is the single active `moneyline`/`contest`/`full_contest` event of the same league, its `startTime` equals ESPN's start instant, and it has exactly two active, open, non-combo contracts whose sides agree with ESPN's teams and whose buy-YES prices are both in (0, 1). The quote is that buy-YES price from a cached public snapshot (`execution_guaranteed: false`). Everything else (spreads, totals, props, periods, combos, three-way markets, closed/settled contracts, missing/malformed prices, another start, duplicate candidates) is refused with a reason in `sources.gemini.detail`. A failed search is `error`; partial scans are reported in `sources.gemini.warnings`.
 

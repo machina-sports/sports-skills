@@ -1,0 +1,152 @@
+"""scan_ev, scan_arbitrage and smart_money over one recorded NBA game (no network).
+
+Fixture: tests/fixtures/markets_scans/nba_det_ind_2026-12-13.json, recorded live
+on 2026-12-13 from ESPN, Kalshi (event, order books, trades), Polymarket (search,
+CLOB books) and the Polymarket Data API v2 trade feed. Books and trades are
+trimmed; the arbitrage and block-trade cases change one value and say so.
+"""
+
+import copy
+import json
+from contextlib import ExitStack
+from pathlib import Path
+from unittest.mock import patch
+
+import pytest
+
+from sports_skills.markets._connector import scan_arbitrage, scan_ev, smart_money
+
+FIXTURE = json.loads((Path(__file__).parent / "fixtures" / "markets_scans" / "nba_det_ind_2026-12-13.json").read_text())
+HOME = "KXNBAGAME-26DEC13DETIND-IND"
+AWAY = "KXNBAGAME-26DEC13DETIND-DET"
+POLY_HOME, POLY_AWAY = (
+    next(o["token_id"] for o in FIXTURE["polymarket_markets"][0]["outcomes"] if o["outcome"] == team)
+    for team in ("Pacers", "Pistons")
+)
+
+
+def _run(fn, params, fx=FIXTURE):
+    def kalshi_book(ticker, depth=None):
+        return {"status": True, "data": {"ticker": ticker, "orderbook": fx["books"][ticker]}}
+
+    def kalshi_trades(ticker=None, limit=100, cursor=None, **_):
+        return {"status": True, "data": {"trades": fx["kalshi_trades"][ticker], "cursor": ""}}
+
+    def poly_book(token_id):
+        return {"status": True, "data": fx["books"][token_id]}
+
+    with ExitStack() as stack:
+        target = "sports_skills.markets._connector."
+        _run.schedule = stack.enter_context(patch(target + "_fetch_schedule", return_value=[copy.deepcopy(fx["game"])]))
+        stack.enter_context(patch(target + "_search_kalshi_game", return_value=fx["kalshi_events"]))
+        stack.enter_context(patch(target + "_search_polymarket", return_value=fx["polymarket_markets"]))
+        stack.enter_context(patch("sports_skills.kalshi.get_market_orderbook", side_effect=kalshi_book))
+        stack.enter_context(patch("sports_skills.kalshi.get_trades", side_effect=kalshi_trades))
+        stack.enter_context(patch("sports_skills.polymarket.get_order_book", side_effect=poly_book))
+        stack.enter_context(
+            patch("sports_skills.polymarket._connector._gamma_request", return_value=fx["gamma_market"])
+        )
+        stack.enter_context(
+            patch("sports_skills.polymarket._connector._data_request", return_value=fx["polymarket_trades"])
+        )
+        return fn({"params": params})
+
+
+class TestScanEv:
+    def test_lists_only_sides_below_fair_and_marks_missing_fee(self):
+        result = _run(scan_ev, {"sport": "nba"})
+        assert result["status"] is True
+        rows = result["data"]["opportunities"]
+        # DraftKings -103/-115 de-vigs to IND 0.48681; both venues ask 0.47 for IND, 0.54 for DET.
+        assert {(r["venue"], r["identifier"]) for r in rows} == {("kalshi", HOME), ("polymarket", POLY_HOME)}
+        for row in rows:
+            assert row["team"] == "Indiana Pacers"
+            assert row["ask"] == 0.47
+            assert row["edge"] == pytest.approx(0.01681, abs=1e-5)
+            assert row["fee_known"] is False and "sem fee" in row["edge_basis"]
+        assert "not betting" in result["data"]["disclaimer"]
+
+    def test_fee_removes_an_edge_it_exceeds(self):
+        result = _run(scan_ev, {"sport": "nba", "fee_per_contract": 0.02})
+        assert result["data"]["opportunities"] == []
+        assert result["data"]["games_priced"] == 1
+
+    def test_game_under_way_is_not_priced_against_the_pregame_line(self):
+        fx = copy.deepcopy(FIXTURE)
+        fx["game"]["status"] = "live"
+        result = _run(scan_ev, {"sport": "nba"}, fx)
+        assert result["data"]["games_priced"] == 0 and result["data"]["opportunities"] == []
+
+    def test_bad_inputs_are_refused(self):
+        assert _run(scan_ev, {"sport": "nba", "fee_per_contract": -1})["status"] is False
+        assert _run(scan_ev, {"sport": "epl"})["status"] is False
+        assert _run(scan_ev, {})["status"] is False
+
+
+class TestScanArbitrage:
+    def test_recorded_books_hold_no_arbitrage(self):
+        result = _run(scan_arbitrage, {"sport": "nba"})
+        # Cheapest IND 0.47 + cheapest DET 0.54 = 1.01.
+        assert result["status"] is True and result["data"]["opportunities"] == []
+        assert result["data"]["games_scanned"] == 1
+
+    def test_cross_venue_pair_under_one_dollar_carries_the_settlement_warning(self):
+        fx = copy.deepcopy(FIXTURE)
+        # Modified: Polymarket DET best ask 0.54 -> 0.50, so 0.47 + 0.50 = 0.97.
+        fx["books"][POLY_AWAY]["asks"][0]["price"] = 0.50
+        row = _run(scan_arbitrage, {"sport": "nba"}, fx)["data"]["opportunities"][0]
+        assert [leg["venue"] for leg in row["legs"]] in (["kalshi", "polymarket"], ["polymarket", "polymarket"])
+        assert row["legs"][1]["ask"] == 0.50
+        assert row["total_cost"] == pytest.approx(0.97) and row["margin"] == pytest.approx(0.03)
+        assert row["fee_known"] is False
+        assert "not verified" in row["settlement_check"]
+        assert row["quote_age_seconds"] >= 0 and row["max_cache_age_seconds"] in (15, 30)
+
+        net = _run(scan_arbitrage, {"sport": "nba", "fee_per_contract": 0.02}, fx)["data"]["opportunities"]
+        assert net == []  # 0.97 + 2 x 0.02 >= 1
+
+
+class TestSmartMoney:
+    def test_large_trades_are_summed_per_side(self):
+        result = _run(smart_money, {"sport": "nba"})
+        assert result["status"] is True
+        game = result["data"]["games"][0]
+        kalshi = game["venues"]["kalshi"]["sides"]
+        # IND contract: YES 10000 @ 0.48 and YES 3529 @ 0.48 back IND; NO 9000 @ 0.53 backs DET.
+        assert kalshi["home"]["trades"] == 2
+        assert kalshi["home"]["volume_usd"] == pytest.approx(10000 * 0.48 + 3529 * 0.48, abs=0.01)
+        # DET contract: three YES trades over $1,000 plus the NO taker above; the two small ones are dropped.
+        assert kalshi["away"]["trades"] == 4
+        assert kalshi["away"]["avg_price"] == pytest.approx(
+            (3588.16 * 0.54 + 2100.69 * 0.53 + 3766.07 * 0.53 + 9000 * 0.53) / (3588.16 + 2100.69 + 3766.07 + 9000),
+            abs=1e-4,
+        )
+        poly = game["venues"]["polymarket"]["sides"]
+        assert poly["away"]["trades"] == 2 and poly["home"]["trades"] == 4
+        assert poly["home"]["last_trade_at"]
+        assert "not betting" in result["data"]["disclaimer"]
+
+    def test_block_trade_counts_whatever_its_size(self):
+        fx = copy.deepcopy(FIXTURE)
+        # Modified: a 4-contract trade flagged as a block trade.
+        fx["kalshi_trades"][HOME][-1]["is_block_trade"] = True
+        sides = _run(smart_money, {"sport": "nba"}, fx)["data"]["games"][0]["venues"]["kalshi"]["sides"]
+        assert sides["home"]["trades"] == 3 and sides["home"]["block_trades"] == 1
+
+    def test_ticker_selects_its_game_and_reads_the_date_from_it(self):
+        for ticker in ("KXNBAGAME-26DEC13DETIND", "nba-det-ind-2026-12-13", POLY_HOME):
+            params = {"sport": "nba", "ticker": ticker}
+            if ticker == POLY_HOME:
+                params["date"] = "2026-12-13"  # a token id carries no date
+            result = _run(smart_money, params)
+            assert result["data"]["count"] == 1, ticker
+            assert _run.schedule.call_args.args[1] == "2026-12-13"
+        unknown = _run(smart_money, {"sport": "nba", "ticker": "KXNBAGAME-26DEC13LALBOS"})
+        assert unknown["status"] is False and "identity-checked" in unknown["message"]
+
+    def test_a_failed_contract_drops_that_venue_instead_of_showing_one_side(self):
+        fx = copy.deepcopy(FIXTURE)
+        del fx["kalshi_trades"][AWAY]  # the DET contract's trade fetch raises
+        result = _run(smart_money, {"sport": "nba"}, fx)
+        assert "kalshi" not in result["data"]["games"][0]["venues"]
+        assert any("kalshi trades failed" in w for w in result["data"]["warnings"])

@@ -21,6 +21,8 @@ CLOB_BASE_URL = "https://clob.polymarket.com"
 # Polymarket US is a separate venue with its own public, keyless read API.
 US_GATEWAY_BASE_URL = "https://gateway.polymarket.us"
 US_WEB_BASE_URL = "https://polymarket.us"
+# Data API v2 (public trade feed); v1 was retired on 2026-11-02.
+DATA_BASE_URL = "https://data-api.polymarket.com"
 GLOBAL_WEB_BASE_URL = "https://polymarket.com"
 
 # Sports tag ID on Polymarket
@@ -100,6 +102,7 @@ _gamma_rate_limiter = _RateLimiter(max_tokens=25, refill_rate=25.0)
 _clob_rate_limiter = _RateLimiter(max_tokens=50, refill_rate=50.0)
 # Polymarket US public gateway: stay well under its shared 25 req/s budget.
 _us_rate_limiter = _RateLimiter(max_tokens=10, refill_rate=10.0)
+_data_rate_limiter = _RateLimiter(max_tokens=10, refill_rate=10.0)
 
 
 # ============================================================
@@ -156,6 +159,22 @@ def _us_request(endpoint, params=None, ttl=60):
             url += "?" + urllib.parse.urlencode(clean_params, doseq=True)
 
     return _get_json(url, _us_rate_limiter, cache_key, ttl)
+
+
+def _data_request(endpoint, params=None, ttl=30):
+    """Data API v2 request (public reads, no auth). Cached."""
+    cache_key = f"data:{endpoint}:{json.dumps(params or {}, sort_keys=True)}"
+    cached = _cache_get(cache_key, wait=True)
+    if cached is not None:
+        return cached
+
+    url = f"{DATA_BASE_URL}{endpoint}"
+    if params:
+        clean_params = {k: v for k, v in params.items() if v is not None and v != ""}
+        if clean_params:
+            url += "?" + urllib.parse.urlencode(clean_params, doseq=True)
+
+    return _get_json(url, _data_rate_limiter, cache_key, ttl)
 
 
 def _get_json(url, rate_limiter, cache_key, ttl):

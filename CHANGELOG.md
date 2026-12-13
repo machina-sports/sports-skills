@@ -1,6 +1,7 @@
 ## [Unreleased]
 
 ### Added
+- **markets: `scan_ev`, `scan_arbitrage` and `smart_money` slate scans.** For a sport's slate they use only Kalshi and Polymarket contracts that pass `evaluate_market`'s identity checks. `scan_ev` lists pregame sides whose executable ask (plus `fee_per_contract` when given) is below ESPN's de-vigged line; without a fee the edge is marked gross. `scan_arbitrage` lists games whose cheapest home and away asks cost under $1, each row with a settlement-equivalence warning and the quote age. `smart_money` sums trades of at least `min_usd` (default $1,000) and Kalshi block trades per side (volume, count, average price, last trade), from Kalshi's trade feed and Polymarket's Data API v2. Every response says it is information, not betting advice.
 - **markets: `match_markets` adds Novig, ProphetX and Gemini.** Each Kalshi–Polymarket match now includes the game's `novig`, `prophetx` and `gemini` event when available. Listings must match both teams and the Kalshi start time or, for untimed tickers, the Eastern date. Ambiguous or failed lookups return `null` with a warning. Prices and settlement checks are unchanged.
 
 ### Changed
