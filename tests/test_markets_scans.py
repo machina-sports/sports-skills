@@ -59,7 +59,7 @@ def _run(fn, params, fx=FIXTURE):
 
 class TestScanEv:
     def test_without_a_fee_each_venue_is_charged_its_published_taker_fee(self):
-        result = _run(scan_ev, {"sport": "nba"})
+        result = _run(scan_ev, {"sport": "nba", "min_edge": 0})
         assert result["status"] is True
         rows = result["data"]["opportunities"]
         # DraftKings -103/-115 de-vigs to IND 0.48681; both venues ask 0.47 for IND (gross edge 0.01681).
@@ -81,6 +81,11 @@ class TestScanEv:
         assert all(r["venue"] != "kalshi" for r in result["data"]["opportunities"])
         assert any("Kalshi left out" in w for w in result["data"]["warnings"])
 
+    def test_default_min_edge_drops_a_net_edge_under_one_point(self):
+        result = _run(scan_ev, {"sport": "nba"})
+        assert result["data"]["min_edge"] == 0.01
+        assert result["data"]["opportunities"] == []  # Polymarket IND nets 0.00435
+
     def test_fee_removes_an_edge_it_exceeds(self):
         result = _run(scan_ev, {"sport": "nba", "fee_per_contract": 0.02})
         assert result["data"]["opportunities"] == []
@@ -94,6 +99,7 @@ class TestScanEv:
 
     def test_bad_inputs_are_refused(self):
         assert _run(scan_ev, {"sport": "nba", "fee_per_contract": -1})["status"] is False
+        assert _run(scan_ev, {"sport": "nba", "min_edge": 1})["status"] is False
         assert _run(scan_ev, {"sport": "epl"})["status"] is False
         assert _run(scan_ev, {})["status"] is False
 

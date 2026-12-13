@@ -3317,6 +3317,9 @@ _FEE_SOURCES = {
 # Order books are served from each venue module's cache (Kalshi 15 s, Polymarket CLOB 30 s),
 # so a quote can be this much older than its fetched_at.
 _BOOK_CACHE_SECONDS = {"kalshi": 15, "polymarket": 30}
+# One percentage point of fair probability, after fees: smaller gaps sit inside quote noise
+# (a one-tick move is 0.01) and the uncertainty of a de-vigged sportsbook line.
+SCAN_EV_DEFAULT_MIN_EDGE = 0.01
 SMART_MONEY_DEFAULT_MIN_USD = 1000.0
 # Kalshi has no size filter: read the most recent pages per contract (1000 trades each).
 _KALSHI_TRADE_PAGES = 3
@@ -3517,11 +3520,17 @@ def scan_ev(request_data: dict) -> dict:
         fee_per_contract (float): Taker fee in dollars per $1 contract, for every
             venue. Without it each venue's published taker fee is used, and a venue
             whose fee cannot be verified is left out with a warning.
+        min_edge (float): Smallest edge listed, as a probability after fees.
+            Default 0.01 (one percentage point).
     """
     params = request_data.get("params", {})
     fee, err = _scan_fee(params)
     if err:
         return err
+    min_edge = params.get("min_edge")
+    min_edge = SCAN_EV_DEFAULT_MIN_EDGE if min_edge is None else _finite(min_edge)
+    if min_edge is None or min_edge >= 1:
+        return _error("min_edge must be a probability between 0 and 1")
     err, games, warnings, skipped = _slate_contracts(params)
     if err:
         return err
@@ -3553,7 +3562,7 @@ def scan_ev(request_data: dict) -> dict:
             cost = quote["cost"]
             fair_prob = game["fair"][quote["side"]]
             edge = round(fair_prob - cost, 6)
-            if edge <= 0 or not 0 < cost < 1:
+            if edge <= 0 or edge < min_edge or not 0 < cost < 1:
                 continue
             opportunities.append(
                 {
@@ -3580,6 +3589,7 @@ def scan_ev(request_data: dict) -> dict:
             "opportunities": opportunities,
             "count": len(opportunities),
             "games_priced": len(priced),
+            "min_edge": min_edge,
             "fair_prob_method": "ESPN moneyline, multiplicative de-vig",
             "price_basis": "executable top-of-book ask (Kalshi YES ask, Polymarket CLOB ask)",
             "max_cache_age_seconds": _BOOK_CACHE_SECONDS,

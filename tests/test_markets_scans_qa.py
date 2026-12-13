@@ -4,6 +4,7 @@ Copied from the independent review's /tmp/qa_pr364/test_qa_pr364.py and run agai
 the same recorded fixture as test_markets_scans.py; changes to the originals are noted inline.
 """
 
+import copy
 import importlib.util
 import math
 from pathlib import Path
@@ -31,3 +32,14 @@ def test_q01_default_scan_ev_shows_kalshi_edge_that_its_own_fee_erases():
     for r in rows:
         if r["venue"] == "kalshi":
             assert r["edge"] > kalshi_taker_fee(r["ask"]), r
+
+
+def test_q02_sub_tick_noise_is_listed_as_opportunity():
+    fx = copy.deepcopy(S.FIXTURE)
+    # Changed from 0.486: with the Q-01 fee that ask already nets a negative edge, so the case
+    # would pass without a minimum. 0.47 nets 0.00435, a positive edge under one point.
+    fx["books"][S.POLY_HOME]["asks"][0]["price"] = 0.47
+    rows = [r for r in S._run(M.scan_ev, {"sport": "nba"}, fx)["data"]["opportunities"] if r["venue"] == "polymarket"]
+    assert all(r["edge"] >= 0.005 for r in rows), rows
+    loose = S._run(M.scan_ev, {"sport": "nba", "min_edge": 0}, fx)["data"]["opportunities"]
+    assert [r["venue"] for r in loose] == ["polymarket"]  # the edge exists; only the minimum hides it

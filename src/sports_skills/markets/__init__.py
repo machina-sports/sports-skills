@@ -356,7 +356,13 @@ def evaluate_market(
     )
 
 
-def scan_ev(*, sport: str, date: str | None = None, fee_per_contract: float | None = None) -> dict:
+def scan_ev(
+    *,
+    sport: str,
+    date: str | None = None,
+    fee_per_contract: float | None = None,
+    min_edge: float | None = None,
+) -> dict:
     """Slate scan: executable Kalshi/Polymarket asks below ESPN's de-vigged fair probability.
 
     Only pregame games with an ESPN moneyline, and only contracts verified to be
@@ -370,8 +376,10 @@ def scan_ev(*, sport: str, date: str | None = None, fee_per_contract: float | No
         fee_per_contract: Verified taker fee in dollars per $1 contract. Without
             it each venue's published taker fee is used (a venue whose fee
             cannot be verified is left out with a warning).
+        min_edge: Smallest edge listed, as a probability after fees. Default
+            0.01 (one percentage point).
     """
-    return _scan_ev(_req(sport=sport, date=date, fee_per_contract=fee_per_contract))
+    return _scan_ev(_req(sport=sport, date=date, fee_per_contract=fee_per_contract, min_edge=min_edge))
 
 
 def scan_arbitrage(*, sport: str, date: str | None = None, fee_per_contract: float | None = None) -> dict:

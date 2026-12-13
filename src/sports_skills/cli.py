@@ -271,7 +271,7 @@ _REGISTRY = {
             "optional": ["token_id", "kalshi_ticker", "outcome", "fee_per_contract"],
         },
         "match_markets": {"required": ["sport"], "optional": ["date"]},
-        "scan_ev": {"required": ["sport"], "optional": ["date", "fee_per_contract"]},
+        "scan_ev": {"required": ["sport"], "optional": ["date", "fee_per_contract", "min_edge"]},
         "scan_arbitrage": {"required": ["sport"], "optional": ["date", "fee_per_contract"]},
         "smart_money": {"required": ["sport"], "optional": ["date", "ticker", "min_usd"]},
         "get_market_price": {
@@ -770,11 +770,12 @@ _FLOAT_PARAMS = {
     "fee_per_contract",
     "bet_odds",
     "min_usd",
+    "min_edge",
 }
 
 # Float params that are always one number. The rest of _FLOAT_PARAMS also
 # accept comma-separated lists (e.g. devig `odds`) and stay "string" in schemas.
-_SCALAR_FLOAT_PARAMS = {"price", "fee_per_contract", "bet_odds", "min_usd"}
+_SCALAR_FLOAT_PARAMS = {"price", "fee_per_contract", "bet_odds", "min_usd", "min_edge"}
 
 # Params that should be parsed as list (comma-separated)
 _LIST_PARAMS = {"tm_player_ids", "token_ids"}
