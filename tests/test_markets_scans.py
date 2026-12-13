@@ -2,7 +2,7 @@
 
 Fixture: tests/fixtures/markets_scans/nba_det_ind_2026-12-13.json, recorded live
 on 2026-12-13 from ESPN, Kalshi (event, order books, trades), Polymarket (search,
-CLOB books) and the Polymarket Data API v2 trade feed. Books and trades are
+CLOB books), Kalshi's KXNBAGAME series fee fields and the Polymarket Data API v2 trade feed. Books and trades are
 trimmed; the arbitrage and block-trade cases change one value and say so.
 """
 
@@ -35,6 +35,10 @@ def _run(fn, params, fx=FIXTURE):
     def poly_book(token_id):
         return {"status": True, "data": fx["books"][token_id]}
 
+    def kalshi_series(series_ticker):
+        series = fx.get("kalshi_series")
+        return {"status": True, "data": series} if series else {"status": False, "message": "HTTP 503"}
+
     with ExitStack() as stack:
         target = "sports_skills.markets._connector."
         _run.schedule = stack.enter_context(patch(target + "_fetch_schedule", return_value=[copy.deepcopy(fx["game"])]))
@@ -42,6 +46,7 @@ def _run(fn, params, fx=FIXTURE):
         stack.enter_context(patch(target + "_search_polymarket", return_value=fx["polymarket_markets"]))
         stack.enter_context(patch("sports_skills.kalshi.get_market_orderbook", side_effect=kalshi_book))
         stack.enter_context(patch("sports_skills.kalshi.get_trades", side_effect=kalshi_trades))
+        stack.enter_context(patch("sports_skills.kalshi.get_series", side_effect=kalshi_series))
         stack.enter_context(patch("sports_skills.polymarket.get_order_book", side_effect=poly_book))
         stack.enter_context(
             patch("sports_skills.polymarket._connector._gamma_request", return_value=fx["gamma_market"])
@@ -53,18 +58,28 @@ def _run(fn, params, fx=FIXTURE):
 
 
 class TestScanEv:
-    def test_lists_only_sides_below_fair_and_marks_missing_fee(self):
+    def test_without_a_fee_each_venue_is_charged_its_published_taker_fee(self):
         result = _run(scan_ev, {"sport": "nba"})
         assert result["status"] is True
         rows = result["data"]["opportunities"]
-        # DraftKings -103/-115 de-vigs to IND 0.48681; both venues ask 0.47 for IND, 0.54 for DET.
-        assert {(r["venue"], r["identifier"]) for r in rows} == {("kalshi", HOME), ("polymarket", POLY_HOME)}
-        for row in rows:
-            assert row["team"] == "Indiana Pacers"
-            assert row["ask"] == 0.47
-            assert row["edge"] == pytest.approx(0.01681, abs=1e-5)
-            assert row["fee_known"] is False and "sem fee" in row["edge_basis"]
+        # DraftKings -103/-115 de-vigs to IND 0.48681; both venues ask 0.47 for IND (gross edge 0.01681).
+        # Kalshi fee at 0.47: ceil_centicent(0.07 x 0.47 x 0.53) = 0.0175 > 0.01681, so Kalshi drops out.
+        # Polymarket Sports fee: 0.05 x 0.47 x 0.53 = 0.01246, net edge 0.00435.
+        assert [(r["venue"], r["identifier"]) for r in rows] == [("polymarket", POLY_HOME)]
+        row = rows[0]
+        assert row["team"] == "Indiana Pacers" and row["ask"] == 0.47
+        assert row["fee_per_contract"] == pytest.approx(0.01246, abs=1e-6)
+        assert row["cost"] == pytest.approx(0.48246, abs=1e-6)
+        assert row["edge"] == pytest.approx(0.00435, abs=1e-5)
+        assert "docs.polymarket.com/trading/fees" in row["fee_source"]
         assert "not betting" in result["data"]["disclaimer"]
+
+    def test_unverifiable_kalshi_fee_leaves_kalshi_out_with_a_warning(self):
+        fx = copy.deepcopy(FIXTURE)
+        del fx["kalshi_series"]  # the series lookup fails
+        result = _run(scan_ev, {"sport": "nba"}, fx)
+        assert all(r["venue"] != "kalshi" for r in result["data"]["opportunities"])
+        assert any("Kalshi left out" in w for w in result["data"]["warnings"])
 
     def test_fee_removes_an_edge_it_exceeds(self):
         result = _run(scan_ev, {"sport": "nba", "fee_per_contract": 0.02})
@@ -92,18 +107,18 @@ class TestScanArbitrage:
 
     def test_cross_venue_pair_under_one_dollar_carries_the_settlement_warning(self):
         fx = copy.deepcopy(FIXTURE)
-        # Modified: Polymarket DET best ask 0.54 -> 0.50, so 0.47 + 0.50 = 0.97.
+        # Modified: Polymarket DET best ask 0.54 -> 0.50. With published fees the cheapest legs are
+        # Polymarket IND 0.47 + 0.01246 and Polymarket DET 0.50 + 0.0125 = 0.99496.
         fx["books"][POLY_AWAY]["asks"][0]["price"] = 0.50
         row = _run(scan_arbitrage, {"sport": "nba"}, fx)["data"]["opportunities"][0]
-        assert [leg["venue"] for leg in row["legs"]] in (["kalshi", "polymarket"], ["polymarket", "polymarket"])
+        assert [leg["venue"] for leg in row["legs"]] == ["polymarket", "polymarket"]
         assert row["legs"][1]["ask"] == 0.50
-        assert row["total_cost"] == pytest.approx(0.97) and row["margin"] == pytest.approx(0.03)
-        assert row["fee_known"] is False
+        assert row["total_cost"] == pytest.approx(0.99496) and row["margin"] == pytest.approx(0.00504)
         assert "not verified" in row["settlement_check"]
         assert row["quote_age_seconds"] >= 0 and row["max_cache_age_seconds"] in (15, 30)
 
         net = _run(scan_arbitrage, {"sport": "nba", "fee_per_contract": 0.02}, fx)["data"]["opportunities"]
-        assert net == []  # 0.97 + 2 x 0.02 >= 1
+        assert net == []  # 0.47 + 0.50 + 2 x 0.02 >= 1
 
 
 class TestSmartMoney:

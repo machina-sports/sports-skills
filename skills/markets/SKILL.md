@@ -47,7 +47,7 @@ markets.get_sport_schedule(sport="nba", date="2025-02-26")
 markets.normalize_price(price=0.65, source="polymarket")
 markets.evaluate_market(sport="nba", event_id="401234567", fee_per_contract=fee)  # fee: verified (user-stated or documented venue fee)
 markets.match_markets(sport="mlb", date="2026-06-06")
-markets.scan_ev(sport="nba", fee_per_contract=fee)  # omit fee for gross edge, marked fee_known=false
+markets.scan_ev(sport="nba")  # each venue's published taker fee unless fee_per_contract is passed
 markets.scan_arbitrage(sport="nfl")
 markets.smart_money(sport="nba", ticker="KXNBAGAME-26DEC13DETIND")
 markets.get_market_price(venue="kalshi", ticker="KXMENWORLDCUP-26-FR", at_time="2026-05-01T12:00:00+00:00")
@@ -117,7 +117,7 @@ Without `fee_per_contract` the ask is reported but `evaluation` is `null` — th
 
 All three scan today's (or `date`'s) ESPN slate and use only Kalshi and Polymarket contracts verified to be each game's full-game winner market, the same identity checks `evaluate_market` applies. Every response carries `disclaimer`: sports intelligence only, not betting, trading, financial or investment advice. Present the rows as information. Never tell the user to place, follow or copy a bet.
 
-1. `scan_ev --sport=nba [--fee_per_contract=<verified fee>]`: pregame games with an ESPN moneyline. Fair probability = ESPN line de-vigged (multiplicative); price = executable top-of-book ask. Lists only sides with `edge > 0`. Without a fee, `fee_known` is false and `edge_basis` says the edge is gross.
+1. `scan_ev --sport=nba [--fee_per_contract=<verified fee>]`: pregame games with an ESPN moneyline. Fair probability = ESPN line de-vigged (multiplicative); price = executable top-of-book ask. Lists only sides with `edge > 0` after the fee. Without `fee_per_contract`, each venue's published taker fee is charged (`fee_source` names it): Kalshi 0.07 × P × (1−P) × the series' live `fee_multiplier`, rounded up to $0.0001 (fee schedule effective 2026-07-07); Polymarket Sports 0.05 × p × (1−p). A venue whose fee cannot be verified is left out with a warning.
 2. `scan_arbitrage --sport=nfl [--fee_per_contract=<verified fee>]`: per game, cheapest home ask + cheapest away ask across both venues; listed only when the total (plus the fee on each leg) is under $1. Each row has `settlement_check` (settlement equivalence across venues is not verified, so both legs can lose; this is why `compare_odds` keeps `arbitrage_check` null), `quote_age_seconds`, `max_cache_age_seconds` and `max_contracts` (top-of-book depth).
 3. `smart_money --sport=nba [--ticker=<Kalshi game/event ticker or Polymarket game slug>] [--min_usd=1000]`: trades of at least `min_usd` dollars (contracts × execution price; default 1000) plus Kalshi block trades, summed per side and venue: `volume_usd`, `trades`, `block_trades`, `avg_price`, `last_trade_at`. Kalshi reads the latest 3000 trades per contract (`scan_truncated` says when there were more); Polymarket reads up to 1000 trades at or above `min_usd` from the Data API v2. A venue whose trade fetch fails is dropped for that game, with a warning.
 

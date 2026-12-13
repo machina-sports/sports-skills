@@ -3302,6 +3302,18 @@ _SETTLEMENT_UNVERIFIED = (
     "settle this game identically (ties, postponement, overtime, voids), which is why compare_odds "
     "leaves arbitrage_check null. Both legs can lose."
 )
+# Published taker fees, used when the caller passes no fee_per_contract. Read 2026-12-13.
+# Kalshi: "fees = round up(M x 0.07 x C x P x (1-P))", rounded up to a centicent, "Last updated
+# and effective: July 7, 2026", https://kalshi.com/docs/kalshi-fee-schedule.pdf. M and the
+# fee type come live from GET /series/{ticker} (fee_multiplier, fee_type).
+_KALSHI_TAKER_RATE = 0.07
+# Polymarket: "fee = C x feeRate x p x (1 - p)", Sports taker feeRate 0.05, rounded to 5
+# decimals, https://docs.polymarket.com/trading/fees.
+_POLY_SPORTS_TAKER_RATE = 0.05
+_FEE_SOURCES = {
+    "kalshi": "Kalshi fee schedule effective 2026-07-07 (0.07 x P x (1-P) x series fee_multiplier)",
+    "polymarket": "Polymarket Sports taker fee (0.05 x p x (1-p)), docs.polymarket.com/trading/fees",
+}
 # Order books are served from each venue module's cache (Kalshi 15 s, Polymarket CLOB 30 s),
 # so a quote can be this much older than its fetched_at.
 _BOOK_CACHE_SECONDS = {"kalshi": 15, "polymarket": 30}
@@ -3440,6 +3452,53 @@ def _slate_asks(games: list[dict]) -> dict[str, list[dict]]:
     return quotes
 
 
+def _kalshi_fee_multiplier(sport: str) -> tuple[float | None, str]:
+    """The live fee multiplier of the sport's Kalshi game series, or (None, why not)."""
+    from sports_skills import kalshi
+
+    series = f"{KALSHI_SERIES.get(sport, '')}GAME"
+    try:
+        result = kalshi.get_series(series_ticker=series)
+    except Exception as exc:
+        result = {"status": False, "message": str(exc)}
+    data = (result.get("data") or {}) if result.get("status") else {}
+    fee_type = data.get("fee_type")
+    multiplier = _finite(data.get("fee_multiplier"))
+    if not str(fee_type or "").startswith("quadratic") or multiplier is None:
+        detail = result.get("message") or f"fee_type={fee_type!r}"
+        return None, f"Kalshi left out of this scan: the {series} taker fee could not be verified ({detail})"
+    return multiplier, ""
+
+
+def _taker_fee(venue: str, ask: float, kalshi_multiplier: float | None) -> float:
+    """One contract's published taker fee at this ask."""
+    if venue == "kalshi":
+        model = kalshi_multiplier * _KALSHI_TAKER_RATE * ask * (1 - ask)
+        return math.ceil(round(model * 10000, 6)) / 10000
+    return round(_POLY_SPORTS_TAKER_RATE * ask * (1 - ask), 5)
+
+
+def _price_fees(sport: str, quotes: dict[str, list[dict]], caller_fee: float | None, warnings: list[str]) -> None:
+    """Attach each quote's fee and cost; drop a venue whose published fee cannot be verified."""
+    multiplier = None
+    if caller_fee is None and any(q["venue"] == "kalshi" for qs in quotes.values() for q in qs):
+        multiplier, reason = _kalshi_fee_multiplier(sport)
+        if multiplier is None:
+            warnings.append(reason)
+    for event_id, side_quotes in quotes.items():
+        kept = []
+        for quote in side_quotes:
+            if caller_fee is not None:
+                fee, source = caller_fee, "caller fee_per_contract"
+            elif quote["venue"] == "kalshi" and multiplier is None:
+                continue
+            else:
+                fee, source = _taker_fee(quote["venue"], quote["ask"], multiplier), _FEE_SOURCES[quote["venue"]]
+            quote.update(fee_per_contract=fee, fee_source=source, cost=round(quote["ask"] + fee, 6))
+            kept.append(quote)
+        quotes[event_id] = kept
+
+
 def _skipped_view(games: list[dict], skipped: list[dict]) -> list[dict]:
     return skipped + [
         {"event_id": game["event_id"], "matchup": _matchup(game), "reason": "; ".join(game["notes"])}
@@ -3455,8 +3514,9 @@ def scan_ev(request_data: dict) -> dict:
     Params:
         sport (str): Sport key (nba, nfl, mlb, nhl, wnba, cfb, cbb).
         date (str): YYYY-MM-DD. Defaults to today.
-        fee_per_contract (float): Taker fee in dollars per $1 contract. Without it
-            the edge is gross (ask only) and each row says so.
+        fee_per_contract (float): Taker fee in dollars per $1 contract, for every
+            venue. Without it each venue's published taker fee is used, and a venue
+            whose fee cannot be verified is left out with a warning.
     """
     params = request_data.get("params", {})
     fee, err = _scan_fee(params)
@@ -3486,10 +3546,11 @@ def scan_ev(request_data: dict) -> dict:
         priced.append(game)
 
     quotes = _slate_asks(priced)
+    _price_fees(params.get("sport", "").lower(), quotes, fee, warnings)
     opportunities = []
     for game in priced:
         for quote in quotes.get(game["event_id"], []):
-            cost = round(quote["ask"] + (fee or 0.0), 6)
+            cost = quote["cost"]
             fair_prob = game["fair"][quote["side"]]
             edge = round(fair_prob - cost, 6)
             if edge <= 0 or not 0 < cost < 1:
@@ -3500,12 +3561,9 @@ def scan_ev(request_data: dict) -> dict:
                     "matchup": _matchup(game),
                     "start_time": game["identity"]["start"],
                     **quote,
-                    "fee_known": fee is not None,
-                    "fee_per_contract": fee,
-                    "cost": cost,
                     "fair_prob": fair_prob,
                     "edge": edge,
-                    "edge_basis": "net of fee_per_contract" if fee is not None else "gross: no fee supplied (sem fee)",
+                    "edge_basis": "fair_prob - (ask + fee_per_contract)",
                     "ev_per_dollar": round(fair_prob / cost - 1.0, 6),
                     "espn_line": {
                         "home": game["book"]["home_odds"],
@@ -3541,7 +3599,8 @@ def scan_arbitrage(request_data: dict) -> dict:
         sport (str): Sport key (nba, nfl, mlb, nhl, wnba, cfb, cbb).
         date (str): YYYY-MM-DD. Defaults to today.
         fee_per_contract (float): Taker fee in dollars per $1 contract, charged
-            on each leg. Without it the margin is gross and each row says so.
+            on each leg. Without it each venue's published taker fee is used, and
+            a venue whose fee cannot be verified is left out with a warning.
     """
     params = request_data.get("params", {})
     fee, err = _scan_fee(params)
@@ -3552,6 +3611,7 @@ def scan_arbitrage(request_data: dict) -> dict:
         return err
 
     quotes = _slate_asks(games)
+    _price_fees(params.get("sport", "").lower(), quotes, fee, warnings)
     now = _utc_now()
     opportunities = []
     for game in games:
@@ -3559,10 +3619,10 @@ def scan_arbitrage(request_data: dict) -> dict:
         for side in ("home", "away"):
             side_quotes = [q for q in quotes.get(game["event_id"], []) if q["side"] == side]
             if side_quotes:
-                legs[side] = min(side_quotes, key=lambda q: q["ask"])
+                legs[side] = min(side_quotes, key=lambda q: q["cost"])
         if len(legs) < 2:
             continue
-        total = round(legs["home"]["ask"] + legs["away"]["ask"] + 2 * (fee or 0.0), 6)
+        total = round(legs["home"]["cost"] + legs["away"]["cost"], 6)
         if total >= 1:
             continue
         oldest = min(datetime.fromisoformat(leg["fetched_at"]) for leg in legs.values())
@@ -3575,9 +3635,7 @@ def scan_arbitrage(request_data: dict) -> dict:
                 "legs": [legs["home"], legs["away"]],
                 "total_cost": total,
                 "margin": round(1 - total, 6),
-                "fee_known": fee is not None,
-                "fee_per_contract": fee,
-                "margin_basis": "net of fee_per_contract on both legs" if fee is not None else "gross: no fee supplied",
+                "margin_basis": "1 - sum of (ask + fee_per_contract) over both legs",
                 "max_contracts": min(legs["home"]["depth"], legs["away"]["depth"]),
                 "cross_venue": legs["home"]["venue"] != legs["away"]["venue"],
                 "quote_age_seconds": int((now - oldest).total_seconds()),

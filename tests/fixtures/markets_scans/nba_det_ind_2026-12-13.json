@@ -369,7 +369,7 @@
     "side": "BUY",
     "token_id": "98745769883256805245921912267662238750789011694843968759305857121211933783312",
     "condition_id": "0xf131604b7e3ad7504178d36ef9b2b5d80d549e8fe121f08134cc9331507b431a",
-    "size": 24000.0,
+    "size": 24000,
     "price": 0.53,
     "timestamp": 1797199330,
     "outcome": "Pistons",
@@ -402,7 +402,7 @@
     "side": "BUY",
     "token_id": "62692382216024751329367662258005333972530344885181648928844944707555911649700",
     "condition_id": "0xf131604b7e3ad7504178d36ef9b2b5d80d549e8fe121f08134cc9331507b431a",
-    "size": 10500.0,
+    "size": 10500,
     "price": 0.48,
     "timestamp": 1797199241,
     "outcome": "Pacers",
@@ -413,7 +413,7 @@
     "side": "BUY",
     "token_id": "62692382216024751329367662258005333972530344885181648928844944707555911649700",
     "condition_id": "0xf131604b7e3ad7504178d36ef9b2b5d80d549e8fe121f08134cc9331507b431a",
-    "size": 7000.0,
+    "size": 7000,
     "price": 0.48,
     "timestamp": 1797198734,
     "outcome": "Pacers",
@@ -424,7 +424,7 @@
     "side": "BUY",
     "token_id": "62692382216024751329367662258005333972530344885181648928844944707555911649700",
     "condition_id": "0xf131604b7e3ad7504178d36ef9b2b5d80d549e8fe121f08134cc9331507b431a",
-    "size": 105869.0,
+    "size": 105869,
     "price": 0.48,
     "timestamp": 1797198719,
     "outcome": "Pacers",
@@ -438,5 +438,11 @@
    "has_more": false,
    "next_cursor": null
   }
+ },
+ "kalshi_series": {
+  "fee_type": "quadratic_with_maker_fees",
+  "fee_multiplier": 1,
+  "ticker": "KXNBAGAME",
+  "last_updated_ts": "2026-12-09T19:48:35.994256Z"
  }
 }

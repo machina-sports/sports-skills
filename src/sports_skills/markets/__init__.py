@@ -368,7 +368,8 @@ def scan_ev(*, sport: str, date: str | None = None, fee_per_contract: float | No
         sport: Sport key (nba, nfl, mlb, nhl, wnba, cfb, cbb).
         date: Date in YYYY-MM-DD format. Defaults to today.
         fee_per_contract: Verified taker fee in dollars per $1 contract. Without
-            it each row is the gross edge, marked fee_known=false.
+            it each venue's published taker fee is used (a venue whose fee
+            cannot be verified is left out with a warning).
     """
     return _scan_ev(_req(sport=sport, date=date, fee_per_contract=fee_per_contract))
 
@@ -384,7 +385,7 @@ def scan_arbitrage(*, sport: str, date: str | None = None, fee_per_contract: flo
         sport: Sport key (nba, nfl, mlb, nhl, wnba, cfb, cbb).
         date: Date in YYYY-MM-DD format. Defaults to today.
         fee_per_contract: Verified taker fee per $1 contract, charged on each
-            leg. Without it the margin is gross, marked fee_known=false.
+            leg. Without it each venue's published taker fee is used.
     """
     return _scan_arbitrage(_req(sport=sport, date=date, fee_per_contract=fee_per_contract))
 
