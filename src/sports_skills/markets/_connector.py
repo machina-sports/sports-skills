@@ -3337,6 +3337,11 @@ _POLY_TRADE_LIMIT = 1000
 _KALSHI_TRADES_LOCK = threading.Lock()
 
 
+def _scan_error(message: str) -> dict:
+    """An error that still carries the scans' not-advice disclaimer."""
+    return _error(message, {"disclaimer": _SCAN_DISCLAIMER})
+
+
 def _utc_now() -> datetime:
     return datetime.now(ZoneInfo("UTC"))
 
@@ -3395,9 +3400,9 @@ def _slate_contracts(params: dict) -> tuple[dict | None, list[dict], list[str], 
     """
     sport = str(params.get("sport") or "").lower()
     if not sport:
-        return _error("sport is required"), [], [], []
+        return _scan_error("sport is required"), [], [], []
     if sport not in SCOREBOARD_SPORTS:
-        return _error(f"Unknown sport '{sport}'. Available: {', '.join(sorted(SCOREBOARD_SPORTS))}"), [], [], []
+        return _scan_error(f"Unknown sport '{sport}'. Available: {', '.join(sorted(SCOREBOARD_SPORTS))}"), [], [], []
 
     warnings: list[str] = []
     games = _fetch_schedule(sport, params.get("date") or None, warnings)
@@ -3431,7 +3436,7 @@ def _scan_fee(params: dict) -> tuple[float | None, dict | None]:
         return None, None
     fee = _finite(fee)
     if fee is None:
-        return None, _error("fee_per_contract must be a non-negative number of dollars per $1 contract")
+        return None, _scan_error("fee_per_contract must be a non-negative number of dollars per $1 contract")
     return fee, None
 
 
@@ -3564,7 +3569,7 @@ def _scan_ev(request_data: dict) -> dict:
     min_edge = params.get("min_edge")
     min_edge = SCAN_EV_DEFAULT_MIN_EDGE if min_edge is None else _finite(min_edge)
     if min_edge is None or min_edge >= 1:
-        return _error("min_edge must be a probability between 0 and 1")
+        return _scan_error("min_edge must be a probability between 0 and 1")
     err, games, warnings, skipped = _slate_contracts(params)
     if err:
         return err
@@ -3850,12 +3855,12 @@ def smart_money(request_data: dict) -> dict:
     min_usd = params.pop("min_usd", None)
     min_usd = SMART_MONEY_DEFAULT_MIN_USD if min_usd is None else _finite(min_usd)
     if min_usd is None:
-        return _error("min_usd must be a non-negative number of dollars")
+        return _scan_error("min_usd must be a non-negative number of dollars")
     ticker = str(params.get("ticker") or "").strip()
     if ticker and not params.get("date"):
         params["date"] = _ticker_date(ticker)
         if not params["date"]:
-            return _error(f"Cannot read a game date from ticker '{ticker}'; pass date as well")
+            return _scan_error(f"Cannot read a game date from ticker '{ticker}'; pass date as well")
 
     err, games, warnings, skipped = _slate_contracts(params)
     if err:
@@ -3868,7 +3873,7 @@ def smart_money(request_data: dict) -> dict:
             if any(wanted in {str(value).upper() for value in ids.values()} for ids in game["contracts"].values())
         ]
         if not games:
-            return _error(
+            return _scan_error(
                 f"'{ticker}' is not an identity-checked full-game winner contract of any "
                 f"{params['sport']} game on {params['date']}"
             )

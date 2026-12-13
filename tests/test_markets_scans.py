@@ -30,6 +30,8 @@ def _run(fn, params, fx=FIXTURE):
         return {"status": True, "data": {"ticker": ticker, "orderbook": fx["books"][ticker]}}
 
     def kalshi_trades(ticker=None, limit=100, cursor=None, **_):
+        if ticker not in fx["kalshi_trades"]:
+            return {"status": False, "message": "HTTP 429 from api.elections.kalshi.com: too many requests"}
         return {"status": True, "data": {"trades": fx["kalshi_trades"][ticker], "cursor": ""}}
 
     def poly_book(token_id):
@@ -100,6 +102,20 @@ class TestScanEv:
     def test_bad_inputs_are_refused(self):
         assert _run(scan_ev, {"sport": "nba", "fee_per_contract": -1})["status"] is False
         assert _run(scan_ev, {"sport": "nba", "min_edge": 1})["status"] is False
+
+    def test_every_refusal_carries_the_disclaimer(self):
+        refusals = [
+            _run(scan_ev, {}),
+            _run(scan_ev, {"sport": "epl"}),
+            _run(scan_ev, {"sport": "nba", "min_edge": -1}),
+            _run(scan_arbitrage, {"sport": "nba", "fee_per_contract": "x"}),
+            _run(smart_money, {"sport": "nba", "min_usd": -5}),
+            _run(smart_money, {"sport": "nba", "ticker": "nonsense"}),
+            _run(smart_money, {"sport": "nba", "ticker": "KXNBAGAME-26DEC13LALBOS"}),
+        ]
+        for result in refusals:
+            assert result["status"] is False
+            assert "not betting" in result["data"]["disclaimer"], result["message"]
         assert _run(scan_ev, {"sport": "epl"})["status"] is False
         assert _run(scan_ev, {})["status"] is False
 
@@ -187,7 +203,7 @@ class TestSmartMoney:
 
     def test_a_failed_contract_drops_that_venue_instead_of_showing_one_side(self):
         fx = copy.deepcopy(FIXTURE)
-        del fx["kalshi_trades"][AWAY]  # the DET contract's trade fetch raises
+        del fx["kalshi_trades"][AWAY]  # the DET contract's trade fetch answers 429
         result = _run(smart_money, {"sport": "nba"}, fx)
         assert "kalshi" not in result["data"]["games"][0]["venues"]
         assert any("kalshi trades failed" in w for w in result["data"]["warnings"])

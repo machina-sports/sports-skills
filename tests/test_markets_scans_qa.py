@@ -92,3 +92,25 @@ def test_q05_control_scheduled_or_in_play_game_is_still_scanned(status):  # adde
     fx["game"]["status"] = status
     fx["books"][S.POLY_AWAY]["asks"][0]["price"] = 0.50
     assert len(S._run(M.scan_arbitrage, {"sport": "nba"}, fx)["data"]["opportunities"]) == 1
+
+
+def test_q06_error_path_has_no_disclaimer():
+    r = S._run(M.scan_ev, {"sport": "nba", "fee_per_contract": -1})
+    assert "not betting" in str(r)
+
+
+def test_ctrl_espn_down_is_partial_not_crash():
+    with patch.object(M, "_fetch_schedule", side_effect=lambda s, d, w=None: (w.append("ESPN 429"), [])[1]):
+        r = M.scan_ev({"params": {"sport": "nba"}})
+    assert r["status"] is True and r["data"]["count"] == 0 and r["data"]["warnings"] and r["data"]["disclaimer"]
+
+
+def test_ctrl_kalshi_429_on_trades_drops_venue():
+    fx = copy.deepcopy(S.FIXTURE)
+    # Changed: the original patched get_trades in a block that exited before the call, so it
+    # tested nothing. With no recorded trades, _run's get_trades answers HTTP 429 for every contract.
+    fx["kalshi_trades"] = {}
+    r = S._run(M.smart_money, {"sport": "nba"}, fx)
+    assert r["status"] is True
+    venues = r["data"]["games"][0]["venues"]
+    assert "kalshi" not in venues and "polymarket" in venues
