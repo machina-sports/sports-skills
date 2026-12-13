@@ -3748,38 +3748,56 @@ def _poly_big_trades(contract: dict, min_usd: float) -> tuple[list[dict], dict]:
     condition = market.get("conditionId") if isinstance(market, dict) else None
     if not condition:
         raise RuntimeError(f"no condition id for Polymarket market {contract['market_id']}")
-    response = _data_request(
-        "/v2/trades",
-        params={"condition": condition, "filter_type": "CASH", "filter_amount": min_usd, "limit": _POLY_TRADE_LIMIT},
-    )
-    if not isinstance(response, dict) or response.get("error") or not isinstance(response.get("data"), list):
-        raise RuntimeError(f"Polymarket trades fetch failed: {(response or {}).get('message', 'bad response')}")
+    # Server-side size filters, one per taker side. A BUY's notional is its cash (size x price),
+    # so the CASH filter is exact. A SELL backs the other side at 1 - price, so its notional is
+    # size x (1 - price) <= size: the TOKENS filter (size >= min_usd) keeps every SELL that can count.
+    responses = [
+        _data_request(
+            "/v2/trades",
+            params={
+                "condition": condition,
+                "side": taker_side,
+                "filter_type": filter_type,
+                "filter_amount": min_usd,
+                "limit": _POLY_TRADE_LIMIT,
+            },
+        )
+        for taker_side, filter_type in (("BUY", "CASH"), ("SELL", "TOKENS"))
+    ]
+    for response in responses:
+        if not isinstance(response, dict) or response.get("error") or not isinstance(response.get("data"), list):
+            raise RuntimeError(f"Polymarket trades fetch failed: {(response or {}).get('message', 'bad response')}")
 
     by_token = {contract["home"]: "home", contract["away"]: "away"}
-    rows = []
-    for trade in response["data"]:
-        side = by_token.get(str(trade.get("token_id")))
-        size, price = _finite(trade.get("size")), _finite(trade.get("price"))
-        if side is None or size is None or price is None or trade.get("side") not in ("BUY", "SELL"):
-            continue
-        if size * price < min_usd:
-            continue
-        if trade["side"] == "SELL":
-            # Selling this team's token is backing the other side at the complement.
-            side, price = ("away" if side == "home" else "home"), 1 - price
-        stamp = trade.get("timestamp")
-        rows.append(
-            {
-                "side": side,
-                "contracts": size,
-                "price": price,
-                "notional": size * _finite(trade.get("price")),
-                "block": False,
-                "time": datetime.fromtimestamp(stamp, ZoneInfo("UTC")).isoformat() if isinstance(stamp, int) else None,
-            }
-        )
-    pagination = response.get("pagination") or {}
-    return rows, {"trades_scanned": len(response["data"]), "truncated": bool(pagination.get("has_more"))}
+    rows, scanned, truncated = [], 0, False
+    for taker_side, response in zip(("BUY", "SELL"), responses):
+        truncated = truncated or bool((response.get("pagination") or {}).get("has_more"))
+        for trade in response["data"]:
+            if trade.get("side") != taker_side:
+                continue
+            scanned += 1
+            side = by_token.get(str(trade.get("token_id")))
+            size, price = _finite(trade.get("size")), _finite(trade.get("price"))
+            if side is None or size is None or price is None or price > 1:
+                continue
+            if taker_side == "SELL":
+                # Selling this team's token backs the other side, paying 1 - price per share at risk.
+                side, price = ("away" if side == "home" else "home"), 1 - price
+            notional = size * price
+            if notional < min_usd:
+                continue
+            stamp = trade.get("timestamp")
+            rows.append(
+                {
+                    "side": side,
+                    "contracts": size,
+                    "price": price,
+                    "notional": notional,
+                    "block": False,
+                    "time": datetime.fromtimestamp(stamp, ZoneInfo("UTC")).isoformat() if isinstance(stamp, int) else None,
+                }
+            )
+    return rows, {"trades_scanned": scanned, "truncated": truncated}
 
 
 def _aggregate_trades(rows: list[dict], identity: dict) -> dict:
@@ -3820,7 +3838,7 @@ def smart_money(request_data: dict) -> dict:
         ticker (str): Optional Kalshi game ticker/event ticker or Polymarket
             game slug; limits the scan to that game.
         min_usd (float): Smallest trade counted, in dollars of notional
-            (contracts x execution price). Default 1000. Kalshi block trades
+            (contracts x price paid for the side counted). Default 1000. Kalshi block trades
             count whatever their size.
     """
     params = dict(request_data.get("params", {}))
@@ -3909,7 +3927,7 @@ def smart_money(request_data: dict) -> dict:
             "count": len(results),
             "games_scanned": len(games),
             "notes": [
-                "notional = contracts x execution price paid by the taker",
+                "notional = contracts x price paid for the side counted (1 - p for a Polymarket SELL at p)",
                 "a NO taker on a Kalshi team contract, or a SELL of a Polymarket team token, is counted "
                 "for the other side; in a game that can tie, that side and 'not this team' differ",
                 f"Kalshi: latest {_KALSHI_TRADE_PAGES * 1000} trades per contract; Polymarket: up to "

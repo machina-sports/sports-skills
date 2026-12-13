@@ -62,3 +62,17 @@ def test_q03_cached_arbitrage_reports_stale_quote_as_fresh(monkeypatch):
         again["legs"][0]["fetched_at"],
     )
     assert again["legs"][0]["fetched_at"] == first["legs"][0]["fetched_at"]  # added: the second answer came from cache
+
+
+def test_q04_poly_sell_notional_is_not_what_the_other_side_paid():
+    fx = copy.deepcopy(S.FIXTURE)
+    t = copy.deepcopy(fx["polymarket_trades"]["data"][0])
+    t.update(side="SELL", token_id=S.POLY_HOME, size=1100, price=0.95, outcome="Pacers")
+    fx["polymarket_trades"]["data"] = [t]
+    # Changed: the original asserted volume_usd == 55 at the default min_usd while its own comment
+    # says that trade is under min_usd and not counted. Both halves are asserted here.
+    venues = S._run(M.smart_money, {"sport": "nba"}, fx)["data"]["games"][0]["venues"]
+    assert "polymarket" not in venues  # $55 < $1,000: not counted, like the same trade as a Kalshi NO taker
+    away = S._run(M.smart_money, {"sport": "nba", "min_usd": 50}, fx)["data"]["games"][0]
+    away = away["venues"]["polymarket"]["sides"]["away"]
+    assert away["volume_usd"] == pytest.approx(55, abs=1), away

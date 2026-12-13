@@ -157,6 +157,16 @@ class TestSmartMoney:
         assert poly["home"]["last_trade_at"]
         assert "not betting" in result["data"]["disclaimer"]
 
+    def test_polymarket_sell_counts_for_the_other_side_at_the_complement(self):
+        fx = copy.deepcopy(FIXTURE)
+        # Modified: one SELL of 4000 Pacers tokens at 0.48 backs DET, paying 0.52 per share at risk.
+        sell = copy.deepcopy(fx["polymarket_trades"]["data"][2])
+        sell.update(side="SELL", token_id=POLY_HOME, size=4000.0, price=0.48, outcome="Pacers")
+        fx["polymarket_trades"]["data"] = [sell]
+        away = _run(smart_money, {"sport": "nba"}, fx)["data"]["games"][0]["venues"]["polymarket"]["sides"]["away"]
+        assert away["trades"] == 1
+        assert away["volume_usd"] == pytest.approx(4000 * 0.52) and away["avg_price"] == pytest.approx(0.52)
+
     def test_block_trade_counts_whatever_its_size(self):
         fx = copy.deepcopy(FIXTURE)
         # Modified: a 4-contract trade flagged as a block trade.

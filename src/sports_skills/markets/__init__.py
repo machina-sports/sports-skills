@@ -415,7 +415,8 @@ def smart_money(
         date: Date in YYYY-MM-DD format. Defaults to today, or the ticker's date.
         ticker: Kalshi game ticker / event ticker or Polymarket game slug to
             scan a single game.
-        min_usd: Smallest trade counted, in dollars (contracts x price).
+        min_usd: Smallest trade counted, in dollars (contracts x price paid for
+            the side counted; a Polymarket SELL at p pays 1 - p).
             Default 1000. Kalshi block trades always count.
     """
     return _smart_money(_req(sport=sport, date=date, ticker=ticker, min_usd=min_usd))
