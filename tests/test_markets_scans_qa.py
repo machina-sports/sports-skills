@@ -7,7 +7,9 @@ the same recorded fixture as test_markets_scans.py; changes to the originals are
 import copy
 import importlib.util
 import math
+from datetime import datetime, timedelta
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
@@ -43,3 +45,20 @@ def test_q02_sub_tick_noise_is_listed_as_opportunity():
     assert all(r["edge"] >= 0.005 for r in rows), rows
     loose = S._run(M.scan_ev, {"sport": "nba", "min_edge": 0}, fx)["data"]["opportunities"]
     assert [r["venue"] for r in loose] == ["polymarket"]  # the edge exists; only the minimum hides it
+
+
+def test_q03_cached_arbitrage_reports_stale_quote_as_fresh(monkeypatch):
+    monkeypatch.setenv("SPORTS_SKILLS_ODDS_CACHE_SECONDS", "60")
+    fx = copy.deepcopy(S.FIXTURE)
+    fx["books"][S.POLY_AWAY]["asks"][0]["price"] = 0.50
+    first = S._run(M.scan_arbitrage, {"sport": "nba"}, fx)["data"]["opportunities"][0]
+    later = M._utc_now() + timedelta(seconds=50)
+    with patch.object(M, "_utc_now", return_value=later):
+        again = S._run(M.scan_arbitrage, {"sport": "nba"}, fx)["data"]["opportunities"][0]
+    real_age = (later - datetime.fromisoformat(again["legs"][0]["fetched_at"])).total_seconds()
+    assert again["quote_age_seconds"] >= real_age - 1, (
+        first["quote_age_seconds"],
+        again["quote_age_seconds"],
+        again["legs"][0]["fetched_at"],
+    )
+    assert again["legs"][0]["fetched_at"] == first["legs"][0]["fetched_at"]  # added: the second answer came from cache

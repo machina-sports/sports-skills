@@ -10,6 +10,7 @@ the existing kalshi, polymarket, and sport-specific modules.
 
 from __future__ import annotations
 
+import copy
 import difflib
 import functools
 import json
@@ -969,6 +970,9 @@ def _executable_ask(venue: str, identifier: str) -> tuple[dict | None, str]:
         if depth is None or depth <= 0:
             return None, f"Polymarket best ask for {identifier} has zero depth"
         top = {"ask": round(price, 4), "depth": depth}
+        stamp = _finite(data.get("timestamp"))
+        if stamp:
+            top["book_time"] = datetime.fromtimestamp(stamp / 1000, ZoneInfo("UTC")).isoformat(timespec="seconds")
 
     else:
         return None, f"Unknown venue '{venue}'"
@@ -3314,8 +3318,9 @@ _FEE_SOURCES = {
     "kalshi": "Kalshi fee schedule effective 2026-07-07 (0.07 x P x (1-P) x series fee_multiplier)",
     "polymarket": "Polymarket Sports taker fee (0.05 x p x (1-p)), docs.polymarket.com/trading/fees",
 }
-# Order books are served from each venue module's cache (Kalshi 15 s, Polymarket CLOB 30 s),
-# so a quote can be this much older than its fetched_at.
+# Order books are served from each venue module's cache (Kalshi 15 s, Polymarket CLOB 30 s).
+# A Polymarket book carries its own timestamp; a Kalshi book does not, so its fetched_at is the
+# read time and the book can be up to this much older.
 _BOOK_CACHE_SECONDS = {"kalshi": 15, "polymarket": 30}
 # One percentage point of fair probability, after fees: smaller gaps sit inside quote noise
 # (a one-tick move is 0.01) and the uncertainty of a de-vigged sportsbook line.
@@ -3449,7 +3454,8 @@ def _slate_asks(games: list[dict]) -> dict[str, list[dict]]:
                 "identifier": ident,
                 "ask": top["ask"],
                 "depth": top["depth"],
-                "fetched_at": _utc_now().isoformat(timespec="seconds"),
+                "fetched_at": top.get("book_time") or _utc_now().isoformat(timespec="seconds"),
+                "time_source": "venue book timestamp" if top.get("book_time") else "read time",
             }
         )
     return quotes
@@ -3510,8 +3516,32 @@ def _skipped_view(games: list[dict], skipped: list[dict]) -> list[dict]:
     ]
 
 
-@_odds_cached("scan_ev", ("sport", "date"))
+def _with_quote_ages(result: dict) -> dict:
+    """Quote ages as of now. A cached answer is reused for up to a minute, so ages cannot be stored in it."""
+    data = result.get("data")
+    if not isinstance(data, dict) or not data.get("opportunities"):
+        return result
+    result = copy.deepcopy(result)
+    now = _utc_now()
+    for row in result["data"]["opportunities"]:
+        quotes = row.get("legs") or [row]
+        oldest = min(datetime.fromisoformat(quote["fetched_at"]) for quote in quotes)
+        row["quote_age_seconds"] = max(0, int((now - oldest).total_seconds()))
+    return result
+
+
 def scan_ev(request_data: dict) -> dict:
+    """Executable asks below ESPN's de-vigged line, with quote ages as of this call."""
+    return _with_quote_ages(_scan_ev(request_data))
+
+
+def scan_arbitrage(request_data: dict) -> dict:
+    """Game-winner pairs costing under $1, with quote ages as of this call."""
+    return _with_quote_ages(_scan_arbitrage(request_data))
+
+
+@_odds_cached("scan_ev", ("sport", "date"))
+def _scan_ev(request_data: dict) -> dict:
     """Executable asks on the slate's game-winner contracts vs ESPN's de-vigged line.
 
     Params:
@@ -3602,7 +3632,7 @@ def scan_ev(request_data: dict) -> dict:
 
 
 @_odds_cached("scan_arbitrage", ("sport", "date"))
-def scan_arbitrage(request_data: dict) -> dict:
+def _scan_arbitrage(request_data: dict) -> dict:
     """Games whose cheapest home ask + cheapest away ask cost less than $1.
 
     Params:
@@ -3622,7 +3652,6 @@ def scan_arbitrage(request_data: dict) -> dict:
 
     quotes = _slate_asks(games)
     _price_fees(params.get("sport", "").lower(), quotes, fee, warnings)
-    now = _utc_now()
     opportunities = []
     for game in games:
         legs = {}
@@ -3635,7 +3664,6 @@ def scan_arbitrage(request_data: dict) -> dict:
         total = round(legs["home"]["cost"] + legs["away"]["cost"], 6)
         if total >= 1:
             continue
-        oldest = min(datetime.fromisoformat(leg["fetched_at"]) for leg in legs.values())
         opportunities.append(
             {
                 "event_id": game["event_id"],
@@ -3648,7 +3676,6 @@ def scan_arbitrage(request_data: dict) -> dict:
                 "margin_basis": "1 - sum of (ask + fee_per_contract) over both legs",
                 "max_contracts": min(legs["home"]["depth"], legs["away"]["depth"]),
                 "cross_venue": legs["home"]["venue"] != legs["away"]["venue"],
-                "quote_age_seconds": int((now - oldest).total_seconds()),
                 "max_cache_age_seconds": max(_BOOK_CACHE_SECONDS[leg["venue"]] for leg in legs.values()),
                 "settlement_check": _SETTLEMENT_UNVERIFIED,
             }

@@ -715,6 +715,8 @@ def get_order_book(request_data):
             "spread": spread,
             "bid_depth": len(bids),
             "ask_depth": len(asks),
+            # When the CLOB stamped this book (epoch milliseconds, as sent); absent if it did not.
+            "timestamp": response.get("timestamp"),
         }
 
         return _success(book, f"Order book retrieved ({len(bids)} bids, {len(asks)} asks)")

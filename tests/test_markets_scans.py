@@ -127,6 +127,16 @@ class TestScanArbitrage:
         assert net == []  # 0.47 + 0.50 + 2 x 0.02 >= 1
 
 
+class TestQuoteAge:
+    def test_polymarket_quote_is_dated_by_its_book_timestamp(self):
+        fx = copy.deepcopy(FIXTURE)
+        fx["books"][POLY_HOME]["timestamp"] = "1797199200000"  # 2026-12-13T22:00:00Z
+        rows = _run(scan_ev, {"sport": "nba", "min_edge": 0}, fx)["data"]["opportunities"]
+        assert rows[0]["fetched_at"] == "2026-12-13T22:00:00+00:00"
+        assert rows[0]["time_source"] == "venue book timestamp"
+        assert rows[0]["quote_age_seconds"] > 0
+
+
 class TestSmartMoney:
     def test_large_trades_are_summed_per_side(self):
         result = _run(smart_money, {"sport": "nba"})
