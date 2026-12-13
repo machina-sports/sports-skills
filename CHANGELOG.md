@@ -1,14 +1,16 @@
-## [Unreleased]
+## [0.45.6]
+
+0.45.5 was tagged but never published to PyPI; this release includes its fix (#357).
 
 ### Added
-- **markets: `match_markets` adds Novig, ProphetX and Gemini.** Each Kalshi–Polymarket match now includes the game's `novig`, `prophetx` and `gemini` event when available. Listings must match both teams and the Kalshi start time or, for untimed tickers, the Eastern date. Ambiguous or failed lookups return `null` with a warning. Prices and settlement checks are unchanged.
+- **markets: `match_markets` adds Novig, ProphetX and Gemini** (#361). Each Kalshi–Polymarket match now includes the game's `novig`, `prophetx` and `gemini` event when available. Listings must match both teams and the Kalshi start time or, for untimed tickers, the Eastern date. Ambiguous or failed lookups return `null` with a warning. Prices and settlement checks are unchanged.
 
 ### Changed
-- **markets: one fetch per missing venue response, across processes.** Each CLI call is a new process, so a dozen parallel `compare_odds` calls on a cold machine each fetched the same Kalshi, Polymarket, ProphetX, Novig and Gemini catalogs and queued on each venue's rate limit. The shared cache now lets one process fetch a missing response while the others wait for it (up to `SPORTS_SKILLS_SHARED_CACHE_WAIT` seconds, default 8; `0` turns waiting off). A waiter that runs out of time, or whose fetcher failed or exited, fetches by itself, so waiting never fails a call.
-- **markets: `compare_odds` and `get_todays_markets` reuse a whole answer for 60 s.** Successful results are kept per game (`sport`, `event_id`) and per slate (`sport`, `date`) in the shared cache, and concurrent calls for the same game wait for the first one. `SPORTS_SKILLS_ODDS_CACHE_SECONDS` sets the time (`0` turns it off). Requests with extra inputs such as US market data bypass this cache. Errors and partial results with source failures are retried.
+- **markets: one fetch per missing venue response, across processes** (#360). Each CLI call is a new process, so a dozen parallel `compare_odds` calls on a cold machine each fetched the same Kalshi, Polymarket, ProphetX, Novig and Gemini catalogs and queued on each venue's rate limit. The shared cache now lets one process fetch a missing response while the others wait for it (up to `SPORTS_SKILLS_SHARED_CACHE_WAIT` seconds, default 8; `0` turns waiting off). A waiter that runs out of time, or whose fetcher failed or exited, fetches by itself, so waiting never fails a call.
+- **markets: `compare_odds` and `get_todays_markets` reuse a whole answer for 60 s** (#360). Successful results are kept per game (`sport`, `event_id`) and per slate (`sport`, `date`) in the shared cache, and concurrent calls for the same game wait for the first one. `SPORTS_SKILLS_ODDS_CACHE_SECONDS` sets the time (`0` turns it off). Requests with extra inputs such as US market data bypass this cache. Errors and partial results with source failures are retried.
 
 ### Fixed
-- **nba: one season, two year counts.** ESPN tools count an NBA season by the year it ends and the `get_nbastats_*` tools by the year it starts, so a bare `2026` read last season on one side and this season on the other, with no sign of it. Now:
+- **nba: one season, two year counts** (#360). ESPN tools count an NBA season by the year it ends and the `get_nbastats_*` tools by the year it starts, so a bare `2026` read last season on one side and this season on the other, with no sign of it. Now:
   - `get_nbastats_*` read a bare year that names a season not yet started (`2027` in December 2026) as its end year, the current season, instead of an empty future one.
   - `get_player_game_log` adds `season_label` (`"2025-26"`) and, for the one ambiguous value (the current season's start year), a warning naming the season it returned and how to ask for the current one.
   - The ESPN player game log and NBA Stats tools recommend a season span (`"2025-26"`) and accept it in their generated NBA schemas.

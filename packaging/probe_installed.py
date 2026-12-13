@@ -16,7 +16,7 @@ import tempfile
 import types
 from pathlib import Path
 
-VERSION = "0.45.5"
+VERSION = "0.45.6"
 SCOREBOARD_SPORTS = ("nba", "nfl", "mlb", "nhl", "wnba", "cfb", "cbb")
 POLYMARKET_TODAYS_PARAMS = ("offset", "date", "timezone", "sports_market_types", "compact")
 GLEAGUE_SOURCES = ("__init__.py", "_cdn.py", "_connector.py", "_stats.py")
@@ -487,6 +487,11 @@ if (
 # 0.45.5: season_type is published as a string, so agents can send its documented words.
 if '_STRING_SCHEMA_PARAMS = {"season_type"}' not in cli_source or "if name in _STRING_SCHEMA_PARAMS:" not in cli_source:
     raise SystemExit("season_type schema drift")
+# 0.45.6: one fetch per missing venue response, and a short per-game odds cache.
+shared_source = (root / "sports_skills/_shared_cache.py").read_text(encoding="utf-8")
+markets_source = (root / "sports_skills/markets/_connector.py").read_text(encoding="utf-8")
+if "def get_or_wait(" not in shared_source or '@_odds_cached("compare_odds", ("sport", "event_id"))' not in markets_source:
+    raise SystemExit("odds cache drift")
 
 request = b'{"requires":[],"optional":[]}'
 successes = (
