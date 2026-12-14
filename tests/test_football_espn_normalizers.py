@@ -357,3 +357,37 @@ def test_serie_b_is_wired_like_serie_a():
     assert c.ESPN_TO_SLUG["ita.2"] == "serie-b"
     assert c._espn_league_code("serie-b") == "ita.2"
     assert c._espn_league_code("ita.2") == "ita.2"
+
+
+def test_goal_replay_preserves_only_supported_details():
+    goal = {
+        "type": {"text": "Goal - Header"},
+        "text": "Goal! Assisted by Sam Lee with a cross following a corner.",
+        "participants": [
+            {"athlete": {"displayName": "Lee Hall"}},
+            {"athlete": {"displayName": "Sam Lee", "id": "96"}},
+        ],
+        "fieldPositionX": 0.07,
+        "fieldPositionY": 0.52,
+    }
+    unknown = dict(goal, text="Goal!", fieldPositionY=None)
+    event, other = c._normalize_espn_summary_timeline({"keyEvents": [goal, unknown]})
+    assert event["assist"] == {"id": "96", "name": "Sam Lee"}
+    assert event["finish"] == "Header"
+    assert event["field_position"] == {"x": 0.07, "y": 0.52}
+    assert "assist" not in other and "field_position" not in other
+
+
+def test_goal_replay_rejects_partial_assist_and_unusable_coordinates():
+    event = {
+        "type": {"text": "Goal"},
+        "text": "Assisted by Sam Lee with a pass.",
+        "athletesInvolved": [{"displayName": "Player"}, {"displayName": "Sam"}],
+        "fieldPositionX": False,
+        "fieldPositionY": 0.6,
+    }
+    rows = c._normalize_espn_summary_timeline(
+        {"keyEvents": [event, dict(event, text=None, fieldPositionX=0, fieldPositionY=0)]}
+    )
+    for row in rows:
+        assert not {"finish", "assist", "field_position"}.intersection(row)
