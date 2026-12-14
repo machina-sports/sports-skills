@@ -1,0 +1,49 @@
+{
+  "jobs": [
+    {
+      "kind": "scout-moments",
+      "entry": "scout_moments.py",
+      "readsSource": true,
+      "timeLimitSec": 900,
+      "maxOutputBytes": 268435456,
+      "produces": [
+        "metadata"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "sport": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sport"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "kind": "cut-reel",
+      "entry": "cut_reel.py",
+      "readsSource": true,
+      "timeLimitSec": 900,
+      "maxOutputBytes": 268435456,
+      "produces": [
+        "video",
+        "metadata"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "sport": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sport"
+        ],
+        "additionalProperties": false
+      }
+    }
+  ]
+}

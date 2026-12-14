@@ -41,6 +41,8 @@ CURRENT_RISK = {
 }
 EXPECTED_RISK = {
     "betting": ("compute", "low", False, False, False),
+    "game-data": ("read_only", "low", False, False, True),
+    "sports-video": ("compute", "medium", False, False, True),
     "machina": ("premium_mcp", "high", False, True, True),
     "polymarket-trading": ("financial_execution", "critical", True, True, True),
     "world-cup": ("read_only", "high", False, False, True),

@@ -1860,6 +1860,23 @@ def _normalize_espn_summary_timeline(summary):
             if athletes
             else None,
         }
+        if mapped_type == "goal":
+            finish = type_text.partition(" - ")[2]
+            if finish:
+                entry["finish"] = finish
+            # Preserve provider coordinates, not inferred metres or tracking.
+            x, y = ev.get("fieldPositionX"), ev.get("fieldPositionY")
+            if all(type(v) in (int, float) and 0 <= v <= 1 for v in (x, y)) and (x or y):
+                entry["field_position"] = {"x": x, "y": y}
+            # A second participant alone does not establish an assist.
+            credit = str(ev.get("text") or "").partition("Assisted by ")[2]
+            for athlete in athletes[1:]:
+                name = athlete.get("displayName")
+                if not isinstance(name, str) or not name:
+                    continue
+                if credit == name or credit.startswith((name + " with ", name + ".")):
+                    entry["assist"] = {"id": athlete.get("id", ""), "name": name}
+                    break
         if mapped_type == "substitution" and len(athletes) > 1:
             entry["player_in"] = {
                 "id": athletes[0].get("id", ""),
