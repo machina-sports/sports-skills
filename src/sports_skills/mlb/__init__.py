@@ -290,7 +290,7 @@ def get_mlbstats_schedule(
 
     Args:
         date: A single day, YYYY-MM-DD.
-        season: Season year for a team schedule (requires team).
+        season: Season year for a team schedule (requires team). Defaults to the current UTC year.
         team: Team abbreviation. ESPN spellings ("ARI", "CHW") are translated
             to MLB's ("AZ", "CWS").
         game_type: "regular", "spring", "wildcard", "division", "lcs",

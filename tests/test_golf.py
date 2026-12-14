@@ -205,3 +205,38 @@ def test_leaderboard_falls_back_to_row_order_without_espn_positions(monkeypatch)
     assert [r["position"] for r in rows] == ["1", "2", "3", "4", "5"]
     assert [r["position_rank"] for r in rows] == [1, 2, 3, 4, 5]
     assert all(r["is_tie"] is False and r["status"] == "" for r in rows)
+
+
+def test_default_schedule_follows_current_year(monkeypatch):
+    from datetime import datetime
+
+    class NewYear(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2028, 1, 1, tzinfo=tz)
+
+    monkeypatch.setattr(g, "datetime", NewYear)
+    calls = []
+    monkeypatch.setattr(g, "espn_request", _fake_espn(calls, {"leagues": [{"calendar": [{"id": "42"}]}]}))
+    g.get_schedule({"params": {"tour": "lpga"}})
+    assert calls == [{"dates": "2028", "limit": 1}]
+
+
+def test_same_player_different_tour_cache_and_source(monkeypatch):
+    cache = {}
+    monkeypatch.setattr(g, "_cache_get", cache.get)
+    monkeypatch.setattr(g, "_cache_set", lambda key, value, ttl: cache.update({key: value}))
+    monkeypatch.setattr(g, "_fetch_player", lambda pid, tour: ({"displayName": tour}, None))
+    for tour in ("pga", "lpga"):
+        out = g.get_player_info({"params": {"tour": tour, "player_id": "42"}})
+        assert out["name"] == out["source_tour"] == out["requested_tour"] == tour
+
+
+def test_player_overview_discloses_fallback(monkeypatch):
+    monkeypatch.setattr(g, "_cache_get", lambda key: None)
+    monkeypatch.setattr(g, "_cache_set", lambda *args, **kwargs: None)
+    monkeypatch.setattr(g, "_fetch_player_overview", lambda pid, tour: ({} if tour == "pga" else None, None))
+    out = g.get_player_overview({"params": {"player_id": "42", "tour": "lpga"}})
+    assert out["requested_tour"] == "lpga"
+    assert out["source_tour"] == "pga"
+    assert out["warnings"]

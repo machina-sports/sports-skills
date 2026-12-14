@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import logging
 import urllib.parse
+from datetime import datetime, timezone
 
 from sports_skills._espn_base import (
     _USER_AGENT,
@@ -511,7 +512,7 @@ def get_schedule(request_data):
     year = params.get("year")
 
     sport_path = _TOUR_PATHS[tour]
-    espn_params = {"dates": str(year) if year else "2026"}
+    espn_params = {"dates": str(year if year is not None else datetime.now(timezone.utc).year)}
 
     # The season calendar comes with every scoreboard response; limit=1 keeps
     # ESPN from also sending every event's full field (~26 MB for a PGA season
@@ -578,7 +579,7 @@ def get_player_info(request_data):
     if tour not in _VALID_TOURS:
         tour = "pga"
 
-    cache_key = f"golf_player:{player_id}"
+    cache_key = f"golf_player:{player_id}:{tour}"
     cached = _cache_get(cache_key)
     if cached is not None:
         return cached
@@ -620,6 +621,9 @@ def get_player_info(request_data):
         "status": status.get("name", "") if isinstance(status, dict) else status,
         "link": f"https://www.espn.com/golf/player/_/id/{player_id}",
     }
+    result.update(requested_tour=tour, source_tour=t)
+    if t != tour:
+        result["warnings"] = [f"{tour} profile unavailable. Profile returned by {t}."]
     _cache_set(cache_key, result, ttl=3600)
     return result
 
@@ -692,6 +696,9 @@ def get_player_overview(request_data):
 
     overview = _normalize_player_overview(data)
     overview["id"] = str(player_id)
+    overview.update(requested_tour=tour, source_tour=t)
+    if t != tour:
+        overview["warnings"] = [f"{tour} overview unavailable. Statistics returned by {t}."]
 
     _cache_set(cache_key, overview, ttl=600)
     return overview
