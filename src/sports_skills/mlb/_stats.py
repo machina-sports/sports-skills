@@ -19,7 +19,7 @@ import logging
 import re
 import unicodedata
 import urllib.parse
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any
 
 from sports_skills._espn_base import (
@@ -281,14 +281,17 @@ def _resolve_player(player_id: Any, player: Any) -> tuple[str, str]:
 
 def _normalize_game(game: dict[str, Any]) -> dict[str, Any]:
     away, home = game.get("teams", {}).get("away", {}), game.get("teams", {}).get("home", {})
+    time_tbd = (game.get("status") or {}).get("startTimeTBD") is True
+    first_pitch = None if time_tbd else game.get("gameDate")
     row = {
         "game_pk": str(game.get("gamePk", "")),
         # game_date is the UTC date of first pitch (kept as it was); a night
         # game out West lands a day later. local_date is MLB's officialDate.
         "game_date": str(game.get("gameDate", ""))[:10],
         "local_date": game.get("officialDate"),
-        "start_time": game.get("gameDate"),
-        "start_ts": epoch_seconds(game.get("gameDate")),
+        "start_time_tbd": time_tbd,
+        "start_time": first_pitch,
+        "start_ts": epoch_seconds(first_pitch),
         "game_type": game.get("gameType"),
         "status": (game.get("status") or {}).get("detailedState"),
         "away_team": (away.get("team") or {}).get("name"),
@@ -322,7 +325,8 @@ def get_mlbstats_schedule(request_data: dict[str, Any]) -> dict[str, Any]:
             raise _MlbStatsError(f"Invalid date {date!r}. Use YYYY-MM-DD.")
         query["date"] = str(date)
     else:
-        season = _season_str(params.get("season"))
+        # Schedules follow the new calendar year even while statistics still refer to last season.
+        season = _season_str(params["season"] if params.get("season") is not None else datetime.now(timezone.utc).year)
         query["season"] = season
         if raw_team is None:
             # A full league season is ~2,430 games; require a narrower ask.

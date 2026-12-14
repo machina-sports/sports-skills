@@ -489,3 +489,25 @@ class TestGuard:
         monkeypatch.setattr(_stats, "_cache_get", lambda k: None)
         with pytest.raises(_stats._MlbStatsError, match="HTTP 404"):
             _stats._request("game/1/boxscore")
+
+
+def test_schedule_does_not_publish_first_pitch_placeholder():
+    game = {"gameDate": "2027-02-20T10:33:00Z", "officialDate": "2027-02-20", "status": {"startTimeTBD": True}}
+    row = _stats._normalize_game(game)
+    assert row["local_date"] == "2027-02-20"
+    assert row["start_time_tbd"] is True
+    assert row["start_time"] is None and row["start_ts"] is None
+
+
+def test_january_team_schedule_looks_ahead_without_changing_stats(offline, monkeypatch):
+    from datetime import datetime
+
+    class January(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2028, 1, 2, tzinfo=tz)
+
+    monkeypatch.setattr(_stats, "datetime", January)
+    _stats.get_mlbstats_schedule({"params": {"team": "SEA"}})
+    assert dict(offline)["schedule"]["season"] == "2028"
+    assert _stats._season_str(None) == "2027"
