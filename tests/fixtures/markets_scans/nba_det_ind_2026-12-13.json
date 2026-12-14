@@ -1,0 +1,448 @@
+{
+ "recorded_at": "2026-12-13",
+ "game": {
+  "sport": "nba",
+  "event_id": "401910100",
+  "name": "Detroit Pistons at Indiana Pacers",
+  "short_name": "DET @ IND",
+  "start_time": "2026-12-13T22:00Z",
+  "status": "not_started",
+  "status_detail": "12/13 - 5:00 PM EST",
+  "home": {
+   "name": "Indiana Pacers",
+   "abbreviation": "IND",
+   "id": "11",
+   "score": "0"
+  },
+  "away": {
+   "name": "Detroit Pistons",
+   "abbreviation": "DET",
+   "id": "8",
+   "score": "0"
+  },
+  "espn_odds": {
+   "provider": "DraftKings",
+   "details": "DET -1.5",
+   "spread": 1.5,
+   "over_under": 215.5,
+   "favorite": "away",
+   "moneyline": {
+    "home": "-103",
+    "away": "-115"
+   },
+   "spread_line": {
+    "home": {
+     "line": "+1.5",
+     "odds": "-114"
+    },
+    "away": {
+     "line": "-1.5",
+     "odds": "-106"
+    }
+   },
+   "total": {
+    "over": {
+     "line": "o215.5",
+     "odds": "-115"
+    },
+    "under": {
+     "line": "u215.5",
+     "odds": "-105"
+    }
+   },
+   "open": {
+    "moneyline": {
+     "home": "-109",
+     "away": "-109"
+    },
+    "spread": {
+     "home": "+1.5",
+     "away": "-1.5"
+    },
+    "total": "o216.5"
+   }
+  }
+ },
+ "kalshi_events": [
+  {
+   "event_ticker": "KXNBAGAME-26DEC13DETIND",
+   "title": "Detroit vs Indiana",
+   "markets": [
+    {
+     "ticker": "KXNBAGAME-26DEC13DETIND-DET"
+    },
+    {
+     "ticker": "KXNBAGAME-26DEC13DETIND-IND"
+    }
+   ]
+  }
+ ],
+ "polymarket_markets": [
+  {
+   "source": "polymarket",
+   "market_id": "7442264",
+   "title": "Pistons vs. Pacers",
+   "slug": "nba-det-ind-2026-12-13",
+   "volume": 866514.998488,
+   "game_start_time": "2026-12-13 22:00:00+00",
+   "sports_market_type": "moneyline",
+   "outcomes": [
+    {
+     "token_id": "98745769883256805245921912267662238750789011694843968759305857121211933783312",
+     "outcome": "Pistons",
+     "price": 0.525
+    },
+    {
+     "token_id": "62692382216024751329367662258005333972530344885181648928844944707555911649700",
+     "outcome": "Pacers",
+     "price": 0.475
+    }
+   ]
+  }
+ ],
+ "books": {
+  "KXNBAGAME-26DEC13DETIND-DET": {
+   "no_dollars": [
+    [
+     "0.4400",
+     "176199.93"
+    ],
+    [
+     "0.4500",
+     "130368.66"
+    ],
+    [
+     "0.4600",
+     "388945.81"
+    ]
+   ],
+   "yes_dollars": [
+    [
+     "0.5100",
+     "21062.77"
+    ],
+    [
+     "0.5200",
+     "59952.63"
+    ],
+    [
+     "0.5300",
+     "11528.64"
+    ]
+   ]
+  },
+  "KXNBAGAME-26DEC13DETIND-IND": {
+   "no_dollars": [
+    [
+     "0.5100",
+     "292727.69"
+    ],
+    [
+     "0.5200",
+     "692775.12"
+    ],
+    [
+     "0.5300",
+     "303167.13"
+    ]
+   ],
+   "yes_dollars": [
+    [
+     "0.4400",
+     "12556.54"
+    ],
+    [
+     "0.4500",
+     "22343.10"
+    ],
+    [
+     "0.4600",
+     "100414.28"
+    ]
+   ]
+  },
+  "98745769883256805245921912267662238750789011694843968759305857121211933783312": {
+   "token_id": "98745769883256805245921912267662238750789011694843968759305857121211933783312",
+   "bids": [
+    {
+     "price": 0.53,
+     "size": 79347.9
+    },
+    {
+     "price": 0.52,
+     "size": 52343.87
+    },
+    {
+     "price": 0.51,
+     "size": 228560.08
+    }
+   ],
+   "asks": [
+    {
+     "price": 0.54,
+     "size": 73155.93
+    },
+    {
+     "price": 0.55,
+     "size": 245009.38
+    },
+    {
+     "price": 0.56,
+     "size": 10430.2
+    }
+   ],
+   "best_bid": 0.53,
+   "best_ask": 0.54,
+   "spread": 0.01,
+   "bid_depth": 38,
+   "ask_depth": 28
+  },
+  "62692382216024751329367662258005333972530344885181648928844944707555911649700": {
+   "token_id": "62692382216024751329367662258005333972530344885181648928844944707555911649700",
+   "bids": [
+    {
+     "price": 0.46,
+     "size": 73155.93
+    },
+    {
+     "price": 0.45,
+     "size": 245009.38
+    },
+    {
+     "price": 0.44,
+     "size": 10430.2
+    }
+   ],
+   "asks": [
+    {
+     "price": 0.47,
+     "size": 79347.9
+    },
+    {
+     "price": 0.48,
+     "size": 52343.87
+    },
+    {
+     "price": 0.49,
+     "size": 228560.08
+    }
+   ],
+   "best_bid": 0.46,
+   "best_ask": 0.47,
+   "spread": 0.01,
+   "bid_depth": 28,
+   "ask_depth": 38
+  }
+ },
+ "kalshi_trades": {
+  "KXNBAGAME-26DEC13DETIND-DET": [
+   {
+    "count_fp": "3588.16",
+    "created_time": "2026-12-13T22:05:20.495937Z",
+    "is_block_trade": false,
+    "no_price_dollars": "0.4600",
+    "taker_book_side": "bid",
+    "taker_outcome_side": "yes",
+    "taker_side": "yes",
+    "ticker": "KXNBAGAME-26DEC13DETIND-DET",
+    "trade_id": "072bb4d1-88d9-97ba-f92f-ea6a054c3f74",
+    "yes_price_dollars": "0.5400"
+   },
+   {
+    "count_fp": "2100.69",
+    "created_time": "2026-12-13T21:28:02.046485Z",
+    "is_block_trade": false,
+    "no_price_dollars": "0.4700",
+    "taker_book_side": "bid",
+    "taker_outcome_side": "yes",
+    "taker_side": "yes",
+    "ticker": "KXNBAGAME-26DEC13DETIND-DET",
+    "trade_id": "072bb421-a4b1-a0a8-13a9-7e853307d64e",
+    "yes_price_dollars": "0.5300"
+   },
+   {
+    "count_fp": "3766.07",
+    "created_time": "2026-12-13T21:24:54.504759Z",
+    "is_block_trade": false,
+    "no_price_dollars": "0.4700",
+    "taker_book_side": "bid",
+    "taker_outcome_side": "yes",
+    "taker_side": "yes",
+    "ticker": "KXNBAGAME-26DEC13DETIND-DET",
+    "trade_id": "072bb434-3e31-9980-be0a-935623ba4c5a",
+    "yes_price_dollars": "0.5300"
+   },
+   {
+    "count_fp": "44.85",
+    "created_time": "2026-12-13T22:05:30.233095Z",
+    "is_block_trade": false,
+    "no_price_dollars": "0.4600",
+    "taker_book_side": "bid",
+    "taker_outcome_side": "yes",
+    "taker_side": "yes",
+    "ticker": "KXNBAGAME-26DEC13DETIND-DET",
+    "trade_id": "072bb4d2-2c99-bdc6-0e5f-7e853fe06d34",
+    "yes_price_dollars": "0.5400"
+   },
+   {
+    "count_fp": "80.73",
+    "created_time": "2026-12-13T22:05:25.115818Z",
+    "is_block_trade": false,
+    "no_price_dollars": "0.4600",
+    "taker_book_side": "bid",
+    "taker_outcome_side": "yes",
+    "taker_side": "yes",
+    "ticker": "KXNBAGAME-26DEC13DETIND-DET",
+    "trade_id": "072bb4d1-def9-ba86-9a4f-169b2cc588bc",
+    "yes_price_dollars": "0.5400"
+   }
+  ],
+  "KXNBAGAME-26DEC13DETIND-IND": [
+   {
+    "count_fp": "10000.00",
+    "created_time": "2026-12-13T21:52:38.846853Z",
+    "is_block_trade": false,
+    "no_price_dollars": "0.5200",
+    "taker_book_side": "bid",
+    "taker_outcome_side": "yes",
+    "taker_side": "yes",
+    "ticker": "KXNBAGAME-26DEC13DETIND-IND",
+    "trade_id": "072bb4a9-6571-b283-6979-5683771582a4",
+    "yes_price_dollars": "0.4800"
+   },
+   {
+    "count_fp": "9000.00",
+    "created_time": "2026-12-13T21:50:12.4443Z",
+    "is_block_trade": false,
+    "no_price_dollars": "0.5300",
+    "taker_book_side": "ask",
+    "taker_outcome_side": "no",
+    "taker_side": "no",
+    "ticker": "KXNBAGAME-26DEC13DETIND-IND",
+    "trade_id": "072bb4dc-8ff1-88a8-460a-05ee7a55cd4a",
+    "yes_price_dollars": "0.4700"
+   },
+   {
+    "count_fp": "3529.00",
+    "created_time": "2026-12-13T21:33:26.896304Z",
+    "is_block_trade": false,
+    "no_price_dollars": "0.5200",
+    "taker_book_side": "bid",
+    "taker_outcome_side": "yes",
+    "taker_side": "yes",
+    "ticker": "KXNBAGAME-26DEC13DETIND-IND",
+    "trade_id": "072bb476-d571-ac17-5ea2-3f7d99611f7c",
+    "yes_price_dollars": "0.4800"
+   },
+   {
+    "count_fp": "4.10",
+    "created_time": "2026-12-13T22:05:49.463119Z",
+    "is_block_trade": false,
+    "no_price_dollars": "0.5300",
+    "taker_book_side": "bid",
+    "taker_outcome_side": "yes",
+    "taker_side": "yes",
+    "ticker": "KXNBAGAME-26DEC13DETIND-IND",
+    "trade_id": "072bb4ac-4061-a0a9-706b-8697bb2c7245",
+    "yes_price_dollars": "0.4700"
+   },
+   {
+    "count_fp": "4.10",
+    "created_time": "2026-12-13T22:05:48.49474Z",
+    "is_block_trade": false,
+    "no_price_dollars": "0.5300",
+    "taker_book_side": "bid",
+    "taker_outcome_side": "yes",
+    "taker_side": "yes",
+    "ticker": "KXNBAGAME-26DEC13DETIND-IND",
+    "trade_id": "072bb4ac-30c1-8dd1-40ce-d125b0d0fccd",
+    "yes_price_dollars": "0.4700"
+   }
+  ]
+ },
+ "gamma_market": {
+  "conditionId": "0xf131604b7e3ad7504178d36ef9b2b5d80d549e8fe121f08134cc9331507b431a"
+ },
+ "polymarket_trades": {
+  "data": [
+   {
+    "side": "BUY",
+    "token_id": "98745769883256805245921912267662238750789011694843968759305857121211933783312",
+    "condition_id": "0xf131604b7e3ad7504178d36ef9b2b5d80d549e8fe121f08134cc9331507b431a",
+    "size": 24000,
+    "price": 0.53,
+    "timestamp": 1797199330,
+    "outcome": "Pistons",
+    "outcome_index": 0,
+    "slug": "nba-det-ind-2026-12-13"
+   },
+   {
+    "side": "BUY",
+    "token_id": "98745769883256805245921912267662238750789011694843968759305857121211933783312",
+    "condition_id": "0xf131604b7e3ad7504178d36ef9b2b5d80d549e8fe121f08134cc9331507b431a",
+    "size": 15424.35,
+    "price": 0.53,
+    "timestamp": 1797199330,
+    "outcome": "Pistons",
+    "outcome_index": 0,
+    "slug": "nba-det-ind-2026-12-13"
+   },
+   {
+    "side": "BUY",
+    "token_id": "62692382216024751329367662258005333972530344885181648928844944707555911649700",
+    "condition_id": "0xf131604b7e3ad7504178d36ef9b2b5d80d549e8fe121f08134cc9331507b431a",
+    "size": 2100.958334,
+    "price": 0.4799999998,
+    "timestamp": 1797199261,
+    "outcome": "Pacers",
+    "outcome_index": 1,
+    "slug": "nba-det-ind-2026-12-13"
+   },
+   {
+    "side": "BUY",
+    "token_id": "62692382216024751329367662258005333972530344885181648928844944707555911649700",
+    "condition_id": "0xf131604b7e3ad7504178d36ef9b2b5d80d549e8fe121f08134cc9331507b431a",
+    "size": 10500,
+    "price": 0.48,
+    "timestamp": 1797199241,
+    "outcome": "Pacers",
+    "outcome_index": 1,
+    "slug": "nba-det-ind-2026-12-13"
+   },
+   {
+    "side": "BUY",
+    "token_id": "62692382216024751329367662258005333972530344885181648928844944707555911649700",
+    "condition_id": "0xf131604b7e3ad7504178d36ef9b2b5d80d549e8fe121f08134cc9331507b431a",
+    "size": 7000,
+    "price": 0.48,
+    "timestamp": 1797198734,
+    "outcome": "Pacers",
+    "outcome_index": 1,
+    "slug": "nba-det-ind-2026-12-13"
+   },
+   {
+    "side": "BUY",
+    "token_id": "62692382216024751329367662258005333972530344885181648928844944707555911649700",
+    "condition_id": "0xf131604b7e3ad7504178d36ef9b2b5d80d549e8fe121f08134cc9331507b431a",
+    "size": 105869,
+    "price": 0.48,
+    "timestamp": 1797198719,
+    "outcome": "Pacers",
+    "outcome_index": 1,
+    "slug": "nba-det-ind-2026-12-13"
+   }
+  ],
+  "pagination": {
+   "limit": 1000,
+   "offset": 0,
+   "has_more": false,
+   "next_cursor": null
+  }
+ },
+ "kalshi_series": {
+  "fee_type": "quadratic_with_maker_fees",
+  "fee_multiplier": 1,
+  "ticker": "KXNBAGAME",
+  "last_updated_ts": "2026-12-09T19:48:35.994256Z"
+ }
+}

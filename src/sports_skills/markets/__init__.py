@@ -52,7 +52,16 @@ from sports_skills.markets._connector import (
     resolve_game_market as _resolve_game_market,
 )
 from sports_skills.markets._connector import (
+    scan_arbitrage as _scan_arbitrage,
+)
+from sports_skills.markets._connector import (
+    scan_ev as _scan_ev,
+)
+from sports_skills.markets._connector import (
     search_entity as _search_entity,
+)
+from sports_skills.markets._connector import (
+    smart_money as _smart_money,
 )
 
 
@@ -357,3 +366,69 @@ def evaluate_market(
             fee_per_contract=fee_per_contract,
         )
     )
+
+
+def scan_ev(
+    *,
+    sport: str,
+    date: str | None = None,
+    fee_per_contract: float | None = None,
+    min_edge: float | None = None,
+) -> dict:
+    """Slate scan: executable Kalshi/Polymarket asks below ESPN's de-vigged fair probability.
+
+    Only pregame games with an ESPN moneyline, and only contracts verified to be
+    that game's full-game winner market (as evaluate_market checks). Lists the
+    sides whose edge (fair probability minus ask, minus fee when given) is
+    positive. Informational only, not betting advice.
+
+    Args:
+        sport: Sport key (nba, nfl, mlb, nhl, wnba, cfb, cbb).
+        date: Date in YYYY-MM-DD format. Defaults to today.
+        fee_per_contract: Verified taker fee in dollars per $1 contract. Without
+            it each venue's published taker fee is used (a venue whose fee
+            cannot be verified is left out with a warning).
+        min_edge: Smallest edge listed, as a probability after fees. Default
+            0.01 (one percentage point).
+    """
+    return _scan_ev(_req(sport=sport, date=date, fee_per_contract=fee_per_contract, min_edge=min_edge))
+
+
+def scan_arbitrage(*, sport: str, date: str | None = None, fee_per_contract: float | None = None) -> dict:
+    """Slate scan: games whose cheapest home ask + cheapest away ask cost under $1.
+
+    Uses executable asks on identity-checked full-game winner contracts (Kalshi,
+    Polymarket). Every row carries settlement_check: the venues' settlement
+    equivalence is not verified, so both legs can lose. Informational only.
+
+    Args:
+        sport: Sport key (nba, nfl, mlb, nhl, wnba, cfb, cbb).
+        date: Date in YYYY-MM-DD format. Defaults to today.
+        fee_per_contract: Verified taker fee per $1 contract, charged on each
+            leg. Without it each venue's published taker fee is used.
+    """
+    return _scan_arbitrage(_req(sport=sport, date=date, fee_per_contract=fee_per_contract))
+
+
+def smart_money(
+    *,
+    sport: str,
+    date: str | None = None,
+    ticker: str | None = None,
+    min_usd: float | None = None,
+) -> dict:
+    """Large and block trades on Kalshi and Polymarket game-winner contracts, summed per side.
+
+    Per side: volume in dollars, trade count, average price and last trade time.
+    Trade size says nothing about who traded or why. Informational only.
+
+    Args:
+        sport: Sport key (nba, nfl, mlb, nhl, wnba, cfb, cbb).
+        date: Date in YYYY-MM-DD format. Defaults to today, or the ticker's date.
+        ticker: Kalshi game ticker / event ticker or Polymarket game slug to
+            scan a single game.
+        min_usd: Smallest trade counted, in dollars (contracts x price paid for
+            the side counted; a Polymarket SELL at p pays 1 - p).
+            Default 1000. Kalshi block trades always count.
+    """
+    return _smart_money(_req(sport=sport, date=date, ticker=ticker, min_usd=min_usd))
