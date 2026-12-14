@@ -1,6 +1,11 @@
 ## [Unreleased]
 
 ### Added
+- **markets: `get_todays_markets` ranks the slate.** `moneyline_board` lists each game with one validated Kalshi full-game winner market per side, with both implied probabilities and their `gap`, closest first; each such game also carries `kalshi_moneyline`. "Which games tonight have the closest odds?" took one `compare_odds` per game (18 tool calls, ~32 s); it is now one call.
+
+## [Unreleased]
+
+### Added
 - **markets: `match_markets` adds Novig, ProphetX and Gemini.** Each Kalshi–Polymarket match now includes the game's `novig`, `prophetx` and `gemini` event when available. Listings must match both teams and the Kalshi start time or, for untimed tickers, the Eastern date. Ambiguous or failed lookups return `null` with a warning. Prices and settlement checks are unchanged.
 
 ### Changed

@@ -66,6 +66,11 @@ def get_todays_markets(*, sport: str | None = None, date: str | None = None) -> 
 
     Gemini discovery covers nba, wnba, nfl, cfb, mlb and nhl; other scoreboard sports skip it.
 
+    ``moneyline_board`` ranks the slate from one call: each game with one validated
+    Kalshi full-game winner market per side, with both implied probabilities and their
+    ``gap``, closest game first and biggest favorite last. Use it for "closest odds",
+    "biggest favorite" or "which games are toss-ups" instead of compare_odds per game.
+
     Args:
         sport: Sport key (nba, nfl, mlb, nhl, wnba, cfb, cbb). Omit for all sports.
         date: Date in YYYY-MM-DD format. Defaults to today.
