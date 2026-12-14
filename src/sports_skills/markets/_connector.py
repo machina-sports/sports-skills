@@ -10,6 +10,7 @@ the existing kalshi, polymarket, and sport-specific modules.
 
 from __future__ import annotations
 
+import copy
 import difflib
 import functools
 import json
@@ -17,6 +18,7 @@ import logging
 import math
 import os
 import re
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -968,6 +970,9 @@ def _executable_ask(venue: str, identifier: str) -> tuple[dict | None, str]:
         if depth is None or depth <= 0:
             return None, f"Polymarket best ask for {identifier} has zero depth"
         top = {"ask": round(price, 4), "depth": depth}
+        stamp = _finite(data.get("timestamp"))
+        if stamp:
+            top["book_time"] = datetime.fromtimestamp(stamp / 1000, ZoneInfo("UTC")).isoformat(timespec="seconds")
 
     else:
         return None, f"Unknown venue '{venue}'"
@@ -3364,6 +3369,663 @@ def evaluate_market(request_data: dict) -> dict:
     if failed:
         return _error(message, data)
     return _success(data, message)
+
+
+# ============================================================
+# 2D-bis. Slate scans: EV, arbitrage, large trades
+# ============================================================
+
+# Same guardrail the forecast skills carry (skills/world-cup/SKILL.md).
+_SCAN_DISCLAIMER = "Sports intelligence only, not betting, trading, financial or investment advice."
+_SETTLEMENT_UNVERIFIED = (
+    "Settlement equivalence across venues is not verified: no current feed proves these contracts "
+    "settle this game identically (ties, postponement, overtime, voids), which is why compare_odds "
+    "leaves arbitrage_check null. Both legs can lose."
+)
+# Published taker fees, used when the caller passes no fee_per_contract. Read 2026-12-13.
+# Kalshi: "fees = round up(M x 0.07 x C x P x (1-P))", rounded up to a centicent, "Last updated
+# and effective: July 7, 2026", https://kalshi.com/docs/kalshi-fee-schedule.pdf. M and the
+# fee type come live from GET /series/{ticker} (fee_multiplier, fee_type).
+_KALSHI_TAKER_RATE = 0.07
+# Polymarket: "fee = C x feeRate x p x (1 - p)", Sports taker feeRate 0.05, rounded to 5
+# decimals, https://docs.polymarket.com/trading/fees.
+_POLY_SPORTS_TAKER_RATE = 0.05
+_FEE_SOURCES = {
+    "kalshi": "Kalshi fee schedule effective 2026-07-07 (0.07 x P x (1-P) x series fee_multiplier)",
+    "polymarket": "Polymarket Sports taker fee (0.05 x p x (1-p)), docs.polymarket.com/trading/fees",
+}
+# Order books are served from each venue module's cache (Kalshi 15 s, Polymarket CLOB 30 s).
+# A Polymarket book carries its own timestamp; a Kalshi book does not, so its fetched_at is the
+# read time and the book can be up to this much older.
+_BOOK_CACHE_SECONDS = {"kalshi": 15, "polymarket": 30}
+# One percentage point of fair probability, after fees: smaller gaps sit inside quote noise
+# (a one-tick move is 0.01) and the uncertainty of a de-vigged sportsbook line.
+SCAN_EV_DEFAULT_MIN_EDGE = 0.01
+# ESPN statuses (_espn_base.ESPN_STATUS_MAP) of a game scheduled or under way. Postponed,
+# suspended, cancelled and delayed games may never be played as scheduled, and venues can void
+# or settle them differently, so scan_arbitrage leaves them out.
+_ARB_STATUSES = {"not_started", "live", "halftime", "period_break", "1st_half", "2nd_half"}
+SMART_MONEY_DEFAULT_MIN_USD = 1000.0
+# Kalshi has no size filter: read the most recent pages per contract (1000 trades each).
+_KALSHI_TRADE_PAGES = 3
+_POLY_TRADE_LIMIT = 1000
+# Parallel 1000-row trade pages trip Kalshi's 429; one contract at a time stays under it.
+_KALSHI_TRADES_LOCK = threading.Lock()
+
+
+def _scan_error(message: str) -> dict:
+    """An error that still carries the scans' not-advice disclaimer."""
+    return _error(message, {"disclaimer": _SCAN_DISCLAIMER})
+
+
+def _utc_now() -> datetime:
+    return datetime.now(ZoneInfo("UTC"))
+
+
+def _game_contracts(sport: str, identity: dict) -> tuple[dict, list[str]]:
+    """This game's identity-checked full-game winner contracts, per venue.
+
+    Kalshi: exactly one ticker per side that passes `_kalshi_ticker_identity`.
+    Polymarket: the single moneyline `_find_poly_game_market` validates. A venue
+    with no candidate is simply absent; an ambiguous or failed one also says why.
+    """
+    contracts: dict = {}
+    notes: list[str] = []
+
+    report: dict = {}
+    sides: dict[str, dict[str, str]] = {"home": {}, "away": {}}
+    for event in _search_kalshi_game(identity, sport, report=report):
+        for market in event.get("markets") or []:
+            ticker = str(market.get("ticker") or "").strip().upper()
+            for side in sides:
+                if not _kalshi_ticker_identity(ticker, sport, identity, side):
+                    sides[side][ticker] = str(event.get("event_ticker") or "")
+    if report.get("transport") == "error":
+        notes.append(f"Kalshi search failed: {report.get('detail', '')}")
+    elif all(len(found) == 1 for found in sides.values()):
+        (home, event_ticker), (away, _) = next(iter(sides["home"].items())), next(iter(sides["away"].items()))
+        contracts["kalshi"] = {"home": home, "away": away, "event_ticker": event_ticker}
+    elif any(len(found) > 1 for found in sides.values()):
+        tickers = ", ".join(t for found in sides.values() for t in found)
+        notes.append(f"Kalshi: ambiguous full-game candidates {tickers}; refusing to pick one")
+    elif sides["home"] or sides["away"]:
+        notes.append("Kalshi: only one side of the game validated; half a market is skipped")
+
+    poly_report: dict = {}
+    market, reason, refuse = _find_poly_game_market(sport, identity, "home", poly_report)
+    if market is not None:
+        tokens = {side: str((_poly_side_outcome(market, identity, side) or {}).get("token_id") or "") for side in sides}
+        if all(tokens.values()):
+            contracts["polymarket"] = {
+                **tokens,
+                "market_id": str(market.get("market_id") or ""),
+                "slug": market.get("slug", ""),
+            }
+        else:
+            notes.append(f"Polymarket '{market.get('slug')}' carries no CLOB token for one side")
+    elif refuse or poly_report.get("outcome") == "error":
+        notes.append(f"Polymarket: {reason}")
+    return contracts, notes
+
+
+def _slate_contracts(params: dict) -> tuple[dict | None, list[dict], list[str], list[dict]]:
+    """Validate sport/date, fetch the slate, resolve each game's contracts in parallel.
+
+    Returns ``(error, games, warnings, skipped)``; each game carries ``identity``,
+    ``contracts`` and ``notes``.
+    """
+    sport = str(params.get("sport") or "").lower()
+    if not sport:
+        return _scan_error("sport is required"), [], [], []
+    if sport not in SCOREBOARD_SPORTS:
+        return _scan_error(f"Unknown sport '{sport}'. Available: {', '.join(sorted(SCOREBOARD_SPORTS))}"), [], [], []
+
+    warnings: list[str] = []
+    games = _fetch_schedule(sport, params.get("date") or None, warnings)
+    planned, skipped = [], []
+    for game in games:
+        identity = _scheduled_game_identity(game)
+        if identity is None or not identity["dates"]:
+            skipped.append({"event_id": game.get("event_id"), "reason": _NO_DATE_REASON})
+            continue
+        if game.get("status") in ("closed", "final", "post"):
+            continue
+        planned.append({**game, "identity": identity})
+
+    resolved = _run_parallel([functools.partial(_game_contracts, sport, game["identity"]) for game in planned])
+    for game, (result, exc) in zip(planned, resolved):
+        if exc is not None:
+            game["contracts"], game["notes"] = {}, [f"market lookup failed: {exc}"]
+        else:
+            game["contracts"], game["notes"] = result
+    return None, planned, warnings, skipped
+
+
+def _matchup(game: dict) -> str:
+    identity = game["identity"]
+    return f"{identity['away']['name']} @ {identity['home']['name']}"
+
+
+def _scan_fee(params: dict) -> tuple[float | None, dict | None]:
+    fee = params.get("fee_per_contract")
+    if fee is None:
+        return None, None
+    fee = _finite(fee)
+    if fee is None:
+        return None, _scan_error("fee_per_contract must be a non-negative number of dollars per $1 contract")
+    return fee, None
+
+
+def _slate_asks(games: list[dict]) -> dict[str, list[dict]]:
+    """Executable top-of-book ask for every resolved contract, keyed by event_id."""
+    plan = [
+        (game, venue, side, ids[side])
+        for game in games
+        for venue, ids in game["contracts"].items()
+        for side in ("home", "away")
+    ]
+    results = _run_parallel([functools.partial(_executable_ask, venue, ident) for _g, venue, _s, ident in plan])
+    quotes: dict[str, list[dict]] = {}
+    for (game, venue, side, ident), (outcome, exc) in zip(plan, results):
+        top, reason = outcome if exc is None else (None, f"{venue} order book fetch failed: {exc}")
+        if top is None:
+            game["notes"].append(reason)
+            continue
+        quotes.setdefault(game["event_id"], []).append(
+            {
+                "venue": venue,
+                "side": side,
+                "team": game["identity"][side]["name"],
+                "identifier": ident,
+                "ask": top["ask"],
+                "depth": top["depth"],
+                "fetched_at": top.get("book_time") or _utc_now().isoformat(timespec="seconds"),
+                "time_source": "venue book timestamp" if top.get("book_time") else "read time",
+            }
+        )
+    return quotes
+
+
+def _kalshi_fee_multiplier(sport: str) -> tuple[float | None, str]:
+    """The live fee multiplier of the sport's Kalshi game series, or (None, why not)."""
+    from sports_skills import kalshi
+
+    series = f"{KALSHI_SERIES.get(sport, '')}GAME"
+    try:
+        result = kalshi.get_series(series_ticker=series)
+    except Exception as exc:
+        result = {"status": False, "message": str(exc)}
+    data = (result.get("data") or {}) if result.get("status") else {}
+    fee_type = data.get("fee_type")
+    multiplier = _finite(data.get("fee_multiplier"))
+    if not str(fee_type or "").startswith("quadratic") or multiplier is None:
+        detail = result.get("message") or f"fee_type={fee_type!r}"
+        return None, f"Kalshi left out of this scan: the {series} taker fee could not be verified ({detail})"
+    return multiplier, ""
+
+
+def _taker_fee(venue: str, ask: float, kalshi_multiplier: float | None) -> float:
+    """One contract's published taker fee at this ask."""
+    if venue == "kalshi":
+        model = kalshi_multiplier * _KALSHI_TAKER_RATE * ask * (1 - ask)
+        return math.ceil(round(model * 10000, 6)) / 10000
+    return round(_POLY_SPORTS_TAKER_RATE * ask * (1 - ask), 5)
+
+
+def _price_fees(sport: str, quotes: dict[str, list[dict]], caller_fee: float | None, warnings: list[str]) -> None:
+    """Attach each quote's fee and cost; drop a venue whose published fee cannot be verified."""
+    multiplier = None
+    if caller_fee is None and any(q["venue"] == "kalshi" for qs in quotes.values() for q in qs):
+        multiplier, reason = _kalshi_fee_multiplier(sport)
+        if multiplier is None:
+            warnings.append(reason)
+    for event_id, side_quotes in quotes.items():
+        kept = []
+        for quote in side_quotes:
+            if caller_fee is not None:
+                fee, source = caller_fee, "caller fee_per_contract"
+            elif quote["venue"] == "kalshi" and multiplier is None:
+                continue
+            else:
+                fee, source = _taker_fee(quote["venue"], quote["ask"], multiplier), _FEE_SOURCES[quote["venue"]]
+            quote.update(fee_per_contract=fee, fee_source=source, cost=round(quote["ask"] + fee, 6))
+            kept.append(quote)
+        quotes[event_id] = kept
+
+
+def _skipped_view(games: list[dict], skipped: list[dict]) -> list[dict]:
+    return skipped + [
+        {"event_id": game["event_id"], "matchup": _matchup(game), "reason": "; ".join(game["notes"])}
+        for game in games
+        if game["notes"]
+    ]
+
+
+def _with_quote_ages(result: dict) -> dict:
+    """Quote ages as of now. A cached answer is reused for up to a minute, so ages cannot be stored in it."""
+    data = result.get("data")
+    if not isinstance(data, dict) or not data.get("opportunities"):
+        return result
+    result = copy.deepcopy(result)
+    now = _utc_now()
+    for row in result["data"]["opportunities"]:
+        quotes = row.get("legs") or [row]
+        oldest = min(datetime.fromisoformat(quote["fetched_at"]) for quote in quotes)
+        row["quote_age_seconds"] = max(0, int((now - oldest).total_seconds()))
+    return result
+
+
+def scan_ev(request_data: dict) -> dict:
+    """Executable asks below ESPN's de-vigged line, with quote ages as of this call."""
+    return _with_quote_ages(_scan_ev(request_data))
+
+
+def scan_arbitrage(request_data: dict) -> dict:
+    """Game-winner pairs costing under $1, with quote ages as of this call."""
+    return _with_quote_ages(_scan_arbitrage(request_data))
+
+
+@_odds_cached("scan_ev", ("sport", "date"))
+def _scan_ev(request_data: dict) -> dict:
+    """Executable asks on the slate's game-winner contracts vs ESPN's de-vigged line.
+
+    Params:
+        sport (str): Sport key (nba, nfl, mlb, nhl, wnba, cfb, cbb).
+        date (str): YYYY-MM-DD. Defaults to today.
+        fee_per_contract (float): Taker fee in dollars per $1 contract, for every
+            venue. Without it each venue's published taker fee is used, and a venue
+            whose fee cannot be verified is left out with a warning.
+        min_edge (float): Smallest edge listed, as a probability after fees.
+            Default 0.01 (one percentage point).
+    """
+    params = request_data.get("params", {})
+    fee, err = _scan_fee(params)
+    if err:
+        return err
+    min_edge = params.get("min_edge")
+    min_edge = SCAN_EV_DEFAULT_MIN_EDGE if min_edge is None else _finite(min_edge)
+    if min_edge is None or min_edge >= 1:
+        return _scan_error("min_edge must be a probability between 0 and 1")
+    err, games, warnings, skipped = _slate_contracts(params)
+    if err:
+        return err
+
+    from sports_skills.betting._calcs import devig
+
+    priced = []
+    for game in games:
+        book = _normalized_espn_odds({"odds": game.get("espn_odds")})
+        if game.get("status") != "not_started" or book is None:
+            # A pregame line says nothing about a game already under way.
+            continue
+        fair = devig({"params": {"odds": f"{book['home_odds']},{book['away_odds']}", "format": "american"}})
+        if not fair.get("status"):
+            game["notes"].append(f"ESPN line could not be de-vigged: {fair.get('message', '')}")
+            continue
+        game["fair"] = {
+            "home": fair["data"]["outcomes"][0]["fair_prob"],
+            "away": fair["data"]["outcomes"][1]["fair_prob"],
+        }
+        game["book"] = book
+        priced.append(game)
+
+    quotes = _slate_asks(priced)
+    _price_fees(params.get("sport", "").lower(), quotes, fee, warnings)
+    opportunities = []
+    for game in priced:
+        for quote in quotes.get(game["event_id"], []):
+            cost = quote["cost"]
+            fair_prob = game["fair"][quote["side"]]
+            edge = round(fair_prob - cost, 6)
+            if edge <= 0 or edge < min_edge or not 0 < cost < 1:
+                continue
+            opportunities.append(
+                {
+                    "event_id": game["event_id"],
+                    "matchup": _matchup(game),
+                    "start_time": game["identity"]["start"],
+                    **quote,
+                    "fair_prob": fair_prob,
+                    "edge": edge,
+                    "edge_basis": "fair_prob - (ask + fee_per_contract)",
+                    "ev_per_dollar": round(fair_prob / cost - 1.0, 6),
+                    "espn_line": {
+                        "home": game["book"]["home_odds"],
+                        "away": game["book"]["away_odds"],
+                        "provider": game["book"]["provider"],
+                    },
+                }
+            )
+    opportunities.sort(key=lambda row: row["edge"], reverse=True)
+
+    return _success_partial(
+        {
+            "sport": params.get("sport", "").lower(),
+            "opportunities": opportunities,
+            "count": len(opportunities),
+            "games_priced": len(priced),
+            "min_edge": min_edge,
+            "fair_prob_method": "ESPN moneyline, multiplicative de-vig",
+            "price_basis": "executable top-of-book ask (Kalshi YES ask, Polymarket CLOB ask)",
+            "max_cache_age_seconds": _BOOK_CACHE_SECONDS,
+            "skipped": _skipped_view(games, skipped),
+            "disclaimer": _SCAN_DISCLAIMER,
+        },
+        warnings,
+        f"{len(opportunities)} side(s) priced below ESPN's fair probability across {len(priced)} pregame game(s).",
+    )
+
+
+@_odds_cached("scan_arbitrage", ("sport", "date"))
+def _scan_arbitrage(request_data: dict) -> dict:
+    """Games whose cheapest home ask + cheapest away ask cost less than $1.
+
+    Params:
+        sport (str): Sport key (nba, nfl, mlb, nhl, wnba, cfb, cbb).
+        date (str): YYYY-MM-DD. Defaults to today.
+        fee_per_contract (float): Taker fee in dollars per $1 contract, charged
+            on each leg. Without it each venue's published taker fee is used, and
+            a venue whose fee cannot be verified is left out with a warning.
+    """
+    params = request_data.get("params", {})
+    fee, err = _scan_fee(params)
+    if err:
+        return err
+    err, games, warnings, skipped = _slate_contracts(params)
+    if err:
+        return err
+
+    games = [game for game in games if game.get("status") in _ARB_STATUSES]
+    quotes = _slate_asks(games)
+    _price_fees(params.get("sport", "").lower(), quotes, fee, warnings)
+    opportunities = []
+    for game in games:
+        legs = {}
+        for side in ("home", "away"):
+            side_quotes = [q for q in quotes.get(game["event_id"], []) if q["side"] == side]
+            if side_quotes:
+                legs[side] = min(side_quotes, key=lambda q: q["cost"])
+        if len(legs) < 2:
+            continue
+        total = round(legs["home"]["cost"] + legs["away"]["cost"], 6)
+        if total >= 1:
+            continue
+        opportunities.append(
+            {
+                "event_id": game["event_id"],
+                "matchup": _matchup(game),
+                "start_time": game["identity"]["start"],
+                "status": game.get("status"),
+                "legs": [legs["home"], legs["away"]],
+                "total_cost": total,
+                "margin": round(1 - total, 6),
+                "margin_basis": "1 - sum of (ask + fee_per_contract) over both legs",
+                "max_contracts": min(legs["home"]["depth"], legs["away"]["depth"]),
+                "cross_venue": legs["home"]["venue"] != legs["away"]["venue"],
+                "max_cache_age_seconds": max(_BOOK_CACHE_SECONDS[leg["venue"]] for leg in legs.values()),
+                "settlement_check": _SETTLEMENT_UNVERIFIED,
+            }
+        )
+    opportunities.sort(key=lambda row: row["margin"], reverse=True)
+
+    return _success_partial(
+        {
+            "sport": params.get("sport", "").lower(),
+            "opportunities": opportunities,
+            "count": len(opportunities),
+            "games_scanned": len(games),
+            "price_basis": "executable top-of-book ask (Kalshi YES ask, Polymarket CLOB ask)",
+            "skipped": _skipped_view(games, skipped),
+            "disclaimer": _SCAN_DISCLAIMER,
+        },
+        warnings,
+        f"{len(opportunities)} game(s) where both sides cost under $1 across {len(games)} game(s).",
+    )
+
+
+def _kalshi_big_trades(ticker: str, side: str, min_usd: float) -> tuple[list[dict], dict]:
+    """Large or block trades on one Kalshi contract, as (rows, scan info)."""
+    from sports_skills import kalshi
+
+    other = "away" if side == "home" else "home"
+    rows, scanned, cursor, oldest = [], 0, None, None
+    for _page in range(_KALSHI_TRADE_PAGES):
+        with _KALSHI_TRADES_LOCK:
+            result = kalshi.get_trades(ticker=ticker, limit=1000, cursor=cursor)
+        if not result.get("status"):
+            raise RuntimeError(result.get("message", "Kalshi trades fetch failed"))
+        data = result.get("data") or {}
+        for trade in data.get("trades") or []:
+            scanned += 1
+            oldest = trade.get("created_time") or oldest
+            count = _finite(trade.get("count_fp"))
+            yes = _finite(trade.get("yes_price_dollars"))
+            taker = trade.get("taker_side")
+            if count is None or yes is None or taker not in ("yes", "no"):
+                continue
+            # A NO taker on this team's contract is backing the other side.
+            paid = yes if taker == "yes" else _finite(trade.get("no_price_dollars"))
+            if paid is None:
+                paid = 1 - yes
+            notional = count * paid
+            if notional < min_usd and not trade.get("is_block_trade"):
+                continue
+            rows.append(
+                {
+                    "side": side if taker == "yes" else other,
+                    "contracts": count,
+                    "price": paid,
+                    "notional": notional,
+                    "block": bool(trade.get("is_block_trade")),
+                    "time": trade.get("created_time"),
+                }
+            )
+        cursor = data.get("cursor")
+        if not cursor:
+            break
+    return rows, {"trades_scanned": scanned, "oldest_scanned": oldest, "truncated": bool(cursor)}
+
+
+def _poly_big_trades(contract: dict, min_usd: float) -> tuple[list[dict], dict]:
+    """Large trades on one Polymarket moneyline (Data API v2, taker rows only)."""
+    from sports_skills.polymarket._connector import _data_request, _gamma_request
+
+    market = _gamma_request(f"/markets/{contract['market_id']}")
+    condition = market.get("conditionId") if isinstance(market, dict) else None
+    if not condition:
+        raise RuntimeError(f"no condition id for Polymarket market {contract['market_id']}")
+    # Server-side size filters, one per taker side. A BUY's notional is its cash (size x price),
+    # so the CASH filter is exact. A SELL backs the other side at 1 - price, so its notional is
+    # size x (1 - price) <= size: the TOKENS filter (size >= min_usd) keeps every SELL that can count.
+    responses = [
+        _data_request(
+            "/v2/trades",
+            params={
+                "condition": condition,
+                "side": taker_side,
+                "filter_type": filter_type,
+                "filter_amount": min_usd,
+                "limit": _POLY_TRADE_LIMIT,
+            },
+        )
+        for taker_side, filter_type in (("BUY", "CASH"), ("SELL", "TOKENS"))
+    ]
+    for response in responses:
+        if not isinstance(response, dict) or response.get("error") or not isinstance(response.get("data"), list):
+            raise RuntimeError(f"Polymarket trades fetch failed: {(response or {}).get('message', 'bad response')}")
+
+    by_token = {contract["home"]: "home", contract["away"]: "away"}
+    rows, scanned, truncated = [], 0, False
+    for taker_side, response in zip(("BUY", "SELL"), responses):
+        truncated = truncated or bool((response.get("pagination") or {}).get("has_more"))
+        for trade in response["data"]:
+            if trade.get("side") != taker_side:
+                continue
+            scanned += 1
+            side = by_token.get(str(trade.get("token_id")))
+            size, price = _finite(trade.get("size")), _finite(trade.get("price"))
+            if side is None or size is None or price is None or price > 1:
+                continue
+            if taker_side == "SELL":
+                # Selling this team's token backs the other side, paying 1 - price per share at risk.
+                side, price = ("away" if side == "home" else "home"), 1 - price
+            notional = size * price
+            if notional < min_usd:
+                continue
+            stamp = trade.get("timestamp")
+            rows.append(
+                {
+                    "side": side,
+                    "contracts": size,
+                    "price": price,
+                    "notional": notional,
+                    "block": False,
+                    "time": datetime.fromtimestamp(stamp, ZoneInfo("UTC")).isoformat() if isinstance(stamp, int) else None,
+                }
+            )
+    return rows, {"trades_scanned": scanned, "truncated": truncated}
+
+
+def _aggregate_trades(rows: list[dict], identity: dict) -> dict:
+    sides = {}
+    for side in ("home", "away"):
+        mine = [row for row in rows if row["side"] == side]
+        contracts = sum(row["contracts"] for row in mine)
+        sides[side] = {
+            "team": identity[side]["name"],
+            "trades": len(mine),
+            "block_trades": sum(row["block"] for row in mine),
+            "volume_usd": round(sum(row["notional"] for row in mine), 2),
+            "contracts": round(contracts, 2),
+            "avg_price": round(sum(row["contracts"] * row["price"] for row in mine) / contracts, 4)
+            if contracts
+            else None,
+            "last_trade_at": max((row["time"] for row in mine if row["time"]), default=None),
+        }
+    return sides
+
+
+def _ticker_date(ticker: str) -> str | None:
+    """The date a Kalshi game ticker or Polymarket game slug carries."""
+    parts = ticker.upper().split("-")
+    if len(parts) >= 2 and parts[0].startswith("KX"):
+        return _kalshi_event_date_pair(parts[1])[0]
+    match = _POLY_FULL_GAME_SLUG_RE.match(ticker.lower())
+    return match.group(1) if match else None
+
+
+@_odds_cached("smart_money", ("sport", "date", "ticker"))
+def smart_money(request_data: dict) -> dict:
+    """Large and block trades on the slate's game-winner contracts, summed per side.
+
+    Params:
+        sport (str): Sport key (nba, nfl, mlb, nhl, wnba, cfb, cbb).
+        date (str): YYYY-MM-DD. Defaults to today (or the ticker's date).
+        ticker (str): Optional Kalshi game ticker/event ticker or Polymarket
+            game slug; limits the scan to that game.
+        min_usd (float): Smallest trade counted, in dollars of notional
+            (contracts x price paid for the side counted). Default 1000. Kalshi block trades
+            count whatever their size.
+    """
+    params = dict(request_data.get("params", {}))
+    min_usd = params.pop("min_usd", None)
+    min_usd = SMART_MONEY_DEFAULT_MIN_USD if min_usd is None else _finite(min_usd)
+    if min_usd is None:
+        return _scan_error("min_usd must be a non-negative number of dollars")
+    ticker = str(params.get("ticker") or "").strip()
+    if ticker and not params.get("date"):
+        params["date"] = _ticker_date(ticker)
+        if not params["date"]:
+            return _scan_error(f"Cannot read a game date from ticker '{ticker}'; pass date as well")
+
+    err, games, warnings, skipped = _slate_contracts(params)
+    if err:
+        return err
+    if ticker:
+        wanted = ticker.upper()
+        games = [
+            game
+            for game in games
+            if any(wanted in {str(value).upper() for value in ids.values()} for ids in game["contracts"].values())
+        ]
+        if not games:
+            return _scan_error(
+                f"'{ticker}' is not an identity-checked full-game winner contract of any "
+                f"{params['sport']} game on {params['date']}"
+            )
+
+    plan, calls = [], []
+    for game in games:
+        contracts = game["contracts"]
+        if "kalshi" in contracts:
+            for side in ("home", "away"):
+                plan.append((game, "kalshi"))
+                calls.append(functools.partial(_kalshi_big_trades, contracts["kalshi"][side], side, min_usd))
+        if "polymarket" in contracts:
+            plan.append((game, "polymarket"))
+            calls.append(functools.partial(_poly_big_trades, contracts["polymarket"], min_usd))
+
+    collected: dict = {}
+    for (game, venue), (result, exc) in zip(plan, _run_parallel(calls)):
+        entry = collected.setdefault(game["event_id"], {}).setdefault(
+            venue, {"rows": [], "trades_scanned": 0, "truncated": False}
+        )
+        if exc is not None:
+            # Half a game's trades would read as one-sided flow, so the venue is dropped.
+            entry["failed"] = True
+            warnings.append(f"{venue} trades failed for {_matchup(game)}: {exc}")
+            continue
+        rows, info = result
+        entry["rows"].extend(rows)
+        entry["trades_scanned"] += info["trades_scanned"]
+        entry["truncated"] = entry["truncated"] or info["truncated"]
+        if info.get("oldest_scanned"):
+            entry["oldest_scanned"] = min(filter(None, [entry.get("oldest_scanned"), info["oldest_scanned"]]))
+
+    results = []
+    for game in games:
+        venues = {}
+        for venue, entry in collected.get(game["event_id"], {}).items():
+            if entry.get("failed") or not entry["rows"]:
+                continue
+            venues[venue] = {
+                "contracts": game["contracts"][venue],
+                "sides": _aggregate_trades(entry["rows"], game["identity"]),
+                "trades_scanned": entry["trades_scanned"],
+                "scan_truncated": entry["truncated"],
+                **({"oldest_trade_scanned": entry["oldest_scanned"]} if entry.get("oldest_scanned") else {}),
+            }
+        if venues:
+            results.append(
+                {
+                    "event_id": game["event_id"],
+                    "matchup": _matchup(game),
+                    "status": game.get("status"),
+                    "venues": venues,
+                }
+            )
+
+    return _success_partial(
+        {
+            "sport": params.get("sport", "").lower(),
+            "min_usd": min_usd,
+            "games": results,
+            "count": len(results),
+            "games_scanned": len(games),
+            "notes": [
+                "notional = contracts x price paid for the side counted (1 - p for a Polymarket SELL at p)",
+                "a NO taker on a Kalshi team contract, or a SELL of a Polymarket team token, is counted "
+                "for the other side; in a game that can tie, that side and 'not this team' differ",
+                f"Kalshi: latest {_KALSHI_TRADE_PAGES * 1000} trades per contract; Polymarket: up to "
+                f"{_POLY_TRADE_LIMIT} trades at or above min_usd per market",
+                "trade size says nothing about who traded or why",
+            ],
+            "skipped": _skipped_view(games, skipped),
+            "disclaimer": _SCAN_DISCLAIMER,
+        },
+        warnings,
+        f"{len(results)} game(s) with trades of at least ${min_usd:,.0f} across {len(games)} game(s).",
+    )
 
 
 # ============================================================
