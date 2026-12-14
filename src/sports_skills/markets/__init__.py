@@ -61,16 +61,28 @@ def _req(**kwargs):
     return {"params": {k: v for k, v in kwargs.items() if v is not None}}
 
 
-def get_todays_markets(*, sport: str | None = None, date: str | None = None) -> dict:
-    """Fetch ESPN schedule, search Kalshi, Polymarket, ProphetX, Novig and Gemini, return unified dashboard.
+def get_todays_markets(*, sport: str | None = None, date: str | None = None, view: str | None = None) -> dict:
+    """Today's games with prediction-market listings; view="board" ranks the slate by Kalshi odds, closest first.
 
+    Searches Kalshi, Polymarket, ProphetX, Novig and Gemini per game (view="full").
     Gemini discovery covers nba, wnba, nfl, cfb, mlb and nhl; other scoreboard sports skip it.
+
+    ``moneyline_board`` ranks the slate from one call: each game with one validated
+    Kalshi full-game winner market per side, with both implied probabilities and their
+    ``gap``, closest game first and biggest favorite last. Use it for "closest odds",
+    "biggest favorite" or "which games are toss-ups" instead of compare_odds per game,
+    with ``view="board"``: it searches only Kalshi and returns a short summary per game
+    (a few KB instead of hundreds).
 
     Args:
         sport: Sport key (nba, nfl, mlb, nhl, wnba, cfb, cbb). Omit for all sports.
         date: Date in YYYY-MM-DD format. Defaults to today.
+        view: "board" for slate-wide questions (closest odds, biggest favorite, toss-ups),
+            Kalshi only, a short summary per game and moneyline_board ranked by the gap
+            between the two sides' win probabilities, a few KB. "full" (default) adds every
+            venue's listings per game, often hundreds of KB.
     """
-    return _get_todays_markets(_req(sport=sport, date=date))
+    return _get_todays_markets(_req(sport=sport, date=date, view=view))
 
 
 def search_entity(*, query: str, sport: str | None = None) -> dict:

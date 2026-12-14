@@ -2504,3 +2504,104 @@ class TestVenueSearchesRunSideBySide:
         assert names == ["G0", "G1", "G2", "G3"]
         assert [g["polymarket_markets"] for g in result["data"]["games"]] == [[{"q": f"A{i} H{i}"}] for i in range(4)]
         assert elapsed < 1.5, f"games were searched one after another ({elapsed:.2f}s)"
+
+
+def _priced_kalshi_event(series, tail, prices):
+    event = _kalshi_game_event(series, tail, tuple(prices))
+    for market in event["markets"]:
+        market["yes_price"] = prices[market["ticker"].rsplit("-", 1)[1]]
+    return event
+
+
+class TestTodaysMarketsMoneylineBoard:
+    """A "closest odds tonight" question took one compare_odds per game (18 tool calls).
+    The dashboard already holds each game's Kalshi winner markets, so it ranks
+    the games itself."""
+
+    @patch("sports_skills.markets._connector._search_gemini", return_value=[])
+    @patch("sports_skills.markets._connector._search_novig", return_value=[])
+    @patch("sports_skills.markets._connector._search_prophetx", return_value=[])
+    @patch("sports_skills.markets._connector._search_polymarket", return_value=[])
+    @patch("sports_skills.markets._connector._search_kalshi")
+    @patch("sports_skills.markets._connector._fetch_all_schedules")
+    def test_games_are_ranked_closest_first(self, mock_schedules, mock_kalshi, *_):
+        mock_schedules.return_value = (
+            [
+                _scheduled_game("nba", "MIA", "Miami Heat", "PHI", "Philadelphia 76ers", "2026-11-25T22:00Z"),
+                _scheduled_game("nba", "CHI", "Chicago Bulls", "CHA", "Charlotte Hornets", "2026-11-25T23:00Z"),
+                _scheduled_game("nba", "BOS", "Boston Celtics", "NY", "New York Knicks", "2026-11-26T00:30Z"),
+            ],
+            [],
+        )
+        mock_kalshi.return_value = [
+            _priced_kalshi_event("KXNBAGAME", "26NOV25MIAPHI", {"MIA": 30, "PHI": 71}),
+            _priced_kalshi_event("KXNBAGAME", "26NOV25CHICHA", {"CHI": 49, "CHA": 52}),
+            # half a market: never ranked
+            _priced_kalshi_event("KXNBAGAME", "26NOV25BOSNYK", {"BOS": 55}),
+        ]
+
+        data = get_todays_markets({"params": {"sport": "nba"}})["data"]
+        board = data["moneyline_board"]
+        assert [row["name"] for row in board] == [
+            "Chicago Bulls at Charlotte Hornets",
+            "Miami Heat at Philadelphia 76ers",
+        ]
+        assert board[0]["home_probability"] == 0.52 and board[0]["away_probability"] == 0.49
+        assert board[0]["gap"] == 0.03 and board[1]["gap"] == 0.41
+        assert data["games"][0]["kalshi_moneyline"]["home"]["ticker"] == "KXNBAGAME-26NOV25MIAPHI-PHI"
+        assert "kalshi_moneyline" not in data["games"][2]
+
+    def test_two_markets_for_one_side_are_not_ranked(self):
+        identity = _identity("MIA", "PHI", "2026-11-25")
+        events = [
+            _priced_kalshi_event("KXNBAGAME", "26NOV25MIAPHI", {"MIA": 30, "PHI": 71}),
+            {"markets": [{"ticker": "KXNBAGAME-26NOV25PHIMIA-PHI", "yes_price": 60}]},
+        ]
+        from sports_skills.markets._connector import _kalshi_game_moneyline
+
+        assert _kalshi_game_moneyline(events, "nba", identity) is None
+        assert _kalshi_game_moneyline(events[:1], "nba", identity)["gap"] == 0.41
+
+
+class TestTodaysMarketsBoardView:
+    """The full dashboard of an 11-game slate ran to 374 KB, and paging it cost
+    an agent 7-16 extra calls. view="board" searches only Kalshi and keeps
+    each game to a summary."""
+
+    @patch("sports_skills.markets._connector._search_gemini")
+    @patch("sports_skills.markets._connector._search_novig")
+    @patch("sports_skills.markets._connector._search_prophetx")
+    @patch("sports_skills.markets._connector._search_polymarket")
+    @patch("sports_skills.markets._connector._search_kalshi")
+    @patch("sports_skills.markets._connector._fetch_all_schedules")
+    def test_board_view_is_kalshi_only_and_small(self, mock_schedules, mock_kalshi, *others):
+        mock_schedules.return_value = (
+            [_scheduled_game("nba", "MIA", "Miami Heat", "PHI", "Philadelphia 76ers", "2026-11-25T22:00Z")],
+            [],
+        )
+        mock_kalshi.return_value = [_priced_kalshi_event("KXNBAGAME", "26NOV25MIAPHI", {"MIA": 30, "PHI": 71})]
+
+        data = get_todays_markets({"params": {"sport": "nba", "view": "board"}})["data"]
+
+        for other in others:
+            other.assert_not_called()
+        game = data["games"][0]
+        assert data["view"] == "board"
+        assert "polymarket_markets" not in game and "kalshi_markets" not in game and "espn_odds" not in game
+        assert game["kalshi_moneyline"]["gap"] == 0.41
+        assert game["home"] == {"name": "Philadelphia 76ers", "abbreviation": "PHI", "score": None}
+        assert data["moneyline_board"][0]["home_probability"] == 0.71
+
+    def test_unknown_view_is_an_error(self):
+        result = get_todays_markets({"params": {"sport": "nba", "view": "tiny"}})
+        assert result["status"] is False
+        assert "board" in result["message"]
+
+    def test_the_tool_schema_offers_the_view(self):
+        from sports_skills import cli
+
+        schema = cli._generate_schema("markets")
+        tools = schema.get("commands") or schema.get("tools") or schema
+        tool = next(t for t in tools if t.get("command") == "get_todays_markets")
+        assert "board" in tool["description"]
+        assert "slate-wide" in tool["parameters"]["properties"]["view"]["description"]

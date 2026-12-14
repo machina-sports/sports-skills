@@ -1381,6 +1381,36 @@ def _scheduled_game_identity(game: dict) -> dict | None:
     )
 
 
+def _kalshi_game_moneyline(kalshi_events: list[dict], sport: str, identity: dict) -> dict | None:
+    """This game's Kalshi full-game winner prices, or None.
+
+    Only when exactly one ticker per side passes ``_kalshi_ticker_identity`` and
+    both carry a probability strictly between 0 and 1: anything else is
+    ambiguous or half a market, and compare_odds explains why per game.
+    """
+    sides: dict[str, dict[str, float]] = {"home": {}, "away": {}}
+    for event in kalshi_events or []:
+        for market in event.get("markets") or []:
+            ticker = str(market.get("ticker", "") or "")
+            price = market.get("yes_price")
+            if not isinstance(price, (int, float)) or isinstance(price, bool):
+                continue
+            for side in ("home", "away"):
+                if _kalshi_ticker_identity(ticker, sport, identity, side):
+                    continue
+                probability = _normalize_price(float(price), "kalshi")["implied_probability"]
+                if 0 < probability < 1:
+                    sides[side][ticker] = probability
+    if len(sides["home"]) != 1 or len(sides["away"]) != 1:
+        return None
+    result = {}
+    for side in ("home", "away"):
+        ticker, probability = next(iter(sides[side].items()))
+        result[side] = {"team": identity[side]["name"], "ticker": ticker, "implied_probability": probability}
+    result["gap"] = round(abs(result["home"]["implied_probability"] - result["away"]["implied_probability"]), 4)
+    return result
+
+
 # A whole answer for one game (compare_odds) or one slate (get_todays_markets)
 # is reused for a short while: an agent asks for the same game again within
 # one question, and many people ask about tonight's same few games. Venue
@@ -1458,7 +1488,7 @@ def _odds_cached(name: str, fields: tuple[str, ...]):
     return wrap
 
 
-@_odds_cached("get_todays_markets", ("sport", "date"))
+@_odds_cached("get_todays_markets", ("sport", "date", "view"))
 def get_todays_markets(request_data: dict) -> dict:
     """Fetch ESPN schedule, search Kalshi, Polymarket, ProphetX, Novig and Gemini, return unified dashboard.
 
@@ -1467,10 +1497,16 @@ def get_todays_markets(request_data: dict) -> dict:
     Params:
         sport (str): Sport key (nba, nfl, etc.). Omit for all sports.
         date (str): Date in YYYY-MM-DD format. Defaults to today.
+        view (str): "full" (default) or "board": only Kalshi is searched and each game is
+            a short summary, for slate-wide questions. The full dashboard of a big slate
+            runs to hundreds of KB, mostly other venues' listings.
     """
     params = request_data.get("params", {})
     sport = params.get("sport")
     date = params.get("date")
+    view = str(params.get("view") or "full").strip().lower()
+    if view not in ("full", "board"):
+        return _error(f"Invalid view {params.get('view')!r}. Use 'full' or 'board'.")
 
     if sport:
         sport = str(sport).lower()
@@ -1498,6 +1534,8 @@ def get_todays_markets(request_data: dict) -> dict:
         ("novig", "Novig", _search_novig),
         ("gemini", "Gemini", _search_gemini),
     )
+    if view == "board":
+        venues = venues[:1]
     plans = []
     calls = []
     for game in games:
@@ -1515,7 +1553,7 @@ def get_todays_markets(request_data: dict) -> dict:
             search_query = f"{away_name} {home_name}" if away_name and home_name else game.get("name", "")
         sport_key = game["sport"]
         reports = {name: {} for name, _, _ in venues}
-        plans.append((game, search_query, reports))
+        plans.append((game, search_query, reports, identity))
         for name, _, search in venues:
             if name == "kalshi" and identity:
                 calls.append(
@@ -1528,7 +1566,8 @@ def get_todays_markets(request_data: dict) -> dict:
 
     outcomes = iter(_run_parallel(calls))
     dashboard = []
-    for game, search_query, reports in plans:
+    board = []
+    for game, search_query, reports, identity in plans:
         found = {}
         for name, label, _ in venues:
             result, exc = next(outcomes)
@@ -1543,21 +1582,58 @@ def get_todays_markets(request_data: dict) -> dict:
                 warnings.extend(_gemini_warnings(report, search_query))
             found[name] = result or []
 
-        game_entry = {
-            **game,
-            "kalshi_markets": found["kalshi"],
-            "polymarket_markets": found["polymarket"],
-            "prophetx_markets": found["prophetx"],
-            "novig_markets": found["novig"],
-            "gemini_markets": found["gemini"],
-        }
+        moneyline = _kalshi_game_moneyline(found["kalshi"], game["sport"], identity) if identity else None
+        if view == "board":
+            game_entry = {
+                key: game.get(key)
+                for key in ("sport", "event_id", "name", "short_name", "start_time", "status", "status_detail")
+            }
+            game_entry["home"] = {k: game["home"].get(k) for k in ("name", "abbreviation", "score")}
+            game_entry["away"] = {k: game["away"].get(k) for k in ("name", "abbreviation", "score")}
+            game_entry["kalshi_market_count"] = sum(len(e.get("markets") or []) for e in found["kalshi"])
+        else:
+            game_entry = {
+                **game,
+                "kalshi_markets": found["kalshi"],
+                "polymarket_markets": found["polymarket"],
+                "prophetx_markets": found["prophetx"],
+                "novig_markets": found["novig"],
+                "gemini_markets": found["gemini"],
+            }
+        if moneyline:
+            game_entry["kalshi_moneyline"] = moneyline
+            board.append(
+                {
+                    "sport": game["sport"],
+                    "event_id": game.get("event_id"),
+                    "name": game.get("name") or f"{identity['away']['name']} @ {identity['home']['name']}",
+                    "status": game.get("status"),
+                    "status_detail": game.get("status_detail"),
+                    "home": moneyline["home"]["team"],
+                    "home_probability": moneyline["home"]["implied_probability"],
+                    "away": moneyline["away"]["team"],
+                    "away_probability": moneyline["away"]["implied_probability"],
+                    "gap": moneyline["gap"],
+                }
+            )
         dashboard.append(game_entry)
 
+    board.sort(key=lambda row: (row["gap"], row["name"]))
     return _success_partial(
         {
             "games": dashboard,
             "count": len(dashboard),
             "markets_searched": True,
+            "view": view,
+            # Closest game first, biggest favorite last: one read answers
+            # "closest odds tonight" without a compare_odds call per game.
+            "moneyline_board": board,
+            "moneyline_board_note": (
+                "Kalshi full-game winner prices for the games with one validated market per side,"
+                " sorted by gap (closest first). A game missing here had no such market with a"
+                " price, which can happen once it has started; use compare_odds on one game for"
+                " every venue and ESPN's line."
+            ),
         },
         warnings,
         f"Found {len(dashboard)} game(s) with market data.",
