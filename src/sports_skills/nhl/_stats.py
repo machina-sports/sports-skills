@@ -520,6 +520,7 @@ def get_nhlstats_play_by_play(request_data: dict[str, Any]) -> dict[str, Any]:
                 or det.get("hittingPlayerId")
                 or det.get("playerId")
                 or det.get("committedByPlayerId")
+                or det.get("winningPlayerId")
             ),
             "away_score": det.get("awayScore"),
             "home_score": det.get("homeScore"),
@@ -530,6 +531,11 @@ def get_nhlstats_play_by_play(request_data: dict[str, Any]) -> dict[str, Any]:
             blocker = det.get("blockingPlayerId")
             row["blocking_player"] = names.get(blocker)
             row["blocking_team_id"] = teams.get(blocker)
+        elif p.get("typeDescKey") == "faceoff":
+            # team_id/player are the winner's; name the player who lost the draw.
+            loser = det.get("losingPlayerId")
+            row["losing_player"] = names.get(loser)
+            row["losing_team_id"] = teams.get(loser)
         plays.append(row)
 
     result = {
