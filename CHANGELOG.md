@@ -1,7 +1,7 @@
 ## [Unreleased]
 
 ### Added
-- **markets: `get_todays_markets` ranks the slate.** `moneyline_board` lists each game with one validated Kalshi full-game winner market per side, with both implied probabilities and their `gap`, closest first; each such game also carries `kalshi_moneyline`. "Which games tonight have the closest odds?" took one `compare_odds` per game (18 tool calls, ~32 s); it is now one call.
+- **markets: `get_todays_markets` ranks the slate.** `moneyline_board` lists each game with one validated Kalshi full-game winner market per side, with both implied probabilities and their `gap`, closest first; each such game also carries `kalshi_moneyline`. "Which games tonight have the closest odds?" took one `compare_odds` per game (18 tool calls, ~32 s); it is now one call. `view="board"` returns only that board plus a short per-game summary from Kalshi alone, small enough to answer from without paging through the full listing.
 
 ## [Unreleased]
 

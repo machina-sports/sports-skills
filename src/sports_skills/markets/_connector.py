@@ -1488,7 +1488,7 @@ def _odds_cached(name: str, fields: tuple[str, ...]):
     return wrap
 
 
-@_odds_cached("get_todays_markets", ("sport", "date"))
+@_odds_cached("get_todays_markets", ("sport", "date", "view"))
 def get_todays_markets(request_data: dict) -> dict:
     """Fetch ESPN schedule, search Kalshi, Polymarket, ProphetX, Novig and Gemini, return unified dashboard.
 
@@ -1497,10 +1497,16 @@ def get_todays_markets(request_data: dict) -> dict:
     Params:
         sport (str): Sport key (nba, nfl, etc.). Omit for all sports.
         date (str): Date in YYYY-MM-DD format. Defaults to today.
+        view (str): "full" (default) or "board": only Kalshi is searched and each game is
+            a short summary, for slate-wide questions. The full dashboard of a big slate
+            runs to hundreds of KB, mostly other venues' listings.
     """
     params = request_data.get("params", {})
     sport = params.get("sport")
     date = params.get("date")
+    view = str(params.get("view") or "full").strip().lower()
+    if view not in ("full", "board"):
+        return _error(f"Invalid view {params.get('view')!r}. Use 'full' or 'board'.")
 
     if sport:
         sport = str(sport).lower()
@@ -1528,6 +1534,8 @@ def get_todays_markets(request_data: dict) -> dict:
         ("novig", "Novig", _search_novig),
         ("gemini", "Gemini", _search_gemini),
     )
+    if view == "board":
+        venues = venues[:1]
     plans = []
     calls = []
     for game in games:
@@ -1574,15 +1582,24 @@ def get_todays_markets(request_data: dict) -> dict:
                 warnings.extend(_gemini_warnings(report, search_query))
             found[name] = result or []
 
-        game_entry = {
-            **game,
-            "kalshi_markets": found["kalshi"],
-            "polymarket_markets": found["polymarket"],
-            "prophetx_markets": found["prophetx"],
-            "novig_markets": found["novig"],
-            "gemini_markets": found["gemini"],
-        }
         moneyline = _kalshi_game_moneyline(found["kalshi"], game["sport"], identity) if identity else None
+        if view == "board":
+            game_entry = {
+                key: game.get(key)
+                for key in ("sport", "event_id", "name", "short_name", "start_time", "status", "status_detail")
+            }
+            game_entry["home"] = {k: game["home"].get(k) for k in ("name", "abbreviation", "score")}
+            game_entry["away"] = {k: game["away"].get(k) for k in ("name", "abbreviation", "score")}
+            game_entry["kalshi_market_count"] = sum(len(e.get("markets") or []) for e in found["kalshi"])
+        else:
+            game_entry = {
+                **game,
+                "kalshi_markets": found["kalshi"],
+                "polymarket_markets": found["polymarket"],
+                "prophetx_markets": found["prophetx"],
+                "novig_markets": found["novig"],
+                "gemini_markets": found["gemini"],
+            }
         if moneyline:
             game_entry["kalshi_moneyline"] = moneyline
             board.append(
@@ -1607,13 +1624,15 @@ def get_todays_markets(request_data: dict) -> dict:
             "games": dashboard,
             "count": len(dashboard),
             "markets_searched": True,
+            "view": view,
             # Closest game first, biggest favorite last: one read answers
             # "closest odds tonight" without a compare_odds call per game.
             "moneyline_board": board,
             "moneyline_board_note": (
                 "Kalshi full-game winner prices for the games with one validated market per side,"
-                " sorted by gap (closest first). Games missing here had no such market; use"
-                " compare_odds on one game for every venue and ESPN's line."
+                " sorted by gap (closest first). A game missing here had no such market with a"
+                " price, which can happen once it has started; use compare_odds on one game for"
+                " every venue and ESPN's line."
             ),
         },
         warnings,

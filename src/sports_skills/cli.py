@@ -259,7 +259,7 @@ _REGISTRY = {
         "score_bets": {"required": ["bets"], "optional": ["bins", "format"]},
     },
     "markets": {
-        "get_todays_markets": {"optional": ["sport", "date"]},
+        "get_todays_markets": {"optional": ["sport", "date", "view"]},
         "search_entity": {"required": ["query"], "optional": ["sport"]},
         "compare_odds": {"required": ["sport", "event_id"]},
         "compare_market_url": {"required": ["url"]},
