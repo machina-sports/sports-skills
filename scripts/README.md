@@ -93,6 +93,53 @@ jobs:
           path: reports/health/
 ```
 
+### Discover live markets and resolve a link
+
+Use the checkout with SDK dependencies installed. These read-only commands use
+public Kalshi and global Polymarket data. No wallet, credentials or local
+scoreboard file are required.
+
+```sh
+export PYTHONPATH=src
+python -m scripts.market_live discover football --catalog-only
+python -m scripts.market_live discover football --league premier-league --limit 3
+python -m scripts.market_live discover tennis --league wta
+python -m scripts.market_live discover cricket --catalog-only
+python -m scripts.market_live discover cricket --venue polymarket --series cricbbl
+python -m scripts.market_live resolve "$EVENT_URL"
+```
+
+From Python use `from scripts.market_live import discover, resolve`. The
+checkout commands leave the reviewed 0.45.6 package untouched. The packaged
+`markets.compare_market_url` remains the separate tool for comparing prices
+on its supported ESPN games and Polymarket US links.
+
+- Use a module name, soccer competition slug, golf or tennis tour, or existing
+  market alias like `ucl`. Inspect `--catalog-only` for venue series codes and
+  open-ended league keys. Use `--league` for a specific competition and
+  `--venue` with `--series` for a single venue series.
+- Discovery checks at most 12 series by default. Pass `next_offset` as
+  `--offset` for the next batch. Each series gets one page of up to `--limit`
+  events. Continue with its `next_cursor` using the same venue, series code
+  and limit plus `--cursor`. Empty pages can have a continuation.
+- `no_series` means neither selected catalog supplies a mapping.
+  `no_open_contracts_in_batch` only describes the checked pages. Inspect
+  `errors` for partial and failed requests. Listings change and the SDK
+  caches them for up to 60 seconds. Catalogs can be cached for ten minutes.
+- Resolve a returned URL or paste a global Polymarket event, sports or
+  nested market URL, or Kalshi event URL. The resolver requests exact IDs
+  through venue APIs. A closed child never falls back to its siblings.
+- `data` holds the venue listing. When the provider also identifies the
+  scheduled event and entrants, pass `context` to SportsClaw's
+  `readMarketCardEvent(card, context)`. Otherwise `context` is null and
+  `context_error` explains why. The listing retains the venue fields used by
+  SportsClaw’s card readers. A Kalshi contract with no positive last trade
+  remains discoverable but does not generate a price card. Futures, live games and missing milestones
+  can still have active markets. Kalshi occurrence times are never kickoff.
+- Automatic IDs belong to the source venue. They do not establish that a
+  contract on another venue settles on the same terms. For a shared ESPN
+  identity across venues, use a validated comparison and capture below.
+
 ### Match a scheduled market to Machina Sports Schema
 
 Run offline from a checkout with the scoreboard capture time. The result is
@@ -114,7 +161,7 @@ Polymarket US has no matching hosted card venue.
 For any of the 33 soccer competitions you can also use the normalized
 `football.get_daily_schedule` capture with the exact competition slug.
 
-For other competitions use an **explicit, verified binding**. A listing alone
+For offline captures outside the packaged URL comparison flow, use an **explicit, verified binding**. A listing alone
 does not establish a match. Supply the event provider's stable ID and namespace,
 the exact venue event and contract IDs, and a scheduled event from that provider.
 Use a namespace where IDs are unique across competitions. The script never

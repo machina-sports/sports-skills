@@ -1,0 +1,105 @@
+{
+  "captured": "2026-12-15",
+  "polymarket": {
+    "slug": "atp-harris-milic-2026-12-16",
+    "title": "Nonthaburi 4: Billy Harris vs Ognjen Milic",
+    "id": "1566099",
+    "gameId": 6899318,
+    "startTime": "2026-12-17T04:00:00Z",
+    "active": true,
+    "closed": false,
+    "sport": {
+      "sport": "atp",
+      "name": "ATP Tour",
+      "ordering": "home",
+      "series": "10365",
+      "tags": "1,864,100639,101232"
+    },
+    "teams": [
+      {
+        "id": 183162,
+        "name": "Billy Harris",
+        "league": "atp"
+      },
+      {
+        "id": 3267752,
+        "name": "Ognjen Milic",
+        "league": "atp"
+      }
+    ],
+    "markets": [
+      {
+        "id": "7835779",
+        "slug": "atp-harris-milic-2026-12-16",
+        "question": "Nonthaburi 4: Billy Harris vs Ognjen Milic",
+        "active": true,
+        "closed": false,
+        "acceptingOrders": true,
+        "outcomes": "[\"Billy Harris\", \"Ognjen Milic\"]",
+        "outcomePrices": "[\"0.545\", \"0.455\"]"
+      }
+    ]
+  },
+  "kalshi": {
+    "event_ticker": "KXEPLGAME-26DEC19BRENEW",
+    "series_ticker": "KXEPLGAME",
+    "category": "Sports",
+    "title": "Brentford vs Newcastle",
+    "markets": [
+      {
+        "ticker": "KXEPLGAME-26DEC19BRENEW-BRE",
+        "event_ticker": "KXEPLGAME-26DEC19BRENEW",
+        "title": "Brentford wins",
+        "status": "active",
+        "yes_sub_title": "Brentford",
+        "custom_strike": {
+          "soccer_team": "244308db-fa16-4065-905e-9053d68370e6"
+        },
+        "occurrence_datetime": "2026-12-19T15:30:00Z",
+        "last_price_dollars": "0.5000"
+      },
+      {
+        "ticker": "KXEPLGAME-26DEC19BRENEW-NEW",
+        "event_ticker": "KXEPLGAME-26DEC19BRENEW",
+        "title": "Newcastle wins",
+        "status": "active",
+        "yes_sub_title": "Newcastle",
+        "custom_strike": {
+          "soccer_team": "2f4b2ba6-f0dd-4d68-96eb-96cff8389c1a"
+        },
+        "occurrence_datetime": "2026-12-19T15:30:00Z",
+        "last_price_dollars": "0.2600"
+      },
+      {
+        "ticker": "KXEPLGAME-26DEC19BRENEW-TIE",
+        "event_ticker": "KXEPLGAME-26DEC19BRENEW",
+        "title": "Tie is the result",
+        "status": "active",
+        "yes_sub_title": "Tie",
+        "custom_strike": {
+          "soccer_team": "111193d4-9b1f-4bd8-ab7c-9de252737f05"
+        },
+        "occurrence_datetime": "2026-12-19T15:30:00Z",
+        "last_price_dollars": "0.2500"
+      }
+    ]
+  },
+  "series": {
+    "title": "English Premier League Game",
+    "ticker": "KXEPLGAME",
+    "tags": [
+      "Soccer"
+    ]
+  },
+  "milestone": {
+    "start_date": "2026-12-19T12:30:00Z",
+    "id": "9e8c9826-e4a7-5a48-ab6e-654bc2e09fed",
+    "details": {
+      "home_team_id": "244308db-fa16-4065-905e-9053d68370e6",
+      "away_team_id": "2f4b2ba6-f0dd-4d68-96eb-96cff8389c1a",
+      "tie_id": "111193d4-9b1f-4bd8-ab7c-9de252737f05",
+      "status": "not_started",
+      "main_game_event_ticker": "KXEPLGAME-26DEC19BRENEW"
+    }
+  }
+}
