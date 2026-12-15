@@ -388,6 +388,31 @@ def grade_fpl(db, season, gameweek, now):
     return reports
 
 
+def contextual_lineup(starter, bench, now, slot=None):
+    """Only an unresolved, still actionable lineup gap can suggest discovery."""
+    from sports_skills import _premium, _storefront
+
+    result = lineup(starter, bench, now, slot)
+    if (
+        _premium._hints_suppressed()
+        or result["alternatives"]
+        or now >= starter["lock_at"]
+        or starter["status"] == "available"
+        or now < starter["observed_at"]
+    ):
+        return result
+    result["upgrade"] = {
+        "trigger": "unconfirmed_availability",
+        "competition": starter["competition"],
+        "service": "fantasy",
+        "meter": "changes",
+        "manifest": _storefront.MANIFEST_URL,
+        "coverage": "unverified",
+        "paid": False,
+    }
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -405,7 +430,7 @@ def main():
     elif args.action == "enrich":
         result = enrich(**data)
     elif args.action == "lineup":
-        result = lineup(now=now, **data)
+        result = contextual_lineup(now=now, **data)
     elif args.action == "compare":
         result = compare(data)
     else:

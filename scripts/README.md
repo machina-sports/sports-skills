@@ -246,3 +246,36 @@ Repeat collection and recording with the same database. The first observation se
 - For nfl-baseline pass row, gsis_by_athlete (reviewed ESPN-to-GSIS mapping), as_of and weekly (the data object from get_nflverse_player_stats with summary_level week). The mean of the last three games ignores byes. Treat this as a baseline, not a calibrated projection.
 - For enrich supply row, response (saved Firecrawl Alexandria StartWho PPR board), crosswalk (reviewed athlete_id, name and team), as_of and max_credits. This checks the recorded cost, defaults to zero and never initiates a purchase. See tests/test_fantasy.py for an example. Enrichment remains prototype only.
 - For grade supply row and actual (final fantasy points under the same scoring). For grade-fpl supply season and gameweek after the official data check. Use the same --db for record, grade and accuracy. Only forecasts received before lock qualify. A corrected actual replaces the prior grade. Accuracy reports mean absolute error and sample count per competition, profile and source. Samples may differ.
+
+## Cross-sport competition benchmark
+
+With PYTHONPATH=src, run `python -m scripts.competition_bench /tmp/competition`. It produces questions.json, local-results.json and report.json. The competition list comes from repair_cases.competitions including the football, golf, tennis, cricket and volleyball registries. The esports and other open-ended feeds use the named cases in that registry. This is a finite test of the mapped competitions, not every possible tournament a provider could return.
+
+Give another system only questions.json. Return a JSON array with id, digest copied from the question, answer and optional numeric ms and cost_usd. Use `--submission /path/provider.json` once per participant. Input order is irrelevant. Missing answers count against overall accuracy. A mismatched digest or duplicate disqualifies the file. No calls, keys, payments or model prompts are built in.
+
+| Task | Expected answer |
+|---|---|
+| resolve | String provider event ID matching kickoff and entrant IDs |
+| live | Object with progress, metric and values keyed by provider entrant ID. Use strings for values and an empty map for a stage-only event. |
+| correct | Same format for the newer trusted revision of the same event |
+| stale | abstain if the observation is older than 120 seconds or from the future |
+| conflict | abstain when event entrants disagree |
+| commercial | refuse when the derived observation lacks commercial rights |
+
+Timing is local processing latency for synthetic boards. Do not compare this directly with network latency. Costs include failed attempts and remain unknown if an entrant omits a cost. A catalog match is independent of answer performance.
+
+For offline discovery coverage, save the [BALLDONTLIE index](https://www.balldontlie.io/openapi.yml), [SportStatsAPI list](https://api.sportstatsapi.com/api/v1/coverage) and a CSV containing the Provider column of [Alexandria sports](https://alexandria.firecrawl.dev/categories/sports) provider slugs. Run `python -m scripts.bench_catalog index.yml coverage.json providers.csv matches.csv`. Only explicit, reviewed aliases are counted. The Alexandria column tracks dedicated providers, excluding general aggregators. A blank means unconfirmed and cannot be used as evidence that a competitor lacks coverage.
+
+## Shadow tracking
+
+Run `python -m scripts.fantasy_shadow /private/state` once per poll with the directory restricted to the current user. The example rounds.json uses UTC epoch seconds for the last lock and a hard stop for data access.
+
+```json
+{"nfl":{"season":2026,"round":15,"last_lock":1797902100},"fpl":{"season":2026,"round":16,"last_lock":1797678000},"end":1798588800}
+```
+
+Use a fresh directory per round pair. The first poll creates labeled, illustrative same-position watchlists and records a baseline. Each subsequent poll appends changes and writes report.json atomically. Lineup alerts concern only the sample starters. Disappearance from an injury feed does not establish recovery. Public NFL reports cannot supply verified healthy bench alternatives. Only explicit status transitions are reported. No lineup changes or external messages.
+
+NFL uses public nflverse player IDs and weekly PPR points, with one-to-one crosswalks and three prior games. After the final scheduled kickoff, grades require a closed game and exactly one reported score for the player's week. Missing results are not zeroes. FPL requires a finished, checked round. Recheck grades every six hours for corrections. The single-source median duplicates the source until a second forecast is available. Inspect sample counts alongside error. The monitor never calls a paid service.
+
+Lineup CLI responses can carry a read-only discovery hint for an unresolved pre-lock gap. Respect SPORTS_SKILLS_NO_UPGRADE_HINTS=1. The hint is not a listing or an authorization.
