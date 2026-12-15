@@ -209,7 +209,8 @@ def gamma_game(item, g, received):
     else:
         scores = score.split("-")
     rows = []
-    for t, value in zip((left, right), scores, strict=True):
+    left_score, right_score = scores
+    for t, value in ((left, left_score), (right, right_score)):
         if t["league"] not in (item["code"], {"cs2": "csgo", "val": "valorant"}.get(item["code"], item["code"])):
             raise ValueError("Wrong entrant league")
         rows.append(
