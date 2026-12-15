@@ -225,3 +225,24 @@ Review the provider hashes and before/after logs locally. No merge, release,
 issue closure or Actions change is performed. After release run the same case
 on the released revision with `--check` and a new output path. This exits
 nonzero on drift and never proposes a fix.
+
+## NFL and Fantasy Premier League observations
+
+Run from a checkout with Python 3.12. The scripts use the source tree and leave the released wheel alone.
+
+```sh
+python -m pip install -e . -r requirements-fantasy.txt
+export PYTHONPATH=src
+echo '{"competition":"nfl","scoring":"ppr"}' | python scripts/fantasy.py collect > /tmp/nfl-round.json
+echo '{"competition":"fpl","scoring":"fpl"}' | python scripts/fantasy.py collect > /tmp/fpl-round.json
+python scripts/fantasy.py record --db /tmp/rounds.sqlite < /tmp/fpl-round.json
+python scripts/fantasy.py compare < tests/fantasy-nfl.json
+```
+
+Repeat collection and recording with the same database. The first observation sets a baseline. Later status transitions return a change ID and previous change reference. Save each returned array before polling again. No daemon runs. Use a private database per data source and environment. Times are UTC epoch seconds. The bundled schema and synthetic fixtures mirror Templates tools/iptc/fantasy.schema.json and tests/sports.
+
+- NFL reads ESPN injuries for scheduled regular season games. A missing athlete has no new observation. The injury feed cannot confirm healthy bench players. Supply verified bench rows separately. FPL uses next-round chance, price in tenths and ep_next. A missing chance stays unknown. Collection time is the local observation time, not the provider publication time.
+- Pass JSON on stdin to lineup with starter (one row), bench (array) and optional slot. Candidates are independent same-position substitutions or NFL FLEX for RB, WR and TE. Supply only rostered bench players eligible under the league rules. No transfers, full formation optimization or automatic changes.
+- For nfl-baseline pass row, gsis_by_athlete (reviewed ESPN-to-GSIS mapping), as_of and weekly (the data object from get_nflverse_player_stats with summary_level week). The mean of the last three games ignores byes. Treat this as a baseline, not a calibrated projection.
+- For enrich supply row, response (saved Firecrawl Alexandria StartWho PPR board), crosswalk (reviewed athlete_id, name and team), as_of and max_credits. This checks the recorded cost, defaults to zero and never initiates a purchase. See tests/test_fantasy.py for an example. Enrichment remains prototype only.
+- For grade supply row and actual (final fantasy points under the same scoring). For grade-fpl supply season and gameweek after the official data check. Use the same --db for record, grade and accuracy. Only forecasts received before lock qualify. A corrected actual replaces the prior grade. Accuracy reports mean absolute error and sample count per competition, profile and source. Samples may differ.
