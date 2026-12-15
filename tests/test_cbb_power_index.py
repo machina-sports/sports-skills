@@ -91,7 +91,7 @@ def _serve_bracket(monkeypatch, team_count, seeds, proj_seeds=None):
 
 
 def test_projections_return_the_seeded_field_from_every_page(monkeypatch):
-    _serve_bracket(monkeypatch, 365, {r: i // 4 + 1 for i, r in enumerate(SEEDED_RANKS)})
+    _serve_bracket(monkeypatch, 365, {r: min(16, i // 4 + 1) for i, r in enumerate(SEEDED_RANKS)})
 
     result = cbb.get_tournament_projections({"params": {}})
 
@@ -127,3 +127,19 @@ def test_projections_sort_a_bracket_seed_without_a_projected_seed(monkeypatch):
     result = cbb.get_tournament_projections({"params": {"limit": 4}})
 
     assert {t["team"]["id"] for t in result["teams"]} == {"1001", "1002", "1003", "1006"}
+
+
+def test_projections_require_real_seeds(monkeypatch):
+    _serve_bracket(monkeypatch, 6, {1: "-", 2: 17, 3: -1, 4: 1.5, 5: 16, 6: 3}, {6: "TBD"})
+    result = cbb.get_tournament_projections()
+    assert [t["team"]["id"] for t in result["teams"]] == ["1006", "1005"]
+
+
+def test_projections_propagate_late_page_error(monkeypatch):
+    def fetch(sport_path, resource, params):
+        if params["page"] == 1:
+            return {"teams": [_bracket_entry(1, seed=1)], "pagination": {"pages": 2}}
+        return {"error": True, "message": "page unavailable"}
+
+    monkeypatch.setattr(cbb, "espn_fitt_request", fetch)
+    assert cbb.get_tournament_projections() == {"error": True, "message": "page unavailable"}

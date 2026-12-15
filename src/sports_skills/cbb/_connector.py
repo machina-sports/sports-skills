@@ -965,7 +965,7 @@ def get_tournament_projections(request_data=None):
 
     # Seeded teams run deep into the BPI order (a 16 seed can sit past #100),
     # so read every page before sorting by seed.
-    all_teams = []
+    seeded = []
     page = 1
     while page <= 8:  # 8 pages of 50 cover all D1
         espn_params = {
@@ -977,9 +977,7 @@ def get_tournament_projections(request_data=None):
         }
         data = espn_fitt_request(SPORT_PATH, "powerindex", espn_params)
         if data.get("error"):
-            if not all_teams:
-                return data
-            break
+            return data
 
         batch = data.get("teams", [])
         if not batch:
@@ -987,9 +985,13 @@ def get_tournament_projections(request_data=None):
 
         for entry in batch:
             team = _normalize_bpi_team(entry)
-            # ESPN sends a tournament category for every team, null outside the field
-            if team.get("tournament", {}).get("seed") or team.get("resume", {}).get("proj_seed"):
-                all_teams.append(team)
+            projected = team.get("resume", {}).get("proj_seed")
+            bracket = team.get("tournament", {}).get("seed")
+            for seed in (projected, bracket):
+                if isinstance(seed, int) and not isinstance(seed, bool) and 1 <= seed <= 16:
+                    rank = team.get("bpi", {}).get("bpi_rank")
+                    seeded.append((seed, rank if isinstance(rank, int) else 999, team))
+                    break
 
         pagination = data.get("pagination", {})
         page_count = pagination.get("pages", 1)
@@ -997,19 +999,9 @@ def get_tournament_projections(request_data=None):
             break
         page += 1
 
-    # Sort by projected seed, else bracket seed, then by BPI rank
-    def sort_key(t):
-        seed = t.get("resume", {}).get("proj_seed") or t.get("tournament", {}).get("seed")
-        bpi_rank = t.get("bpi", {}).get("bpi_rank")
-        if seed is not None:
-            try:
-                return (0, float(seed), float(bpi_rank or 999))
-            except (ValueError, TypeError):
-                pass
-        return (1, 999, float(bpi_rank or 999))
+    seeded.sort(key=lambda row: row[:2])
+    all_teams = [team for _, _, team in seeded[:limit]]
 
-    all_teams.sort(key=sort_key)
-    all_teams = all_teams[:limit]
 
     # Group by region
     regions = {}
