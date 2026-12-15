@@ -140,16 +140,21 @@ def league_key(item):
     return CRICKET.get(item["league"], item["league"]) if item["module"] == "cricket" else item["league"]
 
 
-def tennis_set(pair):
+def tennis_set(pair, *, current=False):
     match = re.fullmatch(r"([0-9]+)-([0-9]+)(?:\(([0-9]{1,3})-([0-9]{1,3})\))?", pair)
     if not match:
         raise ValueError("Unsupported set score")
     left, right, a, b = match.groups()
     if a is not None:
+        if current and (left, right) == ("6", "6"):
+            # During a live breaker the games stay level until someone wins by two.
+            if max(int(a), int(b)) >= 7 and abs(int(a) - int(b)) >= 2:
+                raise ValueError("Completed tiebreak on a tied set")
+            return left, right
         if (left, right) == ("6", "7"):
             a, b = b, a
         elif (left, right) != ("7", "6"):
-            raise ValueError("Unexpected tiebreak set")
+            raise ValueError(f"Unexpected tiebreak set: {pair}")
         if int(a) != max(7, int(b) + 2):
             raise ValueError("Conflicting tiebreak points")
     return left, right
@@ -193,7 +198,8 @@ def gamma_game(item, g, received):
         raise ValueError("Ambiguous ordering")
     score = _text(g.get("score")) if sport != "mixed-martial-arts" else None
     if sport == "tennis":
-        sets = [tennis_set(pair) for pair in score.split(", ")]
+        pairs = score.split(", ")
+        sets = [tennis_set(pair, current=i == len(pairs) - 1) for i, pair in enumerate(pairs)]
         scores = [" ".join(side) for side in zip(*sets)]
         stage += " games by set"
     elif sport == "esports":

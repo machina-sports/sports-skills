@@ -359,3 +359,17 @@ def test_sweep_caps_stale_refresh_and_never_refreshes_future(monkeypatch):
     assert len(report["cases"]) == 4
     assert all(c["recovery"]["replaced_timestamp"] == START for c in report["cases"])
     assert len([i for i in report["issues"] if i.get("provider") == "polymarket"]) == 4
+
+
+def test_live_tiebreak_only_on_current_unfinished_set():
+    item, game = gamma()
+    for points in ("0-0", "6-5", "6-7", "11-11", "10-9"):
+        score = f"6-3, 6-6({points})"
+        case = sweep.gamma_game(item, dict(game, score=score), STAMP)
+        event = case["source"]["scoreboard"]["events"][0]
+        assert [r["score"] for r in event["competitors"]] == ["6 6", "3 6"]
+        assert case["recovery"]["raw_score"] == score
+
+    for score in ("6-6(5-5), 0-1", "6-6(7-4)", "6-6(8-10)", "6-6(7-7), 6-6(0-0)"):
+        with pytest.raises(ValueError):
+            sweep.gamma_game(item, dict(game, score=score), STAMP)
