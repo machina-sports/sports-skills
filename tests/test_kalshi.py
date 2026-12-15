@@ -1,7 +1,10 @@
 """Unit tests for the kalshi module (no network)."""
 
+import json
+from pathlib import Path
 from unittest.mock import patch
 
+from sports_skills.kalshi import get_market
 from sports_skills.kalshi._connector import (
     KALSHI_SERIES,
     _price_cents,
@@ -9,6 +12,15 @@ from sports_skills.kalshi._connector import (
     get_todays_events,
     search_markets,
 )
+
+
+def test_market_card_wire_fixture():
+    fixture = json.loads((Path(__file__).parent / "fixtures/kalshi-turn-v1.json").read_text())
+    expected = fixture["toolResult"]
+    ticker = fixture["result"]["markets"][0]["id"]
+    with patch("sports_skills.kalshi._connector._request", return_value={"market": expected["data"].copy()}) as fetch:
+        assert get_market(ticker=ticker) == expected
+    fetch.assert_called_once_with(f"/markets/{ticker}", ttl=60)
 
 
 class TestPriceCents:
