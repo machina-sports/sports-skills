@@ -88,7 +88,7 @@ def live_event(target, scoreboard, observed_at, as_of):
     metric = {"motor-racing": "position", "athletics": "position", "mixed-martial-arts": "stage"}.get(sport, "score")
     readings = {}
     pattern = {
-        "cricket": r"[0-9]+(?:/(?:10|[0-9]))?",
+        "cricket": r"(?:yet to bat|[0-9]+(?:/(?:10|[0-9]))?(?: & [0-9]+/(?:10|[0-9]))?)",
         "golf": r"(?:E|[+-]?[0-9]+)",
         "tennis": r"[0-9]+(?:[-: ][0-9]+)*",
         "athletics": r"[1-9][0-9]*",

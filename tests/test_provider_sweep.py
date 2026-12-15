@@ -54,6 +54,7 @@ def test_all_registry_rows_survive_outage_and_conflicting_duplicates(monkeypatch
     monkeypatch.setattr(sweep, "catalog", lambda provider: [item] if provider == "polymarket" else [])
     monkeypatch.setattr(sweep, "gamma_rows", lambda: [g, g, {**g, "score": "6-3, 1-1"}])
     monkeypatch.setattr(sweep, "milestones", lambda: [])
+    monkeypatch.setattr(sweep, "supplemental", lambda *_: None)
     monkeypatch.setattr(sweep, "race", lambda: None)
     monkeypatch.setattr(sweep, "ncaa_board", lambda code: [])
 
@@ -183,3 +184,104 @@ def test_pro_scoreboards_hold_missing_scores(code):
     del g["homeTeam"]["score"], g["teams"]["home"]["score"]
     with pytest.raises(KeyError):
         sweep.pro_game(code, g, STAMP)
+
+
+@pytest.mark.parametrize("league", ["00", "20"])
+def test_official_stats_route_is_scoped(monkeypatch, league):
+    from sports_skills.nba import _stats
+
+    day = "2026-12-15"
+    board = dict(gameDate=day, leagueId=league, games=[dict(gameId=league + "12345678")])
+
+    def request(endpoint, params, **kwargs):
+        assert endpoint == "scoreboardv3"
+        assert params == {"LeagueID": league, "GameDate": day}
+        return {"scoreboard": board}
+
+    monkeypatch.setattr(_stats, "_request", request)
+    assert sweep.daily_scoreboard(league, day) == board
+    board["leagueId"] = "other"
+    with pytest.raises(ValueError):
+        sweep.daily_scoreboard(league, day)
+    board.update(leagueId=league, gameDate="2026-12-14")
+    with pytest.raises(ValueError):
+        sweep.daily_scoreboard(league, day)
+
+
+@pytest.mark.parametrize("code,league", [("nba", "00"), ("gleague", "20")])
+def test_sweep_uses_official_stats_without_cdn(monkeypatch, code, league):
+    def read(identifier, day):
+        assert identifier == league
+        return {"games": [{"gameStatus": 1}, {"gameStatus": 2}]}
+
+    monkeypatch.setattr(sweep, "daily_scoreboard", read)
+    assert sweep.pro_board(code) == [{"gameStatus": 2}]
+
+
+@pytest.mark.parametrize("code", ["eur", "pga", "lpga"])
+def test_golf_holds_completed_events(monkeypatch, code):
+    from scripts import extra_boards as boards
+
+    board = dict(
+        tournament=dict(urn="urn:bbc:sportsdata:golf:tournament:" + boards.TOURS[code]),
+        status="PostEvent",
+        type="strokeplay",
+        participants=[
+            dict(id=str(i), name=dict(fullName=f"Player {i}"), totalScore=dict(value=v))
+            for i, v in enumerate(["E", "-3"])
+        ],
+        id="one",
+        startDateTime=START,
+        currentRound=2,
+    )
+    monkeypatch.setattr(boards, "bbc", lambda *_: dict(leaderboard=board))
+    assert not boards.golf(code)
+    board["status"] = "InPlay"
+    result = sweep.capture("bbc", "golf", code, *boards.golf(code)[0], STAMP)
+    assert result["source"]["target"]["league"] == code
+
+
+def test_county_two_innings(monkeypatch):
+    from scripts import extra_boards as boards
+
+    event = dict(
+        status="InPlay",
+        tournament=dict(name="County Championship Division One"),
+        id="one",
+        startDateTime=START,
+        participants={
+            s + "Team": dict(alignment=s, name=s, id=s, innings=[dict(runs=125, wickets=10), dict(runs=0, wickets=0)])
+            for s in sweep.SIDES
+        },
+    )
+    monkeypatch.setattr(boards, "bbc", lambda *_: dict(eventGroups=[dict(secondaryGroups=[dict(events=[event])])]))
+    source = sweep.capture("bbc", "cricket", "cch", *next(boards.county()), STAMP)["source"]
+    assert source["scoreboard"]["events"][0]["competitors"][0]["score"] == "125/10 & 0/0"
+
+
+@pytest.mark.parametrize("code", list(sweep.extra_boards.LEAGUES))
+def test_nevobo_only_explicit_live_games(monkeypatch, code):
+    from scripts import extra_boards as boards
+
+    day = boards.datetime.now(boards.ZoneInfo("Europe/Amsterdam")).date().isoformat()
+    monkeypatch.setattr(boards, "_poule_path", lambda _: code)
+    game = dict(
+        poule="/competitie/poules/" + code,
+        tijdstip=day + "T01:00:00+01:00",
+        status=dict(waarde="gepland"),
+        setstanden=[dict(set=1, puntenA=8, puntenB=0)],
+        teams=[f"/competitie/pouleindelingen/{code}/{s}" for s in ("a", "b")],
+        uuid="match",
+    )
+
+    def read(path, params=None):
+        if params:
+            return {"hydra:member": [game], "hydra:totalItems": 1}
+        return {"@id": path, "poule": game["poule"], "team": path, "omschrijving": path[-1]}
+
+    monkeypatch.setattr(boards._nevobo, "_hydra_request", read)
+    assert not list(boards.nevobo(code))
+    game["status"]["waarde"] = "bezig"
+    assert next(boards.nevobo(code))[3][1]["score"] == "0"
+    game["status"]["waarde"] = "gespeeld"
+    assert not list(boards.nevobo(code))

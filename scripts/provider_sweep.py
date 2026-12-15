@@ -6,6 +6,7 @@ import sys
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
+from scripts import extra_boards
 from scripts.live_facts import instant, live_event
 from scripts.market_event import _competition, _participants, _text
 from scripts.market_live import INDIVIDUAL, _rows, catalog
@@ -13,10 +14,9 @@ from scripts.repair_cases import competitions
 
 from sports_skills import _ncaa, kalshi
 from sports_skills._espn_base import _http_fetch
-from sports_skills.gleague import _cdn as gleague
 from sports_skills.kalshi._connector import _request
 from sports_skills.mlb import _stats as mlb
-from sports_skills.nba import _cdn
+from sports_skills.nba import _stats as nba
 from sports_skills.nhl import _stats as nhl
 from sports_skills.polymarket._connector import _gamma_request
 
@@ -86,20 +86,23 @@ def ncaa_board(code):
     ]
 
 
+def daily_scoreboard(league_id: str, day: str) -> dict:
+    """League-specific public scoreboard, independent of the liveData CDN."""
+    if league_id not in {"00", "20"}:
+        raise ValueError("Unexpected basketball league")
+    board = nba._request("scoreboardv3", {"LeagueID": league_id, "GameDate": day}, ttl=30, timeout=8)["scoreboard"]
+    if board["leagueId"] != league_id or board["gameDate"] != day or not isinstance(board["games"], list):
+        raise ValueError("Wrong basketball league or day")
+    if any(not str(game["gameId"]).startswith(league_id) for game in board["games"]):
+        raise ValueError("Mismatched basketball game ID")
+    return board
+
+
 def pro_board(code):
     day = datetime.now(EASTERN).date().isoformat()
-    if code == "gleague":
-        data, error = _http_fetch(
-            gleague._CDN_BASE + "/scoreboard/todaysScoreboard_20.json", headers=gleague._CDN_HEADERS, max_retries=0
-        )
-        if error:
-            raise ValueError(f"G League CDN returned {error.get('status_code')}")
-        return [g for g in json.loads(data)["scoreboard"]["games"] if g["gameStatus"] == 2]
-    if code == "nba":
-        raw = _cdn._cdn_fetch("scoreboard/todaysScoreboard_00.json", cache_key="nba_cdn:scoreboard", ttl=30)
-        if raw.get("error"):
-            raise ValueError(f"NBA CDN returned {raw.get('status_code')}")
-        return [g for g in raw["scoreboard"]["games"] if g["gameStatus"] == 2]
+    if code in ("nba", "gleague"):
+        board = daily_scoreboard("00" if code == "nba" else "20", day)
+        return [g for g in board["games"] if g["gameStatus"] == 2]
     if code == "nhl":
         return [
             g
@@ -129,7 +132,7 @@ def pro_game(code, g, received):
         team(s, t["teamId"], t["teamCity"] + " " + t["teamName"], t["score"]) for s in SIDES for t in [g[s + "Team"]]
     ]
     return capture(
-        code + "-cdn", code, code, g["gameId"], g["gameTimeUTC"], g["gameStatusText"].strip(), rows, received
+        code + "-stats", code, code, g["gameId"], g["gameTimeUTC"], g["gameStatusText"].strip(), rows, received
     )
 
 
@@ -381,6 +384,34 @@ def supplied_case(source):
     return dict(source=source, observed={})
 
 
+def supplemental(register, verify, issues):
+    def check(provider, module, league, fetch):
+        entry = register(module, league, provider)
+        try:
+            events = list(fetch())
+            entry["live_candidates"] = len(events)
+            for event in events:
+                verify(provider, module, league, capture, provider, module, league, *event, now())
+        except Exception as exc:
+            issues.append(dict(provider=provider, league=league, reason=str(exc)[:120]))
+
+    for code in extra_boards.TOURS:
+        check("bbc", "golf", code, lambda code=code: extra_boards.golf(code))
+    check("bbc", "cricket", "cch", extra_boards.county)
+    for code in extra_boards.LEAGUES:
+        check("nevobo", "volleyball", code, lambda code=code: extra_boards.nevobo(code))
+    for code, league, provider, fetch in (
+        ("cricket", "msl", "cricsheet", extra_boards.archive),
+        ("xctf", "ncaa-xc", "ncaa", extra_boards.ncaa_window),
+    ):
+        entry = register(code, league, provider)
+        entry["scope"] = "archive_only" if league == "msl" else "coverage_window_only"
+        try:
+            entry["evidence"] = fetch()
+        except Exception as exc:
+            issues.append(dict(provider=provider, league=league, reason=str(exc)[:120]))
+
+
 def sweep(sources=()):
     coverage = {}
 
@@ -448,7 +479,7 @@ def sweep(sources=()):
         provider = (
             "ncaa"
             if college
-            else {"gleague": "gleague-cdn", "mlb": "mlb-stats", "nhl": "nhl-stats", "nba": "nba-cdn"}[code]
+            else {"gleague": "gleague-stats", "mlb": "mlb-stats", "nhl": "nhl-stats", "nba": "nba-stats"}[code]
         )
         register(code, code, provider)
         games = ncaa_board(code) if college else pro_board(code)
@@ -473,6 +504,7 @@ def sweep(sources=()):
         except Exception as exc:
             # Isolate a provider outage without declaring its competitions verified.
             issues.append(dict(feed=feed, reason=str(exc)[:120]))
+    supplemental(register, verify, issues)
     for source in sources:
         target = source["target"]
         name = target["provider_namespace"].removeprefix("sports-skills/")
@@ -482,7 +514,11 @@ def sweep(sources=()):
         register(target["sport"], target["league"])["verified"] += 1
     for row in coverage.values():
         row["status"] = (
-            "observed" if row["verified"] else "no_verified_observation" if row["providers"] else "capture_required"
+            "observed"
+            if row["verified"]
+            else row.get("scope", "no_verified_observation")
+            if row["providers"]
+            else "capture_required"
         )
     return dict(checked_at=now(), coverage=list(coverage.values()), issues=issues, cases=list(accepted.values()))
 
