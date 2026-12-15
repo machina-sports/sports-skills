@@ -330,6 +330,15 @@ def test_sweep_caps_stale_refresh_and_never_refreshes_future(monkeypatch):
     item, game = gamma()
     inputs = [dict(game, id=str(i), gameId=i, updatedAt=START) for i in range(1, 7)]
     inputs.insert(0, dict(game, id="0", updatedAt="2026-12-15T19:00:00Z"))
+    extra = dict(item, module="esports", league="cs2", code="cs2")
+    unregistered = dict(
+        game,
+        id="99",
+        updatedAt=START,
+        sport=dict(game["sport"], sport="cs2"),
+        teams=[dict(t, league="cs2") for t in game["teams"]],
+        score="1-1|1-1|Bo3",
+    )
     calls = []
 
     def request(path, ttl):
@@ -338,8 +347,8 @@ def test_sweep_caps_stale_refresh_and_never_refreshes_future(monkeypatch):
 
     monkeypatch.setattr(sweep, "_gamma_request", request)
     monkeypatch.setattr(sweep, "now", lambda: STAMP)
-    monkeypatch.setattr(sweep, "catalog", lambda provider: [item] if provider == "polymarket" else [])
-    monkeypatch.setattr(sweep, "gamma_rows", lambda: inputs)
+    monkeypatch.setattr(sweep, "catalog", lambda provider: [item, extra] if provider == "polymarket" else [])
+    monkeypatch.setattr(sweep, "gamma_rows", lambda: [unregistered, *inputs])
     monkeypatch.setattr(sweep, "milestones", lambda: [])
     monkeypatch.setattr(sweep, "supplemental", lambda *_: None)
     monkeypatch.setattr(sweep, "race", lambda: None)
@@ -349,4 +358,4 @@ def test_sweep_caps_stale_refresh_and_never_refreshes_future(monkeypatch):
     assert calls == [f"/events/{i}" for i in range(1, 5)]
     assert len(report["cases"]) == 4
     assert all(c["recovery"]["replaced_timestamp"] == START for c in report["cases"])
-    assert len([i for i in report["issues"] if i.get("provider") == "polymarket"]) == 3
+    assert len([i for i in report["issues"] if i.get("provider") == "polymarket"]) == 4

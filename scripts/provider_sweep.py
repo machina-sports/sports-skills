@@ -491,7 +491,11 @@ def sweep(sources=()):
             try:
                 return gamma_game(item, game, received)
             except ObservationTimeError:
-                if instant(game["updatedAt"]) >= instant(received) or refreshes >= 4:
+                if (
+                    instant(game["updatedAt"]) >= instant(received)
+                    or refreshes >= 4
+                    or not register(item["module"], league_key(item)).get("registered")
+                ):
                     raise
                 refreshes += 1
                 try:
