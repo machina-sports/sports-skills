@@ -198,3 +198,30 @@ searches by title. The following synthetic example also runs in the test suite.
   and league selection live in `scripts/market_event.py`. Run
   `python -m pytest tests/test_market_event.py tests/test_market_urls.py tests/test_ucl_market_urls.py`
   to check the SDK registry, recorded UCL case, synthetic competitions and negative controls.
+
+## Report a missing MLB or NHL team abbreviation
+
+Run from a clean, trusted checkout with the development dependencies active.
+Use the ESPN abbreviation. A GitHub issue can supply the same input through
+an exact title such as `Team alias: nhl LA`. The body is ignored. No listener
+or scheduled job is installed.
+
+```sh
+python -m scripts.repair_alias nhl LA --out ../la-review
+python -m scripts.repair_alias --issue 123 --out ../issue-review
+```
+
+Each run needs a fresh directory. It captures both public catalogs and hashes,
+requires a complete one-to-one match by club name, and replays the connector
+in a disposable checkout of HEAD. Changed membership, ambiguous identities,
+reassignments and multiple discrepancies require manual review. A correct
+mapping exits successfully without a patch. Only a missing alias that fails
+the targeted test and then passes it and the local gate produces
+`repair.patch` and `pr.md`. The fixture records the independent expected pair.
+
+Add `--publish` to push a verified repair and open a draft PR from the canonical
+HTTPS checkout with authenticated GitHub CLI. Existing repairs are left alone.
+Review the provider hashes and before/after logs locally. No merge, release,
+issue closure or Actions change is performed. After release run the same case
+on the released revision with `--check` and a new output path. This exits
+nonzero on drift and never proposes a fix.
