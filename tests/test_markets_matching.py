@@ -1056,3 +1056,23 @@ class TestGetEventDetailsSlug:
         result = get_event_details({"params": {"slug": "no-such-event"}})
 
         assert result["status"] is False
+
+
+@patch("sports_skills.polymarket")
+@patch("sports_skills.kalshi")
+def test_five_venue_identity_does_not_claim_price_or_settlement(kalshi, poly, monkeypatch):
+    """The free matching path must not convert a listing into a paid price claim."""
+    kalshi.get_todays_events.return_value = _KALSHI_EVENTS
+    poly.get_sports_events.return_value = _POLY_EVENTS
+    for venue in ("novig", "prophetx", "gemini"):
+        listing = {"event_id": venue + "-1", "title": "Mets vs Padres", "start_time": "2026-06-07T02:10:00Z"}
+        monkeypatch.setattr(
+            f"sports_skills.markets._connector._list_{venue}_games",
+            lambda _sport, match=listing: [match],
+        )
+    data = match_markets({"params": {"sport": "mlb"}})["data"]
+    game, = [row for row in data["matches"] if row["kalshi"]["event_ticker"].endswith("NYMSD")]
+    assert game["polymarket"]["slug"] == "mlb-nym-sd-2026-06-06"
+    for venue in ("novig", "prophetx", "gemini"):
+        assert game[venue]["event_id"] == venue + "-1"
+    assert not {"billable", "execution_guaranteed", "reference_prices", "settlement_equivalent"}.intersection(game)

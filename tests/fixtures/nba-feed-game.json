@@ -1,0 +1,38 @@
+{
+  "machina_event": {
+    "schema_version": "machina-sports-schema/1",
+    "profile": "machina-iptc-profile/1.2",
+    "event_id": "urn:machina:sports:event:x4eb76ed47f659cac14e996ada990a5aa",
+    "provider_namespace": "sports-skills/espn",
+    "provider_id": "9002",
+    "observed_at": "2026-03-01T23:05:00Z",
+    "rights": {
+      "data_class": "synthetic",
+      "commercial_use": true,
+      "prototype_only": false
+    }
+  },
+  "id": "nba:9002",
+  "sport": "nba",
+  "league": "NBA",
+  "event_id": "9002",
+  "start_time": "2026-03-01T20:00:00.000Z",
+  "status": "closed",
+  "status_detail": null,
+  "phase": "final",
+  "home": {
+    "name": "Synthetic Home Hoopers",
+    "abbreviation": null,
+    "score": 101,
+    "logo": null
+  },
+  "away": {
+    "name": "Synthetic Away Ballers",
+    "abbreviation": null,
+    "score": 99,
+    "logo": null
+  },
+  "followed_teams": [],
+  "market_state": "not_checked",
+  "market": null
+}

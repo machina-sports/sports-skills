@@ -225,3 +225,13 @@ Review the provider hashes and before/after logs locally. No merge, release,
 issue closure or Actions change is performed. After release run the same case
 on the released revision with `--check` and a new output path. This exits
 nonzero on drift and never proposes a fix.
+
+## Final score and correction rehearsal
+
+From the repository root, project the compact game into the score-only document used by the Templates rehearsal.
+
+```sh
+PYTHONPATH=src python3 -m scripts.final_result 2026-03-01T23:05:05Z < tests/fixtures/nba-feed-game.json
+```
+
+The timestamp is the simulated observation check time. The script accepts only the shared synthetic NBA roster and event, validates the provider-scoped identifier and checks the two-minute freshness window. It does not authorize redistribution or promote a live listing to an official result. The commercial rights flags in this fixture are simulated. Use machina-cli's scripts/verify-editorial to rehearse a correction with Templates.
