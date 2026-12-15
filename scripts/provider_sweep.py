@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from scripts import extra_boards
-from scripts.live_facts import instant, live_event
+from scripts.live_facts import ObservationTimeError, instant, live_event
 from scripts.market_event import _competition, _participants, _text
 from scripts.market_live import INDIVIDUAL, _rows, catalog
 from scripts.repair_cases import competitions
@@ -140,6 +140,37 @@ def league_key(item):
     return CRICKET.get(item["league"], item["league"]) if item["module"] == "cricket" else item["league"]
 
 
+def tennis_set(pair):
+    match = re.fullmatch(r"([0-9]+)-([0-9]+)(?:\(([0-9]{1,3})-([0-9]{1,3})\))?", pair)
+    if not match:
+        raise ValueError("Unsupported set score")
+    left, right, a, b = match.groups()
+    if a is not None:
+        if (left, right) == ("6", "7"):
+            a, b = b, a
+        elif (left, right) != ("7", "6"):
+            raise ValueError("Unexpected tiebreak set")
+        if int(a) != max(7, int(b) + 2):
+            raise ValueError("Conflicting tiebreak points")
+    return left, right
+
+
+def refresh_listing(item, game):
+    event_id = _text(game["id"])
+    if not re.fullmatch("[0-9]{1,20}", event_id):
+        raise ValueError("Invalid listing ID")
+    detail = _gamma_request("/events/" + event_id, ttl=10)
+    if any(game[k] != detail[k] for k in ("id", "gameId", "startTime")) or [
+        (t["id"], t["ordering"]) for t in game["teams"]
+    ] != [(t["id"], t["ordering"]) for t in detail["teams"]]:
+        raise ValueError("Conflicting detail identity")
+    if instant(detail["updatedAt"]) <= instant(game["updatedAt"]):
+        raise ValueError("No newer observation")
+    case = gamma_game(item, detail, now())
+    case.setdefault("recovery", {})["replaced_timestamp"] = game["updatedAt"]
+    return case
+
+
 def gamma_game(item, g, received):
     code = item["module"]
     league = league_key(item)
@@ -162,10 +193,8 @@ def gamma_game(item, g, received):
         raise ValueError("Ambiguous ordering")
     score = _text(g.get("score")) if sport != "mixed-martial-arts" else None
     if sport == "tennis":
-        sets = score.split(", ")
-        if any(not re.fullmatch(r"\d+-\d+", pair) for pair in sets):
-            raise ValueError("Unsupported set score")
-        scores = [" ".join(side) for side in zip(*(pair.split("-") for pair in sets))]
+        sets = [tennis_set(pair) for pair in score.split(", ")]
+        scores = [" ".join(side) for side in zip(*sets)]
         stage += " games by set"
     elif sport == "esports":
         match = re.fullmatch(r"\d+-\d+(?:,(?:missing|\d+-\d+))*\|(\d+)-(\d+)\|Bo(\d+)", score)
@@ -189,7 +218,10 @@ def gamma_game(item, g, received):
             else team(t["ordering"], t["id"], t["name"], value)
         )
     key = "game:" + item["code"] + ":" + _text(g["gameId"])
-    return capture("polymarket", code, league, key, g["startTime"], stage, rows, received, _text(g["updatedAt"]))
+    case = capture("polymarket", code, league, key, g["startTime"], stage, rows, received, _text(g["updatedAt"]))
+    if sport == "tennis" and "(" in score:
+        case["recovery"] = {"raw_score": score}
+    return case
 
 
 def cricket_game(m, reply, received):
@@ -452,6 +484,21 @@ def sweep(sources=()):
         for item in items.values():
             if item["module"] not in ("golf", "f1", "xctf"):
                 register(item["module"], league_key(item), "polymarket")
+        refreshes = 0
+
+        def listing(item, game, received):
+            nonlocal refreshes
+            try:
+                return gamma_game(item, game, received)
+            except ObservationTimeError:
+                if instant(game["updatedAt"]) >= instant(received) or refreshes >= 4:
+                    raise
+                refreshes += 1
+                try:
+                    return refresh_listing(item, game)
+                except Exception as failure:
+                    raise ValueError(f"Stale listing, refresh failed: {str(failure)[:80]}") from failure
+
         for game in gamma_rows():
             meta = game.get("sport") or {}
             item = items.get(meta.get("sport"))
@@ -459,7 +506,7 @@ def sweep(sources=()):
                 if item["module"] in ("golf", "f1", "xctf"):
                     issues.append(dict(provider="polymarket", league=item["league"], reason="Full field required"))
                     continue
-                verify("polymarket", item["module"], league_key(item), gamma_game, item, game, now())
+                verify("polymarket", item["module"], league_key(item), listing, item, game, now())
 
     def kalshi_scores():
         leagues = {i["code"]: i for i in catalog("kalshi") if i["module"] == "football"}

@@ -285,3 +285,68 @@ def test_nevobo_only_explicit_live_games(monkeypatch, code):
     assert next(boards.nevobo(code))[3][1]["score"] == "0"
     game["status"]["waarde"] = "gespeeld"
     assert not list(boards.nevobo(code))
+
+
+def test_tiebreak_preserves_games_and_points():
+    item, game = gamma()
+    case = sweep.gamma_game(item, dict(game, score="3-6, 7-6(7-5), 1-0"), STAMP)
+    event = case["source"]["scoreboard"]["events"][0]
+    assert [r["score"] for r in event["competitors"]] == ["3 7 1", "6 6 0"]
+    assert case["recovery"]["raw_score"] == "3-6, 7-6(7-5), 1-0"
+    for score in ["7-6(5-7)", "7-6(7-6)", "6-3(7-3)", "6-7(7-9)!", "6-7(5-6)", "7-6(10-1)"]:
+        with pytest.raises(ValueError):
+            sweep.gamma_game(item, dict(game, score=score), STAMP)
+
+
+def test_refresh_only_newer_matching_live_event(monkeypatch):
+    item, game = gamma()
+    game["id"] = "123"
+    old = dict(game, updatedAt=START)
+    monkeypatch.setattr(sweep, "now", lambda: STAMP)
+
+    def run(detail):
+        def request(path, ttl):
+            assert path == "/events/123"
+            return detail
+
+        monkeypatch.setattr(sweep, "_gamma_request", request)
+        return sweep.refresh_listing(item, old)
+
+    assert run(game)["source"]["observed_at"] == STAMP
+    for change in [
+        dict(id="124"),
+        dict(gameId=6),
+        dict(teams=game["teams"][::-1]),
+        dict(ended=True),
+        dict(updatedAt=START),
+        dict(updatedAt="2026-12-15T18:01:00Z"),
+        dict(startTime=STAMP),
+    ]:
+        with pytest.raises(ValueError):
+            run({**game, **change})
+
+
+def test_sweep_caps_stale_refresh_and_never_refreshes_future(monkeypatch):
+    item, game = gamma()
+    inputs = [dict(game, id=str(i), gameId=i, updatedAt=START) for i in range(1, 7)]
+    inputs.insert(0, dict(game, id="0", updatedAt="2026-12-15T19:00:00Z"))
+    calls = []
+
+    def request(path, ttl):
+        calls.append(path)
+        return dict(inputs[int(path.split("/")[-1])], updatedAt=STAMP)
+
+    monkeypatch.setattr(sweep, "_gamma_request", request)
+    monkeypatch.setattr(sweep, "now", lambda: STAMP)
+    monkeypatch.setattr(sweep, "catalog", lambda provider: [item] if provider == "polymarket" else [])
+    monkeypatch.setattr(sweep, "gamma_rows", lambda: inputs)
+    monkeypatch.setattr(sweep, "milestones", lambda: [])
+    monkeypatch.setattr(sweep, "supplemental", lambda *_: None)
+    monkeypatch.setattr(sweep, "race", lambda: None)
+    monkeypatch.setattr(sweep, "ncaa_board", lambda code: [])
+    monkeypatch.setattr(sweep, "pro_board", lambda code: [])
+    report = sweep.sweep()
+    assert calls == [f"/events/{i}" for i in range(1, 5)]
+    assert len(report["cases"]) == 4
+    assert all(c["recovery"]["replaced_timestamp"] == START for c in report["cases"])
+    assert len([i for i in report["issues"] if i.get("provider") == "polymarket"]) == 3

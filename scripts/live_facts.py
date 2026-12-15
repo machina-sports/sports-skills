@@ -13,6 +13,10 @@ from sports_skills._espn_base import espn_request
 from sports_skills.canonical import to_envelope
 
 
+class ObservationTimeError(ValueError):
+    """A provider timestamp falls outside the verification window."""
+
+
 def instant(value):
     result = datetime.fromisoformat(value.replace("Z", "+00:00"))
     if not result.tzinfo:
@@ -45,7 +49,7 @@ def live_event(target, scoreboard, observed_at, as_of):
         raise ValueError("Provider or competition mismatch")
     age = (instant(as_of) - instant(observed_at)).total_seconds()
     if not 0 <= age <= 120:
-        raise ValueError("Stale or future observation at incident time")
+        raise ObservationTimeError("Stale or future observation at incident time")
     event_id = _text(target["event_id"])
     (event,) = [normalize(e) for e in scoreboard["events"] if event_id in (str(e.get("id")), str(e.get("event_id")))]
     start = event["start_time"]
