@@ -971,7 +971,7 @@ def test_canonical_ucl_market_event(env, url, tmp_path):
     comparison = tmp_path / "comparison.json"
     comparison.write_text(json.dumps(markets.compare_market_url(url=url)), encoding="utf-8")
     output = subprocess.check_output([
-        sys.executable, str(_FIXTURES.parents[2] / "scripts/ucl_market_event.py"),
+        sys.executable, str(_FIXTURES.parents[2] / "scripts/market_event.py"),
         str(comparison), str(_FIXTURES / "espn_scoreboard_20261020.json"),
         "--observed-at", _load("provenance.json")["retrieved_at"],
     ])
@@ -990,7 +990,7 @@ def test_canonical_ucl_market_event(env, url, tmp_path):
 
 @pytest.mark.parametrize("problem", ["decoy", "duplicate", "kickoff", "teams", "status"])
 def test_canonical_market_event_rejects_conflicting_evidence(env, problem):
-    from scripts.ucl_market_event import market_event
+    from scripts.market_event import market_event
 
     comparison = markets.compare_market_url(url=KALSHI_URL)
     board = copy.deepcopy(ESPN_BOARD)

@@ -6,6 +6,9 @@
     "start_time": "2026-10-20T19:00Z",
     "home_team": "Paris Saint-Germain",
     "away_team": "Barcelona",
+    "league": "champions-league",
+    "sport_key": "soccer",
+    "provider_namespace": "sports-skills/espn",
     "source_market": {
       "venue": "kalshi",
       "url": "https://kalshi.com/markets/kxuclgame/uefa-champions-league-game/kxuclgame-26oct20psgbar",
