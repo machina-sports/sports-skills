@@ -92,3 +92,18 @@ jobs:
           name: health-reports
           path: reports/health/
 ```
+
+### Match a scheduled UCL market to Machina Sports Schema
+
+Save a successful `markets.compare_market_url` response for a Kalshi or Polymarket
+UCL link and the ESPN Champions League scoreboard used for that game. Supply
+the capture time of the scoreboard. The script runs offline from a checkout.
+
+```sh
+PYTHONPATH=src python scripts/ucl_market_event.py comparison.json scoreboard.json \
+  --observed-at "$ESPN_CAPTURE_TIME" > context.json
+```
+
+Pass the parsed context and its card to SportsClaw's `readMarketCardEvent(card, context)`.
+The event is prototype-only. Quotes and settlement remain separate from kickoff.
+Run `python -m pytest tests/test_ucl_market_urls.py -k canonical` for recorded examples.

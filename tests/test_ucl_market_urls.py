@@ -961,3 +961,49 @@ def test_nfl_event_link_still_routes_through_two_way_compare_odds(env):
 def test_two_way_compare_odds_still_refuses_ucl(env):
     result = markets.compare_odds(sport="ucl", event_id=ESPN_EVENT_ID)
     assert result["status"] is False
+
+
+@pytest.mark.parametrize("url", [KALSHI_URL, POLY_URL])
+def test_canonical_ucl_market_event(env, url, tmp_path):
+    import subprocess
+    import sys
+
+    comparison = tmp_path / "comparison.json"
+    comparison.write_text(json.dumps(markets.compare_market_url(url=url)), encoding="utf-8")
+    output = subprocess.check_output([
+        sys.executable, str(_FIXTURES.parents[2] / "scripts/ucl_market_event.py"),
+        str(comparison), str(_FIXTURES / "espn_scoreboard_20261020.json"),
+        "--observed-at", _load("provenance.json")["retrieved_at"],
+    ])
+    actual = json.loads(output)
+    expected = _load("kalshi-canonical.json")
+    if url == KALSHI_URL:
+        assert actual == expected
+    else:
+        assert actual["data"]["source_market"]["contracts"] == POLY_CONTRACTS
+    schema = actual["data"]["machina_sports_schema"]
+    assert schema == expected["data"]["machina_sports_schema"]
+    assert schema["event_view"]["temporal_evidence"]["source_value"] == "2026-10-20T19:00Z"
+    assert "event.score" in schema["capabilities"]["absent"]
+    assert schema["rights"]["prototype_only"] and not schema["rights"]["commercial_use"]
+
+
+@pytest.mark.parametrize("problem", ["decoy", "duplicate", "kickoff", "teams", "status"])
+def test_canonical_market_event_rejects_conflicting_evidence(env, problem):
+    from scripts.ucl_market_event import market_event
+
+    comparison = markets.compare_market_url(url=KALSHI_URL)
+    board = copy.deepcopy(ESPN_BOARD)
+    game = _espn_game(board["events"])
+    if problem == "decoy":
+        board["events"].remove(game)
+    elif problem == "duplicate":
+        board["events"].append(game)
+    elif problem == "kickoff":
+        game["competitions"][0]["date"] = "2026-10-20T22:00Z"
+    elif problem == "teams":
+        comparison["data"]["home_team"] = "Other"
+    else:
+        game["competitions"][0]["status"]["type"]["name"] = "STATUS_IN_PROGRESS"
+    with pytest.raises(ValueError):
+        market_event(comparison, board, observed_at=_load("provenance.json")["retrieved_at"])
