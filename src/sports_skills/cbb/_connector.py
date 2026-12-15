@@ -963,16 +963,16 @@ def get_tournament_projections(request_data=None):
     params = (request_data or {}).get("params", {})
     limit = params.get("limit", 68)
 
-    # Fetch enough pages to cover the tournament field
+    # Seeded teams run deep into the BPI order (a 16 seed can sit past #100),
+    # so read every page before sorting by seed.
     all_teams = []
     page = 1
-    page_size = min(limit, 50)
-    while len(all_teams) < limit:
+    while page <= 8:  # 8 pages of 50 cover all D1
         espn_params = {
             "region": "us",
             "lang": "en",
             "contentorigin": "espn",
-            "limit": page_size,
+            "limit": 50,
             "page": page,
         }
         data = espn_fitt_request(SPORT_PATH, "powerindex", espn_params)
@@ -987,8 +987,8 @@ def get_tournament_projections(request_data=None):
 
         for entry in batch:
             team = _normalize_bpi_team(entry)
-            # Only include teams with tournament data (projected seed)
-            if team.get("tournament") or team.get("resume", {}).get("proj_seed"):
+            # ESPN sends a tournament category for every team, null outside the field
+            if team.get("tournament", {}).get("seed") or team.get("resume", {}).get("proj_seed"):
                 all_teams.append(team)
 
         pagination = data.get("pagination", {})
@@ -997,9 +997,9 @@ def get_tournament_projections(request_data=None):
             break
         page += 1
 
-    # Sort by projected seed (resume.proj_seed), then by BPI rank
+    # Sort by projected seed, else bracket seed, then by BPI rank
     def sort_key(t):
-        seed = t.get("resume", {}).get("proj_seed")
+        seed = t.get("resume", {}).get("proj_seed") or t.get("tournament", {}).get("seed")
         bpi_rank = t.get("bpi", {}).get("bpi_rank")
         if seed is not None:
             try:
@@ -1019,11 +1019,14 @@ def get_tournament_projections(request_data=None):
             regions[region] = []
         regions[region].append(team)
 
-    return {
+    result = {
         "teams": all_teams,
         "regions": regions,
         "count": len(all_teams),
     }
+    if not all_teams:
+        result["message"] = "ESPN has not published tournament seeds for this season yet."
+    return result
 
 
 def compare_teams(request_data):
