@@ -34,7 +34,8 @@ def match(espn, official, size):
     def index(rows):
         teams = {}
         for name, abbr in rows:
-            key = unicodedata.normalize("NFC", name).strip().casefold()
+            decomposed = unicodedata.normalize("NFD", name).strip().casefold()
+            key = "".join(c for c in decomposed if not unicodedata.combining(c))
             if not key or key in teams or abbr in teams.values():
                 raise ValueError("Ambiguous team identity")
             teams[key] = code(abbr)

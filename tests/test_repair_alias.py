@@ -65,3 +65,9 @@ def test_standings_refuses_external_redirects(monkeypatch, tmp_path):
     with pytest.raises(ValueError, match="redirect"):
         repair_alias.catalogs("nhl", tmp_path, {})
     assert get.call_count == 2
+
+
+def test_diacritics_are_normalized_before_uniqueness_checks():
+    assert match([("Montreal", "MTL")], [("Montréal", "MTL")], 1) == {"MTL": "MTL"}
+    with pytest.raises(ValueError, match="Ambiguous"):
+        match([("Montreal", "MTL"), ("Montréal", "MTC")], [], 2)
