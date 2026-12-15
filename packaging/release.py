@@ -9,8 +9,8 @@ import tarfile
 import tempfile
 from pathlib import Path
 
-REVIEWED_SOURCE_COMMIT = "24cfe5b6018a03a4f94b040c615d2389a01fb2c3"
-SOURCE_DATE_EPOCH = 1797273349
+REVIEWED_SOURCE_COMMIT = "4aa3758d3c66e0056c32578d661e3bf921f64945"
+SOURCE_DATE_EPOCH = 1797364896
 VERSION = "0.45.6"
 EXPECTED_FILES = {
     f"sports_skills-{VERSION}-py3-none-any.whl",
