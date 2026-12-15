@@ -73,6 +73,12 @@ def catalogs(league, out, report):
 
     def fetch(label, address):
         response = requests.get(address, timeout=15, allow_redirects=False)
+        # NHL /now redirects once to the current standings date.
+        if label == "nhl" and response.status_code == 307:
+            address = response.headers.get("Location", "")
+            if not re.fullmatch(r"https://api-web[.]nhle[.]com/v1/standings/[0-9]{4}-[0-9]{2}-[0-9]{2}", address):
+                raise ValueError("Unexpected NHL standings redirect")
+            response = requests.get(address, timeout=15, allow_redirects=False)
         if response.status_code != 200:
             raise ValueError(f"{label} returned {response.status_code}")
         (out / f"{label}.json").write_bytes(response.content)

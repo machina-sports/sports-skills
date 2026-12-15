@@ -51,3 +51,17 @@ def test_only_a_structured_report_can_select_a_club():
 def test_unrelated_or_historical_collisions_stop_even_when_team_matches(aliases):
     with pytest.raises(ValueError):
         propose({"AA": "AAA", "BB": "BB"}, "AA", aliases)
+
+
+def test_standings_refuses_external_redirects(monkeypatch, tmp_path):
+    from unittest.mock import Mock
+
+    from scripts import repair_alias
+
+    ok = Mock(status_code=200, content=b"{}")
+    redirect = Mock(status_code=307, headers={"Location": "https://example.org/2026-12-15"})
+    get = Mock(side_effect=[ok, redirect])
+    monkeypatch.setattr(repair_alias.requests, "get", get)
+    with pytest.raises(ValueError, match="redirect"):
+        repair_alias.catalogs("nhl", tmp_path, {})
+    assert get.call_count == 2
