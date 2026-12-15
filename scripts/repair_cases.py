@@ -61,3 +61,34 @@ def matrix():
             data.pop("event_id")
             data["source_market"]["provider_event_id"] = "wrong"
             yield dict(comparison=comparison, scoreboard=board, entrant_ids=keys, observed_at=OBSERVED)
+
+
+def live_matrix():
+    for case in matrix():
+        data = case["comparison"]["data"]
+        board = case["scoreboard"]
+        event = board["events"][0]
+        code = data["sport"]
+        event.update(
+            status="live",
+            status_detail={"f1": "Lap 8", "mma": "Round 2", "cricket": "Over 16", "xctf": "Split 2"}.get(
+                code, "In progress"
+            ),
+        )
+        for i, row in enumerate(event["competitors"]):
+            if code in ("f1", "xctf"):
+                row["position"] = i + 1
+            elif code in GOLF:
+                row["score"] = ["-2", "E", "+3"][i]
+            elif code == "cricket":
+                row["score"] = ["127/4", "124/8"][i]
+            elif code != "mma":
+                row["score"] = i
+        target = dict(
+            sport=code,
+            league=board["league"],
+            provider_namespace=board["provider_namespace"],
+            event_id=event["event_id"],
+            entrant_ids=case["entrant_ids"],
+        )
+        yield dict(target=target, scoreboard=board, observed_at="2026-10-11T20:50:00Z", as_of="2026-10-11T20:50:30Z")

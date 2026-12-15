@@ -140,6 +140,50 @@ def _contracts(source, code, event, start):
     return contracts
 
 
+def scoreboard_document(
+    namespace, observed_at, sport, league, event_id, start, participants, normalizer, status, league_name=None
+):
+    observation = {
+        "provider": {"namespace": namespace, "family": "open-data"},
+        "observed_at": observed_at,
+        "rights": dict(football.RIGHTS),
+        "adapter": {
+            "name": normalizer,
+            "version": "1",
+            "source_refs": [{"kind": "endpoint-class", "value": namespace.split("/", 1)[1] + "/scoreboard"}],
+        },
+        "sport": {"medtop": TOPICS[sport], "key": sport},
+        "competition": {
+            "provider_id": league,
+            "name": league_name or league,
+            "resolution_method": "declared",
+        },
+        "event": {"provider_id": event_id, "status": status, "start_time": start},
+        "participants": participants,
+    }
+    return {"schema_version": SCHEMA_VERSION, "observation": observation}
+
+
+def apply_start_precision(observation, start, normalizer):
+    adapter = observation["adapter"]
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?:Z|[+-]\d{2}:\d{2})", start):
+        lower, upper = derive_bounds(start, "minute")
+        game = observation["event"]
+        game["temporal_evidence"] = {
+            "kind": "start",
+            "source_value": game.pop("start_time"),
+            "precision": "minute",
+            "lower_inclusive": lower,
+            "upper_exclusive": upper,
+            "provenance": {
+                "normalizer": normalizer,
+                "adapter": f"{adapter['name']}@{adapter['version']}",
+                "canonical_version": nba.CANONICAL_VERSION,
+                "derivation": "declared_precision_interval",
+            },
+        }
+
+
 def market_event(comparison, scoreboard, *, observed_at):
     """Preserve provider identity and keep venue prices outside the schema."""
     data = comparison.get("data") or {}
@@ -191,6 +235,7 @@ def market_event(comparison, scoreboard, *, observed_at):
     ) != start or event.get("date", start) != start:
         raise ValueError("Conflicting kickoff times")
     if sport == "soccer" and native_link and "competitions" in event:
+        normalizer = "sports_skills.football._connector._normalize_espn_event"
         native = _normalize_espn_event(event, league)
         native.pop("scores", None)
         native.pop("odds", None)
@@ -199,30 +244,23 @@ def market_event(comparison, scoreboard, *, observed_at):
         document = football.to_observation(native, observed_at=observed_at)
         observation = document["observation"]
         observation["adapter"]["source_refs"] = [{"kind": "endpoint-class", "value": "espn/scoreboard"}]
-        normalizer = "sports_skills.football._connector._normalize_espn_event"
+
     else:
         participants = _participants(game.get("competitors") or game.get("leaderboard") or game.get("fighters") or [])
         normalizer = "scripts.market_event.market_event"
-        observation = {
-            "provider": {"namespace": namespace, "family": "open-data"},
-            "observed_at": observed_at,
-            "rights": dict(football.RIGHTS),
-            "adapter": {
-                "name": normalizer,
-                "version": "1",
-                "source_refs": [{"kind": "endpoint-class", "value": namespace.split("/", 1)[1] + "/scoreboard"}],
-            },
-            "sport": {"medtop": TOPICS[sport], "key": sport},
-            "competition": {
-                "provider_id": league,
-                "name": board.get("league_name") or league,
-                "resolution_method": "declared",
-            },
-            "event": {"provider_id": event_id, "status": "not_started", "start_time": start},
-            "participants": participants,
-        }
-        document = {"schema_version": SCHEMA_VERSION, "observation": observation}
-    adapter = observation["adapter"]
+        document = scoreboard_document(
+            namespace,
+            observed_at,
+            sport,
+            league,
+            event_id,
+            start,
+            participants,
+            normalizer,
+            "not_started",
+            board.get("league_name"),
+        )
+        observation = document["observation"]
     teams = [p for p in observation["participants"] if p["kind"] == "team"]
     if len({p["provider_id"] for p in observation["participants"]}) != len(observation["participants"]):
         raise ValueError("Duplicate participants")
@@ -239,22 +277,7 @@ def market_event(comparison, scoreboard, *, observed_at):
         for p in teams:
             if p["name"] != data[p["alignment"] + "_team"]:
                 raise ValueError("Conflicting participants")
-    if re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?:Z|[+-]\d{2}:\d{2})", start):
-        lower, upper = derive_bounds(start, "minute")
-        game = observation["event"]
-        game["temporal_evidence"] = {
-            "kind": "start",
-            "source_value": game.pop("start_time"),
-            "precision": "minute",
-            "lower_inclusive": lower,
-            "upper_exclusive": upper,
-            "provenance": {
-                "normalizer": normalizer,
-                "adapter": f"{adapter['name']}@{adapter['version']}",
-                "canonical_version": nba.CANONICAL_VERSION,
-                "derivation": "declared_precision_interval",
-            },
-        }
+    apply_start_precision(observation, start, normalizer)
     context = {k: data[k] for k in ("sport", "event_id", "start_time", "home_team", "away_team") if k in data}
     context.update(
         event_id=event_id,

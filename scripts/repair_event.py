@@ -88,10 +88,18 @@ if __name__ == "__main__":
         repair(**capture)
         print(json.dumps([dict(source=capture, observed={})], allow_nan=False))
         raise SystemExit
-    if sys.argv[1:] == ["--matrix"]:
+    from scripts.live_facts import live_event
+
+    if sys.argv[1:] == ["--live-matrix"]:
+        from scripts.repair_cases import live_matrix
+
+        cases = list(live_matrix())
+    elif sys.argv[1:] == ["--matrix"]:
         from scripts.repair_cases import matrix
 
         cases = list(matrix())
     else:
         cases = json.load(sys.stdin)
-    print(json.dumps([dict(source=c, **repair(**c)) for c in cases], allow_nan=False))
+    print(
+        json.dumps([dict(source=c, **(live_event if "target" in c else repair)(**c)) for c in cases], allow_nan=False)
+    )
