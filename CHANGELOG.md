@@ -11,6 +11,9 @@
 - **markets: `compare_odds` and `get_todays_markets` reuse a whole answer for 60 s.** Successful results are kept per game (`sport`, `event_id`) and per slate (`sport`, `date`) in the shared cache, and concurrent calls for the same game wait for the first one. `SPORTS_SKILLS_ODDS_CACHE_SECONDS` sets the time (`0` turns it off). Requests with extra inputs such as US market data bypass this cache. Errors and partial results with source failures are retried.
 
 ### Fixed
+- NHL faceoffs identify the winner and loser when the feed provides roster IDs.
+- College basketball projections scan the rankings for seeded teams before applying the requested limit.
+- Market timestamps with hour-only UTC offsets parse on Python 3.9 and 3.10.
 - **football: timelines keep the goal finish, assist credit and field position** ESPN reports, with coordinates normalized.
 - **mlb, golf: schedules roll over with the calendar.** A golf schedule or MLB team schedule without a year reads the current UTC year instead of a fixed 2026 or last season. MLB games whose first pitch is TBD keep their date, set `start_time_tbd`, and leave `start_time` empty instead of a placeholder time. Golf player profiles and overviews are cached per tour and carry `requested_tour`, `source_tour` and a warning when another tour's data was returned.
 - **nba: one season, two year counts.** ESPN tools count an NBA season by the year it ends and the `get_nbastats_*` tools by the year it starts, so a bare `2026` read last season on one side and this season on the other, with no sign of it. Now:

@@ -76,3 +76,18 @@ def test_a_summary_with_no_game_in_it_is_a_readable_failure(monkeypatch, reads, 
 
 def test_the_command_is_registered_with_its_required_parameter():
     assert cli._REGISTRY["nba"]["get_event_summary"] == {"required": ["event_id"]}
+
+
+def test_capture_follows_one_summary_through_the_canonical_adapter(tmp_path, reads, monkeypatch):
+    from scripts import capture_nba
+
+    event = _connector._normalize_event(_connector._summary_event(summary()))
+    monkeypatch.setattr(capture_nba, "slate_day", lambda: event["game_date"])
+    monkeypatch.setattr(nba, "get_scoreboard", lambda **kw: {"data": {"events": [event]}})
+    monkeypatch.setattr(capture_nba, "discover", lambda *a, **kw: {"status": True, "errors": [], "data": []})
+    capture_nba.capture(tmp_path)
+    assert reads == [(_connector.SPORT_PATH, EVENT_ID)]
+    assert json.loads((tmp_path / "provider.json").read_text()) == summary()
+    block = json.loads((tmp_path / "envelope.json").read_text())["machina_sports_schema"]
+    assert block["rights"]["prototype_only"] is True
+    assert block["event_view"]["temporal_evidence"]["source_value"] == event["start_time"]

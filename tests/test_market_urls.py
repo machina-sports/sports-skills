@@ -575,3 +575,38 @@ def test_invalid_or_conflicting_source_start_refuses_match(env, scheduled):
     result = markets.compare_market_url(url=POLY_URL)
     assert not result["status"]
     env["compare"].assert_not_called()
+
+
+@pytest.mark.parametrize("url", [POLY_URL, KALSHI_URL])
+def test_resolved_nfl_market_to_schema(env, url):
+    from scripts.market_event import market_event
+
+    event = _espn_event()
+    event["status"] = "not_started"
+    env["compare"].return_value["data"].update(
+        home_team="Seattle Seahawks", away_team="San Francisco 49ers", start_time=event["start_time"]
+    )
+    comparison = markets.compare_market_url(url=url)
+    result = market_event(comparison, {"events": [event]}, observed_at="2026-10-01T12:00:00Z")
+    data = result["data"]
+    assert data["sport_key"] == "american-football"
+    assert data["source_market"]["contracts"] == (
+        {"market": "4024680"} if url == POLY_URL else
+        {"home": "KXNFLGAME-26OCT11SFSEA-SEA", "away": "KXNFLGAME-26OCT11SFSEA-SF"}
+    )
+
+
+@pytest.mark.parametrize("url", [POLY_URL, KALSHI_URL])
+def test_game_resolution_depends_on_distinct_ids_not_row_order_or_repetition(env, url):
+    from itertools import product
+
+    for ids in product(("401772", "401999", None), repeat=3):
+        env["compare"].reset_mock()
+        env["board"].by_date = {"2026-10-11": [_espn_event(i) for i in ids]}
+        result = markets.compare_market_url(url=url)
+        unique = len(set(ids)) == 1 and ids[0] is not None
+        assert result["status"] is unique, (ids, result["message"])
+        if unique:
+            env["compare"].assert_called_once_with({"params": {"sport": "nfl", "event_id": ids[0]}})
+        else:
+            env["compare"].assert_not_called()

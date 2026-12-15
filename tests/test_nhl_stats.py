@@ -396,6 +396,19 @@ class TestPlayByPlay:
         assert first["player"] != first["blocking_player"]
         assert all("blocking_team_id" not in p for p in out["plays"] if p["event"] != "blocked-shot")
 
+    def test_faceoffs_name_the_winner_and_loser(self, offline):
+        """Faceoffs carry winningPlayerId/losingPlayerId instead of the ids
+        other plays use. eventOwnerTeamId is the winner's team (EDM 22)."""
+        out = _stats.get_nhlstats_play_by_play({"params": {"game_id": "2023030417"}})
+        faceoffs = [p for p in out["plays"] if p["event"] == "faceoff"]
+        assert faceoffs and all(p["player"] and p["losing_player"] for p in faceoffs)
+        first = faceoffs[0]
+        assert first["team_id"] == 22
+        assert first["player"] == "Adam Henrique"
+        assert first["losing_player"] == "Anton Lundell"
+        assert first["losing_team_id"] == 13
+        assert all("losing_player" not in p for p in out["plays"] if p["event"] != "faceoff")
+
     def test_limit_flags_truncation(self, offline):
         out = _stats.get_nhlstats_play_by_play({"params": {"game_id": "2023030417", "limit": 2}})
         assert out["count"] == 2 and out["truncated"] is True

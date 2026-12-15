@@ -1,0 +1,214 @@
+{
+  "status": true,
+  "data": {
+    "sport": "pga",
+    "event_id": "12",
+    "start_time": "2026-10-11T20:25Z",
+    "league": "pga",
+    "sport_key": "golf",
+    "provider_namespace": "sports-skills/fixture",
+    "source_market": {
+      "venue": "polymarket",
+      "event_slug": "fixture-12",
+      "event_id": "345",
+      "sport": "pga",
+      "market_id": "540",
+      "provider_namespace": "sports-skills/fixture",
+      "provider_event_id": "12",
+      "contracts": {
+        "market": "540"
+      }
+    },
+    "machina_sports_schema": {
+      "schema_version": "machina-sports-schema/1",
+      "profile": "machina-iptc-profile/1.2",
+      "event_view": {
+        "event_id": "urn:machina:sports:event:xc55228b56614cdced46d00586c594d0f",
+        "sport": "golf",
+        "temporal_evidence": {
+          "kind": "start",
+          "source_value": "2026-10-11T20:25Z",
+          "precision": "minute",
+          "lower_inclusive": "2026-10-11T20:25:00Z",
+          "upper_exclusive": "2026-10-11T20:26:00Z",
+          "provenance": {
+            "normalizer": "scripts.market_event.market_event",
+            "adapter": "scripts.market_event.market_event@1",
+            "canonical_version": "0.2.0",
+            "derivation": "declared_precision_interval"
+          }
+        },
+        "status": "not_started",
+        "competition": {
+          "id": "urn:machina:sports:competition:xeb1ab74f00dcd7b6f651ad83c946b6cf",
+          "name": "pga"
+        },
+        "players": [
+          {
+            "id": "urn:machina:sports:athlete:xbe69c3dc0ed7c90672d3bf61cfbabf58",
+            "name": "Player 1"
+          },
+          {
+            "id": "urn:machina:sports:athlete:xddbe94d148724a6c94389743d1c763e0",
+            "name": "Player 2"
+          },
+          {
+            "id": "urn:machina:sports:athlete:x2993977a4040f3fa7eb7e6305676d7cf",
+            "name": "Player 3"
+          }
+        ],
+        "provider": {
+          "namespace": "sports-skills/fixture",
+          "family": "open-data"
+        }
+      },
+      "provenance": {
+        "provider": {
+          "namespace": "sports-skills/fixture",
+          "family": "open-data"
+        },
+        "adapter": {
+          "name": "scripts.market_event.market_event",
+          "version": "1"
+        },
+        "serializer": {
+          "name": "machina-iptc-serializer",
+          "version": "1"
+        },
+        "profile": "machina-iptc-profile/1.2",
+        "upstream_pin": {
+          "repository": "https://github.com/iptc/sport-schema",
+          "commit": "0e77bf8678f3702fe81c28673bede35efe47d633",
+          "target_version": "1.1"
+        },
+        "observed_at": "2026-10-01T12:00:00Z",
+        "source_refs": [
+          {
+            "kind": "endpoint-class",
+            "value": "fixture/scoreboard",
+            "note": "endpoint class only; no URL, query or credential is recorded"
+          }
+        ],
+        "rights": {
+          "data_class": "open-public",
+          "prototype_only": true,
+          "commercial_use": false
+        },
+        "determinism": {
+          "id_strategy": "provider-scoped-surrogate",
+          "digest": "blake2b-128",
+          "canonical_id_service": "not-available-in-this-phase"
+        }
+      },
+      "provider_ids": [
+        {
+          "machina_id": "urn:machina:sports:competition:xeb1ab74f00dcd7b6f651ad83c946b6cf",
+          "entity_type": "competition",
+          "provider_namespace": "sports-skills/fixture",
+          "provider_id": "pga",
+          "resolution_method": "declared",
+          "confidence": 1.0,
+          "evidence": "observation.competition.provider_id"
+        },
+        {
+          "machina_id": "urn:machina:sports:event:xc55228b56614cdced46d00586c594d0f",
+          "entity_type": "event",
+          "provider_namespace": "sports-skills/fixture",
+          "provider_id": "12",
+          "resolution_method": "provider-native",
+          "confidence": 1.0,
+          "evidence": "observation.event.provider_id"
+        },
+        {
+          "machina_id": "urn:machina:sports:athlete:xbe69c3dc0ed7c90672d3bf61cfbabf58",
+          "entity_type": "athlete",
+          "provider_namespace": "sports-skills/fixture",
+          "provider_id": "1",
+          "resolution_method": "provider-native",
+          "confidence": 1.0,
+          "evidence": "observation.participants[0].provider_id"
+        },
+        {
+          "machina_id": "urn:machina:sports:athlete:xddbe94d148724a6c94389743d1c763e0",
+          "entity_type": "athlete",
+          "provider_namespace": "sports-skills/fixture",
+          "provider_id": "2",
+          "resolution_method": "provider-native",
+          "confidence": 1.0,
+          "evidence": "observation.participants[1].provider_id"
+        },
+        {
+          "machina_id": "urn:machina:sports:athlete:x2993977a4040f3fa7eb7e6305676d7cf",
+          "entity_type": "athlete",
+          "provider_namespace": "sports-skills/fixture",
+          "provider_id": "3",
+          "resolution_method": "provider-native",
+          "confidence": 1.0,
+          "evidence": "observation.participants[2].provider_id"
+        }
+      ],
+      "capabilities": {
+        "tier": null,
+        "tiers_satisfied": [],
+        "present": [
+          "event.competition",
+          "event.identity",
+          "event.lineups",
+          "event.participants",
+          "event.start_time.bounded",
+          "event.status",
+          "provenance"
+        ],
+        "absent": [
+          "event.actions",
+          "event.clock",
+          "event.coordinates",
+          "event.expected_metrics",
+          "event.formations",
+          "event.live_statistics",
+          "event.period",
+          "event.play_by_play",
+          "event.result",
+          "event.score",
+          "event.start_time",
+          "event.tracking",
+          "participant.player_statistics"
+        ],
+        "not_expressible": [
+          "event.coordinates",
+          "event.expected_metrics",
+          "event.formations",
+          "event.tracking"
+        ],
+        "by_tier": {
+          "core": {
+            "required_present": [
+              "event.competition",
+              "event.identity",
+              "event.participants",
+              "event.status",
+              "provenance"
+            ],
+            "required_absent": [
+              "event.start_time"
+            ],
+            "optional_present": [
+              "event.start_time.bounded"
+            ],
+            "optional_absent": [
+              "event.result",
+              "event.score"
+            ]
+          }
+        },
+        "violations": [],
+        "graph_unavailable_reason": "exact-event-start-time-required"
+      },
+      "rights": {
+        "data_class": "open-public",
+        "prototype_only": true,
+        "commercial_use": false
+      }
+    }
+  }
+}

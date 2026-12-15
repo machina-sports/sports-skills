@@ -4790,6 +4790,9 @@ def _parse_iso_utc(value):
     from datetime import datetime, timezone
 
     s = str(value).strip().replace("Z", "+00:00")
+    # Gamma returns hour-only UTC offsets, unsupported by Python 3.9 and 3.10.
+    if re.search(r"[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?[+-]\d{2}$", s):
+        s += ":00"
     dt = datetime.fromisoformat(s)
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=timezone.utc)

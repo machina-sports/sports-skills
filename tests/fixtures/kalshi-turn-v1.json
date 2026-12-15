@@ -1,0 +1,54 @@
+{
+  "toolResult": {
+    "status": true,
+    "data": {
+      "ticker": "KXUCLGAME-26OCT20PSGBAR-PSG",
+      "event_ticker": "KXUCLGAME-26OCT20PSGBAR",
+      "title": "PSG wins",
+      "event_title": "PSG vs Barcelona",
+      "yes_sub_title": "PSG",
+      "status": "active",
+      "last_price_dollars": "0.4000",
+      "yes_bid_dollars": "0.3900",
+      "no_bid_dollars": "0.6000",
+      "volume_fp": "125000.00",
+      "occurrence_datetime": "2026-10-20T22:00:00Z"
+    },
+    "message": "Retrieved market: KXUCLGAME-26OCT20PSGBAR-PSG"
+  },
+  "turn": {
+    "contract": "market-turn-v1",
+    "nonce": "fixture_nonce_0123456789"
+  },
+  "result": {
+    "contract": "market-turn-v1",
+    "nonce": "fixture_nonce_0123456789",
+    "markets": [
+      {
+        "contract": "market-card-v1",
+        "venue": "kalshi",
+        "id": "KXUCLGAME-26OCT20PSGBAR-PSG",
+        "question": "PSG vs Barcelona: PSG wins",
+        "slug": "kxuclgame-26oct20psgbar-psg",
+        "eventSlug": "kxuclgame-26oct20psgbar",
+        "status": "active",
+        "outcomes": [
+          {
+            "name": "Yes",
+            "price": 0.4
+          },
+          {
+            "name": "No",
+            "price": 0.6
+          }
+        ],
+        "volume": null,
+        "liquidity": null,
+        "gameStartTime": null,
+        "readAt": "2026-10-20T18:00:00.000Z"
+      }
+    ],
+    "reasonCode": null,
+    "checkedAt": "2026-10-20T18:00:00.000Z"
+  }
+}

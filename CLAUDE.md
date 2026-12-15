@@ -10,7 +10,7 @@
 ## Commands
 - Install Development Dependencies: `uv pip install -e ".[dev]"`
 - Run Tests: `pytest`
-- Run Sport-Specific Tests: `pytest tests/test_<sport>.py`
+- Run Sport-Specific Tests: `pytest tests/test_<sport>*.py`
 - Format & Lint: `ruff format .` and `ruff check .`
 
 ## Code Conventions
