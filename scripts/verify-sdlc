@@ -1,0 +1,6 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+export PYTHONPATH=src
+python3 -m pytest -q tests/test_market_event.py tests/test_market_live.py tests/test_market_urls.py tests/test_ucl_market_urls.py tests/test_kalshi.py
+ruff check .
