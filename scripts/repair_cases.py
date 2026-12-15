@@ -41,26 +41,29 @@ def capture(code):
 CASES = sorted((set(MODULES) - {"football", "tennis", "golf"}) | set(LEAGUES) | GOLF | TENNIS)
 
 
-def matrix():
+def competitions():
     extra = {"cricket": _COMPETITIONS, "volleyball": VOLLEYBALL, "esports": ["dota2", "lol"]}
-    serial = 1000
     for code in CASES:
         for league in sorted(extra.get(code, [OPEN_LEAGUES.get(code, code)])):
-            comparison, board = capture(code)
-            data = comparison["data"]
-            data["league"] = board["league"] = league
-            event = board["events"][0]
-            # Independent entrant keys from the verified listing, never from the incident.
-            keys = [r.get("team", r)["id"] for r in event["competitors"]]
-            event["date"] = event.pop("start_time")
-            serial += 1
-            del event["id"]
-            event["event_id"] = str(serial)
-            market = data["source_market"]
-            market.update(event_id=str(serial + 1000), market_id=str(serial + 2000), event_slug=f"case-{serial}")
-            data.pop("event_id")
-            data["source_market"]["provider_event_id"] = "wrong"
-            yield dict(comparison=comparison, scoreboard=board, entrant_ids=keys, observed_at=OBSERVED)
+            yield code, league
+
+
+def matrix():
+    for serial, (code, league) in enumerate(competitions(), 1001):
+        comparison, board = capture(code)
+        data = comparison["data"]
+        data["league"] = board["league"] = league
+        event = board["events"][0]
+        # Independent entrant keys from the verified listing, never from the incident.
+        keys = [r.get("team", r)["id"] for r in event["competitors"]]
+        event["date"] = event.pop("start_time")
+        del event["id"]
+        event["event_id"] = str(serial)
+        market = data["source_market"]
+        market.update(event_id=str(serial + 1000), market_id=str(serial + 2000), event_slug=f"case-{serial}")
+        data.pop("event_id")
+        data["source_market"]["provider_event_id"] = "wrong"
+        yield dict(comparison=comparison, scoreboard=board, entrant_ids=keys, observed_at=OBSERVED)
 
 
 def live_matrix():

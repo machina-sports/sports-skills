@@ -1,0 +1,185 @@
+import pytest
+from scripts import provider_sweep as sweep
+from scripts.repair_cases import competitions, live_matrix
+
+STAMP = "2026-12-15T18:00:00Z"
+START = "2026-12-15T17:00:00Z"
+
+
+@pytest.mark.parametrize("source", list(live_matrix()))
+def test_all_competitions_validate_external_source(source, monkeypatch):
+    monkeypatch.setattr(sweep, "now", lambda: source["as_of"])
+    for key in ("target", "scoreboard"):
+        source[key]["provider_namespace"] = "sports-skills/test-feed"
+    assert sweep.supplied_case(source)["source"] == source
+    source["scoreboard"]["provider_namespace"] = "sports-skills/wrong"
+    with pytest.raises(ValueError):
+        sweep.supplied_case(source)
+
+
+def gamma():
+    item = dict(module="tennis", league="atp", series="1", code="atp")
+    game = dict(
+        live=True,
+        ended=False,
+        sport=dict(sport="atp", ordering="home", series=1),
+        startTime=START,
+        updatedAt=STAMP,
+        period="S2",
+        gameId=4,
+        score="6-3, 0-1",
+        teams=[dict(id=i + 1, name=role, ordering=role, league="atp") for i, role in enumerate(sweep.SIDES)],
+    )
+    return item, game
+
+
+def test_score_order_and_holds():
+    item, game = gamma()
+    source = sweep.gamma_game(item, game, STAMP)["source"]
+    assert [r["score"] for r in source["scoreboard"]["events"][0]["competitors"]] == ["6 0", "3 1"]
+    for change in [
+        dict(score=None),
+        dict(score="6-"),
+        dict(updatedAt=START),
+        dict(ended=True),
+        dict(teams=game["teams"][::-1]),
+    ]:
+        with pytest.raises(ValueError):
+            sweep.gamma_game(item, {**game, **change}, STAMP)
+
+
+def test_all_registry_rows_survive_outage_and_conflicting_duplicates(monkeypatch):
+    item, g = gamma()
+    monkeypatch.setattr(sweep, "now", lambda: STAMP)
+    monkeypatch.setattr(sweep, "catalog", lambda provider: [item] if provider == "polymarket" else [])
+    monkeypatch.setattr(sweep, "gamma_rows", lambda: [g, g, {**g, "score": "6-3, 1-1"}])
+    monkeypatch.setattr(sweep, "milestones", lambda: [])
+    monkeypatch.setattr(sweep, "race", lambda: None)
+    monkeypatch.setattr(sweep, "ncaa_board", lambda code: [])
+
+    def outage(code):
+        raise OSError("offline")
+
+    monkeypatch.setattr(sweep, "pro_board", outage)
+    report = sweep.sweep()
+    assert len(report["coverage"]) == len(list(competitions()))
+    assert not report["cases"]
+    assert any("Conflicting" in row["reason"] for row in report["issues"])
+    assert any("offline" in row["reason"] for row in report["issues"])
+
+
+def test_ncaa_score_zero_and_timezone():
+    game = dict(
+        start_date="12-15-2026",
+        start_time="12:00PM ET",
+        game_id="one",
+        status="live",
+        period="1st",
+        home_team="A",
+        away_team="B",
+        home_score="0",
+        away_score="2",
+        home_seo="a",
+        away_seo="b",
+    )
+    result = sweep.ncaa_game("cbb", game, STAMP)["source"]["scoreboard"]["events"][0]
+    assert result["start_time"] == "2026-12-15T12:00:00-05:00"
+    assert result["competitors"][0]["score"] == "0"
+    with pytest.raises(ValueError):
+        sweep.ncaa_game("cbb", dict(game, home_score=None), STAMP)
+
+
+def test_openf1_requires_complete_order_and_current_session():
+    session = dict(date_start=START, date_end="2026-12-15T19:00:00Z", session_key=2, session_name="Race")
+    drivers = [dict(session_key=2, driver_number=i, full_name=f"Driver {i}") for i in (1, 2)]
+    positions = [dict(session_key=2, driver_number=i, position=3 - i, date=STAMP) for i in (1, 2)]
+    assert sweep.race_case(session, drivers, positions, STAMP)["source"]["target"]["league"] == "f1"
+    for bad in [positions[:1], positions + [dict(positions[0], position=1)]]:
+        with pytest.raises(ValueError):
+            sweep.race_case(session, drivers, bad, STAMP)
+
+
+def test_cricket_requires_matching_innings():
+    m = dict(id="m", start_date=START, details=dict(league="ODI (W)", home_team_id="h", away_team_id="a"))
+    board = {
+        "home": "Home",
+        "away": "Away",
+        "Current Batting Team": "Home",
+        "Current Innings Runs": "20",
+        "Current Innings": "1",
+    }
+    details = dict(
+        batting="home",
+        status="live",
+        side_orientation="milestone",
+        current_inning=1,
+        home_overs=4,
+        home_score=20,
+        home_wickets=2,
+        away_score=0,
+        away_wickets=0,
+        cricket_result=dict(scoreboard=board, status_text="Match in Progress"),
+    )
+    reply = dict(live_data=dict(type="cricket_match", milestone_id="m", details=details))
+    case = sweep.cricket_game(m, reply, STAMP)
+    assert case["source"]["scoreboard"]["events"][0]["competitors"][0]["score"] == "20/2"
+    board["Current Innings Runs"] = "22"
+    with pytest.raises(ValueError):
+        sweep.cricket_game(m, reply, STAMP)
+
+
+def test_soccer_binds_sides_and_uses_match_score():
+    m = dict(
+        id="m",
+        type="soccer_tournament_multi_leg",
+        start_date=START,
+        details=dict(main_game_event_ticker="KXEPLGAME-ID", home_team_id="h", away_team_id="a"),
+    )
+    details = dict(
+        status="live",
+        match_status="Playing",
+        home_same_game_score=1,
+        away_same_game_score=0,
+        home_aggregate_score=3,
+        status_text="2nd - 62'",
+        last_frame_ts=STAMP,
+    )
+    reply = dict(live_data=dict(type=m["type"], milestone_id="m", details=details))
+    event = dict(
+        event_ticker="KXEPLGAME-ID",
+        series_ticker="KXEPLGAME",
+        markets=[dict(custom_strike=dict(soccer_team=i), yes_sub_title=i.upper()) for i in ("a", "h")],
+    )
+    item = dict(code="KXEPLGAME", league="premier-league")
+    case = sweep.soccer_game(m, reply, STAMP, item, event)
+    assert case["source"]["scoreboard"]["events"][0]["competitors"][0] == sweep.team("home", "h", "H", 1)
+    details["show_penalties"] = True
+    with pytest.raises(ValueError):
+        sweep.soccer_game(m, reply, STAMP, item, event)
+
+
+@pytest.mark.parametrize("code", ["nba", "gleague", "mlb", "nhl"])
+def test_pro_scoreboards_hold_missing_scores(code):
+    g = dict(
+        gameStatus=2,
+        gameId="123",
+        gameTimeUTC=START,
+        gameStatusText="Q2",
+        gameState="LIVE",
+        id=123,
+        periodDescriptor=dict(number=2),
+        clock=dict(timeRemaining="5:30"),
+        startTimeUTC=START,
+        gamePk=123,
+        status=dict(detailedState="In Progress"),
+        linescore=dict(inningState="Top", currentInningOrdinal="3rd"),
+        gameDate=START,
+        teams={},
+    )
+    for i, s in enumerate(sweep.SIDES, 1):
+        g[s + "Team"] = dict(id=i, teamId=i, abbrev=s, teamCity="City", teamName=s, score=0)
+        g["teams"][s] = dict(team=dict(id=i, name=s), score=0)
+    assert sweep.pro_game(code, g, STAMP)["source"]["target"]["event_id"] == "123"
+    del g["homeTeam"]["score"], g["teams"]["home"]["score"]
+    with pytest.raises(KeyError):
+        sweep.pro_game(code, g, STAMP)
