@@ -155,17 +155,19 @@ def repair(tree, out, report, pairs, publish, check_only=False):
     if check("after.log", sys.executable, "-m", "pytest", "-q", test) or check("gate.log", "./scripts/verify-sdlc"):
         raise ValueError("Repair failed verification")
     run("git", "diff", "--check", cwd=tree)
-    patch = run("git", "diff", "--", source, FIXTURE, cwd=tree) + "\n"
+    patch = subprocess.check_output(["git", "diff", "--", source, FIXTURE], cwd=tree, text=True)
     (out / "repair.patch").write_text(patch)
     title = f"fix({league}): resolve ESPN {team} to {official}"
     body = (
         f"Both providers list the same {len(pairs)} clubs by unique name. "
-        f"The missing {team} → {official} mapping reproduced on {report['base'][:12]}. "
+        f"The missing {team} → {official} mapping reproduced on {report['base'][:12]}."
         f"\n\n`{test}` failed before the change and passed afterward. "
         "The local `scripts/verify-sdlc` gate passed.\n\n"
         f"Sources checked {report['time']}: [ESPN]({report['espn']['url']}) and "
-        f"[league]({report[league]['url']}). Recheck after release with "
-        f"`python -m scripts.repair_alias {league} {team} --out /tmp/{case}-recheck`."
+        f"[league]({report[league]['url']}).\n\n"
+        f"ESPN SHA-256 `{report['espn']['sha256']}`\n\nLeague SHA-256 `{report[league]['sha256']}`\n\n"
+        "Recheck after release with "
+        f"`python -m scripts.repair_alias {league} {team} --check --out /tmp/{case}-recheck`."
     )
     if report.get("issue"):
         body += f"\n\nRefs #{report['issue']}"
