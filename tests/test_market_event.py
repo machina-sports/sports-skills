@@ -4,43 +4,9 @@ from importlib import import_module
 
 import pytest
 from scripts.market_event import GOLF, LEAGUES, MODULES, TENNIS, market_event
+from scripts.repair_cases import CASES, INDIVIDUAL, OBSERVED, START, capture
 
 from sports_skills.markets._connector import POLYMARKET_SPORTS, SCOREBOARD_SPORTS
-
-START = "2026-10-11T20:25Z"
-OBSERVED = "2026-10-01T12:00:00Z"
-OPEN_LEAGUES = {"mma": "ufc", "cricket": "ipl", "esports": "dota2", "volleyball": "nevobo", "xctf": "ncaa-xc"}
-INDIVIDUAL = {"mma", "f1", "xctf", *GOLF, *TENNIS}
-
-
-def capture(code):
-    league = OPEN_LEAGUES.get(code, code)
-    namespace = "sports-skills/fixture"
-    source = {
-        "venue": "polymarket",
-        "event_slug": "fixture-12",
-        "event_id": "345",
-        "sport": code,
-        "market_id": "540",
-        "provider_namespace": namespace,
-        "provider_event_id": "12",
-    }
-    data = {"sport": code, "league": league, "event_id": "12", "start_time": START, "source_market": source}
-    event = {"id": "12", "start_time": START, "status": "not_started"}
-    if code in INDIVIDUAL:
-        event["competitors"] = [
-            {"id": str(i), "name": f"Player {i}"} for i in range(1, 4 if code in GOLF or code in ("f1", "xctf") else 3)
-        ]
-    else:
-        data.update(home_team="Home", away_team="Away")
-        event["competitors"] = [
-            {"team": {"id": str(i), "name": side.title()}, "home_away": side}
-            for i, side in enumerate(("away", "home"), 1)
-        ]
-    return {"status": True, "data": data}, {"provider_namespace": namespace, "league": league, "events": [event]}
-
-
-CASES = sorted((set(MODULES) - {"football", "tennis", "golf"}) | set(LEAGUES) | GOLF | TENNIS)
 
 
 @pytest.mark.parametrize("code", CASES)

@@ -85,8 +85,12 @@ def test_athletics_and_no_false_g_league(feeds):
 
 def test_kalshi_milestone_over_occurrence(feeds):
     (listing,) = live.discover("football", league="epl")["data"]
-    result = live.resolve(listing["url"])
+    from scripts.repair_event import repair
+
+    capture = {}
+    result = live.resolve(listing["url"], capture=capture)
     data = result["context"]["data"]
+    assert repair(**capture)["document"] == data
     assert data["start_time"] == feeds["milestone"]["start_date"] != "2026-12-19T15:30:00Z"
     assert data["league"] == "premier-league"
     assert listing["event_ticker"] == listing["event_id"]
