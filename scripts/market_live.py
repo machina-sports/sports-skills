@@ -381,7 +381,7 @@ def discover(
     )
 
 
-def _context(item, event, listing, now):
+def _context(item, event, listing, now, *, capture=None):
     """Only bind scheduled events that carry stable entrant IDs and an explicit start."""
     venue = item["venue"]
     module = item["module"]
@@ -460,10 +460,19 @@ def _context(item, event, listing, now):
         provider_namespace=namespace,
         events=[dict(id=provider_id, status="not_started", start_time=start, competitors=entrants)],
     )
-    return market_event(dict(status=True, data=data), board, observed_at=now.isoformat())
+    comparison = dict(status=True, data=data)
+    result = market_event(comparison, board, observed_at=now.isoformat())
+    if capture is not None:
+        capture.update(
+            comparison=comparison,
+            scoreboard=board,
+            observed_at=now.isoformat(),
+            entrant_ids=[row.get("team", row)["id"] for row in entrants],
+        )
+    return result
 
 
-def resolve(url):
+def resolve(url, *, capture=None):
     """Resolve venue identity first. Never fetch the pasted URL or infer an ESPN ID."""
     venue, code, slug, selected = _parse(url)
     if venue == "polymarket":
@@ -491,7 +500,7 @@ def resolve(url):
     now = datetime.now(timezone.utc)
     result = dict(status=True, data=listing, checked_at=now.isoformat())
     try:
-        result["context"] = _context(item, event, listing, now)
+        result["context"] = _context(item, event, listing, now, capture=capture)
     except (KeyError, TypeError, ValueError, AttributeError, OSError) as exc:
         result["context"] = None
         result["context_error"] = f"Unverified scheduled event: {exc}"
