@@ -1,0 +1,306 @@
+{
+  "type": "object",
+  "required": [
+    "schema_version",
+    "profile",
+    "extension",
+    "competition",
+    "season",
+    "round",
+    "athlete_id",
+    "position",
+    "scoring",
+    "status",
+    "observed_at",
+    "lock_at",
+    "source",
+    "rights",
+    "projections"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "enum": [
+        "machina-sports-schema/1"
+      ]
+    },
+    "profile": {
+      "enum": [
+        "machina-iptc-profile/1.2"
+      ]
+    },
+    "extension": {
+      "enum": [
+        "fantasy/1"
+      ]
+    },
+    "competition": {
+      "enum": [
+        "nfl",
+        "fpl"
+      ]
+    },
+    "season": {
+      "type": "integer",
+      "minimum": 1920,
+      "maximum": 2099
+    },
+    "round": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 38
+    },
+    "athlete_id": {
+      "type": "string",
+      "pattern": "^(espn|fpl):[1-9][0-9]*$"
+    },
+    "position": {
+      "type": "string"
+    },
+    "scoring": {
+      "type": "string"
+    },
+    "status": {
+      "enum": [
+        "available",
+        "uncertain",
+        "out",
+        "unknown"
+      ]
+    },
+    "observed_at": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4102444800
+    },
+    "lock_at": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4102444800
+    },
+    "source": {
+      "enum": [
+        "espn",
+        "fpl",
+        "fixture",
+        "licensed"
+      ]
+    },
+    "rights": {
+      "type": "object",
+      "required": [
+        "data_class",
+        "prototype_only",
+        "commercial_use"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "data_class": {
+          "enum": [
+            "open-public",
+            "synthetic",
+            "licensed"
+          ]
+        },
+        "prototype_only": {
+          "type": "boolean"
+        },
+        "commercial_use": {
+          "type": "boolean"
+        }
+      }
+    },
+    "projections": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "source",
+          "as_of",
+          "points"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "source": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]{0,47}$"
+          },
+          "as_of": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4102444800
+          },
+          "points": {
+            "type": "number",
+            "minimum": -1000,
+            "maximum": 1000
+          }
+        }
+      },
+      "maxItems": 30
+    },
+    "machina_event": {
+      "type": "object",
+      "required": [
+        "schema_version",
+        "profile",
+        "event_id",
+        "provider_namespace",
+        "provider_id",
+        "observed_at",
+        "rights"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "enum": [
+            "machina-sports-schema/1"
+          ]
+        },
+        "profile": {
+          "enum": [
+            "machina-iptc-profile/1.2"
+          ]
+        },
+        "event_id": {
+          "type": "string",
+          "pattern": "^urn:machina:sports:event:x[0-9a-f]{32}$"
+        },
+        "provider_namespace": {
+          "enum": [
+            "sports-skills/espn"
+          ]
+        },
+        "provider_id": {
+          "type": "string",
+          "pattern": "^[0-9]+$"
+        },
+        "observed_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "rights": {
+          "type": "object",
+          "required": [
+            "data_class",
+            "prototype_only",
+            "commercial_use"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "data_class": {
+              "enum": [
+                "open-public",
+                "synthetic",
+                "licensed"
+              ]
+            },
+            "prototype_only": {
+              "type": "boolean"
+            },
+            "commercial_use": {
+              "type": "boolean"
+            }
+          }
+        }
+      }
+    },
+    "event_id": {
+      "type": "string",
+      "pattern": "^espn:[1-9][0-9]*$"
+    },
+    "chance": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100
+    },
+    "cost_tenths": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 999
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Machina Sports Schema • fantasy round companion",
+  "if": {
+    "properties": {
+      "competition": {
+        "enum": [
+          "nfl"
+        ]
+      }
+    }
+  },
+  "then": {
+    "required": [
+      "event_id"
+    ],
+    "properties": {
+      "athlete_id": {
+        "type": "string",
+        "pattern": "^espn:[1-9][0-9]*$"
+      },
+      "position": {
+        "enum": [
+          "QB",
+          "RB",
+          "WR",
+          "TE",
+          "K",
+          "DST"
+        ]
+      },
+      "round": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 23
+      },
+      "scoring": {
+        "enum": [
+          "standard",
+          "half_ppr",
+          "ppr"
+        ]
+      },
+      "source": {
+        "enum": [
+          "fixture",
+          "espn",
+          "licensed"
+        ]
+      },
+      "chance": false,
+      "cost_tenths": false
+    }
+  },
+  "else": {
+    "properties": {
+      "athlete_id": {
+        "type": "string",
+        "pattern": "^fpl:[1-9][0-9]*$"
+      },
+      "position": {
+        "enum": [
+          "GK",
+          "DEF",
+          "MID",
+          "FWD"
+        ]
+      },
+      "scoring": {
+        "enum": [
+          "fpl"
+        ]
+      },
+      "source": {
+        "enum": [
+          "fixture",
+          "fpl",
+          "licensed"
+        ]
+      },
+      "event_id": false,
+      "machina_event": false
+    }
+  }
+}

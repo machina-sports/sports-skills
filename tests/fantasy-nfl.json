@@ -1,0 +1,33 @@
+{
+  "schema_version": "machina-sports-schema/1",
+  "profile": "machina-iptc-profile/1.2",
+  "extension": "fantasy/1",
+  "competition": "nfl",
+  "season": 2026,
+  "round": 15,
+  "athlete_id": "espn:1",
+  "position": "WR",
+  "scoring": "ppr",
+  "status": "available",
+  "observed_at": 1797350400,
+  "lock_at": 1797354000,
+  "source": "fixture",
+  "rights": {
+    "data_class": "synthetic",
+    "prototype_only": true,
+    "commercial_use": false
+  },
+  "projections": [
+    {
+      "source": "model_a",
+      "as_of": 1797350390,
+      "points": 7
+    },
+    {
+      "source": "model_b",
+      "as_of": 1797350395,
+      "points": 11
+    }
+  ],
+  "event_id": "espn:9001"
+}
