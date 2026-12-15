@@ -91,7 +91,8 @@ def nevobo(code):
             raise ValueError("Unrecognized volleyball phase")
         last = game["setstanden"][-1]
         rows = []
-        for ref, side, key in zip(game["teams"], ("home", "away"), ("puntenA", "puntenB"), strict=True):
+        home, away = game["teams"]
+        for ref, side, key in ((home, "home", "puntenA"), (away, "away", "puntenB")):
             if not re.fullmatch(r"/competitie/pouleindelingen/" + re.escape(path) + r"/[a-z0-9-]+", ref):
                 raise ValueError("Wrong team pool")
             data = _nevobo._hydra_request(ref)
