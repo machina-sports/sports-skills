@@ -17,9 +17,9 @@ from sports_skills.markets._connector import _book_levels, _kalshi_yes_ask, _tak
 SCOPES = tuple(competitions())
 
 
-def sweep():
+def sweep(scopes=SCOPES):
     """One bounded sample per competition. Preserve venue gaps as coverage evidence."""
-    for sport, league in SCOPES:
+    for sport, league in scopes:
         try:
             result = market_live.discover(sport, league, limit=3, series_limit=2)
             yield dict(
@@ -78,6 +78,38 @@ def observe(db, row, book, now):
     previous = db.execute(
         "SELECT sport,league,event,at,ask FROM observations WHERE venue=? AND contract=? ORDER BY at DESC LIMIT 1", pair
     ).fetchone()
+
+    def seen(ref):
+        return db.execute(
+            "SELECT 1 FROM observations WHERE venue=? AND contract=? AND source=?", (*pair, ref)
+        ).fetchone()
+
+    result = evaluate(row, book, now, previous, seen)
+    if isinstance(result, str):
+        return result
+    db.execute(
+        "INSERT INTO observations VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+        (
+            *pair,
+            *scope,
+            event,
+            result["at"],
+            result["bid"],
+            result["ask"],
+            result["signal"],
+            result["fee"],
+            result["exit_fee"],
+            result["source"],
+        ),
+    )
+    return result["signal"]
+
+
+def evaluate(row, book, now, previous, seen):
+    """Same one-contract rules for the local ledger and the Machina worker."""
+    venue, key = row["venue"], row["identifier"]
+    scope = row["sport"], row["league"]
+    event = row["event"]
     if previous and previous[:3] != (*scope, event):
         raise ValueError("contract remapped")
     at = int(now.timestamp())
@@ -112,12 +144,7 @@ def observe(db, row, book, now):
         ref = trigger["source"]
         if not isinstance(ref, str) or not ref.strip():
             raise ValueError("missing source")
-        if (
-            0 <= (now - stamp(trigger["at"])).total_seconds() <= 120
-            and not db.execute(
-                "SELECT 1 FROM observations WHERE venue=? AND contract=? AND source=?", (*pair, ref)
-            ).fetchone()
-        ):
+        if 0 <= (now - stamp(trigger["at"])).total_seconds() <= 120 and not seen(ref):
             signal, source = trigger["kind"], ref
     # A Kalshi series multiplier must be supplied from its published schedule.
     multiplier = row.get("fee_multiplier")
@@ -128,11 +155,7 @@ def observe(db, row, book, now):
         if venue == "kalshi" and multiplier is None
         else [_taker_fee(venue, p, multiplier) for p in (ask, bid[0])]
     )
-    db.execute(
-        "INSERT INTO observations VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
-        (*pair, *scope, event, at, bid[0], ask, signal, *fees, source),
-    )
-    return signal
+    return dict(at=at, bid=bid[0], ask=ask, signal=signal, fee=fees[0], exit_fee=fees[1], source=source)
 
 
 def settle(db, row, now):
@@ -173,6 +196,16 @@ def series_multiplier(series):
     return None
 
 
+def fetch(row, multipliers):
+    book = read_book(row["venue"], row["identifier"])
+    if book and row["venue"] == "kalshi":
+        series = row["identifier"].split("-", 1)[0]
+        if series not in multipliers:
+            multipliers[series] = series_multiplier(series)
+        row = dict(row, fee_multiplier=multipliers[series])
+    return row, book
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--db", required=True)
@@ -200,12 +233,7 @@ def main():
         multipliers = {}
         for row in rows:
             try:
-                book = read_book(row["venue"], row["identifier"])
-                if book and row["venue"] == "kalshi":
-                    series = row["identifier"].split("-", 1)[0]
-                    if series not in multipliers:
-                        multipliers[series] = series_multiplier(series)
-                    row = dict(row, fee_multiplier=multipliers[series])
+                row, book = fetch(row, multipliers)
                 with db:
                     status = observe(db, row, book, datetime.now(timezone.utc))
             except (ValueError, KeyError, TypeError, OSError, OverflowError, AttributeError) as exc:
