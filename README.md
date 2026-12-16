@@ -72,3 +72,15 @@ The command only reads that manifest. It does not follow redirects, sign, pay, P
 This project does not own, license, or redistribute sports data. Skills wrap third-party public sources (ESPN, nflverse, NBA/MLB/NHL/NCAA endpoints, Kalshi, Polymarket and others) that are subject to their own terms and may change without notice. Use is intended to be personal, educational and research; you are responsible for complying with each source's terms. Not affiliated with or endorsed by any data source. For licensed commercial data, see [machina.gg](https://machina.gg).
 
 [MIT](LICENSE) — covers the code in this repository, not the underlying third-party data. Built by [Machina Sports](https://machina.gg).
+
+### Find an event before requesting a quote
+
+From a checkout with development dependencies, run
+`PYTHONPATH=src python -m scripts.event_first nba 2026-12-29 "Los Angeles Lakers" --timezone America/Los_Angeles`.
+Use a competition key from `scripts.repair_cases.competitions()`. Omit the name for a day search.
+The default day is UTC. A page checks up to 12 candidates. Follow next_offset with --offset
+when available. A truncated page cannot establish uniqueness or absence. Missing identities
+never verify a participant. Venue links are candidates only. Check current seller coverage
+and obtain explicit approval before any purchase. This checkout command never checks out or pays.
+Use --skip with next_skip for more candidates on the same page. Each entry under
+pages supplies --venue, --series and --cursor for a new venue page starting at offset zero.
