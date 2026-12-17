@@ -25,13 +25,15 @@ def test_minimal_final_does_not_infer_plays():
         {"phase": "live"},
         {"event_id": "9003"},
         {"league": "WNBA"},
-        {"home": {"score": True}},
-        {"away": {"score": 101}},
+        {"home": dict(game()["home"], score=True)},
+        {"away": dict(game()["away"], score=101)},
+        {"home": dict(game()["home"], name="Other")},
+        {"start_time": "2001-01-01T01:00:00Z"},
         {"start_time": "2028-01-01T00:00:00Z"},
     ],
 )
 def test_inconsistent(change):
-    with pytest.raises((KeyError, ValueError)):
+    with pytest.raises(ValueError):
         final_result(dict(game(), **change), NOW)
 
 

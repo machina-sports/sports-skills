@@ -23,6 +23,7 @@ def final_result(game, as_of):
         or game["league"] != "NBA"
         or game["phase"] != "final"
         or game["status"] != "closed"
+        or instant(game["start_time"]) != instant(approved["start_time"])
         or ref["schema_version"] != "machina-sports-schema/1"
         or ref["profile"] != "machina-iptc-profile/1.2"
         or provider != "sports-skills/espn"
