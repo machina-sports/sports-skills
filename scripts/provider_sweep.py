@@ -41,6 +41,18 @@ CRICKET = {
 }
 
 
+class MissingGameIdentity(ValueError):
+    """A listing carries no provider game ID, so it cannot be bound to a game."""
+
+
+def game_identity(g):
+    """Read the provider game ID; never substitute the listing ID or guess one."""
+    value = g.get("gameId")
+    if value is None or value == "":
+        raise MissingGameIdentity("No provider game ID for listing " + str(g.get("id")))
+    return _text(value)
+
+
 def now():
     return datetime.now(timezone.utc).isoformat()
 
@@ -165,7 +177,7 @@ def refresh_listing(item, game):
     if not re.fullmatch("[0-9]{1,20}", event_id):
         raise ValueError("Invalid listing ID")
     detail = _gamma_request("/events/" + event_id, ttl=10)
-    if any(game[k] != detail[k] for k in ("id", "gameId", "startTime")) or [
+    if any(game.get(k) != detail.get(k) for k in ("id", "gameId", "startTime")) or [
         (t["id"], t["ordering"]) for t in game["teams"]
     ] != [(t["id"], t["ordering"]) for t in detail["teams"]]:
         raise ValueError("Conflicting detail identity")
@@ -180,6 +192,7 @@ def gamma_game(item, g, received):
     code = item["module"]
     league = league_key(item)
     sport, _ = _competition(code, league)
+    game_id = game_identity(g)
     if (
         g["live"] is not True
         or g["ended"] is not False
@@ -224,7 +237,7 @@ def gamma_game(item, g, received):
             if sport in INDIVIDUAL
             else team(t["ordering"], t["id"], t["name"], value)
         )
-    key = "game:" + item["code"] + ":" + _text(g["gameId"])
+    key = "game:" + item["code"] + ":" + game_id
     case = capture("polymarket", code, league, key, g["startTime"], stage, rows, received, _text(g["updatedAt"]))
     if sport == "tennis" and "(" in score:
         case["recovery"] = {"raw_score": score}

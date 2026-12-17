@@ -373,3 +373,63 @@ def test_live_tiebreak_only_on_current_unfinished_set():
     for score in ("6-6(5-5), 0-1", "6-6(7-4)", "6-6(8-10)", "6-6(7-7), 6-6(0-0)"):
         with pytest.raises(ValueError):
             sweep.gamma_game(item, dict(game, score=score), STAMP)
+
+
+def ilt_capture():
+    """Recorded live ILT listing whose Gamma payload carries no gameId (see fixture provenance)."""
+    import json
+    from pathlib import Path
+
+    path = Path(__file__).parent / "fixtures" / "polymarket" / "gamma_ilt_live_no_game_id.json"
+    event = json.loads(path.read_text())["event"]
+    item = dict(venue="polymarket", module="cricket", league="cricilt20", code="cricilt20", series="11219")
+    return item, event, event["updatedAt"]
+
+
+def ilt_sweep(monkeypatch, rows):
+    item, _, received = ilt_capture()
+    monkeypatch.setattr(sweep, "now", lambda: received)
+    monkeypatch.setattr(sweep, "catalog", lambda provider: [item] if provider == "polymarket" else [])
+    monkeypatch.setattr(sweep, "gamma_rows", lambda: rows)
+    monkeypatch.setattr(sweep, "milestones", lambda: [])
+    monkeypatch.setattr(sweep, "supplemental", lambda *_: None)
+    monkeypatch.setattr(sweep, "race", lambda: None)
+    monkeypatch.setattr(sweep, "ncaa_board", lambda code: [])
+    monkeypatch.setattr(sweep, "pro_board", lambda code: [])
+    report = sweep.sweep()
+    return [c["source"]["target"]["event_id"] for c in report["cases"]], report["issues"]
+
+
+@pytest.mark.parametrize("game_id", ["absent", None, ""])
+def test_missing_game_id_is_typed_rejection(game_id):
+    item, event, received = ilt_capture()
+    if game_id != "absent":
+        event = dict(event, gameId=game_id)
+    assert "gameId" not in ilt_capture()[1]
+    with pytest.raises(sweep.MissingGameIdentity, match="No provider game ID"):
+        sweep.gamma_game(item, event, received)
+
+
+def test_missing_game_id_sweep_reports_and_is_stable(monkeypatch):
+    _, event, _ = ilt_capture()
+    runs = [ilt_sweep(monkeypatch, [event]) for _ in range(2)]
+    assert runs[0] == runs[1]
+    cases, issues = runs[0]
+    assert cases == []
+    assert issues == [dict(provider="polymarket", league="ilt", reason="No provider game ID for listing 1561884")]
+
+
+def test_present_game_id_still_binds(monkeypatch):
+    """Negative control: the same capture with an explicit game ID is accepted unchanged."""
+    _, event, _ = ilt_capture()
+    runs = [ilt_sweep(monkeypatch, [dict(event, gameId=777)]) for _ in range(2)]
+    assert runs[0] == runs[1] == (["game:cricilt20:777"], [])
+
+
+def test_refresh_rejects_detail_without_game_id(monkeypatch):
+    item, game = gamma()
+    game["id"] = "123"
+    detail = {k: v for k, v in game.items() if k != "gameId"}
+    monkeypatch.setattr(sweep, "_gamma_request", lambda path, ttl: detail)
+    with pytest.raises(ValueError, match="Conflicting detail identity"):
+        sweep.refresh_listing(item, dict(game, updatedAt=START))

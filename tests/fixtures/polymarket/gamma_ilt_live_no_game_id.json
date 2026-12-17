@@ -1,0 +1,36 @@
+{
+  "_provenance": {
+    "source": "GET https://gamma-api.polymarket.com/events/1561884",
+    "captured_at": "2026-12-17T16:57:00Z",
+    "note": "Trimmed to fields read by scripts/provider_sweep.py. The response carries no gameId key and no renamed equivalent (markets expose only gameStartTime)."
+  },
+  "event": {
+    "id": "1561884",
+    "slug": "cricilt20-emi-dub-2026-12-17",
+    "live": true,
+    "ended": false,
+    "startTime": "2026-12-17T14:30:00Z",
+    "updatedAt": "2026-12-17T16:54:46.777448Z",
+    "period": "Live",
+    "score": "26-168",
+    "sport": {
+      "sport": "cricilt20",
+      "ordering": "home",
+      "series": "11219"
+    },
+    "teams": [
+      {
+        "id": 3300296,
+        "name": "Mi Emirates",
+        "league": "cricilt20",
+        "ordering": "home"
+      },
+      {
+        "id": 3300440,
+        "name": "Dubai Capitals",
+        "league": "cricilt20",
+        "ordering": "away"
+      }
+    ]
+  }
+}
