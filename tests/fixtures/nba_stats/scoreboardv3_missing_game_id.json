@@ -1,0 +1,47 @@
+{
+  "_provenance": {
+    "kind": "SYNTHETIC",
+    "note": "Hand-built scoreboardv3 excerpt limited to the fields scripts/provider_sweep.py reads. The second live game has no gameId. A live capture was not possible because stats.nba.com throttles datacenter clients. gameDate is replaced by the requested day in the test."
+  },
+  "scoreboard": {
+    "leagueId": "00",
+    "gameDate": "",
+    "games": [
+      {
+        "gameStatus": 2,
+        "gameStatusText": "Q2 5:30 ",
+        "gameTimeUTC": "2026-12-15T17:00:00Z",
+        "homeTeam": {
+          "teamId": 1610612747,
+          "teamCity": "Los Angeles",
+          "teamName": "Lakers",
+          "score": 40
+        },
+        "awayTeam": {
+          "teamId": 1610612744,
+          "teamCity": "Golden State",
+          "teamName": "Warriors",
+          "score": 38
+        },
+        "gameId": "0022600401"
+      },
+      {
+        "gameStatus": 2,
+        "gameStatusText": "Q2 5:30 ",
+        "gameTimeUTC": "2026-12-15T17:00:00Z",
+        "homeTeam": {
+          "teamId": 1610612738,
+          "teamCity": "Boston",
+          "teamName": "Celtics",
+          "score": 40
+        },
+        "awayTeam": {
+          "teamId": 1610612752,
+          "teamCity": "New York",
+          "teamName": "Knicks",
+          "score": 38
+        }
+      }
+    ]
+  }
+}

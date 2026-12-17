@@ -45,11 +45,11 @@ class MissingGameIdentity(ValueError):
     """A listing carries no provider game ID, so it cannot be bound to a game."""
 
 
-def game_identity(g):
+def game_identity(g, label=None):
     """Read the provider game ID; never substitute the listing ID or guess one."""
     value = g.get("gameId")
     if value is None or value == "":
-        raise MissingGameIdentity("No provider game ID for listing " + str(g.get("id")))
+        raise MissingGameIdentity("No provider game ID for " + (label or "listing " + str(g.get("id"))))
     return _text(value)
 
 
@@ -105,7 +105,11 @@ def daily_scoreboard(league_id: str, day: str) -> dict:
     board = nba._request("scoreboardv3", {"LeagueID": league_id, "GameDate": day}, ttl=30, timeout=8)["scoreboard"]
     if board["leagueId"] != league_id or board["gameDate"] != day or not isinstance(board["games"], list):
         raise ValueError("Wrong basketball league or day")
-    if any(not str(game["gameId"]).startswith(league_id) for game in board["games"]):
+    # A game without an ID is rejected on its own in pro_game; it must not drop the board.
+    if any(
+        game.get("gameId") not in (None, "") and not str(game["gameId"]).startswith(league_id)
+        for game in board["games"]
+    ):
         raise ValueError("Mismatched basketball game ID")
     return board
 
@@ -140,12 +144,11 @@ def pro_game(code, g, received):
         return capture("nhl-stats", code, code, g["id"], g["startTimeUTC"], stage, rows, received)
     if g["gameStatus"] != 2:
         raise ValueError("Not live")
+    game_id = game_identity(g, code + " game")
     rows = [
         team(s, t["teamId"], t["teamCity"] + " " + t["teamName"], t["score"]) for s in SIDES for t in [g[s + "Team"]]
     ]
-    return capture(
-        code + "-stats", code, code, g["gameId"], g["gameTimeUTC"], g["gameStatusText"].strip(), rows, received
-    )
+    return capture(code + "-stats", code, code, game_id, g["gameTimeUTC"], g["gameStatusText"].strip(), rows, received)
 
 
 def league_key(item):
@@ -177,7 +180,8 @@ def refresh_listing(item, game):
     if not re.fullmatch("[0-9]{1,20}", event_id):
         raise ValueError("Invalid listing ID")
     detail = _gamma_request("/events/" + event_id, ttl=10)
-    if any(game.get(k) != detail.get(k) for k in ("id", "gameId", "startTime")) or [
+    game_identity(detail)
+    if any(game[k] != detail[k] for k in ("id", "gameId", "startTime")) or [
         (t["id"], t["ordering"]) for t in game["teams"]
     ] != [(t["id"], t["ordering"]) for t in detail["teams"]]:
         raise ValueError("Conflicting detail identity")

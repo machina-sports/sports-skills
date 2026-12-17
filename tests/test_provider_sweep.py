@@ -426,10 +426,61 @@ def test_present_game_id_still_binds(monkeypatch):
     assert runs[0] == runs[1] == (["game:cricilt20:777"], [])
 
 
-def test_refresh_rejects_detail_without_game_id(monkeypatch):
+def nba_sweep(monkeypatch, games):
+    """Run the full sweep with only the NBA scoreboard returning data."""
+    import copy
+    import json
+    from pathlib import Path
+
+    from sports_skills.nba import _stats
+
+    path = Path(__file__).parent / "fixtures" / "nba_stats" / "scoreboardv3_missing_game_id.json"
+    recorded = json.loads(path.read_text())
+
+    def request(endpoint, params, **kwargs):
+        reply = copy.deepcopy(recorded)
+        reply["scoreboard"].update(gameDate=params["GameDate"], leagueId=params["LeagueID"])
+        reply["scoreboard"]["games"] = games(reply["scoreboard"]["games"])
+        return reply
+
+    monkeypatch.setattr(_stats, "_request", request)
+    monkeypatch.setattr(sweep, "now", lambda: STAMP)
+    monkeypatch.setattr(sweep, "catalog", lambda provider: [])
+    monkeypatch.setattr(sweep, "gamma_rows", lambda: [])
+    monkeypatch.setattr(sweep, "milestones", lambda: [])
+    monkeypatch.setattr(sweep, "supplemental", lambda *_: None)
+    monkeypatch.setattr(sweep, "race", lambda: None)
+    monkeypatch.setattr(sweep, "ncaa_board", lambda code: [])
+    real = sweep.pro_board
+    monkeypatch.setattr(sweep, "pro_board", lambda code: real(code) if code == "nba" else [])
+    report = sweep.sweep()
+    cases = sorted(c["source"]["target"]["event_id"] for c in report["cases"])
+    return cases, [i for i in report["issues"] if i.get("feed") == "nba" or i.get("provider") == "nba-stats"]
+
+
+def test_nba_game_without_id_is_rejected_alone_and_stable(monkeypatch):
+    runs = [nba_sweep(monkeypatch, lambda games: games) for _ in range(2)]
+    assert runs[0] == runs[1]
+    assert runs[0] == (
+        ["0022600401"],
+        [dict(provider="nba-stats", league="nba", reason="No provider game ID for nba game")],
+    )
+
+
+def test_nba_mismatched_game_id_still_drops_board(monkeypatch):
+    """Negative control: a game ID from another league still invalidates the whole board."""
+    cases, issues = nba_sweep(monkeypatch, lambda games: [dict(games[0], gameId="2022600401"), games[1]])
+    assert cases == []
+    assert issues == [dict(feed="nba", reason="Mismatched basketball game ID")]
+
+
+def test_refresh_reports_missing_detail_game_id(monkeypatch):
     item, game = gamma()
     game["id"] = "123"
-    detail = {k: v for k, v in game.items() if k != "gameId"}
-    monkeypatch.setattr(sweep, "_gamma_request", lambda path, ttl: detail)
-    with pytest.raises(ValueError, match="Conflicting detail identity"):
-        sweep.refresh_listing(item, dict(game, updatedAt=START))
+    for value in ("absent", None, ""):
+        detail = {k: v for k, v in game.items() if k != "gameId"}
+        if value != "absent":
+            detail["gameId"] = value
+        monkeypatch.setattr(sweep, "_gamma_request", lambda path, ttl, detail=detail: detail)
+        with pytest.raises(sweep.MissingGameIdentity, match="No provider game ID for listing 123"):
+            sweep.refresh_listing(item, dict(game, updatedAt=START))
