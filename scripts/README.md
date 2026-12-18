@@ -110,7 +110,7 @@ python -m scripts.market_live resolve "$EVENT_URL"
 ```
 
 From Python use `from scripts.market_live import discover, resolve`. The
-checkout commands leave the reviewed 0.45.6 package untouched. The packaged
+checkout commands leave the reviewed 0.45.7 package untouched. The packaged
 `markets.compare_market_url` remains the separate tool for comparing prices
 on its supported ESPN games and Polymarket US links.
 
