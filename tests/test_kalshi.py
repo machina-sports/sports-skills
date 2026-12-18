@@ -305,6 +305,26 @@ class TestSearchQueryMatching:
 
         assert result["data"]["markets"] == []
 
+    def test_season_winner_queries_find_the_champion_event(self, monkeypatch):
+        """Kalshi titles the NBA title event "2027 Pro Basketball Champion":
+        no "NBA", no "championship"/"title"/"winner"."""
+        events = {
+            "events": [
+                self._game_event("KXNBA-27", "2027 Pro Basketball Champion"),
+                self._game_event("KXNBAGAME-26DEC18LALMIN", "Los Angeles L vs Minnesota"),
+            ],
+            "cursor": "",
+        }
+        monkeypatch.setattr("sports_skills.kalshi._connector._request", lambda *_args, **_kwargs: events)
+
+        for query in ("NBA champion", "NBA championship", "NBA title", "2027 winner", "NBA 2027 champions"):
+            result = search_markets({"params": {"sport": "nba", "query": query, "status": "open"}})
+            assert {m["event_ticker"] for m in result["data"]["markets"]} == {"KXNBA-27"}, query
+        result = search_markets({"params": {"sport": "nba", "query": "NBA"}})
+        assert {m["event_ticker"] for m in result["data"]["markets"]} == {"KXNBA-27", "KXNBAGAME-26DEC18LALMIN"}
+        result = search_markets({"params": {"sport": "nba", "query": "Lakers Timberwolves"}})
+        assert {m["event_ticker"] for m in result["data"]["markets"]} == {"KXNBAGAME-26DEC18LALMIN"}
+
     @staticmethod
     def _game_event(ticker, title):
         return {
