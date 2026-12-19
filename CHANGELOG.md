@@ -1,3 +1,8 @@
+## [0.45.7]
+
+### Fixed
+- **kalshi: `search_markets` finds season champion events.** Kalshi titles the NBA title event "2027 Pro Basketball Champion", and every query word had to appear in the title, so "NBA champion", "NBA championship", "NBA title" and "2027 winner" returned nothing for `sport=nba`. With a sport given, a query word that is just the sport code is now ignored (the sport already picks the series), and "championship", "champions", "title" and "winner" also match "champion" (#385).
+
 ## [0.45.6]
 
 ### Added

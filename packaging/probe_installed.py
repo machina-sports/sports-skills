@@ -16,7 +16,7 @@ import tempfile
 import types
 from pathlib import Path
 
-VERSION = "0.45.6"
+VERSION = "0.45.7"
 SCOREBOARD_SPORTS = ("nba", "nfl", "mlb", "nhl", "wnba", "cfb", "cbb")
 POLYMARKET_TODAYS_PARAMS = ("offset", "date", "timezone", "sports_market_types", "compact")
 GLEAGUE_SOURCES = ("__init__.py", "_cdn.py", "_connector.py", "_stats.py")
@@ -493,6 +493,16 @@ if not connector._listing_titles_match("Mets vs Padres", "San Diego Padres @ New
     connector._listing_titles_match("New York Mets vs Padres", "New York Yankees @ San Diego Padres", "mlb")
 ):
     raise SystemExit("listing identity drift")
+
+# 0.45.7: season-winner words find Kalshi's "<year> Pro Basketball Champion" event.
+kalshi = importlib.import_module("sports_skills.kalshi._connector")
+_champion = {"event_ticker": "KXNBA-27", "title": "2027 Pro Basketball Champion", "markets": [{"ticker": "KXNBA-27-SAS"}]}
+_game = {"event_ticker": "KXNBAGAME-26DEC18LALMIN", "title": "Los Angeles L vs Minnesota", "markets": [{"ticker": "G"}]}
+kalshi._fetch_events_paged = lambda *_args, **_kwargs: ([_champion, _game], None)
+for _query in ("NBA champion", "NBA championship", "NBA title", "2027 winner"):
+    _found = kalshi.search_markets({"params": {"sport": "nba", "query": _query}})
+    if [m["event_ticker"] for m in _found["data"]["markets"]] != ["KXNBA-27"]:
+        raise SystemExit("kalshi champion search drift")
 
 request = b'{"requires":[],"optional":[]}'
 successes = (
