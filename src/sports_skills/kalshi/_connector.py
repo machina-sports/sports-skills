@@ -891,15 +891,23 @@ def search_markets(request_data):
                 "blazers": ["portland", "trail blazers", "blazers"],
                 "rockets": ["houston", "rockets"],
                 "wizards": ["washington", "wizards"],
+                # Kalshi names a season's winner "<year> Pro Basketball Champion".
+                "championship": ["championship", "champion"],
+                "champions": ["champions", "champion"],
+                "title": ["title", "champion"],
+                "winner": ["winner", "champion"],
             }
 
-            if query:
+            if query and (not sport or set(re.findall(r"\w+", query)) - {sport}):
                 # Cross-venue callers build "<away> <home>" queries ("Orioles
                 # Rays") whose tokens are never contiguous in titles like
                 # "Orioles vs Rays Winner?". Every original token remains
                 # mandatory. Mascot aliases may supplement a token only when
                 # they do not collapse into another token already in the query.
                 query_tokens = re.findall(r"\w+", normalized_query)
+                # The sport already picks the series, and Kalshi titles rarely
+                # name the league ("Pro Basketball", not "NBA"): drop it.
+                query_tokens = [t for t in query_tokens if t != sport] if sport else query_tokens
                 query_token_set = set(query_tokens)
                 token_groups = []
                 for token in query_tokens:
