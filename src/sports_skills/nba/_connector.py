@@ -567,6 +567,99 @@ def get_team_schedule(request_data):
     }
 
 
+def _team_points(summary, event_id, team_id):
+    """Use the ESPN box directly: the display box score does not retain athlete ids."""
+    header = summary["header"]
+    if str(header["id"]) != event_id or header["competitions"][0]["status"]["type"]["completed"] is not True:
+        raise ValueError
+    (team,) = (t for t in summary["boxscore"]["players"] if str(t["team"]["id"]) == team_id)
+    (table,) = (group for group in team["statistics"] if "PTS" in group["labels"])
+    index = table["labels"].index("PTS")
+    points = {}
+    for row in table["athletes"]:
+        if row.get("didNotPlay"):
+            continue
+        player_id = str(row["athlete"]["id"])
+        name = row["athlete"]["displayName"]
+        value = str(row["stats"][index])
+        if not player_id.isdecimal() or player_id in points or not name or not value.isdecimal():
+            raise ValueError
+        points[player_id] = {"player_id": player_id, "name": name, "points": int(value)}
+    return list(points.values())
+
+
+def get_team_scoring(request_data):
+    """Last N finals in one season. Never skip an unverifiable game to fill the window."""
+    params = request_data["params"]
+    team_id = str(params.get("team_id", ""))
+    if not team_id.isdecimal():
+        return {"error": True, "message": "Use a numeric ESPN team_id from get_teams."}
+    limit = params.get("limit", 5)
+    if not str(limit).isdecimal() or len(str(limit)) > 2 or not 1 <= int(limit) <= 10:
+        return {"error": True, "message": "limit must be an integer from 1 to 10."}
+    limit = int(limit)
+    season_type = params.get("season_type") or "all"
+    schedule = get_team_schedule(
+        {"params": {"team_id": team_id, "season": params.get("season"), "season_type": season_type}}
+    )
+    if schedule.get("error"):
+        return schedule
+    finals = [e for e in schedule["events"] if e["status"] == "closed"]
+    if schedule["team"]["id"] != team_id or any(e["start_ts"] is None for e in finals):
+        return {"error": True, "message": "Cannot verify the team or game dates in this schedule."}
+    if len(finals) < limit:
+        return {
+            "error": True,
+            "message": f"Only {len(finals)} completed games in this season selection; requested {limit}.",
+        }
+    games = []
+    totals = {}
+    wins = 0
+    for event in sorted(finals, key=lambda e: e["start_ts"], reverse=True)[:limit]:
+        event_id = event["id"]
+        try:
+            if not event_id.isdecimal() or any(g["event_id"] == event_id for g in games):
+                raise ValueError
+            (side,) = (c for c in event["competitors"] if c["team"]["id"] == team_id)
+            (opponent,) = (c for c in event["competitors"] if c["team"]["id"] != team_id)
+            scored, allowed = int(side["score"]), int(opponent["score"])
+            if scored <= 0 or allowed <= 0 or scored == allowed:
+                raise ValueError
+            summary = espn_summary(SPORT_PATH, event_id, max_retries=0)
+            players = _team_points(summary, event_id, team_id)
+            if sum(p["points"] for p in players) != scored:
+                raise ValueError
+        except (KeyError, TypeError, IndexError, ValueError, AttributeError):
+            return {"error": True, "message": f"Cannot verify the full scoring line for event {event_id}; no totals."}
+        wins += scored > allowed
+        high = max(p["points"] for p in players)
+        games.append(
+            {
+                "event_id": event_id,
+                "game_date": event["game_date"],
+                "opponent": opponent["team"]["abbreviation"],
+                "team_score": scored,
+                "opponent_score": allowed,
+                "result": "W" if scored > allowed else "L",
+                "leaders": [p for p in players if p["points"] == high],
+            }
+        )
+        for player in players:
+            total = totals.setdefault(player["player_id"], {**player, "points": 0, "games_played": 0, "by_event": {}})
+            total["points"] += player["points"]
+            total["games_played"] += 1
+            total["by_event"][event_id] = player["points"]
+    return {
+        "team": schedule["team"],
+        "season": schedule["season"],
+        "season_type": season_type,
+        "wins": wins,
+        "losses": limit - wins,
+        "games": games,
+        "players": sorted(totals.values(), key=lambda p: p["points"], reverse=True),
+    }
+
+
 def get_game_summary(request_data):
     """Get detailed game summary with box score."""
     params = request_data.get("params", {})
