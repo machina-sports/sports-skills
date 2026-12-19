@@ -1596,6 +1596,14 @@ def get_todays_markets(request_data: dict) -> dict:
             game_entry["home"] = {k: game["home"].get(k) for k in ("name", "abbreviation", "score")}
             game_entry["away"] = {k: game["away"].get(k) for k in ("name", "abbreviation", "score")}
             game_entry["kalshi_market_count"] = sum(len(e.get("markets") or []) for e in found["kalshi"])
+            if moneyline:
+                # Keep the two source contracts, not all props or a synthetic opposite price.
+                winners = {moneyline[side]["ticker"] for side in ("home", "away")}
+                game_entry["kalshi_markets"] = []
+                for event in found["kalshi"]:
+                    sides = [m for m in event.get("markets") or [] if m.get("ticker") in winners]
+                    if sides:
+                        game_entry["kalshi_markets"].append({**event, "markets": sides})
         else:
             game_entry = {
                 **game,

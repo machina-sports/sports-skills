@@ -2579,7 +2579,11 @@ class TestTodaysMarketsBoardView:
             [_scheduled_game("nba", "MIA", "Miami Heat", "PHI", "Philadelphia 76ers", "2026-11-25T22:00Z")],
             [],
         )
-        mock_kalshi.return_value = [_priced_kalshi_event("KXNBAGAME", "26NOV25MIAPHI", {"MIA": 30, "PHI": 71})]
+        winners = _priced_kalshi_event("KXNBAGAME", "26NOV25MIAPHI", {"MIA": 30, "PHI": 71})
+        mock_kalshi.return_value = [
+            winners,
+            _priced_kalshi_event("KXNBASPREAD", "26NOV25MIAPHI", {"MIA": 48}),
+        ]
 
         data = get_todays_markets({"params": {"sport": "nba", "view": "board"}})["data"]
 
@@ -2587,7 +2591,9 @@ class TestTodaysMarketsBoardView:
             other.assert_not_called()
         game = data["games"][0]
         assert data["view"] == "board"
-        assert "polymarket_markets" not in game and "kalshi_markets" not in game and "espn_odds" not in game
+        assert "polymarket_markets" not in game and "espn_odds" not in game
+        assert game["kalshi_markets"] == [winners]
+        assert [m["yes_price"] for m in game["kalshi_markets"][0]["markets"]] == [30, 71]
         assert game["kalshi_moneyline"]["gap"] == 0.41
         assert game["home"] == {"name": "Philadelphia 76ers", "abbreviation": "PHI", "score": None}
         assert data["moneyline_board"][0]["home_probability"] == 0.71

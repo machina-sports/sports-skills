@@ -25,7 +25,7 @@
 ### `get_todays_markets` notes
 
 - `moneyline_board`: one row per game with exactly one validated Kalshi full-game winner market per side (`home`, `home_probability`, `away`, `away_probability`, `gap`, `status`), sorted by `gap`, closest first. Each such game also carries `kalshi_moneyline`. Answer slate-wide questions (closest odds, biggest favorite) from it instead of calling `compare_odds` per game.
-- `view`: `"full"` (default) or `"board"`. The board view searches Kalshi only and returns `moneyline_board` plus one short summary per game (teams, abbreviations, score, status, `kalshi_market_count`, `kalshi_moneyline`), a few KB for a whole slate.
+- `view`: `"full"` (default) or `"board"`. The board view searches Kalshi only and returns `moneyline_board` plus one short summary per game (teams, abbreviations, score, status, `kalshi_market_count`). Ranked games include `kalshi_moneyline` and the two source winner contracts under `kalshi_markets`. Each team has its own Yes quote, not the complement of the other team's price.
 
 - Each game is searched the way the venues title it, not by ESPN display name: Kalshi by the sport's `{series}GAME` ticker (team codes + date), the other venues by mascot (`"Heat 76ers"`). A game ESPN named no teams for keeps the display-name search.
 - `kalshi_markets` holds the game's winner event when its ticker proves the matchup and the date. When the series has no event for the game — markets not open yet, a sport with no mapped series — the text search's results are kept instead, and those are not ticker-proven.
