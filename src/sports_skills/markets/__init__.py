@@ -83,6 +83,13 @@ def get_todays_markets(*, sport: str | None = None, date: str | None = None, vie
     with ``view="board"``: it searches only Kalshi and returns a short summary per game
     (a few KB instead of hundreds).
 
+    Both views require an upcoming or live game and one active whole-cent bid
+    (1 to 99 cents) per side. A repeated usable bid, conflicting status, missing
+    side or ambiguous matchup excludes the game from the ranking. A placeholder
+    bid at 0 or 100 cents does not replace a usable bid. The full view retains
+    discovery listings with their own statuses. When a schedule is incomplete,
+    ``incomplete_sports`` lists the affected sports excluded from the ranking.
+
     Args:
         sport: Sport key (nba, nfl, mlb, nhl, wnba, cfb, cbb). Omit for all sports.
         date: Date in YYYY-MM-DD format. Defaults to today.

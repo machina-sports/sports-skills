@@ -29,7 +29,12 @@ def summary(event_id):
     rows = [row("1", 15), row("2", 15)] if event_id == "3" else [row("2", 30)]
     rows.append({"didNotPlay": True, "stats": []})
     return {
-        "header": {"id": event_id, "competitions": [{"status": {"type": {"completed": True}}}]},
+        "header": {
+            "id": event_id,
+            "competitions": [
+                {"status": {"type": {"completed": True}}, "competitors": event(int(event_id))["competitors"]}
+            ],
+        },
         "boxscore": {
             "players": [
                 {"team": {"id": "9"}, "statistics": [{"labels": ["MIN", "PTS"], "athletes": [row("3", 45)]}]},
@@ -60,8 +65,9 @@ def reads(monkeypatch):
 
 
 def test_recent_leaders_and_totals_by_id(reads):
-    schedule, _, calls = reads
+    schedule, boxes, calls = reads
     schedule["events"][0]["competitors"][0]["score"] = "28"
+    boxes["2"]["header"]["competitions"][0]["competitors"][0]["score"] = "28"
     data = nba.get_team_scoring(team_id="7", limit=2, season=2026)["data"]
     assert calls[0] == {"team_id": "7", "season": 2026, "season_type": "all"}
     assert sorted(calls[1:]) == ["2", "3"]

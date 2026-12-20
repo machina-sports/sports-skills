@@ -428,27 +428,226 @@ def espn_team_schedule(sport_path, team_id, season=None, season_type=None, all_t
                     "regular, postseason, preseason, playin, all (or ESPN codes 1, 2, 3, 5)."
                 ),
             }
-    merged = None
-    seen = set()
+    pages = []
     for code in codes:
         req = dict(params)
         if code:
             req["seasontype"] = code
         data = espn_request(sport_path, f"teams/{team_id}/schedule", req or None)
-        if data.get("error"):
+        if isinstance(data, dict) and data.get("error"):
             return data
-        if merged is None:
-            merged = dict(data)
-            merged["events"] = []
-        for event in data.get("events", []):
-            key = event.get("id")
-            if key is not None and key in seen:
-                continue
-            seen.add(key)
-            merged["events"].append(event)
-    if len(codes) > 1:
-        merged["events"].sort(key=lambda e: e.get("date") or "")
-    return merged
+        pages.append(data)
+    return merge_schedule_pages(pages, team_id, season, codes)
+
+
+def _schedule_id(value):
+    if type(value) not in (str, int) or not str(value).strip():
+        raise ValueError("Missing event or team identity")
+    return str(value)
+
+
+def merge_schedule_pages(pages, team_id, season=None, codes=()):
+    """Merge independent schedule reads. Do not let an earlier row mask a conflicting result."""
+    rows = {}
+    phases = {_STANDINGS_SEASON_TYPES[code] for code in codes if code}
+    observed_year = season
+    try:
+        for page in pages:
+            if isinstance(page, dict) and page.get("error"):
+                return page
+            if incomplete_page(page):
+                raise ValueError
+            if str(page.get("team", {}).get("id", team_id)) != str(team_id):
+                raise ValueError
+            if not isinstance(page.get("season", {}), dict):
+                raise ValueError
+            # The top-level season may mean this year even for historical requests.
+            requested = (page.get("requestedSeason") or {}).get("year")
+            if observed_year and requested and str(requested) != str(observed_year):
+                raise ValueError
+            observed_year = observed_year or requested
+            seen = set()
+            for event in page["events"]:
+                key = _schedule_id(event["id"])
+                event_season = event.get("season")
+                if isinstance(event_season, dict) and event_season.get("year"):
+                    if observed_year and str(event_season["year"]) != str(observed_year):
+                        raise ValueError
+                    observed_year = event_season["year"]
+                phase = event_season_type(event)
+                if phases and phase and phase not in phases:
+                    raise ValueError
+                # Exact overlap between phases is safe. Duplicate rows within
+                # a phase or a changed result across phases are ambiguous.
+                if key in seen or (key in rows and rows[key] != event):
+                    raise ValueError
+                seen.add(key)
+                rows[key] = event
+        events = list(rows.values())
+        if len(pages) > 1:
+            events.sort(key=lambda e: e.get("date") or "")
+        return {**pages[0], "events": events}
+    except (AttributeError, IndexError, KeyError, OverflowError, TypeError, ValueError):
+        return {"error": True, "message": "Incomplete or conflicting team schedule. Cannot verify the requested games."}
+
+
+def _final_score(value):
+    """A final score is an integer. Missing, fractional and contradictory fields are not zero."""
+    if isinstance(value, dict):
+        scores = {_final_score(value[key]) for key in ("value", "displayValue") if key in value}
+        if len(scores) != 1:
+            raise ValueError
+        return scores.pop()
+    if isinstance(value, str) and value.isascii() and value.isdecimal():
+        return int(value)
+    if type(value) in (int, float) and value >= 0 and int(value) == value:
+        return int(value)
+    raise ValueError
+
+
+def _verify_participants(competitors, team_id):
+    if not isinstance(competitors, list) or len(competitors) != 2:
+        raise ValueError
+    ids = set()
+    for row in competitors:
+        identity = _schedule_id(row["team"]["id"])
+        if _schedule_id(row.get("id", identity)) != identity:
+            raise ValueError
+        ids.add(identity)
+    if len(ids) != 2 or str(team_id) not in ids:
+        raise ValueError
+    if any("homeAway" in row for row in competitors):
+        if {row.get("homeAway") for row in competitors} != {"home", "away"}:
+            raise ValueError
+
+
+def final_scores(competitors, team_id):
+    """Both teams' scores by identity, independent of provider ordering and home/away order."""
+    _verify_participants(competitors, team_id)
+    return {str(row["team"]["id"]): _final_score(row["score"]) for row in competitors}
+
+
+def _verify_winners(sides, scores):
+    for row in sides:
+        score = scores[str(row["team"]["id"])]
+        if "winner" in row and row["winner"] is not (score > min(scores.values())):
+            raise ValueError
+
+
+def _verified_schedule_event(raw, team_id, sport_path, normalize):
+    (competition,) = raw["competitions"]
+    if _schedule_id(competition.get("id", raw["id"])) != str(raw["id"]):
+        raise ValueError
+    status = competition.get("status", raw.get("status", {})).get("type", {})
+    name = status.get("name")
+    sides = competition.get("competitors", [])
+    if not isinstance(sides, list) or (not name and (sides or status)):
+        raise ValueError
+    phase = ESPN_STATUS_MAP.get(name)
+    if name and not phase:
+        raise ValueError
+    closed = phase == "closed"
+    for evidence in (status, raw.get("status", {}).get("type", {})):
+        if "name" in evidence and ESPN_STATUS_MAP.get(evidence["name"]) != phase:
+            raise ValueError
+        if "completed" in evidence and evidence["completed"] is not closed:
+            raise ValueError
+        if "state" in evidence and (evidence["state"] == "post") != closed:
+            raise ValueError
+    if phase and not closed:
+        _verify_participants(sides, team_id)
+    if phase and sport_path == "soccer" and {side["homeAway"] for side in sides} != {"home", "away"}:
+        raise ValueError
+    if closed:
+        scores = final_scores(sides, team_id)
+        if "date" in competition and "date" in raw and epoch_seconds(competition["date"]) != epoch_seconds(raw["date"]):
+            raise ValueError
+        # Draws and shutouts can be legitimate. A basketball final or an
+        # NHL result after overtime cannot be tied. Do not impose this on soccer.
+        if (sport_path.startswith("basketball/") or sport_path == "hockey/nhl") and len(set(scores.values())) == 1:
+            raise ValueError
+        if sport_path != "soccer":
+            _verify_winners(sides, scores)
+        # Do not let a score object without displayValue normalize to a fictitious 0.
+        sides = [{**row, "score": str(scores[str(row["team"]["id"])])} for row in sides]
+        raw = {**raw, "competitions": [{**competition, "competitors": sides}]}
+    event = normalize(raw)
+    if not name:
+        # ESPN can send empty, unclassified schedule slots. They cannot
+        # establish the last or next game or be skipped in an exact window.
+        event["status"] = "unknown"
+    if closed and (event["status"] != "closed" or epoch_seconds(event.get("start_time")) is None):
+        raise ValueError
+    return event
+
+
+def normalize_team_schedule(data, team_id, sport_path, normalize):
+    """Validate every row before returning a schedule or deriving its bookends."""
+    if data.get("error"):
+        return data
+    try:
+        events = [_verified_schedule_event(row, team_id, sport_path, normalize) for row in data["events"]]
+    except (AttributeError, IndexError, KeyError, OverflowError, TypeError, ValueError):
+        return {"error": True, "message": "Cannot verify an event in this team schedule."}
+    return {**data, "events": events}
+
+
+def latest_completed_games(schedule, team_id, limit):
+    """Take an exact window of verified finals, never substitute an older row for an unknown one."""
+    if (
+        schedule["team"]["id"] != team_id
+        or schedule.get("coverage", {}).get("completeness") == "partial"
+        or schedule.get("count", len(schedule["events"])) != len(schedule["events"])
+    ):
+        raise ValueError
+    ids = set()
+    starts = set()
+    finals = []
+    for event in schedule["events"]:
+        event_id = event["id"]
+        if not isinstance(event_id, str) or not event_id.isdecimal() or event_id in ids:
+            raise ValueError
+        ids.add(event_id)
+        if event["status"] not in ESPN_STATUS_MAP.values():
+            raise ValueError
+        if event["status"] != "closed":
+            continue
+        start = event["start_ts"]
+        if type(start) is not int or start in starts:
+            raise ValueError
+        starts.add(start)
+        finals.append(event)
+    return sorted(finals, key=lambda event: event["start_ts"], reverse=True)[:limit]
+
+
+def verify_final_summary(summary, event, team_id):
+    """Reject contradictory final-game evidence before combining a schedule and a box score."""
+    header = summary["header"]
+    (competition,) = header["competitions"]
+    status = competition["status"]["type"]
+    if (
+        _schedule_id(header["id"]) != event["id"]
+        or _schedule_id(competition.get("id", header["id"])) != event["id"]
+        or status.get("completed") is not True
+        or status.get("state", "post") != "post"
+        or ESPN_STATUS_MAP.get(status.get("name", "STATUS_FINAL")) != "closed"
+    ):
+        raise ValueError
+    scores = final_scores(event["competitors"], team_id)
+    if final_scores(competition["competitors"], team_id) != scores:
+        raise ValueError
+    _verify_winners(competition["competitors"], scores)
+    for evidence in (summary, header):
+        status = evidence.get("status", {}).get("type", {})
+        if (
+            status.get("completed", True) is not True
+            or status.get("state", "post") != "post"
+            or ESPN_STATUS_MAP.get(status.get("name", "STATUS_FINAL")) != "closed"
+        ):
+            raise ValueError
+    if "date" in competition and epoch_seconds(competition["date"]) != event["start_ts"]:
+        raise ValueError
+    return scores
 
 
 def schedule_bookends(events):
@@ -464,15 +663,23 @@ def schedule_bookends(events):
     upcoming = []
     for event in events or []:
         if not isinstance(event, dict):
-            continue
-        start = event.get("start_time") or ""
+            return {"last_game": None, "next_game": None}
+        start = epoch_seconds(event.get("start_time"))
         status = event.get("status")
+        if status in ("postponed", "cancelled"):
+            continue
+        if start is None or status not in ESPN_STATUS_MAP.values():
+            return {"last_game": None, "next_game": None}
         if status == "closed":
             finished.append((start, event))
-        elif status not in ("postponed", "cancelled"):
+        else:
             upcoming.append((start, event))
     last = max(finished, key=lambda pair: pair[0])[1] if finished else None
     nxt = min(upcoming, key=lambda pair: pair[0])[1] if upcoming else None
+    if len({stamp for stamp, _ in finished}) != len(finished):
+        last = None
+    if len({stamp for stamp, _ in upcoming}) != len(upcoming):
+        nxt = None
     return {"last_game": last, "next_game": nxt}
 
 
@@ -989,6 +1196,46 @@ def team_logo(team):
     if isinstance(logos, list) and logos and isinstance(logos[0], dict):
         return logos[0].get("href", "")
     return ""
+
+
+def incomplete_page(page):
+    """Detect declared truncation before normalizing away schedule metadata."""
+    if not isinstance(page, dict) or not isinstance(page.get("events"), list):
+        return True
+    count = len(page["events"])
+    coverage = page.get("coverage") or {}
+    if not isinstance(coverage, dict):
+        return True
+    if str(coverage.get("completeness", "")).lower() in ("partial", "incomplete", "truncated"):
+        return True
+    for obj in (page, coverage):
+        if obj.get("complete") is False or any(
+            obj.get(key) for key in ("partial", "truncated", "hasMore", "has_more", "nextPage", "next_page", "warnings")
+        ):
+            return True
+        for key, expected in (("pageCount", 1), ("pageIndex", 1), ("totalCount", count), ("count", count)):
+            if key in obj and str(obj[key]) != str(expected):
+                return True
+    return False
+
+
+def scoreboard_coverage(page):
+    """Preserve incomplete pages and contradictory states in normalized scoreboards."""
+    if incomplete_page(page):
+        return {"partial": True}
+    for event in page["events"]:
+        competitions = event.get("competitions") or []
+        if len(competitions) != 1:
+            return {"partial": True}
+        comp = competitions[0]
+        status = (comp.get("status") or event.get("status") or {}).get("type") or {}
+        if status.get("name") in ("STATUS_SCHEDULED", "STATUS_IN_PROGRESS", "STATUS_HALFTIME",
+                                  "STATUS_END_PERIOD", "STATUS_FIRST_HALF", "STATUS_SECOND_HALF"):
+            for item in (event, comp):
+                state = (item.get("status") or {}).get("type") or {}
+                if state.get("completed") or state.get("state") == "post":
+                    return {"partial": True}
+    return {}
 
 
 def scoreboard_season(data):

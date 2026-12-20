@@ -18,6 +18,7 @@ from sports_skills._espn_base import (
     espn_team_schedule,
     espn_web_request,
     event_season_type,
+    normalize_team_schedule,
     standings_fields,
 )
 from sports_skills.nba._connector import _normalize_event as _nba_normalize_event
@@ -275,9 +276,11 @@ def get_team_schedule(request_data):
                 ),
             }
     data = espn_team_schedule(SPORT_PATH, team_id, season, code, all_types=("5", "2", "3"))
+    data = normalize_team_schedule(data, team_id, SPORT_PATH, _normalize_event)
     if data.get("error"):
         return data
-    events = [_normalize_event(e) for e in data.get("events", [])]
+    events = data["events"]
+
     team_info = data.get("team") or {}
     return {
         "team": {

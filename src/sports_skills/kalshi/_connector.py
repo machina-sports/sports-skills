@@ -12,6 +12,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from decimal import Decimal, InvalidOperation
 
 from sports_skills import _replay, _shared_cache
 from sports_skills._espn_base import _summarize_http_error
@@ -750,7 +751,7 @@ def get_todays_events(request_data):
         return _error(f"Error fetching today's events: {str(e)}")
 
 
-def _price_cents(market, key):
+def _price_cents(market, key, *, exact=False):
     """Read a market price in cents, tolerating Kalshi's dollars migration.
 
     Kalshi's API moved from integer-cent fields (``yes_bid: 29``) to
@@ -758,16 +759,25 @@ def _price_cents(market, key):
     objects on /events now carry only the dollar form. Prefer the legacy
     cent field when present and non-zero, fall back to converting the
     dollar string back to cents so the compact record keeps its
-    documented 0-100 unit.
+    documented 0-100 unit. For winner discovery, exact=True refuses bids
+    that cannot be represented in whole cents rather than rounding them.
     """
     value = market.get(key)
     if value not in (None, "", 0, "0"):
+        if exact and (type(value) not in (int, float) or not 0 <= value <= 100 or int(value) != value):
+            return 0
         return value
     raw = market.get(f"{key}_dollars")
     if raw not in (None, ""):
         try:
+            if exact:
+                dollars = Decimal(str(raw))
+                if not dollars.is_finite() or not 0 <= dollars <= 1:
+                    return 0
+                cents = round(dollars * 100)
+                return cents if Decimal(cents) / 100 == dollars else 0
             return round(float(raw) * 100)
-        except (TypeError, ValueError):
+        except (InvalidOperation, TypeError, ValueError, OverflowError):
             pass
     return 0
 
@@ -955,7 +965,7 @@ def search_markets(request_data):
                         "title": m.get("title", m.get("subtitle", "")),
                         "subtitle": m.get("subtitle", ""),
                         "event_title": title,
-                        "yes_bid": _price_cents(m, "yes_bid"),
+                        "yes_bid": _price_cents(m, "yes_bid", exact=True),
                         "no_bid": _price_cents(m, "no_bid"),
                         "last_price": _price_cents(m, "last_price"),
                         "volume": _volume_units(m),

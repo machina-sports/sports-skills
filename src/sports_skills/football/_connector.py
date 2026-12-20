@@ -25,7 +25,9 @@ from sports_skills._espn_base import (
     _as_dict,
     _summarize_http_error,
     espn_player_game_log,
+    merge_schedule_pages,
     normalize_odds,
+    normalize_team_schedule,
 )
 from sports_skills._espn_base import _USER_AGENT as _SHARED_USER_AGENT
 from sports_skills._premium import UPGRADE_MARKER
@@ -3284,10 +3286,8 @@ def get_team_schedule(request_data):
         data = _espn_request(
             espn_slug, f"teams/{tid}/schedule", espn_params, max_retries=probe_retries
         )
-        if data.get("error"):
+        if not isinstance(data, dict) or data.get("error"):
             continue
-        events_raw = data.get("events", [])
-        # Fetch upcoming fixtures (ESPN requires fixture=true separately)
         fixture_params = {**espn_params, "fixture": "true"}
         fixture_data = _espn_request(
             espn_slug,
@@ -3295,23 +3295,20 @@ def get_team_schedule(request_data):
             fixture_params,
             max_retries=probe_retries,
         )
-        # fixture=true ignores `season` and returns the current season's
-        # fixtures, so a past season_year would get next season's games mixed in.
-        fixture_season = (fixture_data.get("requestedSeason") or {}).get("year")
-        wrong_season = bool(
-            season_year and fixture_season and str(fixture_season) != str(season_year)
-        )
-        if not fixture_data.get("error") and not wrong_season:
-            fixture_events = fixture_data.get("events", [])
-            # Merge, dedup by event ID
-            seen_ids = {e.get("id", "") for e in events_raw}
-            for fe in fixture_events:
-                if fe.get("id", "") not in seen_ids:
-                    events_raw.append(fe)
-                    seen_ids.add(fe.get("id", ""))
-        if not events_raw:
+        # fixture=true can ignore a historical season filter.
+        pages = [data]
+        partial = not isinstance(fixture_data, dict) or fixture_data.get("error")
+        if not partial:
+            fixture_season = _as_dict(fixture_data.get("requestedSeason")).get("year")
+            if not (season_year and fixture_season and str(fixture_season) != str(season_year)):
+                pages.append(fixture_data)
+        if not any(page.get("events") for page in pages):
             continue
-        events = [_normalize_espn_event(e, slug) for e in events_raw]
+        raw = merge_schedule_pages(pages, tid, season_year)
+        checked = normalize_team_schedule(raw, tid, "soccer", lambda row: _normalize_espn_event(row, slug))
+        if checked.get("error"):
+            return checked
+        events = checked["events"]
         if comp_filter_slug:
             events = [
                 e
@@ -3325,7 +3322,10 @@ def get_team_schedule(request_data):
                 if comp.get("team", {}).get("id") == tid:
                     team_data = comp["team"]
                     break
-        return {"team": team_data, "events": events}
+        result = {"team": team_data, "events": events}
+        if partial:
+            result["coverage"] = {"completeness": "partial", "reason": "Upcoming fixtures unavailable."}
+        return result
     return {"team": {}, "events": [], "message": "Team schedule not found"}
 
 
