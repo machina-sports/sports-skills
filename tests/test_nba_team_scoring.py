@@ -1,8 +1,11 @@
 """Recent scoring must use exactly the requested team's completed games."""
 
+import threading
+import time
+
 import pytest
 
-from sports_skills import cli, nba
+from sports_skills import _espn_base, cli, nba
 from sports_skills.nba import _connector
 
 
@@ -60,7 +63,8 @@ def test_recent_leaders_and_totals_by_id(reads):
     schedule, _, calls = reads
     schedule["events"][0]["competitors"][0]["score"] = "28"
     data = nba.get_team_scoring(team_id="7", limit=2, season=2026)["data"]
-    assert calls == [{"team_id": "7", "season": 2026, "season_type": "all"}, "3", "2"]
+    assert calls[0] == {"team_id": "7", "season": 2026, "season_type": "all"}
+    assert sorted(calls[1:]) == ["2", "3"]
     assert [g["event_id"] for g in data["games"]] == ["3", "2"]
     assert [g["result"] for g in data["games"]] == ["L", "W"]
     assert (data["wins"], data["losses"]) == (1, 1)
@@ -95,6 +99,96 @@ def test_short_schedule_no_partial_totals(reads):
     result = nba.get_team_scoring(team_id="7")
     assert not result["status"] and "3" in result["message"]
     assert len(reads[2]) == 1
+
+
+def test_duplicate_final_ids_rejected_before_box_reads(reads):
+    schedule, _, calls = reads
+    schedule["events"][0]["id"] = "3"
+    assert not nba.get_team_scoring(team_id="7", limit=2)["status"]
+    assert len(calls) == 1
+
+
+def test_capped_parallel_reads_keep_newest_first(reads, monkeypatch):
+    schedule, _, _ = reads
+    schedule["events"] = [event(i) for i in range(1, 11)]
+    first_wave = threading.Barrier(3, timeout=2)
+    next_finished = threading.Event()
+    lock = threading.Lock()
+    active = peak = 0
+
+    def read_box(path, event_id, max_retries):
+        nonlocal active, peak
+        with lock:
+            active += 1
+            peak = max(active, peak)
+        if int(event_id) >= 8:
+            first_wave.wait()
+        if event_id == "10":
+            assert next_finished.wait(2)
+        if event_id == "9":
+            next_finished.set()
+        with lock:
+            active -= 1
+        return summary(event_id)
+
+    monkeypatch.setattr(_connector, "espn_summary", read_box)
+    data = nba.get_team_scoring(team_id="7", limit=10)["data"]
+    assert peak == 3
+    assert [g["event_id"] for g in data["games"]] == [str(i) for i in range(10, 0, -1)]
+    assert sum(p["points"] for p in data["players"]) == 300
+
+
+@pytest.mark.parametrize("blocked", ["get_team_schedule", "espn_summary"])
+def test_deadline_covers_schedule_and_boxes_without_waiting_for_shutdown(reads, monkeypatch, blocked):
+    release = threading.Event()
+    started = threading.Event()
+    finished = threading.Event()
+
+    def stall(*args, **kwargs):
+        started.set()
+        release.wait(2)
+        finished.set()
+
+    monkeypatch.setattr(_connector, blocked, stall)
+    monkeypatch.setattr(_connector, "_SCORING_SECONDS", 0.15)
+    try:
+        result = nba.get_team_scoring(team_id="7", limit=1)
+        assert not result["status"] and not result["data"]
+        assert "deadline" in result["message"]
+        assert started.is_set() and not finished.is_set()
+        assert not reads[2] or blocked != "get_team_schedule"
+    finally:
+        release.set()
+        assert finished.wait(2)
+
+
+def test_transport_shares_one_deadline_and_resets_after_failure(monkeypatch):
+    seen = []
+    cache = {}
+
+    def fail(request, timeout, context):
+        seen.append(timeout)
+        raise TimeoutError("test timeout")
+
+    monkeypatch.setattr(_espn_base.urllib.request, "urlopen", fail)
+    monkeypatch.setattr(_espn_base, "_espn_rate_limiter", _espn_base.RateLimiter(max_tokens=10))
+    monkeypatch.setattr(_espn_base, "_cache", cache)
+    deadline = time.monotonic() + 5
+    _espn_base.espn_with_deadline(deadline, _espn_base.espn_team_schedule, "basketball/nba", "7")
+    _espn_base.espn_with_deadline(deadline, _espn_base.espn_summary, "basketball/nba", "123")
+    assert len(seen) == 2 and 0 < seen[1] <= seen[0] <= 5
+    assert not cache
+    _espn_base.espn_summary("basketball/nba", "123", max_retries=0)
+    assert seen[-1] == 30 and cache
+
+
+def test_rate_limit_cannot_consume_more_than_remaining_budget(monkeypatch):
+    limiter = _espn_base.RateLimiter(max_tokens=1, refill_rate=0.001)
+    limiter.acquire()
+    monkeypatch.setattr(_espn_base.time, "sleep", lambda _: pytest.fail("waited past the deadline"))
+    with pytest.raises(TimeoutError):
+        _espn_base.espn_with_deadline(time.monotonic() + 1, limiter.acquire)
+    assert _espn_base._request_deadline.get() is None
 
 
 @pytest.mark.parametrize("fault", ["missing", "event", "live", "team", "duplicate", "score", "athlete", "schedule"])

@@ -43,9 +43,10 @@ For a team's recent top scorers, use this instead of collecting and adding indiv
 Returns `wins`, `losses` and `games[]` newest first with event ID, date, opponent, score and all tied team scoring leaders.
 `players[]` ranks everyone who played for the team by total points, with ESPN athlete ID, games played and points
 by event ID in `by_event` (games not played are absent).
-One tool call reads the schedule and up to ten completed ESPN box scores. If the requested number of
-finals is unavailable or a player scoring line cannot be reconciled to the team score, the call returns
-an error instead of a partial ranking.
+The default season selection reads three ESPN schedules. Up to three box scores are read concurrently
+under the shared ESPN rate limit. All schedule and box score reads share a 10-second budget.
+The call returns an error if the deadline expires, too few games are final or player points do not
+add up to the team score. It never returns a partial ranking.
 
 ### get_game_summary
 Get detailed box score and scoring plays.
