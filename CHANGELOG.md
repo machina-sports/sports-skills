@@ -1,3 +1,12 @@
+## [0.45.8]
+
+### Added
+- **NBA team scoring.** `nba.get_team_scoring` returns player totals by event, tied game leaders and team results over one to ten completed games. ESPN schedule and box score reads share a ten-second deadline. A missing or unreconciled game returns an error without partial rankings (#388).
+- **Compact market boards.** Ranked games now include both source winner contracts in `kalshi_markets`, preserving each team's Yes quote from the same read (#387).
+
+### Fixed
+- Dashboard winners must match the Eastern date and the scheduled away and home teams in order. Timed tickers must match the scheduled instant. MLB games, numbered doubleheaders and repeated matchups require an exact start (#387).
+
 ## [0.45.7]
 
 ### Fixed
