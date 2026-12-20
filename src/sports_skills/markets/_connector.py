@@ -19,6 +19,7 @@ import math
 import os
 import re
 import threading
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -1166,35 +1167,41 @@ def _kalshi_event_date_pair(tail: str) -> tuple[str | None, str | None]:
     return f"20{yy}-{month:02d}-{int(dd):02d}", pair
 
 
-def _kalshi_event_date(event: dict) -> str | None:
-    """The date a Kalshi game event's ticker carries."""
-    parts = str(event.get("event_ticker") or "").split("-")
-    if len(parts) < 2:
-        return None
-    date, _pair = _kalshi_event_date_pair(parts[1])
-    return date
-
-
 def _on_the_venue_day(events: list[dict], identity: dict) -> list[dict]:
-    """Of several matching events, the ones dated the day the game is played.
+    """Prove the fixture before a dashboard contract inherits its scheduled start.
 
-    A game validates against both the UTC and the venue calendar day, so teams
-    meeting on consecutive days match each other's ticker: Seattle at Edmonton
-    on Nov 27 (01:00 UTC on the 28th) also matched KXNHLGAME-26NOV28EDMSEA,
-    the next night's game with the teams swapped. Kalshi dates a ticker by the
-    venue day, so when any event carries it the others are a different meeting.
-
-    A lone event is kept whatever its date: there is nothing to tell apart, and
-    the two-day window is what reaches a late game whose venue day is its own.
-
-    This is the dashboard's rule, which lists what it found and has no way to
-    say "ambiguous". `compare_odds` prices a single game and abstains instead,
-    naming both candidates — see TestKalshiUniqueMatch.
+    One listed market can still be tomorrow's rematch or the other half of a
+    doubleheader. The Kalshi date is Eastern, even after midnight UTC.
+    Preserve unrelated text-search listings, which cannot rank as winners.
     """
-    venue_date = identity.get("venue_date")
-    if not venue_date or len(events) < 2:
+    sport = identity["sport"]
+    mapped = KALSHI_SERIES.get(sport)
+    if not mapped:
         return events
-    return [event for event in events if _kalshi_event_date(event) == venue_date] or events
+    series = f"{mapped}GAME"
+    away, home = (_kalshi_team_code(sport, identity[side]["abbreviation"]) for side in ("away", "home"))
+    matched = []
+    for event in events:
+        ticker = str(event.get("event_ticker") or "")
+        prefix, _, tail = ticker.partition("-")
+        if prefix != series:
+            if not any(str(m.get("ticker", "")).startswith(series + "-") for m in event.get("markets") or []):
+                matched.append(event)
+            continue
+        parts = _KALSHI_EVENT_TAIL_RE.fullmatch(tail)
+        if not parts or not away or not home or away == home or identity["ambiguous_start"]:
+            continue
+        date, pair = _kalshi_event_date_pair(tail)
+        if not date or date != identity["venue_date"] or pair != away + home:
+            continue
+        # Never infer game number from listing order. For MLB even a partial
+        # schedule could be missing the second game of a doubleheader.
+        if parts[4] or parts[6] or sport == "mlb" or identity["repeat_matchup"]:
+            start, _, _ = _parse_kalshi_event_tail(ticker)
+            if start is None or start != identity["start_utc"]:
+                continue
+        matched.append(event)
+    return matched
 
 
 def _search_kalshi_game(identity: dict, sport: str, report: dict | None = None) -> list[dict]:
@@ -1393,7 +1400,8 @@ def _kalshi_game_moneyline(kalshi_events: list[dict], sport: str, identity: dict
     both carry a probability strictly between 0 and 1: anything else is
     ambiguous or half a market, and compare_odds explains why per game.
     """
-    sides: dict[str, dict[str, float]] = {"home": {}, "away": {}}
+    result = {}
+    winner_event = None
     for event in kalshi_events or []:
         for market in event.get("markets") or []:
             ticker = str(market.get("ticker", "") or "")
@@ -1405,13 +1413,13 @@ def _kalshi_game_moneyline(kalshi_events: list[dict], sport: str, identity: dict
                     continue
                 probability = _normalize_price(float(price), "kalshi")["implied_probability"]
                 if 0 < probability < 1:
-                    sides[side][ticker] = probability
-    if len(sides["home"]) != 1 or len(sides["away"]) != 1:
+                    parent = ticker.rsplit("-", 1)[0]
+                    if side in result or parent != event.get("event_ticker") or winner_event not in (None, parent):
+                        return None
+                    winner_event = parent
+                    result[side] = {"team": identity[side]["name"], "ticker": ticker, "implied_probability": probability}
+    if len(result) != 2:
         return None
-    result = {}
-    for side in ("home", "away"):
-        ticker, probability = next(iter(sides[side].items()))
-        result[side] = {"team": identity[side]["name"], "ticker": ticker, "implied_probability": probability}
     result["gap"] = round(abs(result["home"]["implied_probability"] - result["away"]["implied_probability"]), 4)
     return result
 
@@ -1543,6 +1551,8 @@ def get_todays_markets(request_data: dict) -> dict:
         venues = venues[:1]
     plans = []
     calls = []
+    meetings = Counter()
+    starts = Counter()
     for game in games:
         # ESPN display names match nothing on these venues: neither titles a
         # game "Dallas Mavericks Denver Nuggets", and Kalshi titles games by
@@ -1553,6 +1563,16 @@ def get_todays_markets(request_data: dict) -> dict:
         home_name = game["home"].get("name", "")
         away_name = game["away"].get("name", "")
         if identity:
+            identity["sport"] = game["sport"]
+            key = (
+                game["sport"],
+                identity["venue_date"],
+                identity["away"]["abbreviation"],
+                identity["home"]["abbreviation"],
+            )
+            identity["meeting"] = key
+            meetings[key] += 1
+            starts[key, identity["start_utc"]] += 1
             search_query = _matchup_query(identity)
         else:
             search_query = f"{away_name} {home_name}" if away_name and home_name else game.get("name", "")
@@ -1568,6 +1588,12 @@ def get_todays_markets(request_data: dict) -> dict:
                 )
             else:
                 calls.append(functools.partial(search, search_query, sport_key, report=reports[name]))
+
+    for _, _, _, identity in plans:
+        if identity:
+            key = identity["meeting"]
+            identity["repeat_matchup"] = meetings[key] > 1
+            identity["ambiguous_start"] = starts[key, identity["start_utc"]] > 1
 
     outcomes = iter(_run_parallel(calls))
     dashboard = []

@@ -29,7 +29,7 @@
 
 - Each game is searched the way the venues title it, not by ESPN display name: Kalshi by the sport's `{series}GAME` ticker (team codes + date), the other venues by mascot (`"Heat 76ers"`). A game ESPN named no teams for keeps the display-name search.
 - `kalshi_markets` holds the game's winner event when its ticker proves the matchup and the date. When the series has no event for the game — markets not open yet, a sport with no mapped series — the text search's results are kept instead, and those are not ticker-proven.
-- Teams that meet on consecutive days are told apart by the day the game is played: a 01:00 UTC start belongs to the previous US venue day, which is the day Kalshi dates its ticker by. `compare_odds` prices one game and abstains on that ambiguity instead; the dashboard lists what it found.
+- Dashboard winners must match the scheduled away and home teams in order and the Eastern calendar date, even if only one event is listed. A 01:00 UTC start belongs to the previous evening. A time in the ticker must match the scheduled instant. MLB, numbered doubleheaders and repeat matchups on the same day require that time. Ambiguous fixtures are left off the ranking.
 
 ### `evaluate_market` notes
 

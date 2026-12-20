@@ -2518,6 +2518,62 @@ class TestTodaysMarketsMoneylineBoard:
     The dashboard already holds each game's Kalshi winner markets, so it ranks
     the games itself."""
 
+    @staticmethod
+    def dashboard(games, markets, view="board"):
+        with (
+            patch("sports_skills.markets._connector._fetch_all_schedules", return_value=(games, [])),
+            patch("sports_skills.markets._connector._search_kalshi", return_value=markets),
+            patch("sports_skills.markets._connector._search_polymarket", return_value=[]),
+            patch("sports_skills.markets._connector._search_prophetx", return_value=[]),
+        ):
+            return get_todays_markets({"params": {"sport": games[0]["sport"], "view": view}})["data"]
+
+    @pytest.mark.parametrize("view", ["board", "full"])
+    @pytest.mark.parametrize("tail", ["26NOV28EDMSEA", "26NOV28SEAEDM", "26NOV27EDMSEA", "26NOV272200SEAEDM"])
+    def test_lone_rematch_cannot_inherit_tonights_start(self, tail, view):
+        game = _scheduled_game("nhl", "SEA", "Seattle Kraken", "EDM", "Edmonton Oilers", "2026-11-28T01:00Z")
+        event = _priced_kalshi_event("KXNHLGAME", tail, {"SEA": 59, "EDM": 40})
+        data = self.dashboard([game], [event], view)
+        assert data["moneyline_board"] == []
+        assert "kalshi_moneyline" not in data["games"][0]
+        assert not data["games"][0].get("kalshi_markets")
+
+    @pytest.mark.parametrize("tail", ["26JUL17TBBOSG1", "26JUL17TBBOS", "26JUL172500TBBOS", "26JUL171910TBBOSG2"])
+    def test_lone_doubleheader_contract_needs_exact_time(self, tail):
+        game = _scheduled_game("mlb", "TB", "Rays", "BOS", "Red Sox", "2026-07-17T17:35Z")
+        event = _priced_kalshi_event("KXMLBGAME", tail, {"TB": 50, "BOS": 48})
+        assert not self.dashboard([game], [event])["moneyline_board"]
+
+    def test_doubleheader_keeps_each_matching_start_only(self):
+        first = _scheduled_game("mlb", "TB", "Rays", "BOS", "Red Sox", "2026-07-17T17:35Z")
+        second = {**first, "start_time": "2026-07-17T19:10:00-04:00", "event_id": "2"}
+        early = _priced_kalshi_event("KXMLBGAME", "26JUL171335TBBOSG1", {"TB": 50, "BOS": 48})
+        late = _priced_kalshi_event("KXMLBGAME", "26JUL171910TBBOSG2", {"TB": 30, "BOS": 68})
+        games = self.dashboard([first, second], [late, early])["games"]
+        assert [g["kalshi_markets"] for g in games] == [[early], [late]]
+
+    def test_repeated_fixture_requires_unique_start_and_both_contracts_on_one_event(self):
+        first = _scheduled_game("nba", "GS", "Warriors", "NY", "Knicks", "2026-11-25T22:00Z")
+        second = {**first, "start_time": "2026-11-25T23:00Z", "event_id": "2"}
+        untimed = _priced_kalshi_event("KXNBAGAME", "26NOV25GSWNYK", {"GSW": 30, "NYK": 71})
+        timed = _priced_kalshi_event("KXNBAGAME", "26NOV251700GSWNYK", {"GSW": 31, "NYK": 70})
+        assert not self.dashboard([first, second], [untimed])["moneyline_board"]
+        assert not self.dashboard([first, {**first, "event_id": "2"}], [timed])["moneyline_board"]
+        assert self.dashboard([first], [untimed])["games"][0]["kalshi_markets"] == [untimed]
+        untimed["markets"].pop()
+        timed["markets"].pop(0)
+        assert not self.dashboard([first], [untimed, timed])["moneyline_board"]
+
+    @pytest.mark.parametrize("unmapped", [False, True])
+    def test_text_search_listings_are_preserved_but_not_ranked(self, monkeypatch, unmapped):
+        if unmapped:
+            monkeypatch.delitem(KALSHI_SERIES, "nba")
+        game = _scheduled_game("nba", "MIA", "Heat", "PHI", "76ers", "2026-11-25T22:00Z")
+        props = [_priced_kalshi_event("KXNBASPREAD", "26NOV25MIAPHI", {"MIA": 47, "PHI": 52})]
+        data = self.dashboard([game], props, "full")
+        assert data["games"][0]["kalshi_markets"] == props
+        assert not data["moneyline_board"]
+
     @patch("sports_skills.markets._connector._search_gemini", return_value=[])
     @patch("sports_skills.markets._connector._search_novig", return_value=[])
     @patch("sports_skills.markets._connector._search_prophetx", return_value=[])
