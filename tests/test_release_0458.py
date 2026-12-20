@@ -19,9 +19,9 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = "0.45.8"
 TAG = f"v{VERSION}"
-REVIEWED_SOURCE_COMMIT = "793e0eb63c6eff63c322956d004405154b089146"
-REVIEWED_SOURCE_TREE = "45fc7dc75565a2e6c41a978fa63ab811a4db9294"
-SOURCE_DATE_EPOCH = 1797729588
+REVIEWED_SOURCE_COMMIT = "a67802cca4716f473233812b9c21b2224267959e"
+REVIEWED_SOURCE_TREE = "b2bd526a439113c67086c9b150ccf65d43ae46e4"
+SOURCE_DATE_EPOCH = 1797736583
 AUTHORITY = ROOT / "release" / VERSION / "SHA256SUMS"
 REVIEW_RECEIPT = ROOT / "release" / VERSION / "review-receipt.json"
 WHEEL_NAME = f"sports_skills-{VERSION}-py3-none-any.whl"
@@ -438,7 +438,7 @@ def test_artifacts_ship_golf_positions_and_the_dashboard_game_identity(release_b
 
 def test_artifacts_ship_rematch_start_and_gemini_la_labels(release_builds):
     markets = _shipped_source(release_builds, "sports_skills/markets/_connector.py")
-    assert 'if scheduled and not _same_start(scheduled, identity["start_utc"]):' in markets
+    assert 'if (scheduled or league == "mlb") and not _same_start(scheduled, identity["start_utc"]):' in markets
     assert '"game_start_time": market.get("game_start_time") or event.get("game_start_time"),' in markets
     assert '{"Los Angeles C": "LA Clippers", "Los Angeles L": "Los Angeles Lakers"}.get(label, label)' in markets
     assert '_side_for_label(team_label) != o["side"]' in markets

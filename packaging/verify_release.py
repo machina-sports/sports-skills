@@ -9,7 +9,7 @@ import zipfile
 from pathlib import Path
 
 VERSION = "0.45.8"
-SOURCE_COMMIT = "793e0eb63c6eff63c322956d004405154b089146"
+SOURCE_COMMIT = "a67802cca4716f473233812b9c21b2224267959e"
 EXPECTED = [
     f"sports_skills-{VERSION}-py3-none-any.whl",
     f"sports_skills-{VERSION}.tar.gz",
