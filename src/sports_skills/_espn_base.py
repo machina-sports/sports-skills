@@ -20,6 +20,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from contextvars import ContextVar
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as _pkg_version
 
@@ -84,6 +85,19 @@ def _cache_set(key, value, ttl=300):
 # Rate Limiter (Token Bucket)
 # ============================================================
 
+_request_deadline = ContextVar("espn_request_deadline", default=None)
+
+
+def espn_with_deadline(deadline, read, *args, **kwargs):
+    """Bound one worker's nested ESPN requests without changing other callers."""
+    if time.monotonic() >= deadline:
+        raise TimeoutError("ESPN read budget exhausted")
+    token = _request_deadline.set(deadline)
+    try:
+        return read(*args, **kwargs)
+    finally:
+        _request_deadline.reset(token)
+
 
 class RateLimiter:
     def __init__(self, max_tokens=9, refill_rate=9.0 / 60.0):
@@ -102,7 +116,11 @@ class RateLimiter:
             if self.tokens >= 1:
                 self.tokens -= 1
                 return
-        time.sleep(max(0, (1 - self.tokens) / self.refill_rate))
+        delay = max(0, (1 - self.tokens) / self.refill_rate)
+        deadline = _request_deadline.get()
+        if deadline is not None and time.monotonic() + delay >= deadline:
+            raise TimeoutError("ESPN rate limit exceeds remaining budget")
+        time.sleep(delay)
         self.acquire()
 
 
@@ -256,10 +274,17 @@ def _live_http_fetch(
     Only retries on transient errors (5xx, 429, timeouts, connection errors).
     Client errors (4xx except 429) fail immediately.
     """
+    deadline = _request_deadline.get()
+    if deadline is not None:
+        max_retries = 0
     last_error = None
     for attempt in range(1 + max_retries):
         if rate_limiter:
             rate_limiter.acquire()
+        if deadline is not None:
+            timeout = min(timeout, deadline - time.monotonic())
+            if timeout <= 0:
+                raise TimeoutError("ESPN read budget exhausted")
         req = urllib.request.Request(url)
         for key, value in (headers or {}).items():
             req.add_header(key, value)
@@ -906,7 +931,9 @@ def espn_summary(sport_path, event_id, max_retries=_MAX_RETRIES):
             event_id,
             err.get("message", ""),
         )
-        _cache_set(cache_key, {}, ttl=60)
+        # A caller's short budget must not cache a miss for unrelated reads.
+        if _request_deadline.get() is None:
+            _cache_set(cache_key, {}, ttl=60)
         return None
     try:
         data = json.loads(raw.decode())

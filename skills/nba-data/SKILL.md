@@ -62,6 +62,7 @@ ESPN names an NBA season by the year it ends: 2026-27 is `2027`, so in February 
 | `get_teams` | All 30 NBA teams |
 | `get_team_roster` | Full roster for a team |
 | `get_team_schedule` | Schedule for a specific team |
+| `get_team_scoring` | Team scoring over the last 1 to 10 completed games: ranked player totals and each game's leaders |
 | `get_game_summary` | Detailed box score and scoring plays |
 | `get_leaders` | NBA statistical leaders |
 | `get_news` | NBA news articles |

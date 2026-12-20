@@ -218,6 +218,16 @@ def test_nba_newest_first_shaping(espn):
     assert [g["season_type"] for g in data["games"]] == ["playin", "playin", "regular"]
 
 
+def test_nba_latest_game_has_full_stats_without_a_projection(espn):
+    espn("nba_4869342_2025")
+    args = dict(player_id="4869342", season=2025, season_type="all", sort_by="game_date", descending=True, limit=1)
+    full = nba.get_player_game_log(**args)["data"]["games"]
+    assert len(full) == 1
+    assert {"points", "totalRebounds", "assists"} <= set(full[0]["stats"])
+    selected = nba.get_player_game_log(**args, fields="points,totalRebounds,assists")
+    assert selected["data"]["games"][0]["stats"]["totalRebounds"] == full[0]["stats"]["totalRebounds"]
+
+
 def test_nfl_super_bowl_row_and_position_stats(espn):
     espn("nfl_3139477_2024")
     data = nfl.get_player_game_log(player_id="3139477", season=2024, season_type="all")["data"]
