@@ -37,8 +37,10 @@ from sports_skills._espn_base import (
     normalize_score,
     normalize_scoring_plays,
     normalize_summary_odds,
+    normalize_team_schedule,
     normalize_transactions,
     schedule_bookends,
+    scoreboard_coverage,
     standings_fields,
     team_logo,
 )
@@ -351,6 +353,7 @@ def get_scoreboard(request_data):
 
     return {
         "events": events,
+        **scoreboard_coverage(data),
         "day": day_info.get("date", "") or (date or ""),
         "count": len(events),
     }
@@ -444,12 +447,10 @@ def get_team_schedule(request_data):
         return {"error": True, "message": "team_id is required"}
 
     data = espn_team_schedule(SPORT_PATH, team_id, season, params.get("season_type"))
+    data = normalize_team_schedule(data, team_id, SPORT_PATH, _normalize_event)
     if data.get("error"):
         return data
-
-    events = []
-    for event in data.get("events", []):
-        events.append(_normalize_event(event))
+    events = data["events"]
 
     team_info = data.get("team", {})
     return {

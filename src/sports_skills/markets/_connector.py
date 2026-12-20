@@ -19,11 +19,13 @@ import math
 import os
 import re
 import threading
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from sports_skills import _shared_cache
+from sports_skills._espn_base import ESPN_STATUS_MAP, incomplete_page
 
 logger = logging.getLogger("sports_skills.markets")
 
@@ -79,6 +81,9 @@ POLYMARKET_SPORTS = {
 }
 
 SCOREBOARD_SPORTS = {"nfl", "nba", "mlb", "nhl", "wnba", "cfb", "cbb"}
+_DASHBOARD_STATES = {
+    "not_started", "scheduled", "live", "in_progress", "halftime", "period_break", "1st_half", "2nd_half"
+}
 
 # Meta-sports fan out across multiple league codes when the caller wants
 # "all of X" rather than a single league. The classic case is football: both
@@ -251,7 +256,7 @@ def _extract_games(sport: str, scoreboard_data: dict) -> list[dict]:
             }
             if c.get("home_away") == "home":
                 home = entry
-            else:
+            elif c.get("home_away") == "away":
                 away = entry
 
         espn_odds = event.get("odds", {})
@@ -285,6 +290,9 @@ def _fetch_schedule(sport: str, date: str | None, warnings: list[str] | None = N
     kwargs = {}
     if date:
         kwargs["date"] = date
+    elif sport == "nba":
+        # The undated NBA CDN feed exposes games, not ESPN event identities.
+        kwargs["date"] = datetime.now(ZoneInfo("America/New_York")).date().isoformat()
 
     try:
         result = mod.get_scoreboard(**kwargs)
@@ -296,15 +304,35 @@ def _fetch_schedule(sport: str, date: str | None, warnings: list[str] | None = N
 
     if not result.get("status") and warnings is not None:
         warnings.append(f"Failed to fetch {sport}: {result.get('message') or 'scoreboard unavailable'}")
+    elif warnings is not None:
+        data = result.get("data") or {}
+        events = data.get("events") or []
+        event_ids = [str(event.get("id") or "").strip() for event in events]
+        if (
+            incomplete_page(data)
+            or incomplete_page({**result, "events": events})
+            or len(set(event_ids)) != len(event_ids)
+            or any(not event_id or event_id == "None" for event_id in event_ids)
+            or any(
+                len(event.get("competitors") or []) != 2
+                or {row.get("home_away") for row in event["competitors"]} != {"home", "away"}
+                or (event.get("status") in _DASHBOARD_STATES and event.get("completed"))
+                for event in events
+            )
+        ):
+            warnings.append(f"Incomplete {sport} schedule")
     return _extract_games(sport, result)
 
 
-def _fetch_all_schedules(sports: list[str], date: str | None) -> tuple[list[dict], list[str]]:
+def _fetch_all_schedules(
+    sports: list[str], date: str | None, incomplete: set[str] | None = None
+) -> tuple[list[dict], list[str]]:
     """Iterate sports, aggregate games. Returns (games, warnings)."""
     all_games = []
     warnings = []
 
     for sport in sports:
+        before = len(warnings)
         if sport not in SCOREBOARD_SPORTS:
             warnings.append(f"Unknown sport '{sport}', skipping")
             continue
@@ -313,6 +341,8 @@ def _fetch_all_schedules(sports: list[str], date: str | None) -> tuple[list[dict
             all_games.extend(games)
         except Exception as exc:
             warnings.append(f"Failed to fetch {sport}: {exc}")
+        if incomplete is not None and len(warnings) > before:
+            incomplete.add(sport)
 
     return all_games, warnings
 
@@ -360,6 +390,45 @@ def _note(report: dict | None, transport: str, detail: str = "") -> None:
         report["detail"] = detail
 
 
+def _market_open(market: dict, event: dict | None = None) -> bool:
+    """An explicit contract state always wins over a legacy event-only status."""
+    status = market.get("status", (event or {}).get("status"))
+    return isinstance(status, str) and status.lower() in ("active", "open")
+
+
+def _kalshi_cents(value) -> bool:
+    """The compact search API reports whole cents, including a valid one-cent bid."""
+    return type(value) in (int, float) and 0 < value < 100 and int(value) == value
+
+
+def _unique_dashboard_rows(rows: list[dict]) -> list[dict]:
+    """Resolve repeated contracts before either dashboard view consumes them.
+
+    A missing or endpoint quote cannot overwrite a live bid. Contradictory
+    states or two usable prices for one ticker invalidate that ticker entirely.
+    Keep unrelated rows and their source order, including unpriced listings.
+    """
+    selected = {}
+    conflicts = set()
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        ticker = row.get("ticker")
+        if not isinstance(ticker, str) or not ticker:
+            continue
+        prior = selected.get(ticker)
+        if prior is None:
+            selected[ticker] = row
+        elif prior.get("status") != row.get("status") and not (_market_open(prior) and _market_open(row)):
+            conflicts.add(ticker)
+        elif _kalshi_cents(row.get("yes_price")):
+            if not _kalshi_cents(prior.get("yes_price")):
+                selected[ticker] = row
+            else:
+                conflicts.add(ticker)
+    return [row for ticker, row in selected.items() if ticker not in conflicts]
+
+
 def _search_kalshi(
     entity: str, sport: str | None, report: dict | None = None, series_ticker: str | None = None
 ) -> list[dict]:
@@ -400,19 +469,28 @@ def _search_kalshi(
     # Group markets by event_ticker for consistent output
     events_map: dict[str, dict] = {}
     for m in markets:
+        if not isinstance(m, dict):
+            continue
         event_ticker = m.get("event_ticker", "")
+        if not isinstance(event_ticker, str):
+            continue
+        status = str(m.get("status") or "").lower()
         if event_ticker not in events_map:
             events_map[event_ticker] = {
                 "source": "kalshi",
                 "event_ticker": event_ticker,
                 "title": m.get("event_title", ""),
-                "status": m.get("status", ""),
+                "status": status,
                 "markets": [],
             }
+        elif events_map[event_ticker]["status"] != status:
+            both_open = _market_open(events_map[event_ticker]) and _market_open(m)
+            events_map[event_ticker]["status"] = "active" if both_open else "mixed"
         events_map[event_ticker]["markets"].append(
             {
                 "ticker": m.get("ticker", ""),
                 "title": m.get("title", ""),
+                "status": status,
                 "yes_price": m.get("yes_bid", m.get("last_price", 0)),
                 "no_price": m.get("no_bid", 0),
                 "volume": m.get("volume", 0),
@@ -469,6 +547,7 @@ def _search_polymarket(entity: str, sport: str | None = None, report: dict | Non
             {
                 "source": "polymarket",
                 "market_id": market.get("id", ""),
+                "status": market.get("status", ""),
                 "title": market.get("question", ""),
                 "slug": market.get("slug", ""),
                 "volume": market.get("volume", 0),
@@ -478,6 +557,13 @@ def _search_polymarket(entity: str, sport: str | None = None, report: dict | Non
             }
         )
 
+    states = {}
+    for row in results:
+        if row["market_id"]:
+            states.setdefault(row["market_id"], set()).add(_market_open(row))
+    for row in results:
+        if len(states.get(row["market_id"], ())) > 1:
+            row["status"] = "mixed"
     return results
 
 
@@ -491,6 +577,8 @@ def _polymarket_arb_outcomes(markets: list[dict]) -> tuple[list[dict], str | Non
     if not moneylines:
         return [], None
 
+    if "status" in moneylines[0] and not _market_open(moneylines[0]):
+        return [], "Skipped inactive Polymarket moneyline."
     outcomes = moneylines[0]["outcomes"]
     valid_outcomes = []
     for outcome in outcomes:
@@ -582,7 +670,8 @@ def _search_prophetx(entity: str, sport: str | None = None, report: dict | None 
                 "markets": [],
             }
         outcomes = []
-        if m.get("selections_available"):
+        available = bool(m.get("selections_available")) and ("status" not in m or _market_open(m))
+        if available:
             for outcome in m.get("outcomes", []) or []:
                 odds = _prophetx_outcome_odds(outcome)
                 if odds:
@@ -593,7 +682,8 @@ def _search_prophetx(entity: str, sport: str | None = None, report: dict | None 
                 "title": m.get("name", ""),
                 "type": m.get("type", ""),
                 "total_stake": m.get("total_stake", 0),
-                "selections_available": m.get("selections_available", False),
+                "selections_available": available,
+                **({"status": m["status"]} if "status" in m else {}),
                 "outcomes": outcomes,
             }
         )
@@ -679,7 +769,7 @@ def _search_novig(entity: str, sport: str | None = None, report: dict | None = N
                 for o in m.get("outcomes") or []
             ],
         }
-        if entry["type"] != "MONEY":
+        if entry["type"] != "MONEY" or ("status" in m and not _market_open(m)):
             entry["book_status"] = "not_requested"
         elif books_left <= 0:
             entry["book_status"] = "skipped_budget"
@@ -822,7 +912,9 @@ def _normalize_price(price: float, source: str) -> dict:
             return {"implied_probability": price, "american": 0.0, "decimal": 0.0, "source": source}
         result = convert_odds({"params": {"odds": price, "from_format": "probability"}})
     elif source == "kalshi":
-        prob = price / 100.0 if price > 1 else price
+        # The normalized Kalshi feed is in cents. Legacy decimal probabilities
+        # strictly below one are also accepted by the comparison API.
+        prob = price / 100.0 if price >= 1 else price
         if prob <= 0 or prob >= 1:
             return {"implied_probability": prob, "american": 0.0, "decimal": 0.0, "source": source}
         result = convert_odds({"params": {"odds": prob, "from_format": "probability"}})
@@ -1166,35 +1258,41 @@ def _kalshi_event_date_pair(tail: str) -> tuple[str | None, str | None]:
     return f"20{yy}-{month:02d}-{int(dd):02d}", pair
 
 
-def _kalshi_event_date(event: dict) -> str | None:
-    """The date a Kalshi game event's ticker carries."""
-    parts = str(event.get("event_ticker") or "").split("-")
-    if len(parts) < 2:
-        return None
-    date, _pair = _kalshi_event_date_pair(parts[1])
-    return date
-
-
 def _on_the_venue_day(events: list[dict], identity: dict) -> list[dict]:
-    """Of several matching events, the ones dated the day the game is played.
+    """Prove the fixture before a dashboard contract inherits its scheduled start.
 
-    A game validates against both the UTC and the venue calendar day, so teams
-    meeting on consecutive days match each other's ticker: Seattle at Edmonton
-    on Nov 27 (01:00 UTC on the 28th) also matched KXNHLGAME-26NOV28EDMSEA,
-    the next night's game with the teams swapped. Kalshi dates a ticker by the
-    venue day, so when any event carries it the others are a different meeting.
-
-    A lone event is kept whatever its date: there is nothing to tell apart, and
-    the two-day window is what reaches a late game whose venue day is its own.
-
-    This is the dashboard's rule, which lists what it found and has no way to
-    say "ambiguous". `compare_odds` prices a single game and abstains instead,
-    naming both candidates — see TestKalshiUniqueMatch.
+    One listed market can still be tomorrow's rematch or the other half of a
+    doubleheader. The Kalshi date is Eastern, even after midnight UTC.
+    Preserve unrelated text-search listings, which cannot rank as winners.
     """
-    venue_date = identity.get("venue_date")
-    if not venue_date or len(events) < 2:
+    sport = identity["sport"]
+    mapped = KALSHI_SERIES.get(sport)
+    if not mapped:
         return events
-    return [event for event in events if _kalshi_event_date(event) == venue_date] or events
+    series = f"{mapped}GAME"
+    away, home = (_kalshi_team_code(sport, identity[side]["abbreviation"]) for side in ("away", "home"))
+    matched = []
+    for event in events:
+        ticker = str(event.get("event_ticker") or "")
+        prefix, _, tail = ticker.partition("-")
+        if prefix != series:
+            if not any(str(m.get("ticker", "")).startswith(series + "-") for m in event.get("markets") or []):
+                matched.append(event)
+            continue
+        parts = _KALSHI_EVENT_TAIL_RE.fullmatch(tail)
+        if not parts or not away or not home or away == home or identity["ambiguous_start"]:
+            continue
+        date, pair = _kalshi_event_date_pair(tail)
+        if not date or date != identity["venue_date"] or pair != away + home:
+            continue
+        # Never infer game number from listing order. For MLB even a partial
+        # schedule could be missing the second game of a doubleheader.
+        if parts[4] or parts[6] or sport == "mlb" or identity["repeat_matchup"]:
+            start, _, _ = _parse_kalshi_event_tail(ticker)
+            if start is None or start != identity["start_utc"]:
+                continue
+        matched.append(event)
+    return matched
 
 
 def _search_kalshi_game(identity: dict, sport: str, report: dict | None = None) -> list[dict]:
@@ -1290,6 +1388,8 @@ def _poly_side_outcome(market: dict, identity: dict, side: str) -> dict | None:
 def _poly_market_identity(market: dict, identity: dict, side: str) -> str:
     """Why this Polymarket market is NOT this game's moneyline — "" if it is."""
     title = market.get("title") or market.get("slug") or "market"
+    if "status" in market and not _market_open(market):
+        return f"Polymarket '{title}' is not active"
     if not identity["dates"]:
         return _NO_DATE_REASON
     market_type = market.get("sports_market_type") or ""
@@ -1301,12 +1401,18 @@ def _poly_market_identity(market: dict, identity: dict, side: str) -> str:
     if not match:
         return f"Polymarket slug '{slug}' is not a full-game moneyline slug"
 
+    league = POLYMARKET_SPORTS.get(identity.get("sport"))
+    if league and slug.split("-", 1)[0] != league:
+        return f"Polymarket '{slug}' is not a {league} game"
+    tokens = [str(row.get("token_id") or "").strip() for row in market.get("outcomes") or []]
+    if len(tokens) == 2 and tokens[0] and tokens[0] == tokens[1]:
+        return f"Polymarket '{slug}' reuses a token for both outcomes"
     date = match.group(1)
     if date not in identity["dates"]:
         return f"Polymarket '{slug}' is dated {date}; this game is played {' / '.join(sorted(identity['dates']))}"
 
     scheduled = market.get("game_start_time")
-    if scheduled and not _same_start(scheduled, identity["start_utc"]):
+    if (scheduled or league == "mlb") and not _same_start(scheduled, identity["start_utc"]):
         return f"Polymarket '{slug}' scheduled start does not match this ESPN game"
 
     if _poly_side_outcome(market, identity, "home") is None or _poly_side_outcome(market, identity, "away") is None:
@@ -1342,7 +1448,7 @@ def _find_poly_game_market(sport: str, identity: dict, side: str, report: dict) 
         if key in seen:
             continue
         seen.add(key)
-        reason = _poly_market_identity(market, identity, side)
+        reason = _poly_market_identity(market, {**identity, "sport": sport}, side)
         if reason:
             rejected.append(reason)
         else:
@@ -1393,25 +1499,29 @@ def _kalshi_game_moneyline(kalshi_events: list[dict], sport: str, identity: dict
     both carry a probability strictly between 0 and 1: anything else is
     ambiguous or half a market, and compare_odds explains why per game.
     """
-    sides: dict[str, dict[str, float]] = {"home": {}, "away": {}}
+    result = {}
+    winner_event = None
     for event in kalshi_events or []:
         for market in event.get("markets") or []:
             ticker = str(market.get("ticker", "") or "")
             price = market.get("yes_price")
-            if not isinstance(price, (int, float)) or isinstance(price, bool):
+            if not _kalshi_cents(price):
                 continue
             for side in ("home", "away"):
                 if _kalshi_ticker_identity(ticker, sport, identity, side):
                     continue
-                probability = _normalize_price(float(price), "kalshi")["implied_probability"]
-                if 0 < probability < 1:
-                    sides[side][ticker] = probability
-    if len(sides["home"]) != 1 or len(sides["away"]) != 1:
+                parent = ticker.rsplit("-", 1)[0]
+                if (
+                    not _market_open(market, event)
+                    or side in result
+                    or parent != event.get("event_ticker")
+                    or winner_event not in (None, parent)
+                ):
+                    return None
+                winner_event = parent
+                result[side] = {"team": identity[side]["name"], "ticker": ticker, "implied_probability": price / 100}
+    if len(result) != 2:
         return None
-    result = {}
-    for side in ("home", "away"):
-        ticker, probability = next(iter(sides[side].items()))
-        result[side] = {"team": identity[side]["name"], "ticker": ticker, "implied_probability": probability}
     result["gap"] = round(abs(result["home"]["implied_probability"] - result["away"]["implied_probability"]), 4)
     return result
 
@@ -1473,7 +1583,8 @@ def _odds_cached(name: str, fields: tuple[str, ...]):
             if "date" in fields and not parts["date"]:
                 # A live scoreboard can use a different feed than an explicit date.
                 parts["today"] = datetime.now(ZoneInfo("America/New_York")).date().isoformat()
-            key = f"markets:{name}:{json.dumps(parts, sort_keys=True)}"
+            # Never reuse a pre-validation result across rolling SDK upgrades.
+            key = f"markets:v2:{name}:{json.dumps(parts, sort_keys=True)}"
             hit = _shared_cache.get_or_wait(key)
             if _cacheable_odds(hit):
                 return hit
@@ -1521,11 +1632,13 @@ def get_todays_markets(request_data: dict) -> dict:
     else:
         sports = sorted(SCOREBOARD_SPORTS)
 
-    games, warnings = _fetch_all_schedules(sports, date)
+    incomplete: set[str] = set()
+    games, warnings = _fetch_all_schedules(sports, date, incomplete)
+    coverage = {"incomplete_sports": sorted(incomplete)} if incomplete else {}
 
     if not games:
         return _success_partial(
-            {"games": [], "count": 0, "markets_searched": False},
+            {"games": [], "count": 0, "markets_searched": False, **coverage},
             warnings,
             "No games found for the selected sport(s) and date.",
         )
@@ -1543,6 +1656,8 @@ def get_todays_markets(request_data: dict) -> dict:
         venues = venues[:1]
     plans = []
     calls = []
+    meetings = Counter()
+    starts = Counter()
     for game in games:
         # ESPN display names match nothing on these venues: neither titles a
         # game "Dallas Mavericks Denver Nuggets", and Kalshi titles games by
@@ -1553,6 +1668,16 @@ def get_todays_markets(request_data: dict) -> dict:
         home_name = game["home"].get("name", "")
         away_name = game["away"].get("name", "")
         if identity:
+            identity["sport"] = game["sport"]
+            key = (
+                game["sport"],
+                identity["venue_date"],
+                identity["away"]["abbreviation"],
+                identity["home"]["abbreviation"],
+            )
+            identity["meeting"] = key
+            meetings[key] += 1
+            starts[key, identity["start_utc"]] += 1
             search_query = _matchup_query(identity)
         else:
             search_query = f"{away_name} {home_name}" if away_name and home_name else game.get("name", "")
@@ -1568,6 +1693,12 @@ def get_todays_markets(request_data: dict) -> dict:
                 )
             else:
                 calls.append(functools.partial(search, search_query, sport_key, report=reports[name]))
+
+    for _, _, _, identity in plans:
+        if identity:
+            key = identity["meeting"]
+            identity["repeat_matchup"] = meetings[key] > 1
+            identity["ambiguous_start"] = starts[key, identity["start_utc"]] > 1
 
     outcomes = iter(_run_parallel(calls))
     dashboard = []
@@ -1587,7 +1718,19 @@ def get_todays_markets(request_data: dict) -> dict:
                 warnings.extend(_gemini_warnings(report, search_query))
             found[name] = result or []
 
-        moneyline = _kalshi_game_moneyline(found["kalshi"], game["sport"], identity) if identity else None
+        # Both views must see the same rows. Do not rewrite a shared search/cache result.
+        found["kalshi"] = [
+            {**event, "markets": _unique_dashboard_rows(event["markets"])}
+            if event.get("markets") else event
+            for event in found["kalshi"]
+        ]
+        eligible = (
+            game["sport"] not in incomplete
+            and isinstance(game.get("status"), str)
+            and game["status"] in _DASHBOARD_STATES
+            and game.get("event_id")
+        )
+        moneyline = _kalshi_game_moneyline(found["kalshi"], game["sport"], identity) if identity and eligible else None
         if view == "board":
             game_entry = {
                 key: game.get(key)
@@ -1596,6 +1739,17 @@ def get_todays_markets(request_data: dict) -> dict:
             game_entry["home"] = {k: game["home"].get(k) for k in ("name", "abbreviation", "score")}
             game_entry["away"] = {k: game["away"].get(k) for k in ("name", "abbreviation", "score")}
             game_entry["kalshi_market_count"] = sum(len(e.get("markets") or []) for e in found["kalshi"])
+            if moneyline:
+                # Keep the two source contracts, not all props or a synthetic opposite price.
+                winners = {moneyline[side]["ticker"] for side in ("home", "away")}
+                game_entry["kalshi_markets"] = []
+                for event in found["kalshi"]:
+                    sides = [
+                        m for m in event.get("markets") or []
+                        if m.get("ticker") in winners and _market_open(m, event) and _kalshi_cents(m.get("yes_price"))
+                    ]
+                    if sides:
+                        game_entry["kalshi_markets"].append({**event, "markets": sides})
         else:
             game_entry = {
                 **game,
@@ -1627,6 +1781,7 @@ def get_todays_markets(request_data: dict) -> dict:
     return _success_partial(
         {
             "games": dashboard,
+            **coverage,
             "count": len(dashboard),
             "markets_searched": True,
             "view": view,
@@ -1864,10 +2019,19 @@ def compare_odds(request_data: dict) -> dict:
         return _error(f"ESPN returned error: {summary.get('message', 'unknown')}")
 
     summary_data = summary.get("data", {})
+    info = summary_data.get("game_info") or {}
+    if info.get("id") and str(info["id"]) != str(event_id):
+        return _error(f"ESPN returned a different game for event {event_id}")
+    state = str(info.get("status") or "")
+    if info.get("completed") or (state and ESPN_STATUS_MAP.get(state, state) not in _DASHBOARD_STATES):
+        return _error(f"Event {event_id} is not scheduled or live")
+    if len(summary_data.get("competitors") or []) != 2:
+        return _error(f"Could not determine home/away teams from the ESPN summary for {sport} event {event_id}")
 
     identity = _game_identity(summary_data)
     if identity is None:
         return _error(f"Could not determine home/away teams from the ESPN summary for {sport} event {event_id}")
+    identity["sport"] = sport
     home_team = identity["home"]["name"]
     away_team = identity["away"]["name"]
 
@@ -2238,8 +2402,11 @@ def compare_odds(request_data: dict) -> dict:
                 if reason:
                     rejections.append(reason)
                     continue
+                if not _market_open(market, event):
+                    kalshi_conflicts.append(f"{ticker} (not active)")
+                    continue
                 price = market.get("yes_price")
-                if not isinstance(price, (int, float)) or isinstance(price, bool):
+                if type(price) not in (int, float) or not (0 < price < 1 or _kalshi_cents(price)):
                     rejections.append(f"Kalshi ticker '{ticker}' carries no usable yes price")
                     continue
                 probability = _normalize_price(float(price), "kalshi")["implied_probability"]
@@ -2272,6 +2439,14 @@ def compare_odds(request_data: dict) -> dict:
                 f"{next(iter(legs))} side; half a market is not a comparison",
             )
 
+    # Preserve the raw listings and ambiguity diagnostics, but only price
+    # contracts bound to this exact fixture under the same rules as the board.
+    verified_parents = {
+        event.get("event_ticker")
+        for event in _on_the_venue_day(
+            kalshi_matches, {**identity, "sport": sport, "ambiguous_start": False, "repeat_matchup": False}
+        )
+    }
     if kalshi_conflicts:
         _refuse_ambiguous(
             "kalshi",
@@ -2284,6 +2459,11 @@ def compare_odds(request_data: dict) -> dict:
             "kalshi",
             f"ambiguous full-game candidates: {tickers} (events: {events}) — refusing to pool separate Kalshi markets",
         )
+    elif any(
+        parent not in verified_parents or ticker.rsplit("-", 1)[0] != parent
+        for ticker, parent in kalshi_event_of.items()
+    ):
+        _reject("kalshi", "Kalshi event does not match this fixture's scheduled start, team order or ticker")
     elif kalshi_legs["home"] and kalshi_legs["away"]:
         for side in ("home", "away"):
             # The validated ticker itself, never one rebuilt from a team label.
@@ -3128,15 +3308,21 @@ def normalize_price(request_data: dict) -> dict:
 
     try:
         price = float(params.get("price", 0))
-    except (TypeError, ValueError) as e:
+    except (TypeError, ValueError, OverflowError) as e:
         return _error(f"Invalid price: {e}")
+    if isinstance(params.get("price"), bool) or not math.isfinite(price):
+        return _error("Invalid price: expected a finite number")
 
     source = str(params.get("source", "")).lower()
     if source not in ("polymarket", "novig", "gemini", "kalshi", "espn", "prophetx"):
         return _error(
             f"Unknown source '{source}'. Use 'polymarket', 'novig', 'gemini', 'kalshi', 'espn', or 'prophetx'."
         )
-    if source == "gemini" and not 0 <= price <= 1:  # NaN fails too
+    if source == "kalshi" and not 0 <= price <= 100:
+        return _error(f"Kalshi prices must be between 0 and 100 cents, got {price}")
+    if source in ("novig", "polymarket") and not 0 <= price <= 1:
+        return _error(f"{source} prices must be between 0 and 1, got {price}")
+    if source == "gemini" and not 0 <= price <= 1:
         return _error(f"Gemini prices are 0-1 probabilities, got {price}")
 
     result = _normalize_price(price, source)
@@ -3435,7 +3621,9 @@ def _game_contracts(sport: str, identity: dict) -> tuple[dict, list[str]]:
     report: dict = {}
     sides: dict[str, dict[str, str]] = {"home": {}, "away": {}}
     for event in _search_kalshi_game(identity, sport, report=report):
-        for market in event.get("markets") or []:
+        for market in _unique_dashboard_rows(event.get("markets") or []):
+            if ("status" in market or "status" in event) and not _market_open(market, event):
+                continue
             ticker = str(market.get("ticker") or "").strip().upper()
             for side in sides:
                 if not _kalshi_ticker_identity(ticker, sport, identity, side):

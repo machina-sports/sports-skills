@@ -78,6 +78,9 @@ from sports_skills.nba._connector import (
     get_team_schedule as _get_team_schedule,
 )
 from sports_skills.nba._connector import (
+    get_team_scoring as _get_team_scoring,
+)
+from sports_skills.nba._connector import (
     get_team_stats as _get_team_stats,
 )
 from sports_skills.nba._connector import (
@@ -173,6 +176,18 @@ def get_team_schedule(*, team_id: str, season: int | None = None, season_type: s
             "all" (regular + play-in + playoffs). Omitted, ESPN's default (regular season) is returned.
     """
     return wrap(_get_team_schedule(_params(team_id=team_id, season=season, season_type=season_type)))
+
+
+def get_team_scoring(*, team_id: str, limit: int = 5, season: int | None = None, season_type: str = "all") -> dict:
+    """Get a team's top scorers over its last N completed NBA games: player point totals and each game's leaders.
+
+    Args:
+        team_id: ESPN team ID from get_teams.
+        limit: Number of completed games, 1 to 10 (default 5). No partial totals.
+        season: Season end year. Omit for the current season.
+        season_type: "all" (default: regular, play-in and playoffs), "regular", "playin", "postseason" or "preseason".
+    """
+    return wrap(_get_team_scoring(_params(team_id=team_id, limit=limit, season=season, season_type=season_type)))
 
 
 def get_game_summary(*, event_id: str) -> dict:
@@ -637,7 +652,7 @@ def get_player_game_log(
     limit: int | None = None,
     fields: str | None = None,
 ) -> dict:
-    """Get an NBA player's game-by-game log for one season via ESPN.
+    """Get an NBA player's ESPN game log. For the latest game use sort_by="game_date", descending=true, limit=1 and omit fields for the full stat line.
 
     Takes the ESPN athlete id, unlike get_nbastats_game_log, which reads
     stats.nba.com with NBA.com ids. One row per game, oldest first: game_id,
@@ -653,11 +668,11 @@ def get_player_game_log(
             get_nbastats_* tools. Defaults to the current season.
         season_type: "regular" (default), "postseason", "playin", "preseason"
             or "all". Play-in games are not regular-season games.
-        sort_by: Optional column to sort rows by, e.g. points (stat keys are
+        sort_by: Optional column to sort rows by, e.g. game_date or points (stat keys are
             addressable directly). Numeric-aware; missing values sort last.
         descending: Sort direction when sort_by is given. Defaults to true.
         limit: Optional max rows to return, applied after sort_by.
-        fields: Optional comma-separated columns to keep, e.g. "result,points".
+        fields: Omit for all stats or use comma-separated ESPN keys, e.g. "result,points,totalRebounds,assists".
             Always keeps game_id, game_date, team_abbreviation, opponent. Unknown names return the valid columns.
     """
     return wrap(

@@ -29,6 +29,7 @@ from sports_skills._espn_base import (
     fetch_season,
     fill_team_divisions,
     leaders_limit,
+    merge_schedule_pages,
     normalize_boxscore,
     normalize_core_stats,
     normalize_depth_chart,
@@ -39,8 +40,10 @@ from sports_skills._espn_base import (
     normalize_score,
     normalize_scoring_plays,
     normalize_summary_odds,
+    normalize_team_schedule,
     normalize_transactions,
     schedule_bookends,
+    scoreboard_coverage,
     scoreboard_season,
     standings_fields,
     team_logo,
@@ -465,6 +468,7 @@ def get_scoreboard(request_data):
 
     return {
         "events": events,
+        **scoreboard_coverage(data),
         "season": scoreboard_season(data),
         "week": {
             "number": week_info.get("number", ""),
@@ -587,33 +591,30 @@ def get_team_schedule(request_data):
 
     resource = f"teams/{team_id}/schedule"
     data = espn_request(SPORT_PATH, resource, espn_params or None)
-    if data.get("error"):
+    if isinstance(data, dict) and data.get("error"):
         return data
-
-    raw_events = list(data.get("events", []))
-    events = [_normalize_event(e) for e in raw_events]
 
     # ESPN defaults to regular season; fetch postseason separately and merge.
     post_params = dict(espn_params)
     post_params["seasontype"] = 3
     post_data = espn_request(SPORT_PATH, resource, post_params, max_retries=0)
+    partial = isinstance(post_data, dict) and post_data.get("error")
+    raw = merge_schedule_pages([data] if partial else [data, post_data], team_id, season)
+    data = normalize_team_schedule(raw, team_id, SPORT_PATH, _normalize_event)
+    if data.get("error"):
+        return data
+    events = data["events"]
     requested = {"season": _echo_season(season, {}) or None, "week": None, "team_id": str(team_id)}
-    if post_data.get("error"):
+    if partial:
         coverage = _coverage(
-            raw_events,
+            raw["events"],
             requested,
             "partial",
             "The postseason request failed; only regular-season games are returned.",
             [f"postseason schedule unavailable: {post_data.get('message', 'unknown error')}"],
         )
     else:
-        seen_ids = {e["id"] for e in events}
-        for event in post_data.get("events", []):
-            norm = _normalize_event(event)
-            if norm["id"] not in seen_ids:
-                events.append(norm)
-                raw_events.append(event)
-        coverage = _coverage(raw_events, requested, "unknown", "ESPN team schedule, regular season plus postseason.")
+        coverage = _coverage(raw["events"], requested, "unknown", "ESPN team schedule, regular season plus postseason.")
 
     team_info = data.get("team", {})
     return {
@@ -623,7 +624,7 @@ def get_team_schedule(request_data):
             "abbreviation": team_info.get("abbreviation", ""),
         },
         "events": events,
-        **schedule_bookends(events),
+        **({"last_game": None, "next_game": None} if partial else schedule_bookends(events)),
         # Prefer the requested season: ESPN's envelope reports the *current*
         # season regardless of the season filter applied to the events.
         "season": _echo_season(season, data),

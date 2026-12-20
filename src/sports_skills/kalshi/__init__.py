@@ -118,7 +118,7 @@ def get_events(
 
 
 def get_event(*, event_ticker: str, with_nested_markets: bool = False) -> dict:
-    """Get details for a specific event.
+    """Get a specific event. For futures with a verified event ticker, use with_nested_markets=true to read all outcomes and available quotes together.
 
     Args:
         event_ticker: Event ticker (e.g. "KXNBA-26", "KXMLBGAME-26JUN062210NYMSD").

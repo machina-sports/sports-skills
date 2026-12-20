@@ -33,6 +33,21 @@ Get schedule for a specific team.
 
 Returns `events[]` with opponent, date, score (if played), and venue.
 
+### get_team_scoring
+For a team's recent top scorers, use this instead of collecting and adding individual box scores.
+- `team_id` (str, required): ESPN team ID from `get_teams`.
+- `limit` (int, optional): Number of completed games, 1 to 10, default 5.
+- `season` (int, optional): Season end year. Defaults to current. Does not cross seasons.
+- `season_type` (str, optional): `all` (regular + play-in + playoffs, default), `regular`, `playin`, `postseason`, or `preseason`.
+
+Returns `wins`, `losses` and `games[]` newest first with event ID, date, opponent, score and all tied team scoring leaders.
+`players[]` ranks everyone who played for the team by total points, with ESPN athlete ID, games played and points
+by event ID in `by_event` (games not played are absent).
+The default season selection reads three ESPN schedules. Up to three box scores are read concurrently
+under the shared ESPN rate limit. All schedule and box score reads share a 10-second budget.
+The call returns an error if the deadline expires, too few games are final or player points do not
+add up to the team score. It never returns a partial ranking.
+
 ### get_game_summary
 Get detailed box score and scoring plays.
 - `event_id` (str, required): ESPN event ID
@@ -117,6 +132,7 @@ Get full player statistical profile for a season.
 Returns `categories[]` with detailed stats including value, rank, and per-game averages.
 
 ### get_player_game_log
+For a player's latest game, use `season_type="all", sort_by="game_date", descending=True, limit=1`. Omit `fields` for the full stat line; ESPN uses `totalRebounds`, not `rebounds`, here.
 Get one player's games in a season via ESPN's athlete gamelog (`site.web.api.espn.com/apis/common/v3/sports/basketball/nba/athletes/{id}/gamelog`, one request). Unlike `get_nbastats_game_log`, it takes the ESPN athlete id and does not read stats.nba.com.
 - `player_id` (str, required): ESPN athlete ID. Find it with `get_team_roster`.
 - `season` (int or str, optional): Prefer the span `"2024-25"`, which means the same season on both game-log tools. A bare year is the year the season ends (`2025` for 2024-25), unlike the `get_nbastats_*` tools. Defaults to current. The response adds `season_label` (`"2024-25"`), and a warning for the current season’s starting year.

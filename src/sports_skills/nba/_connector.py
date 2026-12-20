@@ -7,6 +7,9 @@ statistical leaders, and news for the NBA.
 import datetime
 import json
 import logging
+import time
+from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FutureTimeout
 from zoneinfo import ZoneInfo
 
 from sports_skills._espn_base import (
@@ -28,9 +31,11 @@ from sports_skills._espn_base import (
     espn_summary,
     espn_team_schedule,
     espn_web_request,
+    espn_with_deadline,
     event_season_type,
     fetch_season,
     fill_team_divisions,
+    latest_completed_games,
     leaders_limit,
     normalize_boxscore,
     normalize_core_stats,
@@ -41,10 +46,13 @@ from sports_skills._espn_base import (
     normalize_score,
     normalize_scoring_plays,
     normalize_summary_odds,
+    normalize_team_schedule,
     normalize_transactions,
     schedule_bookends,
+    scoreboard_coverage,
     standings_fields,
     team_logo,
+    verify_final_summary,
 )
 from sports_skills.nba import _cdn as nba_cdn
 
@@ -440,6 +448,7 @@ def get_scoreboard(request_data):
 
     return {
         "events": events,
+        **scoreboard_coverage(data),
         # ESPN leaves "day" empty for an explicit date; the slate is that date.
         "day": day_info.get("date", "") or (date or ""),
         "count": len(events),
@@ -544,12 +553,10 @@ def get_team_schedule(request_data):
     data = espn_team_schedule(
         SPORT_PATH, team_id, season, params.get("season_type"), all_types=("2", "5", "3")
     )
+    data = normalize_team_schedule(data, team_id, SPORT_PATH, _normalize_event)
     if data.get("error"):
         return data
-
-    events = []
-    for event in data.get("events", []):
-        events.append(_normalize_event(event))
+    events = data["events"]
 
     team_info = data.get("team", {})
     return {
@@ -564,6 +571,131 @@ def get_team_schedule(request_data):
         # season regardless of the season filter applied to the events.
         "season": _echo_season(season, data),
         "count": len(events),
+    }
+
+
+def _team_points(summary, team_id, scores):
+    """Keep player ids. A box for a different team cannot verify this game."""
+    teams = summary["boxscore"]["players"]
+    team_ids = [str(t["team"]["id"]) for t in teams]
+    if len(set(team_ids)) != len(team_ids) or not set(team_ids).issubset(scores):
+        raise ValueError
+    (team,) = (t for t in teams if str(t["team"]["id"]) == team_id)
+    (table,) = (group for group in team["statistics"] if "PTS" in group["labels"])
+    if table["labels"].count("PTS") != 1:
+        raise ValueError
+    index = table["labels"].index("PTS")
+    points = {}
+    for row in table["athletes"]:
+        if row.get("didNotPlay"):
+            continue
+        player_id = str(row["athlete"]["id"])
+        name = row["athlete"]["displayName"]
+        value = str(row["stats"][index])
+        if not player_id.isdecimal() or player_id in points or not name or not value.isdecimal():
+            raise ValueError
+        points[player_id] = {"player_id": player_id, "name": name, "points": int(value)}
+    return list(points.values())
+
+
+# At two ESPN requests per second the cold 10-game window already spends
+# at least 5.5s on rate limiting. Leave time for the answer after this call.
+_SCORING_SECONDS = 10.0
+_SCORING_WORKERS = 3
+
+
+def _scoring_read(future, deadline):
+    value = future.result(timeout=max(0, deadline - time.monotonic()))
+    if time.monotonic() >= deadline:
+        raise TimeoutError
+    return value
+
+
+def get_team_scoring(request_data):
+    """Last N finals in one season. Never skip an unverifiable game to fill the window."""
+    params = request_data["params"]
+    team_id = str(params.get("team_id", ""))
+    if not team_id.isdecimal():
+        return {"error": True, "message": "Use a numeric ESPN team_id from get_teams."}
+    limit = params.get("limit", 5)
+    if not str(limit).isdecimal() or len(str(limit)) > 2 or not 1 <= int(limit) <= 10:
+        return {"error": True, "message": "limit must be an integer from 1 to 10."}
+    deadline = time.monotonic() + _SCORING_SECONDS
+    pool = ThreadPoolExecutor(max_workers=_SCORING_WORKERS)
+    try:
+        return _recent_scoring(
+            pool, deadline, team_id, int(limit), params.get("season"), params.get("season_type") or "all"
+        )
+    except (FutureTimeout, TimeoutError):
+        return {"error": True, "message": "ESPN scoring deadline exceeded; no totals."}
+    except (AttributeError, IndexError, KeyError, OverflowError, TypeError, ValueError):
+        return {"error": True, "message": "Cannot verify the scoring window; no totals."}
+    finally:
+        # A context manager would wait for slow I/O even after the caller timed out.
+        pool.shutdown(wait=False, cancel_futures=True)
+
+
+def _recent_scoring(pool, deadline, team_id, limit, season, season_type):
+    request = {"params": {"team_id": team_id, "season": season, "season_type": season_type}}
+    schedule = _scoring_read(pool.submit(espn_with_deadline, deadline, get_team_schedule, request), deadline)
+    if schedule.get("error"):
+        return schedule
+    window = latest_completed_games(schedule, team_id, limit)
+    if len(window) < limit:
+        return {
+            "error": True,
+            "message": f"Only {len(window)} completed games in this season selection; requested {limit}.",
+        }
+    ids = [event["id"] for event in window]
+
+    # Only fetch the chosen finals. Reconcile in schedule order even when a
+    # later row finishes first, so a failed read never promotes an older game.
+    boxes = {
+        eid: pool.submit(espn_with_deadline, deadline, espn_summary, SPORT_PATH, eid, max_retries=0) for eid in ids
+    }
+    games = []
+    totals = {}
+    wins = 0
+    for event in window:
+        event_id = event["id"]
+        try:
+            summary = _scoring_read(boxes[event_id], deadline)
+            scores = verify_final_summary(summary, event, team_id)
+            (opponent,) = (c for c in event["competitors"] if c["team"]["id"] != team_id)
+            scored, allowed = scores[team_id], scores[opponent["team"]["id"]]
+            if scored <= 0 or allowed <= 0 or scored == allowed:
+                raise ValueError
+            players = _team_points(summary, team_id, scores)
+            if sum(p["points"] for p in players) != scored:
+                raise ValueError
+        except (KeyError, TypeError, IndexError, ValueError, AttributeError):
+            return {"error": True, "message": f"Cannot verify the full scoring line for event {event_id}; no totals."}
+        wins += scored > allowed
+        high = max(p["points"] for p in players)
+        games.append(
+            {
+                "event_id": event_id,
+                "game_date": event["game_date"],
+                "opponent": opponent["team"]["abbreviation"],
+                "team_score": scored,
+                "opponent_score": allowed,
+                "result": "W" if scored > allowed else "L",
+                "leaders": [p for p in players if p["points"] == high],
+            }
+        )
+        for player in players:
+            total = totals.setdefault(player["player_id"], {**player, "points": 0, "games_played": 0, "by_event": {}})
+            total["points"] += player["points"]
+            total["games_played"] += 1
+            total["by_event"][event_id] = player["points"]
+    return {
+        "team": schedule["team"],
+        "season": schedule["season"],
+        "season_type": season_type,
+        "wins": wins,
+        "losses": limit - wins,
+        "games": games,
+        "players": sorted(totals.values(), key=lambda p: p["points"], reverse=True),
     }
 
 

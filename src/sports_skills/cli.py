@@ -419,6 +419,7 @@ _REGISTRY = {
         "get_teams": {},
         "get_team_roster": {"required": ["team_id"]},
         "get_team_schedule": {"required": ["team_id"], "optional": ["season", "season_type"]},
+        "get_team_scoring": {"required": ["team_id"], "optional": ["limit", "season", "season_type"]},
         "get_game_summary": {"required": ["event_id"]},
         "get_play_by_play": {"required": ["event_id"]},
         "get_event_summary": {"required": ["event_id"]},

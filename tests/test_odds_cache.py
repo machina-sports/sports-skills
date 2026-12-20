@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 from sports_skills import _shared_cache
 from sports_skills.markets import _connector as markets
-from tests.test_market_evidence import POLY_US_EVENT, _sport_module
+from tests.test_market_evidence import NFL_SUMMARY, POLY_US_EVENT, _sport_module
 
 
 def test_one_fetcher_while_the_others_wait():
@@ -136,15 +136,20 @@ def test_compare_odds_is_wrapped(monkeypatch):
     monkeypatch.setenv("SPORTS_SKILLS_ODDS_CACHE_SECONDS", "60")
     with patch.object(markets, "_load_sport_module", side_effect=AssertionError("served from cache")):
         _shared_cache.put(
-            'markets:compare_odds:{"event_id": "401", "sport": "nba"}', {"status": True, "data": {"x": 1}}, 60
+            'markets:v2:compare_odds:{"event_id": "401", "sport": "nba"}', {"status": True, "data": {"x": 1}}, 60
         )
         assert markets.compare_odds({"params": {"sport": "nba", "event_id": "401"}})["data"] == {"x": 1}
 
 
 def test_pasted_us_market_neither_reads_nor_seeds_ordinary_odds(monkeypatch):
     monkeypatch.setenv(markets.ODDS_CACHE_ENV, "60")
+    provider = _sport_module()
+    provider.get_game_summary.side_effect = lambda event_id: {
+        "status": True,
+        "data": {**NFL_SUMMARY, "game_info": {**NFL_SUMMARY["game_info"], "id": event_id}},
+    }
     with (
-        patch.object(markets, "_load_sport_module", return_value=_sport_module()),
+        patch.object(markets, "_load_sport_module", return_value=provider),
         patch.object(markets, "_search_kalshi_game", return_value=[]),
         patch.object(markets, "_search_polymarket", return_value=[]),
         patch.object(markets, "_search_prophetx", return_value=[]),
@@ -242,7 +247,7 @@ def test_today_rolls_over_separately_from_explicit_date(monkeypatch):
 def test_cache_honors_argument_validation_and_exact_ids(monkeypatch):
     monkeypatch.setenv(markets.ODDS_CACHE_ENV, "60")
     with patch.object(markets, "_load_sport_module", return_value=None):
-        _shared_cache.put('markets:compare_odds:{"event_id": "abc", "sport": "nba"}', {"status": True, "data": {}}, 60)
+        _shared_cache.put('markets:v2:compare_odds:{"event_id": "abc", "sport": "nba"}', {"status": True, "data": {}}, 60)
         assert not markets.compare_odds({"params": {"sport": " nba ", "event_id": "abc"}})["status"]
         assert not markets.compare_odds({"params": {"sport": "nba", "event_id": "ABC"}})["status"]
 
@@ -250,3 +255,19 @@ def test_cache_honors_argument_validation_and_exact_ids(monkeypatch):
 def test_nonfinite_ttl_uses_default(monkeypatch):
     monkeypatch.setenv(markets.ODDS_CACHE_ENV, "inf")
     assert markets._odds_cache_seconds() == markets._DEFAULT_ODDS_CACHE_SECONDS
+
+
+def test_never_replay_pre_validation_odds(monkeypatch):
+    monkeypatch.setenv(markets.ODDS_CACHE_ENV, "60")
+    for name in ("get_todays_markets", "compare_odds", "scan_ev", "scan_arbitrage", "smart_money"):
+        _shared_cache.put(f'markets:{name}:{{"sport": "nhl"}}', {"status": True, "data": {"stale": True}}, 60)
+        calls = []
+
+        def read(req):
+            calls.append(req)
+            return {"status": True, "data": {"fresh": True}}
+
+        cached = markets._odds_cached(name, ("sport",))(read)
+        for _ in range(2):
+            assert cached({"params": {"sport": "nhl"}})["data"] == {"fresh": True}
+        assert len(calls) == 1

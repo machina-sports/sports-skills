@@ -16,7 +16,7 @@ import tempfile
 import types
 from pathlib import Path
 
-VERSION = "0.45.7"
+VERSION = "0.45.8"
 SCOREBOARD_SPORTS = ("nba", "nfl", "mlb", "nhl", "wnba", "cfb", "cbb")
 POLYMARKET_TODAYS_PARAMS = ("offset", "date", "timezone", "sports_market_types", "compact")
 GLEAGUE_SOURCES = ("__init__.py", "_cdn.py", "_connector.py", "_stats.py")
@@ -173,6 +173,24 @@ plays = nba._normalize_plays(
 )
 if plays.get("teams", {}).get("away", {}).get("abbreviation") != "MIA" or plays["plays"][0]["team"] != "MIA":
     raise SystemExit(f"nba play-by-play team names drift: {plays!r}")
+# 0.45.8: use a real installed validator and dashboard filter without network access.
+_nba_commands = {key.value for key in modules["nba"].keys if isinstance(key, ast.Constant)}
+_invalid_window = nba.get_team_scoring({"params": {"team_id": "7", "limit": 11}})
+if "get_team_scoring" not in _nba_commands or not _invalid_window.get("error"):
+    raise SystemExit("NBA scoring validation drift")
+_fixture = {
+    "sport": "nhl",
+    "away": {"abbreviation": "SEA"},
+    "home": {"abbreviation": "EDM"},
+    "start_time": "2026-11-28T01:00Z",
+}
+_identity = connector._scheduled_game_identity(_fixture)
+_identity.update(sport="nhl", ambiguous_start=False, repeat_matchup=False)
+_tonight = {"event_ticker": "KXNHLGAME-26NOV27SEAEDM"}
+_rematch = {"event_ticker": "KXNHLGAME-26NOV28EDMSEA"}
+if connector._on_the_venue_day([_rematch], _identity) or connector._on_the_venue_day([_tonight], _identity) != [_tonight]:
+    raise SystemExit("dashboard winner identity drift")
+
 for name in [name for name in sys.modules if name == "sports_skills.nba" or name.startswith("sports_skills.nba.")]:
     del sys.modules[name]
 
