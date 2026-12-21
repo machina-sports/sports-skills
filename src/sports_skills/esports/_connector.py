@@ -393,6 +393,10 @@ def get_match(request_data):
             "dire_score": resp.get("dire_score"),
             "players": players,
         }
+        for side in ("radiant", "dire"):
+            team = resp.get(f"{side}_team")
+            name = team.get("name") if isinstance(team, dict) else None
+            data[f"{side}_name"] = name if isinstance(name, str) else None
         return _success(data, f"Retrieved match {match_id}")
     except Exception as e:
         return _error(f"Error fetching match: {e}")

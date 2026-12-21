@@ -172,11 +172,22 @@ class TestGetMatchValidation:
         mock_get.return_value = {
             "match_id": 123,
             "radiant_win": True,
+            "radiant_team": {"name": "North"},
+            "dire_team": {"name": "South"},
             "players": [{"account_id": 9, "player_slot": 1, "kills": 5}],
         }
         out = get_match({"params": {"match_id": "123"}})
         assert out["status"] is True
         assert out["data"]["players"][0]["is_radiant"] is True
+        assert out["data"]["radiant_name"] == "North"
+        assert out["data"]["dire_name"] == "South"
+
+    @patch("sports_skills.esports._connector._opendota_get")
+    def test_missing_teams(self, mock_get):
+        mock_get.return_value = {"match_id": 123, "radiant_team": None, "dire_team": []}
+        data = get_match({"params": {"match_id": "123"}})["data"]
+        assert data["radiant_name"] is None
+        assert data["dire_name"] is None
 
     @patch("sports_skills.esports._connector._opendota_get")
     def test_not_found(self, mock_get):
