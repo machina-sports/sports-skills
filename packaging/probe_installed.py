@@ -16,7 +16,7 @@ import tempfile
 import types
 from pathlib import Path
 
-VERSION = "0.45.8"
+VERSION = "0.45.9"
 SCOREBOARD_SPORTS = ("nba", "nfl", "mlb", "nhl", "wnba", "cfb", "cbb")
 POLYMARKET_TODAYS_PARAMS = ("offset", "date", "timezone", "sports_market_types", "compact")
 GLEAGUE_SOURCES = ("__init__.py", "_cdn.py", "_connector.py", "_stats.py")
@@ -73,6 +73,11 @@ registry = next(
     if isinstance(node, ast.Assign) and [getattr(target, "id", None) for target in node.targets] == ["_REGISTRY"]
 )
 modules = {key.value: value for key, value in zip(registry.keys, registry.values)}
+for sport in SCOREBOARD_SPORTS:
+    commands = {key.value for key in modules[sport].keys if isinstance(key, ast.Constant)}
+    if "get_player_game_log" not in commands:
+        raise SystemExit(f"missing player game log: {sport}")
+
 if [key.value for key in modules["gleague"].keys] != GLEAGUE_COMMANDS:
     raise SystemExit("gleague CLI registry drift")
 gleague_source = (root / "sports_skills/gleague/__init__.py").read_text(encoding="utf-8")

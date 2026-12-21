@@ -1,4 +1,4 @@
-"""Release gates for the sports-skills 0.45.8 distribution candidate."""
+"""Release gates for the sports-skills 0.45.9 distribution candidate."""
 
 import ast
 import email
@@ -17,11 +17,11 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "0.45.8"
+VERSION = "0.45.9"
 TAG = f"v{VERSION}"
-REVIEWED_SOURCE_COMMIT = "a67802cca4716f473233812b9c21b2224267959e"
-REVIEWED_SOURCE_TREE = "b2bd526a439113c67086c9b150ccf65d43ae46e4"
-SOURCE_DATE_EPOCH = 1797736583
+REVIEWED_SOURCE_COMMIT = "8cf97128177d685bfe2b5b8621f2b8c7851f159a"
+REVIEWED_SOURCE_TREE = "8c3dd5686eaa5e3578833204fd51cdcdde2fa039"
+SOURCE_DATE_EPOCH = 1797815046
 AUTHORITY = ROOT / "release" / VERSION / "SHA256SUMS"
 REVIEW_RECEIPT = ROOT / "release" / VERSION / "review-receipt.json"
 WHEEL_NAME = f"sports_skills-{VERSION}-py3-none-any.whl"
@@ -123,18 +123,19 @@ def release_builds(tmp_path_factory):
     return _build(first), _build(second)
 
 
-def test_every_active_version_surface_is_0458():
+def test_every_active_version_surface_is_0459():
     pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     package = (ROOT / "src/sports_skills/__init__.py").read_text(encoding="utf-8")
     phase1 = (ROOT / "src/sports_skills/canonical/_phase1.py").read_text(encoding="utf-8")
     lock = (ROOT / "uv.lock").read_text(encoding="utf-8")
     changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
 
-    assert re.search(r'^version = "0\.45\.8"$', pyproject, re.MULTILINE)
-    assert re.search(r'^__version__ = "0\.45\.8"$', package, re.MULTILINE)
-    assert '"package_version": "0.45.8"' in phase1
-    assert re.search(r'(?ms)^name = "sports-skills"\nversion = "0\.45\.8"$', lock)
-    assert changelog.startswith("## [0.45.8]\n")
+    assert re.search(r'^version = "0\.45\.9"$', pyproject, re.MULTILINE)
+    assert re.search(r'^__version__ = "0\.45\.9"$', package, re.MULTILINE)
+    assert '"package_version": "0.45.9"' in phase1
+    assert re.search(r'(?ms)^name = "sports-skills"\nversion = "0\.45\.9"$', lock)
+    assert changelog.startswith("## [0.45.9]\n")
+    assert "get_player_game_log" in changelog.split("## [0.45.8]")[0]
     assert "## [Unreleased]" not in changelog
     entry, previous = changelog.split("\n## [0.45.7]\n", 1)
     assert "`nba.get_team_scoring`" in entry and "`kalshi_markets`" in entry
@@ -186,18 +187,9 @@ def test_previous_release_receipt_is_unchanged():
     }
 
 
-def test_both_builds_reproduce_the_checksum_authority(tmp_path):
-    # Compare the immutable tagged source to its receipts. The current checkout
-    # still gets two independent builds and all metadata and content checks below.
-    commit = "fd6c91e7d78a0e60dfa39627ae6cdc527c5fac0f"
-    archive = tmp_path / "tag.zip"
-    subprocess.run(["git", "archive", "--format=zip", "-o", str(archive), commit], cwd=ROOT, check=True)
+def test_both_builds_reproduce_the_checksum_authority(release_builds):
     authority = _authority_rows()
-    for i in range(2):
-        source = tmp_path / f"source-{i}"
-        with zipfile.ZipFile(archive) as frozen:
-            frozen.extractall(source)
-        wheel, sdist = _build(tmp_path / f"artifacts-{i}", source)
+    for wheel, sdist in release_builds:
         assert authority == {_sha256(wheel): WHEEL_NAME, _sha256(sdist): SDIST_NAME}
         _assert_checksum_file_is_not_an_artifact_input(wheel, sdist)
 
@@ -705,7 +697,7 @@ def test_installed_wheel_imports_resources_wrappers_and_owner_inventory(release_
 def test_installed_probe_checks_polymarket_surface_without_importing_it():
     probe = (ROOT / "packaging/probe_installed.py").read_text(encoding="utf-8")
     tree = ast.parse(probe)
-    assert 'VERSION = "0.45.8"' in probe
+    assert 'VERSION = "0.45.9"' in probe
     assert 'POLYMARKET_TODAYS_PARAMS = ("offset", "date", "timezone", "sports_market_types", "compact")' in probe
     assert '"sports_skills/polymarket/__init__.py"' in probe
     imported = {
