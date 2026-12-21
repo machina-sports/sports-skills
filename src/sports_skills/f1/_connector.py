@@ -639,6 +639,42 @@ def _jolpica(kind, year, event):
     return _frame(f"jolpica_{kind}", {"year": year, "round": round_number}, load)
 
 
+_SEASON_RESULT_COLUMNS = [
+    "round",
+    "position",
+    "points",
+    "driverId",
+    "driverCode",
+    "givenName",
+    "familyName",
+    "constructorName",
+]
+
+
+def _season_results(kind, year):
+    """Every row of a season's "race_results" or "sprint_results", with its round.
+
+    This takes one request per 100 rows, not several per race: a request per
+    session reaches Jolpica's rate limit late in a season. A page that fails
+    raises, so totals are never built from part of a season.
+    """
+
+    def load():
+        page = getattr(fastf1.ergast.Ergast(limit=100), f"get_{kind}")(year)
+        frames = []
+        while page.total_results:
+            frames.extend(
+                rows.assign(round=number) for number, rows in zip(page.description["round"], page.content)
+            )
+            if sum(len(f) for f in frames) >= page.total_results:
+                break
+            page = page.get_next_result_page()
+        rows = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
+        return pd.DataFrame(rows).reindex(columns=_SEASON_RESULT_COLUMNS)
+
+    return _frame(f"jolpica_season_{kind}", {"year": year}, load)
+
+
 def _jolpica_drivers(results):
     """Jolpica driverId -> (abbreviation, team), from the session results."""
     return {row.get("DriverId"): (row.get("Abbreviation", ""), row.get("TeamName", "")) for _, row in results.iterrows()}
@@ -958,75 +994,44 @@ def get_championship_standings(request_data):
                     "message": f"Invalid round '{after_round}': expected a round number such as 5",
                 }
 
-        race_names = _get_completed_races(year)
+        races = _season_results("race_results", year)
+        sprints = _season_results("sprint_results", year)
         if after_round is not None:
-            schedule = _event_schedule(year)
-            through = set(schedule[schedule["RoundNumber"] <= after_round]["EventName"])
-            race_names = [r for r in race_names if r in through]
+            races = races[races["round"] <= after_round]
+            sprints = sprints[sprints["round"] <= after_round]
+        races_counted = races["round"].nunique()
 
         driver_points = {}
         driver_info = {}
         team_points = {}
 
-        for race_name in race_names:
-            try:
-                session = _load_session_cached(year, race_name, results_only=True)
-                results = session.results
+        for rows, is_sprint in ((races, False), (sprints, True)):
+            for _, row in rows.iterrows():
+                drv = row["driverCode"] if pd.notna(row["driverCode"]) else row["driverId"]
+                pts = float(row["points"]) if pd.notna(row["points"]) else 0
+                team = row["constructorName"]
 
-                for _, row in results.iterrows():
-                    drv = row.get("Abbreviation", "")
-                    pts = (
-                        float(row.get("Points", 0))
-                        if pd.notna(row.get("Points"))
-                        else 0
-                    )
-                    pos = row.get("Position", 99)
-                    pos = int(pos) if pd.notna(pos) else 99
-                    team = row.get("TeamName", "")
-
-                    if drv not in driver_points:
-                        driver_points[drv] = 0
-                        driver_info[drv] = {
-                            "driver_code": drv,
-                            "full_name": row.get("FullName", ""),
-                            "team": team,
-                            "wins": 0,
-                            "podiums": 0,
-                            "races": 0,
-                        }
-
-                    driver_points[drv] += pts
-                    driver_info[drv]["races"] += 1
-                    if pos == 1:
-                        driver_info[drv]["wins"] += 1
-                    if pos <= 3:
-                        driver_info[drv]["podiums"] += 1
-
-                    if team not in team_points:
-                        team_points[team] = 0
-                    team_points[team] += pts
-            except _replay.ReplayFailure:
-                raise
-            except Exception:
-                continue
-
-        sprint_points = _season_sprint_points(
-            year, events=race_names if after_round is not None else None
-        )
-        for drv, sp in sprint_points.items():
-            if drv not in driver_points:
-                driver_points[drv] = 0
-                driver_info[drv] = {
-                    "driver_code": drv,
-                    "full_name": sp["full_name"],
-                    "team": sp["team"],
-                    "wins": 0,
-                    "podiums": 0,
-                    "races": 0,
-                }
-            driver_points[drv] += sp["points"]
-            team = sp["team"]
-            team_points[team] = team_points.get(team, 0) + sp["points"]
+                info = driver_info.setdefault(
+                    drv,
+                    {
+                        "full_name": f"{row['givenName']} {row['familyName']}",
+                        "team": team,
+                        "sprint_points": 0,
+                        "wins": 0,
+                        "podiums": 0,
+                        "races": 0,
+                    },
+                )
+                driver_points[drv] = driver_points.get(drv, 0) + pts
+                team_points[team] = team_points.get(team, 0) + pts
+                if is_sprint:
+                    info["sprint_points"] += pts
+                    continue
+                info["races"] += 1
+                if row["position"] == 1:
+                    info["wins"] += 1
+                if row["position"] <= 3:
+                    info["podiums"] += 1
 
         # Sort drivers by points
         driver_standings = []
@@ -1041,7 +1046,7 @@ def get_championship_standings(request_data):
                     "full_name": info["full_name"],
                     "team": info["team"],
                     "points": pts,
-                    "sprint_points": sprint_points.get(drv, {}).get("points", 0),
+                    "sprint_points": info["sprint_points"],
                     "wins": info["wins"],
                     "podiums": info["podiums"],
                     "races": info["races"],
@@ -1060,12 +1065,12 @@ def get_championship_standings(request_data):
             "data": {
                 "driver_standings": driver_standings,
                 "constructor_standings": constructor_standings,
-                "races_counted": len(race_names),
+                "races_counted": races_counted,
                 "after_round": after_round,
             },
             "message": f"Championship standings for {year}"
             + (f" after round {after_round}" if after_round is not None else "")
-            + f" ({len(race_names)} races)",
+            + f" ({races_counted} races)",
         }
 
     except _replay.ReplayFailure as e:
