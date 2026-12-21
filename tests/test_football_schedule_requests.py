@@ -70,7 +70,17 @@ def test_season_is_read_by_calendar_year_not_by_team(monkeypatch):
     assert [res for _, res, _ in calls] == ["scoreboard", "scoreboard"]
 
 
-@pytest.mark.parametrize("second_year", [DOWN, {"events": [_event("x", "2027-01-01T15:00Z")] * 1000}])
+@pytest.mark.parametrize(
+    "second_year",
+    [
+        DOWN,
+        {"events": [_event("x", "2027-01-01T15:00Z")] * 1000},
+        # An empty second year would silently drop half the season.
+        {"events": []},
+        # A page that says more rows exist is cut off, whatever its length.
+        {"events": [_event("b", "2027-03-01T15:00Z")], "hasMore": True},
+    ],
+)
 def test_season_falls_back_to_teams_when_a_year_is_missing_or_cut_off(monkeypatch, second_year):
     def answer(league, resource, params):
         if resource.startswith("teams/"):
@@ -114,6 +124,26 @@ def test_day_falls_back_to_each_league_when_the_combined_read_is_unusable(monkey
     _install(monkeypatch, answer)
 
     assert [e["id"] for e in _daily()["events"]] == ["one"]
+
+
+@pytest.mark.parametrize("uid", [None, "", "s:600~e:lost"])
+def test_day_falls_back_to_each_league_when_a_combined_row_has_no_league(monkeypatch, uid):
+    """A row that cannot be filed under a league would be dropped without a trace."""
+    lost = _event("lost", "2026-12-20T16:00Z")
+    if uid is None:
+        del lost["uid"]
+    else:
+        lost["uid"] = uid
+
+    def answer(league, resource, params):
+        if league == "all":
+            return {"events": [_event("england", "2026-12-20T14:00Z"), lost]}
+        return {"events": [_event("england", "2026-12-20T14:00Z"), lost] if league == "eng.1" else []}
+
+    calls = _install(monkeypatch, answer)
+
+    assert sorted(e["id"] for e in _daily()["events"]) == ["england", "lost"]
+    assert len(calls) > 1
 
 
 def test_every_espn_league_has_its_numeric_id():

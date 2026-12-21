@@ -26,6 +26,7 @@ from sports_skills._espn_base import (
     _as_dict,
     _summarize_http_error,
     espn_player_game_log,
+    incomplete_page,
     merge_schedule_pages,
     normalize_odds,
     normalize_team_schedule,
@@ -2791,8 +2792,10 @@ def _espn_scoreboard_all(espn_slug, dates):
     data = _espn_request(
         espn_slug, "scoreboard", {"dates": dates, "limit": str(_ESPN_SCOREBOARD_LIMIT)}
     )
-    events = data.get("events", [])
-    if data.get("error") or len(events) >= _ESPN_SCOREBOARD_LIMIT:
+    if not isinstance(data, dict) or data.get("error") or incomplete_page(data):
+        return None
+    events = data["events"]
+    if len(events) >= _ESPN_SCOREBOARD_LIMIT:
         return None
     return events
 
@@ -2800,12 +2803,13 @@ def _espn_scoreboard_all(espn_slug, dates):
 def _espn_season_by_year(espn_slug, slug, year):
     """A season's matches from the two calendar years it can span, oldest first.
 
-    Two requests instead of two per team. Empty when either year is unusable.
+    Two requests instead of two per team. Empty when either year is unusable,
+    including a year with no games, so the caller reads each team instead.
     """
     matches = {}
     for calendar_year in (int(year), int(year) + 1):
         events = _espn_scoreboard_all(espn_slug, str(calendar_year))
-        if events is None:
+        if not events:
             return []
         for e in events:
             if e.get("id") and str((e.get("season") or {}).get("year")) == str(year):
@@ -3231,9 +3235,14 @@ def get_daily_schedule(request_data):
     last_message = ""
     combined = {}
     for e in _espn_scoreboard_all("all", date_key) or []:
-        league_id = re.search(r"~l:(\d+)", e.get("uid", ""))
-        if league_id:
-            combined.setdefault(league_id.group(1), []).append(e)
+        uid = e.get("uid") if isinstance(e, dict) else None
+        league_id = re.search(r"~l:(\d+)", uid) if isinstance(uid, str) else None
+        if not league_id:
+            # A row that cannot be filed under a league would be lost: read each league instead.
+            combined = {}
+            break
+        # Leagues this package does not cover are ignored below.
+        combined.setdefault(league_id.group(1), []).append(e)
     for slug, league in LEAGUES.items():
         espn_slug = league.get("espn")
         if not espn_slug:
