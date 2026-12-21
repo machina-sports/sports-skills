@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from sports_skills import _espn_base, cbb, cfb, football, nba, nfl, wnba
+from sports_skills import _espn_base, cbb, cfb, football, mlb, nba, nfl, nhl, wnba
 from sports_skills.cli import _REGISTRY
 
 FIXTURES = Path(__file__).parent / "fixtures" / "espn_gamelog"
@@ -173,7 +173,19 @@ def test_season_with_no_games_warns(espn):
     assert data["warnings"] == ["no regular games for player 2999101 in this season"]
 
 
-@pytest.mark.parametrize("league", ["wnba", "cfb", "cbb", "nba", "nfl"])
+@pytest.mark.parametrize("module", [mlb, nhl])
+def test_roster_id_uses_the_same_game_log_reader(espn, module):
+    espn(payload={"filters": []})
+    result = module.get_player_game_log(player_id="12345", season_type="all")
+    assert result["status"] and result["data"]["games"] == []
+    assert espn.calls == [
+        f"https://site.web.api.espn.com/apis/common/v3/sports/{module._connector.SPORT_PATH}/athletes/12345/gamelog"
+    ]
+    assert not module.get_player_game_log(player_id="not an id")["status"]
+    assert len(espn.calls) == 1
+
+
+@pytest.mark.parametrize("league", ["wnba", "cfb", "cbb", "nba", "nfl", "mlb", "nhl"])
 def test_cli_registers_the_command(league):
     assert _REGISTRY[league]["get_player_game_log"] == {
         "required": ["player_id"],
@@ -226,6 +238,16 @@ def test_nba_latest_game_has_full_stats_without_a_projection(espn):
     assert {"points", "totalRebounds", "assists"} <= set(full[0]["stats"])
     selected = nba.get_player_game_log(**args, fields="points,totalRebounds,assists")
     assert selected["data"]["games"][0]["stats"]["totalRebounds"] == full[0]["stats"]["totalRebounds"]
+
+
+def test_stat_columns_distinguish_same_box_label_in_different_categories(espn):
+    espn("nfl_3139477_2024")
+    data = nfl.get_player_game_log(player_id="3139477", season=2024)["data"]
+    columns = data["stat_columns"]
+    assert columns["passingYards"]["category"] == "passing"
+    assert columns["rushingYards"]["category"] == "rushing"
+    assert columns["passingYards"]["label"] == columns["rushingYards"]["label"] == "YDS"
+    assert _espn_base._game_log_columns({"names": ["stat"], "labels": [], "displayNames": []}) == {}
 
 
 def test_nfl_super_bowl_row_and_position_stats(espn):

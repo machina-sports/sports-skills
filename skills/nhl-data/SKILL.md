@@ -61,6 +61,7 @@ ESPN names an NHL season by the year it ends: 2026-27 is `2027`, so in February 
 | `get_standings` | Standings by conference and division |
 | `get_teams` | All NHL teams |
 | `get_team_roster` | Full roster for a team |
+| `get_player_game_log` | Per-game stats using `player_id` from `get_team_roster`. Pass `season_type="all"` to include all phases. Check the returned columns for this position. |
 | `get_team_schedule` | Schedule for a specific team |
 | `get_game_summary` | Detailed box score and scoring plays |
 | `get_leaders` | NHL statistical leaders |

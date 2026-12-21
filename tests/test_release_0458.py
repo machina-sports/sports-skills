@@ -80,13 +80,13 @@ def _authority_rows():
     return dict(parsed)
 
 
-def _build(output):
+def _build(output, root=ROOT):
     env = os.environ.copy()
     env["SOURCE_DATE_EPOCH"] = str(SOURCE_DATE_EPOCH)
     subprocess.run(
-        [sys.executable, str(ROOT / "packaging/release.py"), str(ROOT), str(output)],
+        [sys.executable, str(root / "packaging/release.py"), str(root), str(output)],
         check=True,
-        cwd=ROOT,
+        cwd=root,
         env=env,
     )
     assert sorted(path.name for path in output.iterdir()) == sorted([SDIST_NAME, WHEEL_NAME])
@@ -186,9 +186,18 @@ def test_previous_release_receipt_is_unchanged():
     }
 
 
-def test_both_builds_reproduce_the_checksum_authority(release_builds):
+def test_both_builds_reproduce_the_checksum_authority(tmp_path):
+    # Compare the immutable tagged source to its receipts. The current checkout
+    # still gets two independent builds and all metadata and content checks below.
+    commit = "fd6c91e7d78a0e60dfa39627ae6cdc527c5fac0f"
+    archive = tmp_path / "tag.zip"
+    subprocess.run(["git", "archive", "--format=zip", "-o", str(archive), commit], cwd=ROOT, check=True)
     authority = _authority_rows()
-    for wheel, sdist in release_builds:
+    for i in range(2):
+        source = tmp_path / f"source-{i}"
+        with zipfile.ZipFile(archive) as frozen:
+            frozen.extractall(source)
+        wheel, sdist = _build(tmp_path / f"artifacts-{i}", source)
         assert authority == {_sha256(wheel): WHEEL_NAME, _sha256(sdist): SDIST_NAME}
         _assert_checksum_file_is_not_an_artifact_input(wheel, sdist)
 

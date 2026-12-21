@@ -5,7 +5,9 @@ Wraps ESPN public endpoints. No API keys required. Zero config.
 
 from __future__ import annotations
 
+from sports_skills._espn_base import espn_player_game_log
 from sports_skills._response import wrap
+from sports_skills.nhl._connector import SPORT_PATH as _SPORT_PATH
 from sports_skills.nhl._connector import (
     get_futures as _get_futures,
 )
@@ -215,6 +217,46 @@ def get_team_stats(
     return wrap(
         _get_team_stats(
             _params(team_id=team_id, season_year=season_year, season_type=season_type)
+        )
+    )
+
+
+def get_player_game_log(
+    *,
+    player_id: str,
+    season: int | None = None,
+    season_type: str | None = None,
+    sort_by: str | None = None,
+    descending: bool | None = None,
+    limit: int | None = None,
+    fields: str | None = None,
+) -> dict:
+    """Return per-game stats for a player ID from get_team_roster.
+
+    Uses the roster provider's athlete ID, not the league's native ID.
+    Stats vary by position. Older games come first unless sorted.
+
+    Args:
+        player_id: Athlete ID from get_team_roster.
+        season: Season year. Defaults to the current season.
+        season_type: "regular" (default), "postseason", "preseason" or "all".
+        sort_by: Optional date or stat column used to order games.
+        descending: Sort highest values first. Defaults to true when sorting.
+        limit: Maximum games to return after sorting.
+        fields: Optional comma-separated columns to keep.
+    """
+    return wrap(
+        espn_player_game_log(
+            _SPORT_PATH,
+            _params(
+                player_id=player_id,
+                season=season,
+                season_type=season_type,
+                sort_by=sort_by,
+                descending=descending,
+                limit=limit,
+                fields=fields,
+            )["params"],
         )
     )
 
