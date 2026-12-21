@@ -990,6 +990,31 @@ def _game_log_rows(data, season_type, league=None):
     return games
 
 
+def _game_log_columns(data):
+    """Keep the provider's column names and groups for matching box scores."""
+    names, labels, display = (data.get(key) for key in ("names", "labels", "displayNames"))
+    if not all(isinstance(v, list) for v in (names, labels, display)):
+        return {}
+    if not names or len(names) != len(labels) or len(names) != len(display):
+        return {}
+    groups = []
+    categories = data.get("categories") or []
+    if not isinstance(categories, list):
+        return {}
+    for category in categories:
+        size = _as_dict(category).get("count")
+        if type(size) is not int or not 0 <= size <= len(names) - len(groups):
+            return {}
+        groups.extend([category.get("name")] * size)
+    if groups and len(groups) != len(names):
+        return {}
+    return {
+        key: {"label": labels[i], "display": display[i], "category": groups[i] if groups else None}
+        for i, key in enumerate(names)
+        if isinstance(key, str) and names.count(key) == 1 and isinstance(labels[i], str) and isinstance(display[i], str)
+    }
+
+
 def espn_player_game_log(sport_path, params, league=None):
     """One player's season, game by game, from ESPN's athlete gamelog.
 
@@ -1073,6 +1098,10 @@ def espn_player_game_log(sport_path, params, league=None):
         "count": len(games),
         **shaping,
     }
+    if league is None and not params.get("fields"):
+        columns = _game_log_columns(data)
+        if columns:
+            result["stat_columns"] = columns
     label = _season_span_label(result["season"], sport_path)
     if label:
         result["season_label"] = label

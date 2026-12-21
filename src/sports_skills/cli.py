@@ -508,6 +508,7 @@ _REGISTRY = {
         },
     },
     "nhl": {
+        "get_player_game_log": {"required": ["player_id"], "optional": ["season", "season_type", *_SHAPING]},
         "get_scoreboard": {"optional": ["date"]},
         "get_standings": {"optional": ["season"]},
         "get_teams": {},
@@ -537,6 +538,7 @@ _REGISTRY = {
         "get_nhlstats_team_report": {"optional": ["report", "season", "season_type", "sort", "direction", "limit"]},
     },
     "mlb": {
+        "get_player_game_log": {"required": ["player_id"], "optional": ["season", "season_type", *_SHAPING]},
         "get_scoreboard": {"optional": ["date"]},
         "get_standings": {"optional": ["season"]},
         "get_teams": {},
