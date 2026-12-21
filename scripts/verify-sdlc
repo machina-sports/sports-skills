@@ -2,8 +2,6 @@
 set -eu
 cd "$(dirname "$0")/.."
 export PYTHONPATH=src
-python3 -m pytest -q tests/test_final_result.py tests/test_markets_matching.py
-python3 -m pytest -q tests/test_event_first.py tests/test_competition_bench.py tests/test_fantasy.py tests/test_provider_sweep.py tests/test_repair_event.py tests/test_market_event.py tests/test_market_live.py tests/test_market_edge.py tests/test_market_watch.py tests/test_market_mongo.py tests/test_market_urls.py tests/test_ucl_market_urls.py tests/test_kalshi.py tests/test_canonical_nba_adapter.py tests/test_canonical_rights.py tests/test_nba_event_summary.py
-python3 -m pytest -q tests/test_team_aliases.py tests/test_repair_alias.py tests/test_nhl_stats.py tests/test_mlb_stats.py
-python3 -m pytest -q tests/test_public_repo_hygiene.py
+python3 -m pytest -q
+node --test tests/game-data.test.mjs
 ruff check .
