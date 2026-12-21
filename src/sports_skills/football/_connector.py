@@ -42,6 +42,7 @@ logger = logging.getLogger("sports_skills.football")
 LEAGUES = {
     "premier-league": {
         "espn": "eng.1",
+        "espn_id": "700",
         "fduk": "E0",
         "clubelo": "ENG",
         "understat": "EPL",
@@ -53,6 +54,7 @@ LEAGUES = {
     },
     "la-liga": {
         "espn": "esp.1",
+        "espn_id": "740",
         "fduk": "SP1",
         "clubelo": "ESP",
         "understat": "La_Liga",
@@ -64,6 +66,7 @@ LEAGUES = {
     },
     "bundesliga": {
         "espn": "ger.1",
+        "espn_id": "720",
         "fduk": "D1",
         "clubelo": "GER",
         "understat": "Bundesliga",
@@ -75,6 +78,7 @@ LEAGUES = {
     },
     "serie-a": {
         "espn": "ita.1",
+        "espn_id": "730",
         "fduk": "I1",
         "clubelo": "ITA",
         "understat": "Serie_A",
@@ -86,6 +90,7 @@ LEAGUES = {
     },
     "serie-b": {
         "espn": "ita.2",
+        "espn_id": "3931",
         "fduk": "I2",
         "clubelo": "ITA",
         "understat": None,  # Understat has no Serie B
@@ -97,6 +102,7 @@ LEAGUES = {
     },
     "ligue-1": {
         "espn": "fra.1",
+        "espn_id": "710",
         "fduk": "F1",
         "clubelo": "FRA",
         "understat": "Ligue_1",
@@ -108,6 +114,7 @@ LEAGUES = {
     },
     "championship": {
         "espn": "eng.2",
+        "espn_id": "3914",
         "fduk": "E1",
         "clubelo": "ENG",
         "understat": None,
@@ -119,6 +126,7 @@ LEAGUES = {
     },
     "eredivisie": {
         "espn": "ned.1",
+        "espn_id": "725",
         "fduk": "N1",
         "clubelo": "NED",
         "understat": None,
@@ -130,6 +138,7 @@ LEAGUES = {
     },
     "primeira-liga": {
         "espn": "por.1",
+        "espn_id": "715",
         "fduk": "P1",
         "clubelo": "POR",
         "understat": None,
@@ -141,6 +150,7 @@ LEAGUES = {
     },
     "serie-a-brazil": {
         "espn": "bra.1",
+        "espn_id": "630",
         "understat": None,
         "fpl": None,
         "transfermarkt": "campeonato-brasileiro-serie-a",
@@ -150,6 +160,7 @@ LEAGUES = {
     },
     "mls": {
         "espn": "usa.1",
+        "espn_id": "770",
         "understat": None,
         "fpl": None,
         "transfermarkt": "major-league-soccer",
@@ -160,6 +171,7 @@ LEAGUES = {
     # ---- Additional men's leagues ----
     "liga-mx": {
         "espn": "mex.1",
+        "espn_id": "760",
         "understat": None,
         "fpl": None,
         "transfermarkt": "liga-mx",
@@ -171,6 +183,7 @@ LEAGUES = {
     },
     "liga-argentina": {
         "espn": "arg.1",
+        "espn_id": "745",
         "understat": None,
         "fpl": None,
         "transfermarkt": "superliga",
@@ -180,6 +193,7 @@ LEAGUES = {
     },
     "scottish-premiership": {
         "espn": "sco.1",
+        "espn_id": "735",
         "fduk": "SC0",
         "clubelo": "SCO",
         "understat": None,
@@ -190,6 +204,7 @@ LEAGUES = {
     },
     "belgian-pro-league": {
         "espn": "bel.1",
+        "espn_id": "3901",
         "fduk": "B1",
         "clubelo": "BEL",
         "understat": None,
@@ -200,6 +215,7 @@ LEAGUES = {
     },
     "super-lig": {
         "espn": "tur.1",
+        "espn_id": "3946",
         "fduk": "T1",
         "clubelo": "TUR",
         "understat": None,
@@ -210,6 +226,7 @@ LEAGUES = {
     },
     "russian-premier-league": {
         "espn": "rus.1",
+        "espn_id": "3939",
         "understat": None,  # Understat dropped RFPL — no xG data
         "fpl": None,
         "transfermarkt": "premier-liga",
@@ -219,6 +236,7 @@ LEAGUES = {
     },
     "j-league": {
         "espn": "jpn.1",
+        "espn_id": "750",
         "understat": None,
         "fpl": None,
         "transfermarkt": "j1-league",
@@ -228,6 +246,7 @@ LEAGUES = {
     },
     "a-league": {
         "espn": "aus.1",
+        "espn_id": "3906",
         "understat": None,
         "fpl": None,
         "transfermarkt": "a-league-men",
@@ -237,6 +256,7 @@ LEAGUES = {
     # ---- Women's leagues ----
     "nwsl": {
         "espn": "usa.nwsl",
+        "espn_id": "8301",
         "understat": None,
         "fpl": None,
         "transfermarkt": "nwsl",
@@ -246,6 +266,7 @@ LEAGUES = {
     },
     "wsl": {
         "espn": "eng.w.1",
+        "espn_id": "8097",
         "understat": None,
         "fpl": None,
         "transfermarkt": "womens-super-league",
@@ -254,6 +275,7 @@ LEAGUES = {
     },
     "liga-f": {
         "espn": "esp.w.1",
+        "espn_id": "20956",
         "understat": None,
         "fpl": None,
         "transfermarkt": "liga-f",
@@ -262,6 +284,7 @@ LEAGUES = {
     },
     "premiere-ligue-feminine": {
         "espn": "fra.w.1",
+        "espn_id": "20955",
         "understat": None,
         "fpl": None,
         "transfermarkt": "premiere-ligue",
@@ -270,6 +293,7 @@ LEAGUES = {
     },
     "a-league-women": {
         "espn": "aus.w.1",
+        "espn_id": "18992",
         "understat": None,
         "fpl": None,
         "transfermarkt": "a-league-women",
@@ -278,6 +302,7 @@ LEAGUES = {
     },
     "womens-champions-league": {
         "espn": "uefa.wchampions",
+        "espn_id": "19483",
         "understat": None,
         "fpl": None,
         "transfermarkt": None,
@@ -286,6 +311,7 @@ LEAGUES = {
     },
     "womens-world-cup": {
         "espn": "fifa.wwc",
+        "espn_id": "795",
         "understat": None,
         "fpl": None,
         "transfermarkt": None,
@@ -295,6 +321,7 @@ LEAGUES = {
     # ---- European & international competitions ----
     "champions-league": {
         "espn": "uefa.champions",
+        "espn_id": "775",
         "understat": None,
         "fpl": None,
         "transfermarkt": None,
@@ -303,6 +330,7 @@ LEAGUES = {
     },
     "europa-league": {
         "espn": "uefa.europa",
+        "espn_id": "776",
         "understat": None,
         "fpl": None,
         "transfermarkt": None,
@@ -311,6 +339,7 @@ LEAGUES = {
     },
     "conference-league": {
         "espn": "uefa.europa.conf",
+        "espn_id": "20296",
         "understat": None,
         "fpl": None,
         "transfermarkt": None,
@@ -319,6 +348,7 @@ LEAGUES = {
     },
     "european-championship": {
         "espn": "uefa.euro",
+        "espn_id": "781",
         "understat": None,
         "fpl": None,
         "transfermarkt": None,
@@ -327,6 +357,7 @@ LEAGUES = {
     },
     "copa-libertadores": {
         "espn": "conmebol.libertadores",
+        "espn_id": "783",
         "understat": None,
         "fpl": None,
         "transfermarkt": None,
@@ -335,6 +366,7 @@ LEAGUES = {
     },
     "world-cup": {
         "espn": "fifa.world",
+        "espn_id": "606",
         "understat": None,
         "fpl": None,
         "transfermarkt": None,
@@ -343,6 +375,7 @@ LEAGUES = {
     },
     "international-friendly": {
         "espn": "fifa.friendly",
+        "espn_id": "3922",
         "understat": None,
         "fpl": None,
         "transfermarkt": None,
@@ -2731,6 +2764,37 @@ def get_competition_seasons(request_data):
     return {"competition": comp_info, "seasons": seasons}
 
 
+# Events asked for in one scoreboard read. A full page may have been cut off.
+_ESPN_SCOREBOARD_LIMIT = 1000
+
+
+def _espn_scoreboard_all(espn_slug, dates):
+    """Every event for ``dates`` (a year or a day), or None when the read fails or may be cut off."""
+    data = _espn_request(
+        espn_slug, "scoreboard", {"dates": dates, "limit": str(_ESPN_SCOREBOARD_LIMIT)}
+    )
+    events = data.get("events", [])
+    if data.get("error") or len(events) >= _ESPN_SCOREBOARD_LIMIT:
+        return None
+    return events
+
+
+def _espn_season_by_year(espn_slug, slug, year):
+    """A season's matches from the two calendar years it can span, oldest first.
+
+    Two requests instead of two per team. Empty when either year is unusable.
+    """
+    matches = {}
+    for calendar_year in (int(year), int(year) + 1):
+        events = _espn_scoreboard_all(espn_slug, str(calendar_year))
+        if events is None:
+            return []
+        for e in events:
+            if e.get("id") and str((e.get("season") or {}).get("year")) == str(year):
+                matches[e["id"]] = _normalize_espn_event(e, slug)
+    return sorted(matches.values(), key=lambda e: e.get("start_time", ""))
+
+
 @_replay_fails_closed
 def get_season_schedule(request_data):
     """Get full season match schedule."""
@@ -2783,6 +2847,9 @@ def get_season_schedule(request_data):
                 "leagues)."
             ),
         }
+    season_events = _espn_season_by_year(espn_slug, slug, year)
+    if season_events:
+        return {"schedules": season_events}
     all_events = {}
     expected_total = len(team_ids) * (len(team_ids) - 1)
     for tid in team_ids:
@@ -3088,12 +3155,20 @@ def get_daily_schedule(request_data):
     attempted = 0
     failed = []
     last_message = ""
+    combined = {}
+    for e in _espn_scoreboard_all("all", date_key) or []:
+        league_id = re.search(r"~l:(\d+)", e.get("uid", ""))
+        if league_id:
+            combined.setdefault(league_id.group(1), []).append(e)
     for slug, league in LEAGUES.items():
         espn_slug = league.get("espn")
         if not espn_slug:
             continue
         attempted += 1
-        data = _espn_request(espn_slug, "scoreboard", {"dates": date_key})
+        if combined:
+            data = {"events": combined.get(league["espn_id"], [])}
+        else:
+            data = _espn_request(espn_slug, "scoreboard", {"dates": date_key})
         if data.get("error"):
             failed.append(slug)
             last_message = data.get("message", "") or last_message
