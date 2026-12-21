@@ -1,3 +1,8 @@
+## [0.45.10]
+
+### Fixed
+- Return the team names supplied by OpenDota in match details, including the winning side when available.
+
 ## [0.45.9]
 
 ### Added
