@@ -129,7 +129,7 @@ When a piece of the composition isn't covered (e.g. xG outside the top 5, H2H fo
 | `get_event_lineups` | Match lineups |
 | `get_event_statistics` | Match team statistics |
 | `get_event_timeline` | Match timeline (goals, cards, subs) |
-| `get_team_schedule` | Schedule for a specific team |
+| `get_team_schedule` | A team's results and fixtures in every competition, with `last_game` and `next_game` |
 | `get_head_to_head` | Historical H2H results + stats (European domestic leagues, Liga MX) |
 | `get_team_strength` | Elo rating / two-team comparison (European clubs, Liga MX via local Elo); local-Elo fallback if ClubElo is down |
 | `get_match_forecast` | ClubElo win/draw/loss + scoreline forecast (~week ahead) |

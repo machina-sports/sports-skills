@@ -40,6 +40,8 @@ ESPN_STATUS_MAP = {
     "STATUS_HALFTIME": "halftime",
     "STATUS_FINAL": "closed",
     "STATUS_FULL_TIME": "closed",
+    "STATUS_FINAL_AET": "closed",
+    "STATUS_FINAL_PEN": "closed",
     "STATUS_POSTPONED": "postponed",
     "STATUS_CANCELED": "cancelled",
     "STATUS_SUSPENDED": "suspended",
@@ -446,8 +448,13 @@ def _schedule_id(value):
     return str(value)
 
 
-def merge_schedule_pages(pages, team_id, season=None, codes=()):
-    """Merge independent schedule reads. Do not let an earlier row mask a conflicting result."""
+def merge_schedule_pages(pages, team_id, season=None, codes=(), mixed_seasons=False):
+    """Merge independent schedule reads. Do not let an earlier row mask a conflicting result.
+
+    ``mixed_seasons`` accepts rows filed under different years, as when results
+    are from one season and fixtures from the next. A named ``season`` still
+    has to be the one the provider answered for.
+    """
     rows = {}
     phases = {_STANDINGS_SEASON_TYPES[code] for code in codes if code}
     observed_year = season
@@ -465,12 +472,13 @@ def merge_schedule_pages(pages, team_id, season=None, codes=()):
             requested = (page.get("requestedSeason") or {}).get("year")
             if observed_year and requested and str(requested) != str(observed_year):
                 raise ValueError
-            observed_year = observed_year or requested
+            if not mixed_seasons:
+                observed_year = observed_year or requested
             seen = set()
             for event in page["events"]:
                 key = _schedule_id(event["id"])
                 event_season = event.get("season")
-                if isinstance(event_season, dict) and event_season.get("year"):
+                if not mixed_seasons and isinstance(event_season, dict) and event_season.get("year"):
                     if observed_year and str(event_season["year"]) != str(observed_year):
                         raise ValueError
                     observed_year = event_season["year"]
@@ -650,6 +658,13 @@ def verify_final_summary(summary, event, team_id):
     return scores
 
 
+def _only_at(pick, pairs):
+    """The event at the latest or earliest start, or None when two share that start."""
+    edge = pick((stamp for stamp, _ in pairs), default=None)
+    found = [event for stamp, event in pairs if stamp == edge]
+    return found[0] if len(found) == 1 else None
+
+
 def schedule_bookends(events):
     """The team's latest finished game and its next one, from normalized events.
 
@@ -657,7 +672,7 @@ def schedule_bookends(events):
     game" off the top of the list gets the season opener. These two fields
     name the right rows: ``last_game`` is the finished game with the latest
     start, ``next_game`` the earliest game not yet finished (live counts).
-    Either is None when there is no such game.
+    Either is None when there is no such game, or when two games share its start.
     """
     finished = []
     upcoming = []
@@ -674,12 +689,8 @@ def schedule_bookends(events):
             finished.append((start, event))
         else:
             upcoming.append((start, event))
-    last = max(finished, key=lambda pair: pair[0])[1] if finished else None
-    nxt = min(upcoming, key=lambda pair: pair[0])[1] if upcoming else None
-    if len({stamp for stamp, _ in finished}) != len(finished):
-        last = None
-    if len({stamp for stamp, _ in upcoming}) != len(upcoming):
-        nxt = None
+    last = _only_at(max, finished)
+    nxt = _only_at(min, upcoming)
     return {"last_game": last, "next_game": nxt}
 
 

@@ -244,7 +244,10 @@ def get_team_schedule(
     season_year: str | None = None,
     competition_id: str | None = None,
 ) -> dict:
-    """Get schedule for a specific team.
+    """Get a team's results and fixtures, with its ``last_game`` and ``next_game``.
+
+    Covers every competition, cups and friendlies included. Name a competition
+    only when the question is about that competition.
 
     Args:
         team_id: ESPN team ID (numeric string), from search_team().
