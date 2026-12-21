@@ -102,6 +102,8 @@ class _SeasonErgast:
                 "givenName": ["Lando", "Oscar"],
                 "familyName": ["Norris", "Piastri"],
                 "constructorName": ["McLaren", "McLaren"],
+                "grid": [1, 2],
+                "status": ["Finished", "Finished"],
             }
         )
         page = _Page([rows] * len(rounds))
@@ -254,11 +256,8 @@ class _Page:
         return _Page(self.pages, self.i + 1)
 
 
-class _FakeErgast:
+class _FakeErgast(_SeasonErgast):
     """Jolpica (Ergast) answers in 100-row pages; two pages here."""
-
-    def __init__(self, *args, **kwargs):
-        pass
 
     def get_lap_times(self, season, round):
         assert (season, round) == (2026, 2)

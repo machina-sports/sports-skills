@@ -483,41 +483,6 @@ def _get_completed_races(year):
     return races["EventName"].tolist()
 
 
-def _get_completed_sprints(year):
-    """Event names of completed sprint weekends (EventFormat sprint*) in a season."""
-    schedule = _event_schedule(year)
-    sprints = schedule[schedule["EventFormat"].astype(str).str.startswith("sprint")]
-    today = pd.Timestamp.now().normalize()
-    sprints = sprints[sprints["EventDate"] < today]
-    return sprints["EventName"].tolist()
-
-
-def _season_sprint_points(year, events=None):
-    """Sprint points per driver code for a season (or only the given ``events``).
-
-    Returns ``{driver_code: {"points", "full_name", "team"}}``. Sprint results are
-    a separate FastF1 session ("S"), so race results alone miss these points.
-    """
-    drivers = {}
-    for event in _get_completed_sprints(year):
-        if events is not None and event not in events:
-            continue
-        try:
-            results = _load_session_cached(year, event, results_only=True, session_type="S").results
-        except _replay.ReplayFailure:
-            raise
-        except Exception:
-            continue
-        for _, row in results.iterrows():
-            drv = row.get("Abbreviation", "")
-            pts = float(row.get("Points", 0)) if pd.notna(row.get("Points")) else 0
-            entry = drivers.setdefault(
-                drv, {"points": 0, "full_name": row.get("FullName", ""), "team": row.get("TeamName", "")}
-            )
-            entry["points"] += pts
-    return drivers
-
-
 # Years whose lap timing failed to load in this process. A failed lap load
 # re-requests every live-timing file (FastF1 does not cache the 401s), about
 # 4 s a race, so later sessions of that year load results only.
@@ -616,9 +581,23 @@ def _session_laps(session):
         laps = session.laps
     except DataNotLoadedError:
         laps = None
-    if laps is None or laps.empty:
-        return fastf1.core.Laps(pd.DataFrame({c: pd.Series(dtype=t) for c, t in _LAP_COLUMNS.items()}))
-    return laps
+    return _empty_laps() if laps is None or laps.empty else laps
+
+
+def _empty_laps():
+    return fastf1.core.Laps(pd.DataFrame({c: pd.Series(dtype=t) for c, t in _LAP_COLUMNS.items()}))
+
+
+def _race_laps(year, event):
+    """A race's laps, or an empty frame: results-based figures never depend on them."""
+    if year in _NO_LIVE_TIMING_YEARS and _replay.mode() == _replay.OFF:
+        return _empty_laps()
+    try:
+        return _session_laps(_load_session_cached(year, event, laps_only=True))
+    except _replay.ReplayFailure:
+        raise
+    except Exception:
+        return _empty_laps()
 
 
 def _jolpica(kind, year, event):
@@ -648,6 +627,8 @@ _SEASON_RESULT_COLUMNS = [
     "givenName",
     "familyName",
     "constructorName",
+    "grid",
+    "status",
 ]
 
 
@@ -673,6 +654,36 @@ def _season_results(kind, year):
         return pd.DataFrame(rows).reindex(columns=_SEASON_RESULT_COLUMNS)
 
     return _frame(f"jolpica_season_{kind}", {"year": year}, load)
+
+
+def _race_rounds(year, event=None):
+    """Round number -> event name, for every completed race or only ``event``."""
+    schedule = _event_schedule(year)
+    names = [event] if event else _get_completed_races(year)
+    return {int(r): n for r, n in zip(schedule["RoundNumber"], schedule["EventName"]) if n in names}
+
+
+def _result_rows(kind, year, rounds):
+    """The season's results for ``rounds``, under the names FastF1 session results use."""
+    rows = _season_results(kind, year)
+    rows = rows[rows["round"].isin(list(rounds))]
+    return rows.assign(
+        Abbreviation=rows["driverCode"].fillna(rows["driverId"]),
+        FullName=rows["givenName"] + " " + rows["familyName"],
+    ).rename(
+        columns={
+            "constructorName": "TeamName",
+            "position": "Position",
+            "grid": "GridPosition",
+            "points": "Points",
+            "status": "Status",
+        }
+    )
+
+
+def _is_dnf(status):
+    """Lapped cars finish: "Lapped", or "+1 Lap" in older seasons."""
+    return status not in ("Finished", "Lapped") and not str(status).startswith("+")
 
 
 def _jolpica_drivers(results):
@@ -1089,16 +1100,16 @@ def get_season_stats(request_data):
         params = request_data.get("params", {})
         year = int(params.get("year", _CURRENT_YEAR))
 
-        race_names = _get_completed_races(year)
+        rounds = _race_rounds(year)
+        races = _result_rows("race_results", year, rounds)
 
         driver_stats = {}
         team_fastest_laps = {}
 
-        for race_name in race_names:
+        for round_number, results in races.groupby("round"):
             try:
-                session = _load_session_cached(year, race_name, laps_only=True)
-                results = session.results
-                laps = _session_laps(session)
+                race_name = rounds[round_number]
+                laps = _race_laps(year, race_name)
 
                 # Results-based stats
                 for _, row in results.iterrows():
@@ -1149,12 +1160,7 @@ def get_season_stats(request_data):
                         ds["podiums"] += 1
                     if grid == 1:
                         ds["poles"] += 1
-                    if row.get("Status", "") not in (
-                        "Finished",
-                        "+1 Lap",
-                        "+2 Laps",
-                        "+3 Laps",
-                    ):
+                    if _is_dnf(row.get("Status", "")):
                         ds["dnfs"] += 1
                     if pos < ds["best_finish"]:
                         ds["best_finish"] = pos
@@ -1205,11 +1211,10 @@ def get_season_stats(request_data):
             except Exception:
                 continue
 
-        for drv, sp in _season_sprint_points(year).items():
-            if drv not in driver_stats:
-                continue
-            driver_stats[drv]["points"] += sp["points"]
-            driver_stats[drv]["sprint_points"] += sp["points"]
+        for _, row in _result_rows("sprint_results", year, rounds).iterrows():
+            if row["Abbreviation"] in driver_stats:
+                driver_stats[row["Abbreviation"]]["points"] += row["Points"]
+                driver_stats[row["Abbreviation"]]["sprint_points"] += row["Points"]
 
         # Format output
         driver_list = []
@@ -1237,9 +1242,9 @@ def get_season_stats(request_data):
             "data": {
                 "drivers": driver_list,
                 "team_fastest_laps": team_fl_list,
-                "races_counted": len(race_names),
+                "races_counted": races["round"].nunique(),
             },
-            "message": f"Season stats for {year} ({len(race_names)} races)",
+            "message": f"Season stats for {year} ({races['round'].nunique()} races)",
         }
 
     except _replay.ReplayFailure as e:
@@ -1263,9 +1268,8 @@ def get_team_comparison(request_data):
 
         if event:
             event = _validate_event(year, event)
-            race_names = [event]
-        else:
-            race_names = _get_completed_races(year)
+        rounds = _race_rounds(year, event)
+        races = _result_rows("race_results", year, rounds)
 
         def _match_team(team_name, query):
             return query.lower() in team_name.lower()
@@ -1306,11 +1310,10 @@ def get_team_comparison(request_data):
         }
         per_race = []
 
-        for race_name in race_names:
+        for round_number, results in races.groupby("round"):
             try:
-                session = _load_session_cached(year, race_name, laps_only=True)
-                results = session.results
-                laps = _session_laps(session)
+                race_name = rounds[round_number]
+                laps = _race_laps(year, race_name)
 
                 race_entry = {"race": race_name, "team1": {}, "team2": {}}
                 for stats, query in [(t1_stats, team1), (t2_stats, team2)]:
@@ -1371,7 +1374,7 @@ def get_team_comparison(request_data):
 
                     # Sector and pace analysis from laps
                     team_laps = laps[
-                        laps["Team"].apply(lambda x: _match_team(x, query))
+                        laps["Team"].str.contains(query, case=False, regex=False, na=False)
                     ]
                     accurate = team_laps[
                         team_laps["LapTime"].notna() & team_laps["IsAccurate"]
@@ -1398,11 +1401,11 @@ def get_team_comparison(request_data):
             except Exception:
                 continue
 
-        for sp in _season_sprint_points(year, race_names).values():
+        for _, row in _result_rows("sprint_results", year, rounds).iterrows():
             for stats, query in [(t1_stats, team1), (t2_stats, team2)]:
-                if _match_team(sp["team"], query):
-                    stats["points"] += sp["points"]
-                    stats["sprint_points"] += sp["points"]
+                if _match_team(row["TeamName"], query):
+                    stats["points"] += row["Points"]
+                    stats["sprint_points"] += row["Points"]
 
         def _build_summary(stats):
             avg_quali = (
@@ -1458,7 +1461,7 @@ def get_team_comparison(request_data):
                 "team1": _build_summary(t1_stats),
                 "team2": _build_summary(t2_stats),
                 "per_race": per_race,
-                "races_compared": len(race_names),
+                "races_compared": races["round"].nunique(),
             },
             "message": f"Team comparison for {year}"
             + (f" {event}" if event else " (full season)"),
@@ -1474,14 +1477,16 @@ def get_team_comparison(request_data):
         }
 
 
-def _find_driver(results, query):
-    """Match a driver query (code or name) against session results. Returns the row or None."""
-    q_upper = query.strip().upper()
-    match = results[
-        (results["Abbreviation"].str.upper() == q_upper)
-        | (results["FullName"].str.lower().str.contains(query.strip().lower()))
-    ]
-    return match.iloc[0] if not match.empty else None
+def _driver_code(results, query):
+    """The code of the driver a query (code or name) means, or None.
+
+    An exact code wins: "VER" is Verstappen, though "Oliver Bearman" contains it.
+    """
+    query = query.strip().lower()
+    match = results[results["Abbreviation"].str.lower() == query]
+    if match.empty:
+        match = results[results["FullName"].str.lower().str.contains(query, regex=False)]
+    return None if match.empty else match.iloc[0]["Abbreviation"]
 
 
 def get_driver_comparison(request_data):
@@ -1502,9 +1507,9 @@ def get_driver_comparison(request_data):
 
         if event:
             event = _validate_event(year, event)
-            race_names = [event]
-        else:
-            race_names = _get_completed_races(year)
+        rounds = _race_rounds(year, event)
+        races = _result_rows("race_results", year, rounds)
+        codes = [_driver_code(races, driver1), _driver_code(races, driver2)]
 
         # Collect per-race data for both drivers
         driver_stats = {}  # driver_code -> accumulated stats
@@ -1512,19 +1517,16 @@ def get_driver_comparison(request_data):
         h2h_race = {}  # driver_code -> count of race wins
         per_race = []
 
-        for race_name in race_names:
+        for round_number, results in races.groupby("round"):
+            race_name = rounds[round_number]
             try:
-                session = _load_session_cached(year, race_name, laps_only=True)
-                results = session.results
-                laps = _session_laps(session)
-
-                row1 = _find_driver(results, driver1)
-                row2 = _find_driver(results, driver2)
-                if row1 is None or row2 is None:
+                rows = [results[results["Abbreviation"] == code] for code in codes]
+                if any(row.empty for row in rows):
                     continue
+                laps = _race_laps(year, race_name)
 
                 drivers = []
-                for row in [row1, row2]:
+                for row in [row.iloc[0] for row in rows]:
                     drv = row.get("Abbreviation", "")
                     pos = (
                         int(row.get("Position", 99))
@@ -1541,7 +1543,6 @@ def get_driver_comparison(request_data):
                         if pd.notna(row.get("Points"))
                         else 0
                     )
-                    status = row.get("Status", "")
 
                     if drv not in driver_stats:
                         driver_stats[drv] = {
@@ -1569,7 +1570,7 @@ def get_driver_comparison(request_data):
                         ds["wins"] += 1
                     if pos <= 3:
                         ds["podiums"] += 1
-                    if status not in ("Finished", "+1 Lap", "+2 Laps", "+3 Laps"):
+                    if _is_dnf(row.get("Status", "")):
                         ds["dnfs"] += 1
                     ds["quali_positions"].append(grid)
                     ds["race_positions"].append(pos)
@@ -1656,11 +1657,7 @@ def get_driver_comparison(request_data):
 
         if not driver_stats:
             # Help the agent by listing available drivers
-            schedule = _event_schedule(year)
-            races = schedule[schedule["EventFormat"] != "testing"]
-            last_race = races.iloc[-1]["EventName"]
-            session = _load_session_cached(year, last_race, results_only=True)
-            abbrevs = session.results["Abbreviation"].tolist()
+            abbrevs = sorted(races["Abbreviation"].unique())
             return {
                 "status": False,
                 "data": None,
@@ -1668,10 +1665,10 @@ def get_driver_comparison(request_data):
                 f"Available drivers: {', '.join(abbrevs)}",
             }
 
-        for drv, sp in _season_sprint_points(year, race_names).items():
-            if drv in driver_stats:
-                driver_stats[drv]["points"] += sp["points"]
-                driver_stats[drv]["sprint_points"] += sp["points"]
+        for _, row in _result_rows("sprint_results", year, rounds).iterrows():
+            if row["Abbreviation"] in driver_stats:
+                driver_stats[row["Abbreviation"]]["points"] += row["Points"]
+                driver_stats[row["Abbreviation"]]["sprint_points"] += row["Points"]
 
         # Build driver summaries
         driver_summaries = []
