@@ -663,10 +663,11 @@ def _race_rounds(year, event=None):
     return {int(r): n for r, n in zip(schedule["RoundNumber"], schedule["EventName"]) if n in names}
 
 
-def _result_rows(kind, year, rounds):
-    """The season's results for ``rounds``, under the names FastF1 session results use."""
+def _result_rows(kind, year, rounds=None):
+    """The season's results for ``rounds`` (all when None), under the names FastF1 session results use."""
     rows = _season_results(kind, year)
-    rows = rows[rows["round"].isin(list(rounds))]
+    if rounds is not None:
+        rows = rows[rows["round"].isin(list(rounds))]
 
     def text(column):
         # A season without sprints (every one before 2021) has empty numeric columns.
@@ -1519,9 +1520,7 @@ def get_driver_comparison(request_data):
         rounds = _race_rounds(year, event)
         # Name the drivers from the whole season, so a driver who missed the
         # requested race is not taken for another whose name contains the query.
-        season_rows = _result_rows(
-            "race_results", year, _season_results("race_results", year)["round"].dropna().unique()
-        )
+        season_rows = _result_rows("race_results", year)
         codes = [_driver_code(season_rows, driver1), _driver_code(season_rows, driver2)]
         races = season_rows[season_rows["round"].isin(list(rounds))]
         if event:

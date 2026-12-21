@@ -184,3 +184,19 @@ def test_a_sprint_without_points_counts_as_none(season, monkeypatch):
     result = f1.get_driver_comparison({"params": {"year": 2026, "driver1": "VER", "driver2": "RUS"}})
     drivers = {d["driver_code"]: d for d in result["data"]["drivers"]}
     assert (drivers["VER"]["points"], drivers["VER"]["sprint_points"]) == (33, 0)
+
+
+@pytest.mark.parametrize("event", [None, "Japanese Grand Prix"])
+def test_driver_comparison_reads_the_season_results_once(season, monkeypatch, event):
+    reads = []
+    real = fastf1.ergast.Ergast
+
+    class Counted(real):
+        def get_race_results(self, year):
+            reads.append(year)
+            return super().get_race_results(year)
+
+    monkeypatch.setattr(fastf1.ergast, "Ergast", Counted)
+    params = {"year": 2026, "driver1": "VER", "driver2": "RUS", **({"event": event} if event else {})}
+    assert f1.get_driver_comparison({"params": params})["status"] is True
+    assert reads == [2026]
