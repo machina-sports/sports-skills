@@ -1,6 +1,20 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/.."
+
+# Host needs (matches .github/workflows/ci.yml):
+# - Python packages from requirements-release.txt, requirements-fantasy.txt,
+#   and `pip install -e ".[dev,site]"` (optional openpyxl and pypdf also run
+#   2 reader tests in tests/test_game_data.py if installed)
+# - ruff matching the version pinned in uv.lock (0.15.5 today)
+# - node (Node.js >= 18) on PATH for tests/game-data.test.mjs
+command -v node >/dev/null || { echo "verify-sdlc: node not on PATH" >&2; exit 1; }
+command -v ruff >/dev/null || { echo "verify-sdlc: ruff not on PATH" >&2; exit 1; }
+python3 -c 'import build, hatchling, trove_classifiers, jsonschema, fastf1, pandas, pyarrow, mcp.server.mcpserver, jinja2, yaml' || {
+  echo "verify-sdlc: install requirements-release.txt, requirements-fantasy.txt, and .[dev,site]" >&2
+  exit 1
+}
+
 export PYTHONPATH=src
 python3 -m pytest -q
 node --test tests/game-data.test.mjs
