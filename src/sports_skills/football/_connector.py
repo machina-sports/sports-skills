@@ -3067,7 +3067,13 @@ def _espn_search_teams(query):
         return None
     try:
         items = json.loads(raw.decode()).get("items", [])
-    except (json.JSONDecodeError, ValueError):
+    except (AttributeError, json.JSONDecodeError, ValueError):
+        return None
+    names = ("displayName", "abbreviation", "defaultLeagueSlug")
+    if not isinstance(items, list) or not all(
+        isinstance(i, dict) and all(isinstance(i.get(k, ""), str) for k in names) for i in items
+    ):
+        # A reply in another shape is not an empty result: read the leagues instead.
         return None
 
     def folded(name):
@@ -3465,19 +3471,22 @@ def get_team_schedule(request_data):
     if not partial and not (season_year and fixture_season and str(fixture_season) != str(season_year)):
         pages.append(fixture_data)
     if not any(page.get("events") for page in pages):
-        return {"team": {}, "events": [], "message": "Team schedule not found"}
-    raw = merge_schedule_pages(
-        pages, tid, season_year, mixed_seasons=not season_year or espn_slug == "all"
-    )
+        result = {"team": {}, "events": [], "message": "Team schedule not found", "last_game": None, "next_game": None}
+        if partial:
+            result["coverage"] = {"completeness": "partial", "reason": "Upcoming fixtures unavailable."}
+        return result
+    # Rows filed under different years are expected only when no season was named.
+    raw = merge_schedule_pages(pages, tid, season_year, mixed_seasons=not season_year)
     checked = normalize_team_schedule(
         raw, tid, "soccer", lambda row: _normalize_espn_schedule_row(row, espn_slug)
     )
     if checked.get("error"):
         return checked
     events = checked["events"]
-    if competition_id:
-        _, comp_slug = _resolve_competition(competition_id)
-        events = [e for e in events if e["competition"]["id"] == comp_slug]
+    for wanted in (league_slug, competition_id):
+        if wanted:
+            _, comp_slug = _resolve_competition(wanted)
+            events = [e for e in events if e["competition"]["id"] == comp_slug]
     events.sort(key=lambda e: e.get("start_time", ""))
     team_data = {}
     if events:

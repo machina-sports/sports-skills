@@ -103,6 +103,55 @@ def test_schedule_names_the_last_and_next_game(monkeypatch):
     assert result["last_game"]["competition"] == {"id": "serie-a-brazil", "name": "Serie A Brazil"}
 
 
+def test_a_shootout_survives_the_schedule_checks(monkeypatch):
+    _install(monkeypatch, _between_seasons)
+    cup = next(e for e in _schedule()["events"] if e["id"] == "2")
+    assert cup["status"] == "closed"
+    assert cup["scores"] == {"home": 1, "away": 1}
+    assert cup["shootout"] == {"home": 4, "away": 3}
+
+
+SAUDI_LAST = _event("11", "2026-12-12T17:00Z", 2026, "ksa.1", "STATUS_FULL_TIME", 2, 1)
+AFC_NEXT = _event("12", "2027-01-05T17:00Z", 2026, "afc.champions")
+SAUDI_NEXT = _event("13", "2027-01-09T17:00Z", 2026, "ksa.1")
+
+
+@pytest.mark.parametrize("key", ["league_slug", "competition_id"])
+def test_a_competition_outside_the_registry_keeps_only_its_games(monkeypatch, key):
+    """ksa.1 is not a covered league: its games come from the all-competitions feed."""
+
+    def answer(league, params):
+        assert league == "all"
+        rows = [AFC_NEXT, SAUDI_NEXT] if params.get("fixture") else [SAUDI_LAST]
+        return {"requestedSeason": {"year": 2026}, "events": rows}
+
+    _install(monkeypatch, answer)
+    result = _schedule(**{key: "ksa.1"})
+    assert [e["id"] for e in result["events"]] == ["11", "13"]
+    assert result["next_game"]["id"] == "13"
+
+
+def test_a_league_slug_keeps_only_that_league(monkeypatch):
+    def answer(league, params):
+        assert league == "bra.1"
+        rows = [NEXT_STATE, NEXT_LEAGUE] if params.get("fixture") else [CUP, LAST]
+        return {"requestedSeason": {"year": 2026}, "events": rows}
+
+    _install(monkeypatch, answer)
+    result = _schedule(league_slug="serie-a-brazil")
+    assert [e["id"] for e in result["events"]] == ["1", "4"]
+    assert result["next_game"]["id"] == "4"
+
+
+def test_a_named_season_rejects_games_from_another_season(monkeypatch):
+    """Without season evidence in the reply, the rows' own years must match."""
+    later = _event("20", "2026-08-15T19:00Z", 2026, "eng.1", "STATUS_FULL_TIME", 1, 0)
+    _install(monkeypatch, lambda league, params: {"events": [later]})
+    result = _schedule(season_year=2024)
+    assert result.get("error")
+    assert not result.get("events")
+
+
 def test_a_requested_competition_is_read_directly(monkeypatch):
     calls = _install(monkeypatch, _between_seasons)
     result = _schedule(competition_id="serie-a-brazil")
@@ -123,6 +172,14 @@ def test_seasons_of_one_calendar_overlap_across_competitions(monkeypatch):
 def test_no_next_game_when_the_fixtures_could_not_be_read(monkeypatch):
     _install(monkeypatch, lambda league, params: DOWN if params.get("fixture") else {"events": [LAST]})
     result = _schedule()
+    assert result["coverage"]["completeness"] == "partial"
+    assert result["last_game"] is None and result["next_game"] is None
+
+
+def test_no_games_and_no_fixtures_is_still_marked_partial(monkeypatch):
+    _install(monkeypatch, lambda league, params: DOWN if params.get("fixture") else {"events": []})
+    result = _schedule()
+    assert result["events"] == []
     assert result["coverage"]["completeness"] == "partial"
     assert result["last_game"] is None and result["next_game"] is None
 
@@ -234,6 +291,15 @@ def test_search_finds_a_club_outside_the_covered_leagues(monkeypatch):
 def test_search_falls_back_to_the_leagues_when_it_is_down(monkeypatch):
     team = {"id": "819", "name": "Flamengo"}
     seen = _search(monkeypatch, None, {"serie-a-brazil-2026": [team]})
+    assert [r["team"]["id"] for r in _find("Flamengo")] == ["819"]
+    assert len(seen["walk"]) == len(fc.LEAGUES)
+
+
+@pytest.mark.parametrize("reply", [{"items": "Flamengo"}, {"items": [None]}, {"items": [{"displayName": 819}]}, ["x"]])
+def test_search_falls_back_to_the_leagues_when_its_reply_is_malformed(monkeypatch, reply):
+    team = {"id": "819", "name": "Flamengo"}
+    seen = _search(monkeypatch, [], {"serie-a-brazil-2026": [team]})
+    monkeypatch.setattr(fc, "_http_fetch", lambda url, **kwargs: (json.dumps(reply).encode(), None))
     assert [r["team"]["id"] for r in _find("Flamengo")] == ["819"]
     assert len(seen["walk"]) == len(fc.LEAGUES)
 

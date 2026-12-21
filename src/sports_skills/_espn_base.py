@@ -577,7 +577,19 @@ def _verified_schedule_event(raw, team_id, sport_path, normalize):
         if sport_path != "soccer":
             _verify_winners(sides, scores)
         # Do not let a score object without displayValue normalize to a fictitious 0.
-        sides = [{**row, "score": str(scores[str(row["team"]["id"])])} for row in sides]
+        sides = [
+            {
+                **row,
+                "score": str(scores[str(row["team"]["id"])]),
+                # A soccer penalty shootout is carried inside the score object.
+                **(
+                    {"shootoutScore": row["score"]["shootoutScore"]}
+                    if sport_path == "soccer" and isinstance(row.get("score"), dict) and "shootoutScore" in row["score"]
+                    else {}
+                ),
+            }
+            for row in sides
+        ]
         raw = {**raw, "competitions": [{**competition, "competitors": sides}]}
     event = normalize(raw)
     if not name:
