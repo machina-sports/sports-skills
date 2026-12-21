@@ -1,3 +1,8 @@
+## [0.45.9]
+
+### Added
+- MLB and NHL player game logs through `get_player_game_log` in the SDK and CLI (#390).
+
 ## [0.45.8]
 
 ### Added
