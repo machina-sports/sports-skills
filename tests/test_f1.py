@@ -86,6 +86,38 @@ class _Session:
         )
 
 
+class _SeasonErgast:
+    """The same two races and one sprint as season-wide results."""
+
+    def __init__(self, *args, **kwargs):
+        pass
+
+    def _page(self, points, rounds):
+        rows = pd.DataFrame(
+            {
+                "position": [1, 2],
+                "points": points,
+                "driverId": ["norris", "piastri"],
+                "driverCode": ["NOR", "PIA"],
+                "givenName": ["Lando", "Oscar"],
+                "familyName": ["Norris", "Piastri"],
+                "constructorName": ["McLaren", "McLaren"],
+                "grid": [1, 2],
+                "status": ["Finished", "Finished"],
+            }
+        )
+        page = _Page([rows] * len(rounds))
+        page.content = [rows] * len(rounds)
+        page.description = pd.DataFrame({"round": rounds})
+        return page
+
+    def get_race_results(self, season):
+        return self._page(_RACE_POINTS["R"], [1, 2])
+
+    def get_sprint_results(self, season):
+        return self._page(_RACE_POINTS["S"], [1])
+
+
 @pytest.fixture
 def fake_fastf1(monkeypatch):
     calls = []
@@ -96,6 +128,7 @@ def fake_fastf1(monkeypatch):
 
     monkeypatch.setattr(fastf1, "get_event_schedule", lambda year: _schedule())
     monkeypatch.setattr(fastf1, "get_session", get_session)
+    monkeypatch.setattr(fastf1.ergast, "Ergast", _SeasonErgast)
     monkeypatch.setattr(f1, "_NO_LIVE_TIMING_YEARS", set())
     return calls
 
@@ -111,9 +144,8 @@ def test_championship_standings_include_sprint_points(fake_fastf1):
     assert drivers["NOR"]["wins"] == 2
     teams = {t["team"]: t["points"] for t in result["data"]["constructor_standings"]}
     assert teams["McLaren"] == 25 + 18 + 25 + 18 + 8 + 7
-    # Only the sprint weekend loads the sprint session.
-    assert ("Chinese Grand Prix", "S") in fake_fastf1
-    assert ("Japanese Grand Prix", "S") not in fake_fastf1
+    # Totals come from the season's results, not from a session per race.
+    assert fake_fastf1 == []
 
 
 def test_season_stats_include_sprint_points(fake_fastf1):
@@ -224,11 +256,8 @@ class _Page:
         return _Page(self.pages, self.i + 1)
 
 
-class _FakeErgast:
+class _FakeErgast(_SeasonErgast):
     """Jolpica (Ergast) answers in 100-row pages; two pages here."""
-
-    def __init__(self, *args, **kwargs):
-        pass
 
     def get_lap_times(self, season, round):
         assert (season, round) == (2026, 2)
@@ -377,7 +406,7 @@ def test_championship_standings_after_round(fake_fastf1):
     assert drivers["NOR"]["races"] == 1
     assert result["data"]["races_counted"] == 1
     assert result["data"]["after_round"] == 1
-    assert ("Japanese Grand Prix", "R") not in fake_fastf1
+    assert fake_fastf1 == []
 
 
 def test_championship_standings_bad_round_is_text_error(fake_fastf1):
