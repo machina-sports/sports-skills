@@ -3066,14 +3066,23 @@ def _espn_search_teams(query):
     if err:
         return None
     try:
-        items = json.loads(raw.decode()).get("items", [])
+        items = json.loads(raw.decode()).get("items")
     except (AttributeError, json.JSONDecodeError, ValueError):
         return None
-    names = ("displayName", "abbreviation", "defaultLeagueSlug")
-    if not isinstance(items, list) or not all(
-        isinstance(i, dict) and all(isinstance(i.get(k, ""), str) for k in names) for i in items
-    ):
-        # A reply in another shape is not an empty result: read the leagues instead.
+
+    def well_formed(item):
+        if not isinstance(item, dict) or item.get("id") in (None, ""):
+            return False
+        if not isinstance(item.get("displayName"), str) or not item["displayName"]:
+            return False
+        if not all(isinstance(item.get(k, ""), str) for k in ("abbreviation", "defaultLeagueSlug")):
+            return False
+        logos = item.get("logos")
+        return not logos or (isinstance(logos, list) and isinstance(logos[0], dict))
+
+    # An error or a reply in another shape is not an empty result: read the
+    # leagues instead. Only a well-formed empty list means no team matched.
+    if not isinstance(items, list) or not all(map(well_formed, items)):
         return None
 
     def folded(name):

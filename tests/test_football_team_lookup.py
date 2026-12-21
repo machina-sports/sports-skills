@@ -295,13 +295,34 @@ def test_search_falls_back_to_the_leagues_when_it_is_down(monkeypatch):
     assert len(seen["walk"]) == len(fc.LEAGUES)
 
 
-@pytest.mark.parametrize("reply", [{"items": "Flamengo"}, {"items": [None]}, {"items": [{"displayName": 819}]}, ["x"]])
+@pytest.mark.parametrize(
+    "reply",
+    [
+        {"items": "Flamengo"},
+        {"items": [None]},
+        {"items": [{"displayName": 819}]},
+        ["x"],
+        {"error": True},
+        {"items": [{}]},
+        {"items": [{"id": "819"}]},
+        {"items": [{"displayName": "Flamengo"}]},
+        {"items": [{**_hit("819", "Flamengo", "bra.1"), "logos": [None]}]},
+        {"items": [{**_hit("819", "Flamengo", "bra.1"), "logos": "x.png"}]},
+    ],
+)
 def test_search_falls_back_to_the_leagues_when_its_reply_is_malformed(monkeypatch, reply):
     team = {"id": "819", "name": "Flamengo"}
     seen = _search(monkeypatch, [], {"serie-a-brazil-2026": [team]})
     monkeypatch.setattr(fc, "_http_fetch", lambda url, **kwargs: (json.dumps(reply).encode(), None))
     assert [r["team"]["id"] for r in _find("Flamengo")] == ["819"]
     assert len(seen["walk"]) == len(fc.LEAGUES)
+
+
+def test_search_keeps_a_crest_from_a_well_formed_reply(monkeypatch):
+    hit = {**_hit("819", "Flamengo", "bra.1"), "logos": [{"href": "https://example.com/819.png"}]}
+    _search(monkeypatch, [hit, {**_hit("5", "Flamengo B", "x.1"), "logos": []}])
+    found = _find("Flamengo")
+    assert [r["team"]["crest"] for r in found] == ["https://example.com/819.png", ""]
 
 
 def test_search_without_a_hit_does_not_walk_the_leagues(monkeypatch):
