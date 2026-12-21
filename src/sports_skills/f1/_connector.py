@@ -667,9 +667,16 @@ def _result_rows(kind, year, rounds):
     """The season's results for ``rounds``, under the names FastF1 session results use."""
     rows = _season_results(kind, year)
     rows = rows[rows["round"].isin(list(rounds))]
+
+    def text(column):
+        # A season without sprints (every one before 2021) has empty numeric columns.
+        return rows[column].fillna("").astype(str)
+
     return rows.assign(
-        Abbreviation=rows["driverCode"].fillna(rows["driverId"]),
-        FullName=rows["givenName"] + " " + rows["familyName"],
+        Abbreviation=rows["driverCode"].fillna(rows["driverId"]).fillna("").astype(str),
+        FullName=text("givenName") + " " + text("familyName"),
+        constructorName=text("constructorName"),
+        status=text("status"),
     ).rename(
         columns={
             "constructorName": "TeamName",
@@ -1213,8 +1220,9 @@ def get_season_stats(request_data):
 
         for _, row in _result_rows("sprint_results", year, rounds).iterrows():
             if row["Abbreviation"] in driver_stats:
-                driver_stats[row["Abbreviation"]]["points"] += row["Points"]
-                driver_stats[row["Abbreviation"]]["sprint_points"] += row["Points"]
+                pts = float(row["Points"]) if pd.notna(row["Points"]) else 0
+                driver_stats[row["Abbreviation"]]["points"] += pts
+                driver_stats[row["Abbreviation"]]["sprint_points"] += pts
 
         # Format output
         driver_list = []
@@ -1404,8 +1412,9 @@ def get_team_comparison(request_data):
         for _, row in _result_rows("sprint_results", year, rounds).iterrows():
             for stats, query in [(t1_stats, team1), (t2_stats, team2)]:
                 if _match_team(row["TeamName"], query):
-                    stats["points"] += row["Points"]
-                    stats["sprint_points"] += row["Points"]
+                    pts = float(row["Points"]) if pd.notna(row["Points"]) else 0
+                    stats["points"] += pts
+                    stats["sprint_points"] += pts
 
         def _build_summary(stats):
             avg_quali = (
@@ -1508,8 +1517,23 @@ def get_driver_comparison(request_data):
         if event:
             event = _validate_event(year, event)
         rounds = _race_rounds(year, event)
-        races = _result_rows("race_results", year, rounds)
-        codes = [_driver_code(races, driver1), _driver_code(races, driver2)]
+        # Name the drivers from the whole season, so a driver who missed the
+        # requested race is not taken for another whose name contains the query.
+        season_rows = _result_rows(
+            "race_results", year, _season_results("race_results", year)["round"].dropna().unique()
+        )
+        codes = [_driver_code(season_rows, driver1), _driver_code(season_rows, driver2)]
+        races = season_rows[season_rows["round"].isin(list(rounds))]
+        if event:
+            entered = set(races["Abbreviation"])
+            pairs = zip((driver1, driver2), codes)
+            absent = [f"{query} ({code})" for query, code in pairs if code and code not in entered]
+            if absent:
+                return {
+                    "status": False,
+                    "data": None,
+                    "message": f"{' and '.join(absent)} did not take part in the {year} {event}.",
+                }
 
         # Collect per-race data for both drivers
         driver_stats = {}  # driver_code -> accumulated stats
@@ -1667,8 +1691,9 @@ def get_driver_comparison(request_data):
 
         for _, row in _result_rows("sprint_results", year, rounds).iterrows():
             if row["Abbreviation"] in driver_stats:
-                driver_stats[row["Abbreviation"]]["points"] += row["Points"]
-                driver_stats[row["Abbreviation"]]["sprint_points"] += row["Points"]
+                pts = float(row["Points"]) if pd.notna(row["Points"]) else 0
+                driver_stats[row["Abbreviation"]]["points"] += pts
+                driver_stats[row["Abbreviation"]]["sprint_points"] += pts
 
         # Build driver summaries
         driver_summaries = []

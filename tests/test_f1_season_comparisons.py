@@ -123,3 +123,64 @@ def test_an_unknown_driver_lists_the_drivers(season):
     result = f1.get_driver_comparison({"params": {"year": 2026, "driver1": "XYZ", "driver2": "RUS"}})
     assert result["status"] is False
     assert "BEA, RUS, VER" in result["message"]
+
+
+@pytest.fixture
+def no_sprints(season, monkeypatch):
+    """A season without sprints, as every season before 2021 is."""
+    monkeypatch.delitem(_SPRINTS, 3)
+
+
+def test_season_stats_without_sprints(no_sprints):
+    result = f1.get_season_stats({"params": {"year": 2026}})
+    assert result["status"] is True, result
+    drivers = {d["driver_code"]: d for d in result["data"]["drivers"]}
+    assert (drivers["VER"]["points"], drivers["VER"]["sprint_points"]) == (33, 0)
+
+
+def test_team_comparison_without_sprints(no_sprints):
+    result = f1.get_team_comparison({"params": {"year": 2026, "team1": "Mercedes", "team2": "Red Bull"}})
+    assert result["status"] is True, result
+    assert (result["data"]["team2"]["points"], result["data"]["team2"]["sprint_points"]) == (33, 0)
+
+
+def test_driver_comparison_without_sprints(no_sprints):
+    result = f1.get_driver_comparison({"params": {"year": 2026, "driver1": "VER", "driver2": "RUS"}})
+    assert result["status"] is True, result
+    drivers = {d["driver_code"]: d for d in result["data"]["drivers"]}
+    assert (drivers["VER"]["points"], drivers["VER"]["sprint_points"]) == (33, 0)
+
+
+def test_a_season_without_results_yet(season, monkeypatch):
+    """No race or sprint has a result yet, so every column comes back empty."""
+    for races in (_RACES, _SPRINTS):
+        for number in list(races):
+            monkeypatch.delitem(races, number)
+    assert f1.get_season_stats({"params": {"year": 2026}})["status"] is True
+    result = f1.get_driver_comparison({"params": {"year": 2026, "driver1": "VER", "driver2": "RUS"}})
+    assert result["status"] is False
+    assert "No data found" in result["message"]
+
+
+@pytest.mark.parametrize("driver1", ["VER", "Verstappen"])
+def test_a_driver_missing_from_the_race_is_not_replaced(season, driver1):
+    """Verstappen did not drive in round 2. "ver" is also inside "Oliver" Bearman."""
+    result = f1.get_driver_comparison(
+        {"params": {"year": 2026, "driver1": driver1, "driver2": "RUS", "event": "Chinese Grand Prix"}}
+    )
+    assert result["status"] is False, result
+    assert "did not take part" in result["message"]
+    assert "BEA" not in str(result)
+
+
+def test_a_sprint_without_points_counts_as_none(season, monkeypatch):
+    sprint = _rows(("VER", 1, 1, 8.0, "Finished"), ("RUS", 2, 2, 7.0, "Finished"))
+    sprint.loc[0, "points"] = float("nan")
+    monkeypatch.setitem(_SPRINTS, 3, sprint)
+    stats = {d["driver_code"]: d for d in f1.get_season_stats({"params": {"year": 2026}})["data"]["drivers"]}
+    assert (stats["VER"]["points"], stats["VER"]["sprint_points"]) == (33, 0)
+    result = f1.get_team_comparison({"params": {"year": 2026, "team1": "Mercedes", "team2": "Red Bull"}})
+    assert (result["data"]["team2"]["points"], result["data"]["team2"]["sprint_points"]) == (33, 0)
+    result = f1.get_driver_comparison({"params": {"year": 2026, "driver1": "VER", "driver2": "RUS"}})
+    drivers = {d["driver_code"]: d for d in result["data"]["drivers"]}
+    assert (drivers["VER"]["points"], drivers["VER"]["sprint_points"]) == (33, 0)
