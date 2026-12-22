@@ -9,6 +9,7 @@ import json
 import logging
 import os
 import re
+import socket
 import tempfile
 import threading
 import time
@@ -520,7 +521,7 @@ def _is_timeout(exc):
     """True for a read or connect that ran out of time (not a reset, DNS failure or HTTP error)."""
     if isinstance(exc, urllib.error.URLError):  # an HTTPError's reason is its text
         exc = exc.reason
-    return isinstance(exc, TimeoutError)
+    return isinstance(exc, (TimeoutError, socket.timeout))  # the same class from Python 3.10
 
 
 def _allow_full_read(resp, timeout):

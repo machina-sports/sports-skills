@@ -1,6 +1,7 @@
 """An ESPN read that stalls is asked again after three seconds, instead of waiting out the full limit."""
 
 import io
+import socket
 import urllib.error
 
 import pytest
@@ -186,8 +187,13 @@ def test_a_rate_limit_reply_keeps_the_doubled_pause(transport, module):
 
 
 @pytest.mark.parametrize("module", MODULES)
-def test_a_connect_that_times_out_is_asked_again_at_once(transport, module):
-    transport["errors"] = [urllib.error.URLError(TimeoutError("timed out"))]
+@pytest.mark.parametrize(
+    "stall",
+    [urllib.error.URLError(TimeoutError("timed out")), socket.timeout("timed out")],
+    ids=["connect", "headers"],
+)
+def test_a_try_that_times_out_before_the_reply_is_asked_again_at_once(transport, module, stall):
+    transport["errors"] = [stall]
     raw, err = module._live_http_fetch("https://espn.test", rate_limiter=module._espn_rate_limiter)
     assert err is None
     assert transport["timeouts"] == [3, 30]
