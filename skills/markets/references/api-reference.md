@@ -12,7 +12,7 @@
 | `search_entity` | query | sport | Search Kalshi, Polymarket, ProphetX, Novig and Gemini for a team/player/event name; each venue retains its supported sport coverage |
 | `compare_odds` | sport, event_id | | ESPN odds + prediction market prices → normalized side-by-side reference quotes (listed, not ranked) |
 | `get_sport_markets` | sport | status, limit | Sport-filtered market listing on both platforms (uses sport code, not text query) |
-| `get_sport_schedule` | | sport, date | Unified ESPN schedule across one or all sports |
+| `get_sport_schedule` | | sport, date, view, after, timezone | Unified ESPN schedule across one or all sports. `view="board"` is the short list by league, soccer included, with start times in `timezone`; `after` (HH:MM) keeps later games and those being played |
 | `normalize_price` | price, source | | Convert any source format to common {implied_prob, american, decimal} |
 | `evaluate_market` | sport, event_id | token_id, kalshi_ticker, outcome, fee_per_contract | ESPN odds + executable ask → devig → fee-aware edge → Kelly |
 | `match_markets` | sport | date | Pair the same game across Kalshi and Polymarket (date + team-code join, fuzzy title fallback), then add its Novig, ProphetX and Gemini event |
