@@ -552,7 +552,7 @@ class TestLiveFetchGzip:
     def test_large_events_page_is_requested_and_read_compressed(self, monkeypatch):
         events = [{"id": "1", "title": "Knicks vs. Raptors"}]
 
-        def fake_urlopen(req, timeout=None):
+        def fake_urlopen(req, timeout=None, context=None):
             if req.get_header("Accept-encoding") != "gzip":
                 raise urllib.error.HTTPError(req.full_url, 406, "Not Acceptable", {}, io.BytesIO(b"gzip_required"))
             return _FakeResponse(gzip.compress(json.dumps(events).encode()), {"Content-Encoding": "gzip"})
@@ -567,7 +567,7 @@ class TestLiveFetchGzip:
         assert json.loads(raw) == events
 
     def test_uncompressed_reply_is_read_as_is(self, monkeypatch):
-        monkeypatch.setattr(poly_connector.urllib.request, "urlopen", lambda req, timeout=None: _FakeResponse(b"[]"))
+        monkeypatch.setattr(poly_connector.urllib.request, "urlopen", lambda req, **_: _FakeResponse(b"[]"))
 
         raw, err = poly_connector._live_http_fetch(
             "https://gamma-api.polymarket.com/events?limit=10", poly_connector._gamma_rate_limiter

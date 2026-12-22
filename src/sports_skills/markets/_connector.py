@@ -1054,6 +1054,25 @@ def _kalshi_yes_ask(orderbook: dict) -> tuple[dict | None, str]:
     return {"ask": round(1.0 - price, 4), "depth": size}, ""
 
 
+def _polymarket_ask(identifier: str, book: dict) -> tuple[dict | None, str]:
+    """The best ask of one Polymarket book, or why there is none."""
+    asks = book.get("asks") or []
+    best = asks[0] if isinstance(asks, list) and asks and isinstance(asks[0], dict) else {}
+    price = _finite(best.get("price"))
+    if price is None:
+        price = _finite(book.get("best_ask"))
+    depth = _finite(best.get("size"))
+    if price is None or not 0 < price < 1:
+        return None, f"Polymarket book for {identifier} has no usable ask"
+    if depth is None or depth <= 0:
+        return None, f"Polymarket best ask for {identifier} has zero depth"
+    top = {"ask": round(price, 4), "depth": depth}
+    stamp = _finite(book.get("timestamp"))
+    if stamp:
+        top["book_time"] = datetime.fromtimestamp(stamp / 1000, ZoneInfo("UTC")).isoformat(timespec="seconds")
+    return top, ""
+
+
 def _executable_ask(venue: str, identifier: str) -> tuple[dict | None, str]:
     """Top-of-book ask and depth for one contract, or a refusal reason."""
     if venue == "kalshi":
@@ -1078,21 +1097,9 @@ def _executable_ask(venue: str, identifier: str) -> tuple[dict | None, str]:
             return None, f"Polymarket order book fetch failed for {identifier}: {exc}"
         if not result.get("status"):
             return None, f"Polymarket order book fetch failed for {identifier}: {result.get('message', '')}"
-        data = result.get("data") or {}
-        asks = data.get("asks") or []
-        best = asks[0] if isinstance(asks, list) and asks and isinstance(asks[0], dict) else {}
-        price = _finite(best.get("price"))
-        if price is None:
-            price = _finite(data.get("best_ask"))
-        depth = _finite(best.get("size"))
-        if price is None or not 0 < price < 1:
-            return None, f"Polymarket book for {identifier} has no usable ask"
-        if depth is None or depth <= 0:
-            return None, f"Polymarket best ask for {identifier} has zero depth"
-        top = {"ask": round(price, 4), "depth": depth}
-        stamp = _finite(data.get("timestamp"))
-        if stamp:
-            top["book_time"] = datetime.fromtimestamp(stamp / 1000, ZoneInfo("UTC")).isoformat(timespec="seconds")
+        top, reason = _polymarket_ask(identifier, result.get("data") or {})
+        if top is None:
+            return None, reason
 
     else:
         return None, f"Unknown venue '{venue}'"
@@ -1654,7 +1661,7 @@ def _odds_cached(name: str, fields: tuple[str, ...]):
                 # A live scoreboard can use a different feed than an explicit date.
                 parts["today"] = datetime.now(ZoneInfo("America/New_York")).date().isoformat()
             # Never reuse a pre-validation result across rolling SDK upgrades.
-            key = f"markets:v2:{name}:{json.dumps(parts, sort_keys=True)}"
+            key = f"markets:v3:{name}:{json.dumps(parts, sort_keys=True)}"
             hit = _shared_cache.get_or_wait(key)
             if _cacheable_odds(hit):
                 return copy.deepcopy(hit)
@@ -1681,7 +1688,7 @@ def get_todays_markets(request_data: dict) -> dict:
     Gemini is searched only for leagues it lists (every sport here except cbb); cbb skips it.
 
     Params:
-        sport (str): Sport key (nba, nfl, etc.). Omit for all sports.
+        sport (str): Sport key (nba, nfl, etc.). Omit, or "all", for all sports.
         date (str): Date in YYYY-MM-DD format. Defaults to today.
         view (str): "full" (default) or "board": only Kalshi is searched and each game is
             a short summary, for slate-wide questions. The full dashboard of a big slate
@@ -1694,7 +1701,7 @@ def get_todays_markets(request_data: dict) -> dict:
     if view not in ("full", "board"):
         return _error(f"Invalid view {params.get('view')!r}. Use 'full' or 'board'.")
 
-    if sport:
+    if sport and str(sport).lower() != "all":
         sport = str(sport).lower()
         if sport not in SCOREBOARD_SPORTS:
             return _error(f"Unknown sport '{sport}'. Available: {', '.join(sorted(SCOREBOARD_SPORTS))}")
@@ -3886,6 +3893,7 @@ _BOOK_CACHE_SECONDS = {"kalshi": 15, "polymarket": 30}
 # One percentage point of fair probability, after fees: smaller gaps sit inside quote noise
 # (a one-tick move is 0.01) and the uncertainty of a de-vigged sportsbook line.
 SCAN_EV_DEFAULT_MIN_EDGE = 0.01
+LONGSHOT_FAIR_PROB = 0.10
 # ESPN statuses (_espn_base.ESPN_STATUS_MAP) of a game scheduled or under way. Postponed,
 # suspended, cancelled and delayed games may never be played as scheduled, and venues can void
 # or settle them differently, so scan_arbitrage leaves them out.
@@ -3955,6 +3963,20 @@ def _game_contracts(sport: str, identity: dict) -> tuple[dict, list[str]]:
     return contracts, notes
 
 
+def _games_of(query: str, games: list[dict]) -> list[dict]:
+    """The games of the team a fan names ("Pacers", "IND"); by its last word ("Indy Pacers") when none has them all."""
+    words = _normalize_name(query).split()
+
+    def named(team, asked):
+        name = _normalize_name(team.get("name") or "").split()
+        return asked == [_normalize_name(team.get("abbreviation") or "")] or set(asked) <= set(name)
+
+    def of(asked):
+        return [game for game in games if any(named(game.get(side) or {}, asked) for side in ("home", "away"))]
+
+    return of(words) or of(words[-1:])
+
+
 def _slate_contracts(params: dict) -> tuple[dict | None, list[dict], list[str], list[dict]]:
     """Validate sport/date, fetch the slate, resolve each game's contracts in parallel.
 
@@ -3969,6 +3991,9 @@ def _slate_contracts(params: dict) -> tuple[dict | None, list[dict], list[str], 
 
     warnings: list[str] = []
     games = _fetch_schedule(sport, params.get("date") or None, warnings)
+    query = str(params.get("query") or "").strip()
+    if query:
+        games = _games_of(query, games)
     planned, skipped = [], []
     for game in games:
         identity = _scheduled_game_identity(game)
@@ -4011,13 +4036,24 @@ def _slate_asks(games: list[dict]) -> dict[str, list[dict]]:
         for venue, ids in game["contracts"].items()
         for side in ("home", "away")
     ]
-    from sports_skills.kalshi._connector import market_orderbooks
+    from sports_skills.kalshi import _connector as kalshi
+    from sports_skills.polymarket import _connector as polymarket
 
-    books = market_orderbooks([ident for _g, venue, _s, ident in plan if venue == "kalshi"])
+    def together(venue, read):
+        return read([ident for _g, listed, _s, ident in plan if listed == venue])
+
+    (kalshi_books, _), (polymarket_books, _) = _run_parallel(
+        [
+            functools.partial(together, "kalshi", kalshi.market_orderbooks),
+            functools.partial(together, "polymarket", polymarket.market_orderbooks),
+        ]
+    )
 
     def top_ask(venue, ident):
-        if venue == "kalshi" and ident in books:
-            return _kalshi_yes_ask(books[ident])
+        if venue == "kalshi" and ident in (kalshi_books or {}):
+            return _kalshi_yes_ask(kalshi_books[ident])
+        if venue == "polymarket" and ident in (polymarket_books or {}):
+            return _polymarket_ask(ident, polymarket_books[ident])
         return _executable_ask(venue, ident)
 
     results = _run_parallel([functools.partial(top_ask, venue, ident) for _g, venue, _s, ident in plan])
@@ -4100,11 +4136,11 @@ def _skipped_view(games: list[dict], skipped: list[dict]) -> list[dict]:
 def _with_quote_ages(result: dict) -> dict:
     """Quote ages as of now. A cached answer is reused for up to a minute, so ages cannot be stored in it."""
     data = result.get("data")
-    if not isinstance(data, dict) or not data.get("opportunities"):
+    if not isinstance(data, dict) or not (data.get("opportunities") or data.get("closest")):
         return result
     result = copy.deepcopy(result)
     now = _utc_now()
-    for row in result["data"]["opportunities"]:
+    for row in result["data"]["opportunities"] + result["data"].get("closest", []):
         quotes = row.get("legs") or [row]
         oldest = min(datetime.fromisoformat(quote["fetched_at"]) for quote in quotes)
         row["quote_age_seconds"] = max(0, int((now - oldest).total_seconds()))
@@ -4113,7 +4149,48 @@ def _with_quote_ages(result: dict) -> dict:
 
 def scan_ev(request_data: dict) -> dict:
     """Executable asks below ESPN's de-vigged line, with quote ages as of this call."""
-    return _with_quote_ages(_scan_ev(request_data))
+    params = dict(request_data.get("params", {}))
+    if params.get("min_edge") == SCAN_EV_DEFAULT_MIN_EDGE:
+        del params["min_edge"]  # the shared cache holds scans with the default minimum
+    if str(params.get("sport") or "").lower() == "all":
+        return _with_quote_ages(_scan_ev_all(params))
+    return _with_quote_ages(_scan_ev({"params": params}))
+
+
+def _scan_ev_all(params: dict) -> dict:
+    """One value scan over every sport, its rows named by sport and ranked together."""
+    sports = sorted(SCOREBOARD_SPORTS)
+    scans = _run_parallel([functools.partial(_scan_ev, {"params": {**params, "sport": sport}}) for sport in sports])
+    done, warnings = [], []
+    for sport, (result, exc) in zip(sports, scans):
+        if exc is not None or not result.get("status"):
+            warnings.append(f"{sport} left out: {exc or result.get('message')}")
+            continue
+        data = result["data"]
+        named = {key: [{"sport": sport, **row} for row in data[key]] for key in ("opportunities", "closest")}
+        done.append({**data, **named})
+        warnings += data.get("warnings") or []
+    if not done:
+        return _scan_error("; ".join(warnings))
+    opportunities = sorted((row for data in done for row in data["opportunities"]), key=lambda row: -row["edge"])
+    closest = sorted((row for data in done for row in data["closest"]), key=lambda row: -row["ev_per_dollar"])
+    if not params.get("query"):
+        closest = [] if opportunities else closest[:3]
+    games = sum(data["games_priced"] for data in done)
+    return _success_partial(
+        {
+            **done[0],
+            "sport": "all",
+            "opportunities": opportunities,
+            "closest": closest,
+            "count": len(opportunities),
+            "longshots_left_out": sum(data["longshots_left_out"] for data in done),
+            "games_priced": games,
+            "skipped": [row for data in done for row in data["skipped"]],
+        },
+        warnings,
+        f"{len(opportunities)} side(s) priced below ESPN's fair probability across {games} pregame game(s).",
+    )
 
 
 def scan_arbitrage(request_data: dict) -> dict:
@@ -4121,18 +4198,25 @@ def scan_arbitrage(request_data: dict) -> dict:
     return _with_quote_ages(_scan_arbitrage(request_data))
 
 
-@_odds_cached("scan_ev", ("sport", "date"))
+@_odds_cached("scan_ev", ("sport", "date", "query"))
 def _scan_ev(request_data: dict) -> dict:
     """Executable asks on the slate's game-winner contracts vs ESPN's de-vigged line.
 
     Params:
-        sport (str): Sport key (nba, nfl, mlb, nhl, wnba, cfb, cbb).
+        sport (str): Sport key (nba, nfl, mlb, nhl, wnba, cfb, cbb), or "all".
         date (str): YYYY-MM-DD. Defaults to today.
+        query (str): Optional team name: only its game is scanned, and ``closest``
+            holds both sides of it at their best price, value or not.
         fee_per_contract (float): Taker fee in dollars per $1 contract, for every
             venue. Without it each venue's published taker fee is used, and a venue
             whose fee cannot be verified is left out with a warning.
         min_edge (float): Smallest edge listed, as a probability after fees.
             Default 0.01 (one percentage point).
+
+    When no side clears ``min_edge``, ``closest`` holds up to three sides, one per
+    game, that lose the least per dollar at the fair probability. A side whose fair
+    probability is under 10% is counted in ``longshots_left_out``, never listed for a
+    slate: removing the margin in proportion overstates longshots by a point or two.
     """
     params = request_data.get("params", {})
     fee, err = _scan_fee(params)
@@ -4148,9 +4232,12 @@ def _scan_ev(request_data: dict) -> dict:
 
     from sports_skills.betting._calcs import devig
 
+    query = str(params.get("query") or "").strip()
     priced = []
     for game in games:
         book = _normalized_espn_odds({"odds": game.get("espn_odds")})
+        if query and book is None:
+            game["notes"].append("no bookmaker's moneyline yet, so no fair chance to compare a price with")
         if game.get("status") != "not_started" or book is None:
             # A pregame line says nothing about a game already under way.
             continue
@@ -4167,38 +4254,52 @@ def _scan_ev(request_data: dict) -> dict:
 
     quotes = _slate_asks(priced)
     _price_fees(params.get("sport", "").lower(), quotes, fee, warnings)
-    opportunities = []
+    sides, longshots = [], 0
     for game in priced:
         for quote in quotes.get(game["event_id"], []):
             cost = quote["cost"]
             fair_prob = game["fair"][quote["side"]]
             edge = round(fair_prob - cost, 6)
-            if edge <= 0 or edge < min_edge or not 0 < cost < 1:
+            if not 0 < cost < 1:
                 continue
-            opportunities.append(
-                {
-                    "event_id": game["event_id"],
-                    "matchup": _matchup(game),
-                    "start_time": game["identity"]["start"],
-                    **quote,
-                    "fair_prob": round(fair_prob, 3),
-                    "edge": round(edge, 3),
-                    "edge_basis": "fair_prob - (ask + fee_per_contract)",
-                    "ev_per_dollar": round(fair_prob / cost - 1.0, 3),
-                    "espn_line": {
-                        "home": game["book"]["home_odds"],
-                        "away": game["book"]["away_odds"],
-                        "provider": game["book"]["provider"],
-                    },
-                }
-            )
+            if fair_prob < LONGSHOT_FAIR_PROB and not query:
+                longshots += 1
+                continue
+            row = {
+                "event_id": game["event_id"],
+                "matchup": _matchup(game),
+                "start_time": game["identity"]["start"],
+                **quote,
+                "fair_prob": round(fair_prob, 3),
+                "edge": round(edge, 3),
+                "edge_basis": "fair_prob - (ask + fee_per_contract)",
+                "ev_per_dollar": round(fair_prob / cost - 1.0, 3),
+                "espn_line": {
+                    "home": game["book"]["home_odds"],
+                    "away": game["book"]["away_odds"],
+                    "provider": game["book"]["provider"],
+                },
+            }
+            sides.append((edge, row))
+    opportunities = [row for edge, row in sides if edge > 0 and edge >= min_edge]
     opportunities.sort(key=lambda row: row["edge"], reverse=True)
+    closest = {}
+    if query or not opportunities:
+        # Per dollar, not per contract: a 2-cent longshot is always a fraction of a cent from fair.
+        for _edge, row in sorted(sides, key=lambda side: side[1]["ev_per_dollar"], reverse=True):
+            closest.setdefault((row["event_id"], row["side"]) if query else row["event_id"], row)
+    closest = list(closest.values())
+    message = f"{len(opportunities)} side(s) priced below ESPN's fair probability across {len(priced)} pregame game(s)."
+    if query and not games:
+        message = f"No game of {query} on this date. Look up the date of its next game and scan that date."
 
     return _success_partial(
         {
             "sport": params.get("sport", "").lower(),
             "opportunities": opportunities,
+            "closest": closest if query else closest[:3],
             "count": len(opportunities),
+            "longshots_left_out": longshots,
             "games_priced": len(priced),
             "min_edge": min_edge,
             "fair_prob_method": "ESPN moneyline, multiplicative de-vig",
@@ -4208,7 +4309,7 @@ def _scan_ev(request_data: dict) -> dict:
             "disclaimer": _SCAN_DISCLAIMER,
         },
         warnings,
-        f"{len(opportunities)} side(s) priced below ESPN's fair probability across {len(priced)} pregame game(s).",
+        message,
     )
 
 

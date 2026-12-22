@@ -97,7 +97,7 @@ def get_todays_markets(*, sport: str | None = None, date: str | None = None, vie
     ``incomplete_sports`` lists the affected sports excluded from the ranking.
 
     Args:
-        sport: Sport key (nba, nfl, mlb, nhl, wnba, cfb, cbb). Omit for all sports.
+        sport: Sport key (nba, nfl, mlb, nhl, wnba, cfb, cbb). Omit, or "all", for all sports.
         date: Date in YYYY-MM-DD format. Defaults to today.
         view: "board" for slate-wide questions (closest odds, biggest favorite, toss-ups),
             Kalshi only, a short summary per game and moneyline_board ranked by the gap
@@ -431,6 +431,7 @@ def scan_ev(
     *,
     sport: str,
     date: str | None = None,
+    query: str | None = None,
     fee_per_contract: float | None = None,
     min_edge: float | None = None,
 ) -> dict:
@@ -439,18 +440,22 @@ def scan_ev(
     Only pregame games with an ESPN moneyline, and only contracts verified to be
     that game's full-game winner market (as evaluate_market checks). Lists the
     sides whose edge (fair probability minus ask, minus fee when given) is
-    positive. Informational only, not betting advice.
+    positive; when there are none, ``closest`` names up to three sides nearest
+    to a fair price. Informational only, not betting advice.
 
     Args:
-        sport: Sport key (nba, nfl, mlb, nhl, wnba, cfb, cbb).
-        date: Date in YYYY-MM-DD format. Defaults to today.
+        sport: Sport key (nba, nfl, mlb, nhl, wnba, cfb, cbb), or "all" for
+            every sport in one scan.
+        date: Date in YYYY-MM-DD format. Defaults to today (the NFL: this week).
+        query: Team name, to check one team's price: only its game is scanned,
+            and ``closest`` holds both sides of it at their best price.
         fee_per_contract: Verified taker fee in dollars per $1 contract. Without
             it each venue's published taker fee is used (a venue whose fee
             cannot be verified is left out with a warning).
         min_edge: Smallest edge listed, as a probability after fees. Default
             0.01 (one percentage point).
     """
-    return _scan_ev(_req(sport=sport, date=date, fee_per_contract=fee_per_contract, min_edge=min_edge))
+    return _scan_ev(_req(sport=sport, date=date, query=query, fee_per_contract=fee_per_contract, min_edge=min_edge))
 
 
 def scan_arbitrage(*, sport: str, date: str | None = None, fee_per_contract: float | None = None) -> dict:

@@ -136,7 +136,7 @@ def test_compare_odds_is_wrapped(monkeypatch):
     monkeypatch.setenv("SPORTS_SKILLS_ODDS_CACHE_SECONDS", "60")
     with patch.object(markets, "_load_sport_module", side_effect=AssertionError("served from cache")):
         _shared_cache.put(
-            'markets:v2:compare_odds:{"event_id": "401", "sport": "nba"}', {"status": True, "data": {"x": 1}}, 60
+            'markets:v3:compare_odds:{"event_id": "401", "sport": "nba"}', {"status": True, "data": {"x": 1}}, 60
         )
         assert markets.compare_odds({"params": {"sport": "nba", "event_id": "401"}})["data"] == {"x": 1}
 
@@ -247,7 +247,7 @@ def test_today_rolls_over_separately_from_explicit_date(monkeypatch):
 def test_cache_honors_argument_validation_and_exact_ids(monkeypatch):
     monkeypatch.setenv(markets.ODDS_CACHE_ENV, "60")
     with patch.object(markets, "_load_sport_module", return_value=None):
-        _shared_cache.put('markets:v2:compare_odds:{"event_id": "abc", "sport": "nba"}', {"status": True, "data": {}}, 60)
+        _shared_cache.put('markets:v3:compare_odds:{"event_id": "abc", "sport": "nba"}', {"status": True, "data": {}}, 60)
         assert not markets.compare_odds({"params": {"sport": " nba ", "event_id": "abc"}})["status"]
         assert not markets.compare_odds({"params": {"sport": "nba", "event_id": "ABC"}})["status"]
 

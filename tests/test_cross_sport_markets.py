@@ -86,6 +86,11 @@ def test_both_views_require_two_independently_active_bids(slate, sport, view):
         assert game["kalshi_markets"][0]["markets"][1]["status"] == "settled"
 
 
+def test_all_is_every_sport_as_in_the_value_scan(slate):
+    """A parlay asked for sport "all", was refused, and read six boards instead."""
+    assert dashboard("board", "all") == dashboard("board", None)
+
+
 @pytest.mark.parametrize("state", ["inactive", "suspended", "unknown", None, "absent"])
 @pytest.mark.parametrize("index", [0, 1])
 def test_unknown_or_inactive_status_cannot_inherit_sibling(slate, state, index):

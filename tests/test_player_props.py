@@ -101,7 +101,7 @@ def test_a_night_with_one_player_listed_shows_that_players_main_line(venue):
 def test_a_rate_limited_list_is_asked_again_twice(monkeypatch):
     waits, answers = [], [429, 429, 200]
 
-    def urlopen(req, timeout):
+    def urlopen(req, timeout, context):
         code = answers.pop(0)
         if code == 200:
             return io.BytesIO(b"{}")
