@@ -116,7 +116,8 @@ def test_a_day_with_no_matches_anywhere_is_read_in_one_request(monkeypatch):
     # ESPN's page for an empty day (Christmas) still names its league; asking all 33 again took 16 seconds.
     calls = _install(monkeypatch, lambda lg, res, p: {"leagues": [{"id": "600"}], "events": []})
 
-    assert _daily() == {"date": "2026-12-20", "events": []}
+    result = _daily()
+    assert (result["date"], result["events"]) == ("2026-12-20", [])
     assert len(calls) == 1
 
 

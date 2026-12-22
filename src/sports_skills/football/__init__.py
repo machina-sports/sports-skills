@@ -195,6 +195,9 @@ def get_team_profile(*, team_id: str, league_slug: str | None = None) -> dict:
 def get_daily_schedule(*, date: str | None = None) -> dict:
     """Get all matches for a specific date across all leagues.
 
+    ``competitions_without_a_match`` names the covered competitions that were read and have no
+    match on that date. A competition in neither place is not covered.
+
     Args:
         date: Date string in YYYY-MM-DD format. Defaults to today.
     """

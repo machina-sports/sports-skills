@@ -3260,6 +3260,7 @@ def get_daily_schedule(request_data):
     seen = set()
     attempted = 0
     failed = []
+    idle = []
     last_message = ""
     combined = {}
     everything = _espn_scoreboard_all("all", date_key)
@@ -3285,13 +3286,15 @@ def get_daily_schedule(request_data):
             failed.append(slug)
             last_message = data.get("message", "") or last_message
             continue
+        if not data.get("events"):
+            idle.append(league["name"])
         for e in data.get("events", []):
             eid = e.get("id", "")
             if eid and eid not in seen:
                 seen.add(eid)
                 events.append(_normalize_espn_event(e, slug))
     if events:
-        result = {"date": date, "events": events}
+        result = {"date": date, "events": events, "competitions_without_a_match": idle}
         if failed:
             result["partial"] = True
             result["warnings"] = [
@@ -3318,7 +3321,9 @@ def get_daily_schedule(request_data):
         for m in data.get("matches", []):
             if m.get("date") == date:
                 events.append(_normalize_openfootball_match(m, slug, year))
-    result = {"date": date, "events": events}
+                if league["name"] in idle:
+                    idle.remove(league["name"])
+    result = {"date": date, "events": events, "competitions_without_a_match": idle}
     if failed:
         # The openfootball fallback covers fewer competitions than ESPN, so a
         # caller needs to know this answer is narrower than a normal one.
