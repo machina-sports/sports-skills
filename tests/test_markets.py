@@ -2712,7 +2712,7 @@ class TestTodaysMarketsBoardView:
 
 
 @pytest.mark.parametrize("venue", ["Kalshi", "Polymarket", "ProphetX"])
-def test_search_entity_reports_a_venue_outage_instead_of_finding_nothing(venue, monkeypatch):
+def test_search_entity_reports_a_venue_outage_instead_of_finding_nothing(venue):
     from sports_skills.markets import _connector as markets
 
     def helper(label):
@@ -2723,9 +2723,37 @@ def test_search_entity_reports_a_venue_outage_instead_of_finding_nothing(venue, 
 
         return search
 
-    for label in ("Kalshi", "Polymarket", "ProphetX", "Novig", "Gemini"):
-        monkeypatch.setattr(markets, f"_search_{label.lower()}", helper(label))
-    result = markets.search_entity({"params": {"query": "Denver", "sport": "nba"}})
+    # patch, not monkeypatch: it unwinds inside the autouse Novig/Gemini patches.
+    with ExitStack() as stack:
+        for label in ("Kalshi", "Polymarket", "ProphetX", "Novig", "Gemini"):
+            stack.enter_context(patch.object(markets, f"_search_{label.lower()}", helper(label)))
+        result = markets.search_entity({"params": {"query": "Denver", "sport": "nba"}})
     assert result["data"]["total_results"] == 0
     assert result["data"]["warnings"] == [f"{venue} search failed for 'Denver': HTTP 503"]
-    assert f"Search failed on {venue}; results are incomplete." in result["message"]
+    assert result["message"].endswith(f"Search failed on {venue}. Results are incomplete.")
+
+
+@pytest.mark.parametrize(
+    "venue, data, expected",
+    [
+        ("kalshi", {"partial_series": ["KXNBAGAME"]}, "lists read only up to a failed page: KXNBAGAME"),
+        ("kalshi", {"failed_series": ["KXNBASPREAD"]}, "lists that failed: KXNBASPREAD"),
+        ("prophetx", {"warnings": [{"message": "Markets for event 7 unavailable: HTTP 503"}]}, "Markets for event 7 unavailable: HTTP 503"),
+    ],
+)
+def test_search_entity_reports_a_partial_venue_listing(venue, data, expected):
+    # The first page answers and a later one fails: the markets found are real, but not all of them.
+    from sports_skills import kalshi, prophetx
+    from sports_skills.markets import _connector as markets
+
+    found = {"status": True, "message": "", "data": {"markets": [], "count": 0, **data}}
+    empty = {"status": True, "message": "", "data": {"markets": [], "count": 0}}
+    with (
+        patch.object(kalshi, "search_markets", return_value=found if venue == "kalshi" else empty),
+        patch.object(prophetx, "search_markets", return_value=found if venue == "prophetx" else empty),
+        patch.object(markets, "_search_polymarket", return_value=[]),
+    ):
+        result = markets.search_entity({"params": {"query": "Luka Doncic", "sport": "nba"}})
+    label = {"kalshi": "Kalshi", "prophetx": "ProphetX"}[venue]
+    assert result["data"]["warnings"] == [f"{label} partial coverage for 'Luka Doncic': {expected}"]
+    assert result["message"].endswith(f"Partial listing from {label}. Results are incomplete.")

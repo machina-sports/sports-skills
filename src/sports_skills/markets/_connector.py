@@ -495,6 +495,7 @@ def _search_kalshi(
     _note(report, "ok")
 
     data = result.get("data", {})
+    _note_partial(report, data)
     markets = data.get("markets", [])
     if not isinstance(markets, list):
         markets = []
@@ -688,6 +689,7 @@ def _search_prophetx(
     if not result.get("status"):
         _note(report, "error", result.get("message", "ProphetX search returned an error"))
         return []
+    _note_partial(report, result.get("data") or {})
     _note(report, "ok")
 
     data = result.get("data", {})
@@ -848,6 +850,19 @@ def _search_novig(entity: str, sport: str | None = None, report: dict | None = N
     if report is not None and coverage:
         report["warnings"] = coverage
     return results
+
+
+def _note_partial(report: dict | None, data: dict) -> None:
+    """Carry a venue's own "this listing is partial" markers into ``report["warnings"]``."""
+    if report is None or not isinstance(data, dict):
+        return
+    coverage = [w if isinstance(w, dict) else {"message": str(w)} for w in data.get("warnings") or []]
+    if data.get("failed_series"):
+        coverage.append({"message": f"lists that failed: {', '.join(map(str, data['failed_series']))}"})
+    if data.get("partial_series"):
+        coverage.append({"message": f"lists read only up to a failed page: {', '.join(map(str, data['partial_series']))}"})
+    if coverage:
+        report["warnings"] = coverage
 
 
 def _novig_warnings(report: dict, query: str) -> list[str]:
@@ -2129,7 +2144,7 @@ def search_entity(request_data: dict) -> dict:
             lambda: _search_gemini(query, sport, report=gemini_report),
         ]
     )
-    failed = []
+    failed, partial = [], []
     for label, exc, report in (
         ("Kalshi", kalshi_exc, kalshi_report),
         ("Polymarket", poly_exc, poly_report),
@@ -2140,11 +2155,17 @@ def search_entity(request_data: dict) -> dict:
         elif report.get("transport") == "error":
             # The venue answered with an error: that is an outage, not "no markets".
             warnings.append(f"{label} search failed for '{query}': {report.get('detail', '')}")
+        else:
+            warnings.extend(f"{label} partial coverage for '{query}': {w.get('message', '')}" for w in report.get("warnings", []))
         if exc is not None or report.get("transport") == "error":
             failed.append(label)
+        elif report.get("warnings"):
+            partial.append(label)
     for label, exc, report in (("Novig", novig_exc, novig_report), ("Gemini", gemini_exc, gemini_report)):
         if exc is not None or report.get("transport") == "error":
             failed.append(label)
+        elif report.get("warnings"):
+            partial.append(label)
     if novig_exc is not None:
         warnings.append(f"Novig search failed: {novig_exc}")
     warnings.extend(_novig_warnings(novig_report, query))
@@ -2172,7 +2193,9 @@ def search_entity(request_data: dict) -> dict:
         },
         warnings,
         f"Found {total} market(s) matching '{query}'."
-        + (f" Search failed on {', '.join(failed)}; results are incomplete." if failed else ""),
+        + (f" Search failed on {', '.join(failed)}." if failed else "")
+        + (f" Partial listing from {', '.join(partial)}." if partial else "")
+        + (" Results are incomplete." if failed or partial else ""),
     )
 
 
