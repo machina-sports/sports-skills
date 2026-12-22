@@ -96,3 +96,11 @@ def test_a_line_that_could_not_be_read_is_named_and_a_full_outage_is_an_error(ve
 def test_an_unknown_sport_or_line_lists_the_choices(venue, bad, choice):
     result = markets.get_game_lines(**bad)
     assert result["status"] is False and choice in result["message"]
+
+
+def test_the_first_lines_send_spreads_and_totals_here():
+    # An agent reads only the first line when it picks a command. "Favored by how much?" went to a
+    # search of every venue, and "good over bets" to a scan that has no totals.
+    first = markets.get_game_lines.__doc__.splitlines()[0]
+    assert "favored by how much" in first and "over bets" in first
+    assert "not totals or spreads" in markets.scan_ev.__doc__.splitlines()[0]

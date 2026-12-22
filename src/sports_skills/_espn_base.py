@@ -171,6 +171,7 @@ _HOST_FALLBACK_CODES = {401, 403, 451}
 _MAX_RETRIES = 2
 _RETRY_BASE_DELAY = 1.0
 _RETRY_MAX_DELAY = 4.0
+_FIRST_TRY_TIMEOUT = 3  # seconds
 
 
 def _unwrap_json_error(text):
@@ -276,10 +277,13 @@ def _live_http_fetch(
     Returns (data_bytes, None) on success or (None, error_dict) on failure.
     Only retries on transient errors (5xx, 429, timeouts, connection errors).
     Client errors (4xx except 429) fail immediately.
+    An ESPN read that stalls is asked again at once: it usually answers in a tenth of a second.
+    A caller that names its own ``timeout`` expects a slow page, and keeps it.
     """
     deadline = _request_deadline.get()
     if deadline is not None:
         max_retries = 0
+    quick_first_try = rate_limiter is _espn_rate_limiter and timeout == 30 and max_retries > 0
     last_error = None
     for attempt in range(1 + max_retries):
         if rate_limiter:
@@ -288,11 +292,12 @@ def _live_http_fetch(
             timeout = min(timeout, deadline - time.monotonic())
             if timeout <= 0:
                 raise TimeoutError("ESPN read budget exhausted")
+        limit = _FIRST_TRY_TIMEOUT if quick_first_try and attempt == 0 else timeout
         req = urllib.request.Request(url)
         for key, value in (headers or {}).items():
             req.add_header(key, value)
         try:
-            with urllib.request.urlopen(req, timeout=timeout, context=ssl_context or _tls.shared_context()) as resp:
+            with urllib.request.urlopen(req, timeout=limit, context=ssl_context or _tls.shared_context()) as resp:
                 raw = resp.read()
                 if decode_gzip and resp.headers.get("Content-Encoding") == "gzip":
                     raw = gzip.decompress(raw)
@@ -331,6 +336,8 @@ def _live_http_fetch(
                 e,
             )
 
+        if attempt == 0 and quick_first_try and "status_code" not in last_error:
+            continue
         if attempt < max_retries:
             delay = min(_RETRY_BASE_DELAY * (2**attempt), _RETRY_MAX_DELAY)
             if isinstance(last_error, dict) and last_error.get("status_code") == 429:

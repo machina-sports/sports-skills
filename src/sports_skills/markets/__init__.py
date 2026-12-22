@@ -40,6 +40,9 @@ from sports_skills.markets._connector import (
     get_price_history as _get_price_history,
 )
 from sports_skills.markets._connector import (
+    get_season_odds as _get_season_odds,
+)
+from sports_skills.markets._connector import (
     get_sport_markets as _get_sport_markets,
 )
 from sports_skills.markets._connector import (
@@ -47,6 +50,9 @@ from sports_skills.markets._connector import (
 )
 from sports_skills.markets._connector import (
     get_todays_markets as _get_todays_markets,
+)
+from sports_skills.markets._connector import (
+    get_upsets as _get_upsets,
 )
 from sports_skills.markets._connector import (
     match_markets as _match_markets,
@@ -123,7 +129,7 @@ def search_entity(*, query: str, sport: str | None = None) -> dict:
 def get_game_lines(
     *, sport: str, query: str | None = None, line: str | None = None, date: str | None = None
 ) -> dict:
-    """Over/unders and spreads with prices: "over/under tonight?", "Lakers spread", "will the Chiefs cover?".
+    """Over/unders and spreads with prices: "good over bets", "Lakers spread", "favored by how much?", "will they cover?".
 
     Without ``query`` each game gives its total and its spread nearest an even price. With a
     team's name it gives that game's other lines too, except the ones priced below 10 or above 90 cents.
@@ -141,6 +147,35 @@ def get_game_lines(
     lines; Kalshi opens them a few days ahead at most.
     """
     return _get_game_lines(_req(sport=sport, query=query, line=line, date=date))
+
+
+def get_upsets(*, sport: str | None = None, date: str | None = None) -> dict:
+    """Biggest upsets of a day ("last night's upsets"): finished games won by the underdog, by its price before the start.
+
+    Covers the NBA, NFL, NHL, MLB, WNBA and college football and basketball in one call. A finished game
+    without a listed price is counted and named, not judged.
+
+    Args:
+        sport: "nba", "nfl", "nhl", "mlb", "wnba", "cfb" or "cbb". Omit, or "all", for all of them.
+        date: YYYY-MM-DD, the day the games were played in US Eastern time. Defaults to yesterday.
+    """
+    return _get_upsets(_req(sport=sport, date=date))
+
+
+def get_season_odds(*, sport: str, market: str | None = None) -> dict:
+    """Who is favored to be champion, win a conference, MVP, rookie of the year or Heisman: prices, favorite first.
+
+    One read of the season's own market. ``search_entity`` and ``get_sport_markets`` search every
+    listing instead and are much slower for these questions.
+
+    Args:
+        sport: "nba", "nfl", "nhl", "mlb", "wnba", "cfb", "cbb", "epl", "ucl", "laliga", "bundesliga",
+            "seriea", "ligue1", "mls" or "f1".
+        market: "champion" (default), "mvp", "rookie", "coach", "defensive_player", "east", "west",
+            "afc", "nfc", "offensive_rookie", "defensive_rookie", "heisman" or "constructors". Not every
+            sport has each one; an unknown name lists the sport's own.
+    """
+    return _get_season_odds(_req(sport=sport, market=market))
 
 
 def get_player_props(
@@ -214,14 +249,29 @@ def get_sport_markets(*, sport: str, status: str | None = None, limit: int | Non
     return _get_sport_markets(_req(sport=sport, status=status, limit=limit))
 
 
-def get_sport_schedule(*, sport: str | None = None, date: str | None = None) -> dict:
-    """Unified ESPN schedule across one or all sports.
+def get_sport_schedule(
+    *,
+    sport: str | None = None,
+    date: str | None = None,
+    view: str | None = None,
+    after: str | None = None,
+    timezone: str | None = None,
+) -> dict:
+    """A day's games in one or all sports; view="board" is the short list for "what's on tonight?" or "what to watch?".
 
     Args:
-        sport: Sport key. Omit for all sports.
+        sport: Sport key. Omit, or "all", for all sports.
         date: Date in YYYY-MM-DD format. Defaults to today.
+        view: "board" gives one short line per game by league, with records, ranks, TV channels and
+            live scores, soccer included. Across all sports it lists the college games with a ranked
+            team or an event name and counts the others in ``not_listed``; ask for that sport to see
+            them all. "full" (default) gives every field and the odds, without soccer.
+        after: With "board", keep only games that start at or after this HH:MM in ``timezone``
+            (16:00 for tonight), plus those being played.
+        timezone: With "board", the IANA zone for ``after`` and the start times, such as
+            America/Los_Angeles. Defaults to US Eastern.
     """
-    return _get_sport_schedule(_req(sport=sport, date=date))
+    return _get_sport_schedule(_req(sport=sport, date=date, view=view, after=after, timezone=timezone))
 
 
 def match_markets(*, sport: str, date: str | None = None) -> dict:
@@ -435,7 +485,7 @@ def scan_ev(
     fee_per_contract: float | None = None,
     min_edge: float | None = None,
 ) -> dict:
-    """Slate scan: executable Kalshi/Polymarket asks below ESPN's de-vigged fair probability.
+    """Value scan of game winners, not totals or spreads: Kalshi/Polymarket asks below ESPN's de-vigged probability.
 
     Only pregame games with an ESPN moneyline, and only contracts verified to be
     that game's full-game winner market (as evaluate_market checks). Lists the
