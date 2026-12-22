@@ -482,6 +482,9 @@ def _search_kalshi(
     _note(report, "ok")
 
     data = result.get("data", {})
+    # Some lists answered and others failed: what was found is returned, and the gap is said.
+    if report is not None and (data.get("failed_series") or data.get("partial_series")):
+        report["incomplete"] = result.get("message", "")
     markets = data.get("markets", [])
     if not isinstance(markets, list):
         markets = []
@@ -1938,6 +1941,8 @@ def _kalshi_lines(sport: str, query: str, date: str, series: dict[str, str], key
         if exc is not None or report.get("transport") == "error":
             warnings.append(f"{name} lines could not be read: {exc or report.get('detail')}")
             continue
+        if report.get("incomplete"):
+            warnings.append(f"{name} lines were read only in part: {report['incomplete']}")
         for event in found or []:
             game_date, _ = _kalshi_event_date_pair(event["event_ticker"].partition("-")[2])
             lines = [m for m in event["markets"] if _market_open(m) and 0 < m["yes_price"] < 100]
@@ -1948,6 +1953,13 @@ def _kalshi_lines(sport: str, query: str, date: str, series: dict[str, str], key
                 events.append({**event, key: name, "game_date": game_date, "markets": lines})
     events.sort(key=lambda event: (event["game_date"] or "", names.index(event[key]), event["title"]))
     return events, sorted(day for day in dates if day), warnings
+
+
+#: No line found while a list failed: an outage is not a line that is not open.
+_UNREAD_LINES = (
+    "No open Kalshi line was found in the lists that answered, but some could not be read in full (see warnings):"
+    " do not say the line is not open."
+)
 
 
 def _nearest_even(lines: list[dict]) -> dict:
@@ -1994,7 +2006,8 @@ def get_player_props(request_data: dict) -> dict:
     if stat:
         series = {stat: series[stat]}
     events, dates, warnings = _kalshi_lines(sport, query, date, series, "stat")
-    if len(warnings) == len(series):
+    # Every list failed outright. A list read in part still has its dates and lines.
+    if len(warnings) == len(series) and not dates:
         return _error("; ".join(warnings))
 
     listed = sum(len(event["markets"]) for event in events)
@@ -2016,7 +2029,9 @@ def get_player_props(request_data: dict) -> dict:
         f"{shown} of {listed} open Kalshi player lines. A player's line shown for a night is the one nearest an"
         " even price; pass query with a player's name for all of that player's lines."
         if listed
-        else "Kalshi lists no open player line for this request. dates_listed has the game dates that have lines.",
+        else "Kalshi lists no open player line for this request. dates_listed has the game dates that have lines."
+        if not warnings
+        else _UNREAD_LINES,
     )
 
 
@@ -2047,22 +2062,29 @@ def get_game_lines(request_data: dict) -> dict:
     if line:
         series = {line: series[line]}
     events, dates, warnings = _kalshi_lines(sport, query, date, series, "line")
-    if len(warnings) == len(series):
+    # Every list failed outright. A list read in part still has its dates and lines.
+    if len(warnings) == len(series) and not dates:
         return _error("; ".join(warnings))
 
     listed = sum(len(event["markets"]) for event in events)
     ladder = bool(query) and len(events) <= 2 * len(series)
+    fell_back = False
     for event in events:
         in_doubt = [m for m in event["markets"] if 10 <= m["yes_price"] <= 90] if ladder else []
+        fell_back = fell_back or (ladder and not in_doubt)
         event["markets"] = in_doubt or [_nearest_even(event["markets"])]
     shown = sum(len(event["markets"]) for event in events)
-    if not listed:
+    if not listed and warnings:
+        message = _UNREAD_LINES
+    elif not listed:
         message = (
             "Kalshi's line for this request is not open yet, and no other lookup has it: say so."
             " dates_listed has the game dates that have lines; the others open a few days ahead at most."
         )
     elif ladder:
         message = f"{shown} of {listed} open Kalshi lines; those priced below 10 or above 90 cents are left out."
+        if fell_back:
+            message += " A game with no line from 10 to 90 cents shows its one line nearest an even price instead."
     else:
         message = f"{shown} of {listed} open Kalshi lines: each game's line nearest an even price."
     return _success_partial(

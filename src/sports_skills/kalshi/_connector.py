@@ -192,8 +192,8 @@ def _fetch_events_paged(base_query, max_events, ttl=60):
     silently drops the tail of any series with more events than one page —
     for date-ordered series that's the SOONEST games, the worst possible loss.
 
-    Returns (events, error): error is non-None only when the first page fails
-    (later page failures return the partial result instead of nothing).
+    Returns (events, error). When a later page fails, events holds the pages
+    read before it and error says why the rest is missing.
     """
     events = []
     cursor = ""
@@ -205,9 +205,7 @@ def _fetch_events_paged(base_query, max_events, ttl=60):
         response = _request("/events", params=query, ttl=ttl)
         err = _check_error(response)
         if err:
-            if events:
-                return events, None
-            return [], err
+            return events[:max_events], err
         page = response.get("events", [])
         events.extend(page)
         cursor = response.get("cursor", "")
@@ -778,12 +776,22 @@ def get_todays_events(request_data):
                     seen_tickers.add(event_ticker)
                     # Kalshi's dollars migration dropped the legacy cent
                     # fields from nested markets; re-inject them so the
-                    # documented 0-100 price fields stay readable.
-                    for m in event.get("markets", []) or []:
-                        m["yes_bid"] = _price_cents(m, "yes_bid")
-                        m["no_bid"] = _price_cents(m, "no_bid")
-                        m["last_price"] = _price_cents(m, "last_price")
-                        m["volume"] = _volume_units(m)
+                    # documented 0-100 price fields stay readable. Into copies:
+                    # the events are the cached reply a later search reads too.
+                    if event.get("markets"):
+                        event = {
+                            **event,
+                            "markets": [
+                                {
+                                    **m,
+                                    "yes_bid": _price_cents(m, "yes_bid"),
+                                    "no_bid": _price_cents(m, "no_bid"),
+                                    "last_price": _price_cents(m, "last_price"),
+                                    "volume": _volume_units(m),
+                                }
+                                for m in event["markets"]
+                            ],
+                        }
                     all_events.append(event)
 
         # Every series failed and nothing was collected — surface the error
@@ -1086,9 +1094,11 @@ def search_markets(request_data):
         all_events = []
         seen_event_tickers = set()
         failed_series = []
+        # Lists that answered their first page but failed on a later one.
+        partial_series = []
+        last_err = None
 
         if series_tickers:
-            last_err = None
             for series_ticker in series_tickers:
                 event_query = {
                     "status": status,
@@ -1098,7 +1108,7 @@ def search_markets(request_data):
                 events, err = _fetch_events_paged(event_query, max_events=1000 if query else limit, ttl=60)
                 if err:
                     last_err = err
-                    failed_series.append(series_ticker)
+                    (partial_series if events else failed_series).append(series_ticker)
                 for event in events:
                     et = event.get("event_ticker", "")
                     if et not in seen_event_tickers:
@@ -1115,8 +1125,11 @@ def search_markets(request_data):
                 "with_nested_markets": "true",
             }
             all_events, err = _fetch_events_paged(event_query, max_events=limit, ttl=60)
-            if err:
+            if err and not all_events:
                 return err
+            if err:
+                last_err = err
+                partial_series.append("all events")
 
         # Filter by query if provided
         all_markets = []
@@ -1188,7 +1201,7 @@ def search_markets(request_data):
                         "subtitle": m.get("subtitle", ""),
                         "event_title": title,
                         "yes_bid": _price_cents(m, "yes_bid", exact=True),
-                        "no_bid": _price_cents(m, "no_bid"),
+                        "no_bid": _price_cents(m, "no_bid", exact=True),
                         "last_price": _price_cents(m, "last_price"),
                         "volume": _volume_units(m),
                         "status": m.get("status", ""),
@@ -1201,10 +1214,9 @@ def search_markets(request_data):
             return search_markets({"params": {**params, "query": teams_only}})
 
         # "0 markets" would say they do not exist; a list that failed cannot.
-        if failed_series and not all_markets:
-            return _error(
-                f"No match in the lists that answered; {', '.join(failed_series)} failed: {last_err['message']}"
-            )
+        missing = [*failed_series, *(f"{name} (after its first page)" for name in partial_series)]
+        if missing and not all_markets:
+            return _error(f"No match in the lists that answered; {', '.join(missing)} failed: {last_err['message']}")
 
         return _success(
             {
@@ -1213,8 +1225,10 @@ def search_markets(request_data):
                 "query": query or None,
                 "sport": sport or None,
                 **({"failed_series": failed_series} if failed_series else {}),
+                **({"partial_series": partial_series} if partial_series else {}),
             },
-            f"Found {len(all_markets[:limit])} markets",
+            f"Found {len(all_markets[:limit])} markets"
+            + (f"; the listing is incomplete, {', '.join(missing)} failed: {last_err['message']}" if missing else ""),
         )
 
     except Exception as e:
