@@ -1856,14 +1856,21 @@ class TestEveryAnswerSaysWhatKalshiLeftUnread:
         from sports_skills import markets
 
         result = self.READERS[reader](markets)
-        series = {
-            "get_game_lines": "KXNBATOTAL",
-            "get_player_props": "KXNBAPTS",
-            "get_sport_markets (meta sport)": "KXEPLGAME",
-        }.get(reader, "KXNBAGAME")
-        gap = f"{series} Kalshi repeated a page cursor"
-        assert gap in ((result.get("data") or {}).get("listing_gaps") or {}).get("cut", []), result
-        assert result["message"].count(gap) == 1, result["message"]
+        cuts = ((result.get("data") or {}).get("listing_gaps") or {}).get("cut", [])
+        if reader == "scan_ev (all sports)":
+            # Which sports' lists the one budget reaches first depends on thread order:
+            # whichever were cut, each is said once.
+            assert cuts, result
+            assert all(result["message"].count(gap) == 1 for gap in cuts), result["message"]
+        else:
+            series = {
+                "get_game_lines": "KXNBATOTAL",
+                "get_player_props": "KXNBAPTS",
+                "get_sport_markets (meta sport)": "KXEPLGAME",
+            }.get(reader, "KXNBAGAME")
+            gap = f"{series} Kalshi repeated a page cursor"
+            assert gap in cuts, result
+            assert result["message"].count(gap) == 1, result["message"]
         assert cut._cacheable_odds(result) is False
 
     def test_a_scan_after_the_listing_recovers_is_read_again(self, cut, monkeypatch, tmp_path):
