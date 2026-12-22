@@ -20,7 +20,6 @@ import math
 import os
 import re
 import threading
-import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
@@ -2487,26 +2486,21 @@ _SEASON_SHUT_STATES = (
 def _season_cents(market: dict, key: str):
     """A quote in cents, exact (``"0.0660"`` is 6.6): None when not listed, False when not a price.
 
-    Four places of a dollar are two of a cent, so the float returned is the price written.
+    Kalshi writes dollars as text with four places; its old cent field is a whole number.
+    A number in a dollar field, or anything but a whole number in the cent field, is no price.
     """
     raw = market.get(f"{key}_dollars")
-    scale = 100
     if raw in (None, ""):
-        raw, scale = market.get(key), 1
+        raw = market.get(key)
         if raw is None:
             return None
-    if isinstance(raw, str):
-        if not _SEASON_PRICE.match(raw):
-            return False
-    elif type(raw) not in (int, float):
+        return raw if type(raw) is int and 0 <= raw <= 100 else False
+    if not isinstance(raw, str) or not _SEASON_PRICE.match(raw):
         return False
-    try:
-        value = Decimal(raw if isinstance(raw, str) else repr(raw))
-        if not value.is_finite() or not 0 <= value <= 100 // scale:
-            return False
-        cents = value * scale
-    except (ArithmeticError, TypeError, ValueError):
+    value = Decimal(raw)
+    if value > 1:
         return False
+    cents = value * 100  # four places of a dollar are two of a cent: the float is the price written
     return int(cents) if cents == int(cents) else float(cents)
 
 
@@ -2657,30 +2651,6 @@ def _season_event(ticker: str, event: dict, series: str, rows: list) -> dict | N
     }
 
 
-#: Seconds Kalshi's pages are cached. A list read with a gap is read afresh this long,
-#: so a page cached in that read is never read again: it has gone by then.
-_SEASON_PAGE_SECONDS = 60
-_season_gaps: dict = {}  # series -> monotonic time its afresh window ends, in this process
-_season_gaps_lock = threading.Lock()
-
-
-def _season_gap_key(series: str) -> str:
-    return f"markets:season-odds-gap:{series}"
-
-
-def _season_had_gap(series: str) -> bool:
-    with _season_gaps_lock:
-        if _season_gaps.get(series, 0) > time.monotonic():
-            return True
-    return _shared_cache.get(_season_gap_key(series)) is not None  # another process's read
-
-
-def _season_note_gap(series: str) -> None:
-    with _season_gaps_lock:
-        _season_gaps[series] = time.monotonic() + _SEASON_PAGE_SECONDS
-    _shared_cache.put(_season_gap_key(series), True, _SEASON_PAGE_SECONDS)
-
-
 def _season_line(event: dict) -> str:
     where = f"{event['title'].rstrip('?')} ({event['season']})"
     if event["names_bid"]:
@@ -2725,16 +2695,10 @@ def get_season_odds(request_data: dict) -> dict:
     base = {"sport": sport, "market": market, "series": ticker}
     unusable: list = []
     query = {"status": "open", "with_nested_markets": "true", "series_ticker": ticker}
-    ttl = _SEASON_PAGE_SECONDS
-    if _season_had_gap(ticker):
-        # The last read had a gap: a page it cached may be the broken one. Read every page
-        # afresh and store none: a parameter of None is not sent, but keys a cache of its own.
-        query["season_odds_afresh"] = None
-        ttl = -1  # stored already gone: from memory and from the shared cache
     try:
         # One list, read page by page: each page's copy of an event is checked before copies are joined.
         read: dict = {}
-        found, err = _fetch_events_paged(query, None, ttl=ttl, report=read, budget=_page_budget())
+        found, err = _fetch_events_paged(query, None, ttl=60, report=read, budget=_page_budget())
         failed = [ticker] if err and not found else []
         partial = [ticker] if err and found else []
         errors = {ticker: err.get("message", "")} if err else {}
@@ -2749,7 +2713,6 @@ def get_season_odds(request_data: dict) -> dict:
     gaps = _gap_fields(failed, partial, errors, cut)
     _record_kalshi({"status": True, "data": gaps})
     if gaps:
-        _season_note_gap(ticker)
         # The favourite can be on the part not read: give none, and never "not open".
         return _error(
             f"Kalshi's {sport} {market} list ({ticker}) was not read whole, so no favourite is given: "
@@ -2759,14 +2722,16 @@ def get_season_odds(request_data: dict) -> dict:
     events = sorted((e for e in events if e), key=lambda event: event["event_ticker"])
     data = {**base, "kalshi": events, "complete": True}
     if unusable:
+        # A row not read may be the favourite: the rows read are listed, but none is named the leader.
         data["warnings"] = unusable
+        data["complete"] = False
+        return _error(
+            f"Kalshi's {sport} {market} list ({ticker}): not every row could be read, so no favourite is given: "
+            + "; ".join(unusable[:3])
+            + (f" (and {len(unusable) - 3} more)" if len(unusable) > 3 else ""),
+            data,
+        )
     if not events:
-        if unusable:
-            return _error(
-                f"Kalshi's {sport} {market} market has no row that could be read: {'; '.join(unusable[:3])}"
-                + (f" (and {len(unusable) - 3} more)" if len(unusable) > 3 else ""),
-                data,
-            )
         return _success(data, f"Kalshi's {sport} {market} market is not open now.")
     lines = [_season_line(event) for event in events[:_SEASONS_SAID]]
     if len(events) > _SEASONS_SAID:

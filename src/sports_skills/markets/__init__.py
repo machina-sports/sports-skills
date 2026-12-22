@@ -182,7 +182,10 @@ def get_season_odds(*, sport: str, market: str | None = None) -> dict:
     ``names_listed``, ``names_bid`` and up to 10 ``markets``, highest bid first: ``name`` (the
     runner), ``yes_price`` and ``no_price`` (best bids in cents, exact to a tenth near 0 and 100)
     and ``yes_ask``. A season with no bid lists its names by ask and says "listed, no bids now".
-    A listing not read whole is an error: no favourite is given from part of it.
+    A listing not read whole is an error: no favourite is given from part of it. So is a row
+    that could not be read: it is named in ``warnings``, the rows read are still listed, and
+    ``complete`` is False. Kalshi's pages are cached for 60 s, so a page with an unreadable row
+    can give the same warning for up to 60 s; an answer with a warning is never cached.
     """
     return _get_season_odds(_req(sport=sport, market=market))
 

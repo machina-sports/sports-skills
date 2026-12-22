@@ -1,7 +1,7 @@
 """markets.get_season_odds: the best bids for a title, a conference or a season award."""
 
+import contextlib
 import json
-import threading
 import time as _time
 import urllib.parse
 
@@ -55,7 +55,6 @@ def wire(monkeypatch):
         return json.dumps(page).encode(), None
 
     monkeypatch.setattr(kalshi, "_cache", {})
-    monkeypatch.setattr(connector, "_season_gaps", {})
     monkeypatch.setattr(kalshi, "_http_fetch", fetch)
     monkeypatch.setenv("SPORTS_SKILLS_SHARED_CACHE", "off")
     monkeypatch.setenv("SPORTS_SKILLS_ODDS_CACHE_SECONDS", "0")
@@ -459,14 +458,18 @@ class TestAMalformedRowIsUnusableAndNamed:
             ({"yes_sub_title": " ", "title": "  "}, "names no one"),
         ],
     )
-    def test_the_bad_row_is_named_and_the_rest_answer(self, wire, monkeypatch, extra, why):
+    def test_the_bad_row_is_named_the_rest_listed_and_no_favourite_given(self, wire, monkeypatch, extra, why):
         event = _mvp(WEMBY, LUKA)
         event["markets"][0].update(extra)
         wire["KXNBAMVP"] = _listed(event)
         result = markets.get_season_odds(sport="nba", market="mvp")
-        assert result["status"] is True and _rows(result) == [[("Luka Doncic", 21)]]
+        assert result["status"] is False and _rows(result) == [[("Luka Doncic", 21)]]
+        assert result["data"]["complete"] is False
         assert any(why in warning for warning in result["data"]["warnings"]), result["data"]["warnings"]
-        assert result["message"].startswith("Pro Basketball MVP Winner (2026-27 season): Luka Doncic leads")
+        assert result["message"].startswith(
+            "Kalshi's nba mvp list (KXNBAMVP): not every row could be read, so no favourite is given: "
+        )
+        assert "leads" not in result["message"]
         assert not connector._cacheable_odds(result)
 
     def test_a_row_that_is_not_an_object_is_named(self, wire):
@@ -504,8 +507,9 @@ class TestAMalformedRowIsUnusableAndNamed:
     def test_no_bid_of_100_on_the_only_row_is_no_answer(self, wire):
         wire["KXNBAMVP"] = _listed(_mvp(("Victor Wembanyama", "0.0000", "1.0000")))
         result = markets.get_season_odds(sport="nba", market="mvp")
-        assert result["status"] is False and "no row that could be read" in result["message"]
-        assert "no bids now" not in result["message"]
+        assert result["status"] is False and "not every row could be read" in result["message"]
+        assert result["data"]["kalshi"] == [] and result["data"]["complete"] is False
+        assert "no bids now" not in result["message"] and "not open" not in result["message"]
 
     def test_a_blank_runner_falls_back_to_a_title(self, wire):
         event = _mvp(WEMBY)
@@ -645,10 +649,12 @@ class TestEachPagesCopyOfAnEventIsChecked:
     @pytest.mark.parametrize("order", ["later", "first"])
     def test_a_row_priced_two_ways_on_two_copies_is_named_and_not_read(self, wire, order):
         other = _mvp(("Victor Wembanyama", "0.1000", "0.8900"))
-        pages = (_mvp(WEMBY, LUKA), other) if order == "later" else (other, _mvp(WEMBY, LUKA))
-        wire["KXNBAMVP"] = self._two_pages(*pages)
+        pages = (_mvp(("Victor Wembanyama", "0.8000", "0.1900"), LUKA), other)
+        wire["KXNBAMVP"] = self._two_pages(*(pages if order == "later" else pages[::-1]))
         result = markets_call()
         assert _rows(result) == [[("Luka Doncic", 21)]]
+        assert result["status"] is False and result["data"]["complete"] is False
+        assert "Luka Doncic leads" not in result["message"] and "no favourite is given" in result["message"]
         assert result["data"]["warnings"] == ["KXNBAMVP-27-WEMBANYAMA is listed twice with different quotes; not read"]
         assert not connector._cacheable_odds(result)
 
@@ -687,8 +693,9 @@ class TestEachPagesCopyOfAnEventIsChecked:
         event["markets"][0]["close_time"] = {}
         wire["KXNBAMVP"] = _listed(event)
         result = markets_call()
-        assert result["status"] is True and _rows(result) == [[("Luka Doncic", 21)]]
+        assert result["status"] is False and _rows(result) == [[("Luka Doncic", 21)]]
         assert result["data"]["warnings"] == ["KXNBAMVP-27-WEMBANYAMA has a close time that is not a time"]
+        assert "leads" not in result["message"] and result["data"]["complete"] is False
 
     @pytest.mark.parametrize("pages", [1, 2])
     def test_a_row_under_two_nested_events_is_named_and_not_read(self, wire, pages):
@@ -754,19 +761,18 @@ def served(monkeypatch):
 
     def fetch(url, **kwargs):
         cursor = urllib.parse.parse_qs(urllib.parse.urlparse(url).query).get("cursor", [""])[0]
-        assert "afresh" not in url  # the afresh key is never sent
         state["sent"].append(cursor)
         page = state["pages"][cursor]
         if state["during"]:
             state["during"](cursor)
+        if isinstance(page, int):
+            return None, {"error": True, "status_code": page, "message": f"HTTP {page}"}
         return json.dumps(page).encode(), None
 
     clock = _Clock()
     monkeypatch.setattr(kalshi, "_cache", {})
-    monkeypatch.setattr(connector, "_season_gaps", {})
     monkeypatch.setattr(kalshi, "_http_fetch", fetch)
     monkeypatch.setattr(kalshi, "time", clock)
-    monkeypatch.setattr(connector, "time", clock)
     monkeypatch.setenv("SPORTS_SKILLS_SHARED_CACHE", "off")
     monkeypatch.setenv("SPORTS_SKILLS_ODDS_CACHE_SECONDS", "0")
     state["clock"] = clock
@@ -788,144 +794,84 @@ def _bad_row(*rows):
     return event
 
 
-class TestAPageIsReadAgainOnlyAfterAGap:
-    """Nothing is purged: a list read with a gap is read afresh, and stored by no one, for one page lifetime."""
+#: Sends per (broken page, how, calls, one budget for all calls): those of #445's list reader.
+_EXPECTED_SENDS = {
+    (0, '503', 1, False): 1,
+    (0, '503', 1, True): 1,
+    (0, '503', 10, False): 10,
+    (0, '503', 10, True): 1,
+    (0, 'malformed', 1, False): 1,
+    (0, 'malformed', 1, True): 1,
+    (0, 'malformed', 10, False): 1,
+    (0, 'malformed', 10, True): 1,
+    (1, '503', 1, False): 2,
+    (1, '503', 1, True): 2,
+    (1, '503', 10, False): 11,
+    (1, '503', 10, True): 2,
+    (1, 'malformed', 1, False): 2,
+    (1, 'malformed', 1, True): 2,
+    (1, 'malformed', 10, False): 2,
+    (1, 'malformed', 10, True): 2,
+    (23, '503', 1, False): 24,
+    (23, '503', 1, True): 24,
+    (23, '503', 10, False): 33,
+    (23, '503', 10, True): 24,
+    (23, 'malformed', 1, False): 24,
+    (23, 'malformed', 1, True): 24,
+    (23, 'malformed', 10, False): 24,
+    (23, 'malformed', 10, True): 24,
+}
 
-    @pytest.mark.parametrize(
-        "bad",
-        [
-            {"events": [{**_mvp(LUKA), "markets": None}], "cursor": ""},
-            {"events": [_mvp(LUKA)], "cursor": 123},
-            {"events": [_mvp(LUKA), None], "cursor": ""},
-        ],
-        ids=["no rows", "cursor", "not an event"],
-    )
-    def test_the_next_call_reads_the_mended_page(self, served, bad):
-        served["pages"] = {"": bad}
-        assert markets_call()["status"] is False
-        served["pages"] = _pages([_mvp(WEMBY)])
-        second = markets_call()
-        assert _rows(second) == [[("Victor Wembanyama", 68)]] and "warnings" not in second["data"]
-        assert served["sent"] == ["", ""]
 
-    @pytest.mark.parametrize("later", [0, 59])
-    def test_every_call_reads_afresh_while_a_broken_page_may_be_cached(self, served, later):
-        served["pages"] = {"": {"events": [_mvp(LUKA)], "cursor": 7}}
-        assert markets_call()["status"] is False  # the broken page is cached for 60 s
-        served["clock"].now += later
-        served["pages"] = _pages([_mvp(WEMBY)])
-        assert _rows(markets_call()) == [[("Victor Wembanyama", 68)]]
-        assert served["sent"] == ["", ""]
+def _broken(pages, at, how):
+    """``pages`` with page ``at`` (0 is the first) a 503 or a reply with no events list."""
+    cursor = "" if at == 0 else f"p{at}"
+    pages[cursor] = 503 if how == "503" else {"events": None, "cursor": ""}
+    return pages
 
-    def test_page_one_near_its_end_and_a_broken_page_two_heal_on_the_next_call(self, served):
+
+class TestTheListIsReadAsKalshisReaderReadsIt:
+    """Season odds send what #445's list reader sends for the same list: no read of its own."""
+
+    @staticmethod
+    def _sends(served, pages, calls, shared, read):
+        served["pages"], served["sent"][:] = dict(pages), []
+        kalshi._cache.clear()
+        with kalshi.one_page_budget() if shared else contextlib.nullcontext():
+            for _ in range(calls):
+                read()
+        return len(served["sent"])
+
+    @pytest.mark.parametrize("shared", [False, True], ids=["own budgets", "one budget"])
+    @pytest.mark.parametrize("calls", [1, 10])
+    @pytest.mark.parametrize("how", ["503", "malformed"])
+    @pytest.mark.parametrize("at, length", [(0, 2), (1, 2), (23, 25)], ids=["page 1", "page 2", "page 24"])
+    def test_sends_equal_the_readers(self, served, at, length, how, calls, shared):
+        pages = _broken(_pages(*([[_mvp(WEMBY)]] + [[]] * (length - 1))), at, how)
+        query = {"status": "open", "with_nested_markets": "true", "series_ticker": "KXNBAMVP"}
+
+        def reader():
+            kalshi._fetch_events_paged(query, None, ttl=60, budget=kalshi._page_budget())
+
+        theirs = self._sends(served, pages, calls, shared, reader)
+        ours = self._sends(served, pages, calls, shared, markets_call)
+        assert ours == theirs
+        assert ours == _EXPECTED_SENDS[at, how, calls, shared]
+
+    def test_a_list_the_reader_read_is_not_sent_again(self, served):
         served["pages"] = _pages([_mvp(WEMBY)], [_mvp(LUKA)])
-        markets_call()  # both pages cached at t = 0
-        served["clock"].now += 59
-        served["pages"]["p1"] = {"events": [{**_mvp(LUKA), "markets": None}], "cursor": ""}
-        kalshi._cache.pop(next(key for key in kalshi._cache if '"cursor": "p1"' in key))
-
-        def slow(cursor):
-            served["clock"].now += 2  # page 2 takes 2 s: page 1 is gone by the time it arrives
-
-        served["during"] = slow
-        assert markets_call()["status"] is False  # page 1 from the cache, page 2 broken
-        served["during"] = None
-        served["pages"] = _pages([_mvp(WEMBY)], [_mvp(LUKA)])
-        second = markets_call()
-        assert _rows(second) == [[("Victor Wembanyama", 68), ("Luka Doncic", 21)]] and "warnings" not in second["data"]
-        assert served["sent"] == ["", "p1", "p1", "", "p1"]
-
-    def test_a_gap_drops_no_page_another_read_stored(self, served):
-        served["pages"] = _pages([_mvp(WEMBY)], [_mvp(LUKA)])
-        markets_call()
-        stored = dict(kalshi._cache)
-        served["pages"]["p1"] = {"events": [_mvp(LUKA)], "cursor": 7}
-        served["clock"].now += 61  # both pages gone: the next call reads them
-        assert markets_call()["status"] is False
-        assert len(kalshi._cache) == len(stored) and all(key in kalshi._cache for key in stored)
-        served["pages"] = _pages([_mvp(WEMBY)], [_mvp(LUKA)])
-        served["clock"].now += 61  # the afresh window has ended: the cache is read again
-        markets_call()
-        markets_call()
-        assert served["sent"] == ["", "p1", "", "p1", "", "p1"]
-
-    def test_a_list_read_afresh_is_stored_nowhere(self, served, monkeypatch, tmp_path):
-        monkeypatch.setenv("SPORTS_SKILLS_SHARED_CACHE", "on")
-        monkeypatch.setenv("SPORTS_SKILLS_CACHE_DIR", str(tmp_path))
-        served["pages"] = {"": {"events": [_mvp(WEMBY)], "cursor": 7}}
-        markets_call()
-        before = set(kalshi._cache)
-        served["pages"] = _pages([_mvp(WEMBY)])
-        assert _rows(markets_call()) == [[("Victor Wembanyama", 68)]]
-        afresh = [key for key in kalshi._cache if key not in before]
-        assert afresh and all(kalshi._cache[key][1] < served["clock"].now for key in afresh)
-        assert not any("afresh" in path.read_text() for path in tmp_path.glob("*.json"))
-
-    def test_a_reader_in_another_process_reads_afresh_after_a_gap(self, served, monkeypatch, tmp_path):
-        monkeypatch.setenv("SPORTS_SKILLS_SHARED_CACHE", "on")
-        monkeypatch.setenv("SPORTS_SKILLS_CACHE_DIR", str(tmp_path))
-        served["pages"] = _pages([_mvp(WEMBY)], [{**_mvp(LUKA), "markets": None}])
-        assert markets_call()["status"] is False  # this process: both pages stored, on disk too
-        monkeypatch.setattr(kalshi, "_cache", {})  # another process: its own memory
-        monkeypatch.setattr(connector, "_season_gaps", {})
-        served["pages"] = _pages([_mvp(WEMBY)], [_mvp(LUKA)])
-        result = markets_call()
-        assert _rows(result) == [[("Victor Wembanyama", 68), ("Luka Doncic", 21)]]
-        assert served["sent"] == ["", "p1", "", "p1"]
-
-    def test_a_still_cached_page_two_does_not_override_a_fresh_page_one(self, served):
-        served["pages"] = _pages([_mvp(LUKA)], [_mvp(("Victor Wembanyama", "0.1000", "0.8900"))])
-        markets_call()
-        kalshi._cache.pop(next(key for key in kalshi._cache if '"cursor"' not in key))  # page 1 gone, page 2 kept
-        served["pages"][""] = {"events": [_mvp(("Victor Wembanyama", "0.8000", "0.1900"), LUKA)], "cursor": "p1"}
-        result = markets_call()
-        assert _rows(result) == [[("Luka Doncic", 21)]]
-        assert result["data"]["warnings"] == ["KXNBAMVP-27-WEMBANYAMA is listed twice with different quotes; not read"]
-        assert not connector._cacheable_odds(result)
-
-    @pytest.mark.parametrize("pages", [1, 2])
-    def test_a_row_bad_for_good_costs_one_read_per_page_per_page_lifetime(self, served, pages):
-        served["pages"] = _pages([_bad_row(WEMBY)]) if pages == 1 else _pages([_mvp(LUKA)], [_bad_row(WEMBY)])
-        for _ in range(5):
-            result = markets_call()
-            assert result["data"]["warnings"] == [f"row {pages} of KXNBAMVP-27 is not a market"]
-            assert not connector._cacheable_odds(result)
-            served["clock"].now += 11
-        assert len(served["sent"]) == pages
-        served["clock"].now += 6  # 61 seconds on: the pages are read again, once
-        markets_call()
-        markets_call()
-        assert len(served["sent"]) == 2 * pages
-
-    def test_two_readers_one_slow_with_a_gap(self, served):
-        """A slow reader whose page 2 breaks drops nothing the other reader stored, and the next call heals."""
-        served["pages"] = _pages([_mvp(WEMBY)], [_mvp(LUKA)])
-        other = {}
-
-        readers = []
-
-        def during(cursor):
-            if cursor == "p1":
-                served["during"] = None
-                readers.append(threading.Thread(target=lambda: other.update(result=markets_call())))
-                readers[0].start()
-                _time.sleep(0.3)  # the other reader is now waiting for this read of page 2
-
-        served["pages"]["p1"]["cursor"] = 9  # the slow reader's page 2 is broken
-        served["during"] = during
-        assert markets_call()["status"] is False
-        readers[0].join(5)
-        assert other["result"]["status"] is False  # it shared the one read of page 2: nothing sent twice
-        served["pages"] = _pages([_mvp(WEMBY)], [_mvp(LUKA)])
+        query = {"status": "open", "with_nested_markets": "true", "series_ticker": "KXNBAMVP"}
+        kalshi._fetch_events_paged(query, None, ttl=60, budget=kalshi._page_budget())
         assert _rows(markets_call()) == [[("Victor Wembanyama", 68), ("Luka Doncic", 21)]]
-        assert served["sent"] == ["", "p1", "", "p1"]
+        assert served["sent"] == ["", "p1"]
 
-    def test_a_clean_read_stays_cached(self, served):
-        served["pages"] = _pages([_mvp(WEMBY)])
-        markets_call()
-        served["clock"].now += 59
-        markets_call()
-        assert served["sent"] == [""]
+    def test_a_page_with_a_bad_row_is_read_once_in_its_lifetime(self, served):
+        served["pages"] = _pages([_mvp(LUKA)], [_bad_row(WEMBY)])
+        for _ in range(10):
+            result = markets_call()
+            assert result["data"]["warnings"] == ["row 2 of KXNBAMVP-27 is not a market"]
+            assert not connector._cacheable_odds(result)
+        assert served["sent"] == ["", "p1"]
 
     def test_pages_are_kept_a_minute(self, served):
         served["pages"] = _pages([_mvp(WEMBY)])
@@ -966,6 +912,30 @@ class TestARowIsReadOnlyAsKalshiWritesIt:
             ({"yes_bid_dollars": "0.5\u0665"}, "KXNBAMVP-27-WEMBANYAMA has a bid of 100 or a quote outside 0-100 cents"),
             ({"yes_bid_dollars": "0." + "9" * 32}, "KXNBAMVP-27-WEMBANYAMA has a bid of 100 or a quote outside 0-100 cents"),
             ({"yes_bid_dollars": "0.06601"}, "KXNBAMVP-27-WEMBANYAMA has a bid of 100 or a quote outside 0-100 cents"),
+            ({"yes_bid_dollars": ".12345"}, "KXNBAMVP-27-WEMBANYAMA has a bid of 100 or a quote outside 0-100 cents"),
+            ({"yes_bid_dollars": "1e-3"}, "KXNBAMVP-27-WEMBANYAMA has a bid of 100 or a quote outside 0-100 cents"),
+            ({"yes_bid_dollars": 0.5}, "KXNBAMVP-27-WEMBANYAMA has a bid of 100 or a quote outside 0-100 cents"),
+            ({"yes_bid_dollars": 0}, "KXNBAMVP-27-WEMBANYAMA has a bid of 100 or a quote outside 0-100 cents"),
+            (
+                {"yes_bid_dollars": None, "yes_bid": 6.5},
+                "KXNBAMVP-27-WEMBANYAMA has a bid of 100 or a quote outside 0-100 cents",
+            ),
+            (
+                {"yes_bid_dollars": None, "yes_bid": "7"},
+                "KXNBAMVP-27-WEMBANYAMA has a bid of 100 or a quote outside 0-100 cents",
+            ),
+            (
+                {"yes_bid_dollars": None, "yes_bid": True},
+                "KXNBAMVP-27-WEMBANYAMA has a bid of 100 or a quote outside 0-100 cents",
+            ),
+            (
+                {"yes_bid_dollars": None, "yes_bid": -1},
+                "KXNBAMVP-27-WEMBANYAMA has a bid of 100 or a quote outside 0-100 cents",
+            ),
+            (
+                {"yes_bid_dollars": None, "yes_bid": 101},
+                "KXNBAMVP-27-WEMBANYAMA has a bid of 100 or a quote outside 0-100 cents",
+            ),
             (
                 {"yes_ask_dollars": "1." + "0" * 32 + "1"},
                 "KXNBAMVP-27-WEMBANYAMA has a bid of 100 or a quote outside 0-100 cents",
@@ -1037,6 +1007,16 @@ class TestARowIsReadOnlyAsKalshiWritesIt:
     [("0.6500", 65), (".2", 20), ("0", 0), ("0.", 0), ("0.9999", 99.99), ("0.0001", 0.01), ("0.0660", 6.6)],
 )
 def test_a_price_is_read_exactly_as_written(wire, dollars, cents):
+    """Kalshi writes dollars as text, four places: every one of its price fields read live is."""
     wire["KXNBAMVP"] = _listed(_mvp(("Victor Wembanyama", dollars, "0.0000"), LUKA))
     (event,) = markets_call()["data"]["kalshi"]
     assert {m["name"]: m["yes_price"] for m in event["markets"]}.get("Victor Wembanyama", 0) == cents
+
+
+@pytest.mark.parametrize("cents", [0, 7, 99])
+def test_the_old_cent_field_is_read_when_whole(wire, cents):
+    event = _mvp(("Victor Wembanyama", None, "0.0000"), LUKA)
+    event["markets"][0]["yes_bid"] = cents
+    wire["KXNBAMVP"] = _listed(event)
+    (season,) = markets_call()["data"]["kalshi"]
+    assert {m["name"]: m["yes_price"] for m in season["markets"]}.get("Victor Wembanyama", 0) == cents
