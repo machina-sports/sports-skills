@@ -2,7 +2,7 @@
 
 import importlib
 
-__version__ = "0.45.18"
+__version__ = "0.45.19"
 
 __all__ = [
     "football",
