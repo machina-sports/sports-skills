@@ -162,6 +162,41 @@ def _when(game):
     return ", ".join(part for part in (game["day"], game["local_start"]) if part)
 
 
+def _eastern_date(game):
+    """The league's date ("2026-12-22") of a game that has not started, or None."""
+    start = epoch_seconds(game["start_time"]) if game and game["status"] == "not_started" else None
+    return start and f"{datetime.datetime.fromtimestamp(start, ZoneInfo('America/New_York')):%Y-%m-%d}"
+
+
+def _rested(injury, last, nxt):
+    """Whether the listing is only a rest day from the last game, with a return by the next one."""
+    return bool(
+        injury
+        and injury["type"] == "Rest"
+        and last
+        and last["played"] is False
+        and "" < injury["updated"] <= str(last["start_time"])[:10]
+        and "" < injury["return_date"] <= (_eastern_date(nxt) or "")
+    )
+
+
+def _official(report, name, team, game, zone):
+    """The player's line in the league's own injury report, or None when it does not cover the next game."""
+    date = _eastern_date(game)
+    if not date:
+        return None
+    filed = next((t for t in report["teams"] if t["team"] == team["name"] and t["game_date"] == date), None)
+    if not filed:
+        return None
+    listed = next((p for p in filed["players"] if _fold(p["name"]) == _fold(name)), None)
+    missing = "Not listed" if filed["submitted"] else "Not filed yet"
+    return {
+        "status": listed["status"] if listed else missing,
+        "reason": listed["reason"] if listed else "",
+        "published": _local(report["published"], zone)[1],
+    }
+
+
 def _summary(out, zone):
     name, team, last, nxt = out["player"]["name"], out["team"], out["last_game"], out["next_game"]
     said = [f"{name} plays for the {team['name']}." if team else f"ESPN lists no current team for {name}."]
@@ -185,7 +220,20 @@ def _summary(out, zone):
             f"Playing now: {nxt['home_away']} against the {nxt['opponent']}, {nxt['score']} ({nxt['status_detail']})."
             f' For {name}\'s line call get_game_summary(event_id="{nxt["event_id"]}").'
         )
-    injury = out["injury"]
+    injury, official = out["injury"], out["official_report"]
+    filed = official["status"] if official else None
+    if filed == "Not filed yet":
+        said.append(f"The {team['name']} have not filed the NBA's official injury report for that game yet.")
+    elif official:
+        source = f"The NBA's official injury report for that game (published {official['published']})"
+        if filed != "Not listed":
+            why = f": {official['reason']}" if official["reason"] else ""
+            said.append(f"{source} lists {name} as {filed}{why}.")
+        elif injury and injury["type"] != "Rest":
+            said.append(f"{source} does not list {name}.")
+        else:
+            injury = None  # a rest day was for an earlier game
+            said.append(f"{source} does not list {name}, so {name} is on track to play.")
     if injury:
         kind = f" ({injury['type']})" if injury["type"] else ""
         back = ""
@@ -199,24 +247,34 @@ def _summary(out, zone):
                 " (often only the team's next game, not a confirmed return)"
             )
         said.append(f"Injury listing: {injury['status']}{kind}{back}.")
-        sat_out_last = last and last["played"] is False and injury["updated"] <= str(last["start_time"])[:10]
-        if injury["type"] == "Rest" and injury["updated"] and sat_out_last:
-            said.append(f"That rest day was for the last game; nothing newer rules {name} out of the next one.")
-    elif team and "injury listing" not in out["unavailable"]:
-        said.append(f"ESPN lists no injury, so nothing rules {name} out; teams confirm lineups on game day.")
+    elif filed in (None, "Not filed yet") and team and "injury listing" not in out["unavailable"]:
+        if out["rested_last_game"]:
+            said.append(
+                f"{name} sat out the last game for rest, not an injury, and is on track to play the next one:"
+                " ESPN expects a return by then."
+            )
+        elif last and last["played"] and nxt and nxt["status"] == "not_started":
+            said.append(
+                f"{name} is on track to play: ESPN lists no injury and {name} played in the last game."
+                " Teams confirm lineups on game day."
+            )
+        else:
+            said.append(f"ESPN lists no injury, so nothing rules {name} out; teams confirm lineups on game day.")
     if out["unavailable"]:
         said.append(f"Could not read: {', '.join(out['unavailable'])}.")
     return " ".join(said)
 
 
-def espn_player_status(sport_path, params, get_team_schedule):
+def espn_player_status(sport_path, params, get_team_schedule, get_official_report=None):
     """One player's current team, injury listing, latest team game and next game.
 
     ``last_game`` is the team's latest finished game and ``played`` says whether the
     player has a stat line from it; when not, ``last_played`` is the player's own
     latest game. ``season_stats`` is ESPN's short line for the season, with the
-    postseason, last five games and career when it has them. A source that cannot be read is named in ``unavailable``, never
-    returned as "nothing found".
+    postseason, last five games and career when it has them. ``official_report`` is the player's
+    line in the league's own injury report (``get_official_report``) for the next game.
+    ``rested_last_game`` replaces a listing that is only a rest day from the last game. A source
+    that cannot be read is named in ``unavailable``, never returned as "nothing found".
     """
     name = str(params.get("player_name") or "").strip()
     if not name:
@@ -241,7 +299,7 @@ def espn_player_status(sport_path, params, get_team_schedule):
     found, others = players[0], players[1:]
     team = found["team"]
 
-    with ThreadPoolExecutor(max_workers=4) as pool:
+    with ThreadPoolExecutor(max_workers=5) as pool:
         log_read = pool.submit(
             player_game_log,
             sport_path,
@@ -250,15 +308,18 @@ def espn_player_status(sport_path, params, get_team_schedule):
         schedule_read = pool.submit(get_team_schedule, {"params": {"team_id": team["id"]}}) if team else None
         injury_read = pool.submit(_injury, sport_path, found["player_id"])
         stats_read = pool.submit(_season_stats, sport_path, found["player_id"])
+        official_read = pool.submit(get_official_report) if get_official_report and team else None
         log = log_read.result()
         schedule = schedule_read.result() if schedule_read else {}
         injury, injury_error = injury_read.result()
         season_stats, stats_error = stats_read.result()
+        report, report_error = official_read.result() if official_read else (None, None)
     failed = {
         "team schedule": schedule.get("error"),
         "game log": log.get("error"),
         "injury listing": injury_error,
         "season stats": stats_error,
+        "official injury report": report_error,
     }
     unavailable = [source for source, error in failed.items() if error]
 
@@ -281,13 +342,17 @@ def espn_player_status(sport_path, params, get_team_schedule):
             "result": line.get("result", ""),
             "stats": line["stats"],
         }
+    next_game = _game(schedule.get("next_game"), team["id"], zone) if team else None
+    rested = _rested(injury, last, next_game)
     out = {
         "player": {key: found[key] for key in ("player_id", "name", "active")},
         "team": team,
         "last_game": last,
         "last_played": last_played,
-        "next_game": _game(schedule.get("next_game"), team["id"], zone) if team else None,
-        "injury": injury,
+        "next_game": next_game,
+        "injury": None if rested else injury,
+        "rested_last_game": rested,
+        "official_report": _official(report, found["name"], team, next_game, zone) if report else None,
         "season_stats": season_stats,
         "other_players": [{**p, "team": p["team"] and p["team"]["name"]} for p in others],
         "timezone": timezone,

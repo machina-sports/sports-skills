@@ -57,6 +57,7 @@ from sports_skills._espn_base import (
     verify_final_summary,
 )
 from sports_skills.nba import _cdn as nba_cdn
+from sports_skills.nba._injury_report import official_injury_report
 
 logger = logging.getLogger("sports_skills.nba")
 
@@ -979,7 +980,7 @@ def get_injuries(request_data=None):
     data = espn_request(SPORT_PATH, "injuries")
     if data.get("error"):
         return data
-    return normalize_injuries(data)
+    return {**normalize_injuries(data), "official_report": official_injury_report()[0]}
 
 
 def get_transactions(request_data=None):
