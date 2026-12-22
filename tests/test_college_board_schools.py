@@ -16,6 +16,8 @@ import pytest
 from sports_skills import _espn_base, markets
 from sports_skills.kalshi import _connector as kalshi
 from sports_skills.markets import _connector as connector
+from sports_skills.novig import _connector as novig
+from sports_skills.prophetx import _connector as prophetx
 
 DAY = "26DEC22"
 SILENT = ""  # a title or label that says nothing
@@ -568,8 +570,9 @@ def test_cost_one_scoreboard_read_cold_none_warm(venues):
     venues.update(games=[_game(1, FLORIDA, MIAMI)], listings=[FLORIDA_MIAMI])
     for call in (markets.compare_odds, markets.resolve_game_market, markets.get_live_tick):
         venues["reads"].clear()
-        _espn_base._cache.clear()
-        kalshi._cache.clear()
+        # Every venue starts cold: a reply left by an earlier call can expire before the warm one.
+        for source in (_espn_base, kalshi, novig, prophetx):
+            source._cache.clear()
         call(sport="cbb", event_id="1")
         espn = [url for url in venues["reads"] if "espn" in url]
         kalshi_reads = [url for url in venues["reads"] if "kalshi" in url and "orderbooks" not in url]
