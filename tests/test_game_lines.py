@@ -38,7 +38,7 @@ def venue(monkeypatch):
     """Fake Kalshi; ``venue[series]`` is its open events, or an error message."""
     series = {}
 
-    def fetch(query, max_events, ttl=60):
+    def fetch(query, max_events, ttl=60, report=None, budget=None):
         events = series.get(query["series_ticker"], [])
         return ([], {"error": True, "message": events}) if isinstance(events, str) else (events, None)
 
@@ -125,3 +125,74 @@ def test_the_first_lines_send_spreads_and_totals_here():
     first = markets.get_game_lines.__doc__.splitlines()[0]
     assert "favored by how much" in first and "over bets" in first
     assert "not totals or spreads" in markets.scan_ev.__doc__.splitlines()[0]
+
+
+def test_a_slate_past_a_thousand_lines_keeps_every_game(monkeypatch):
+    # 101 college games of ten rungs each: a thousand-line cut before grouping lost a game.
+    import json
+
+    rungs = [(f"Full Game: Over {n}.5 points scored", 56 - (n - 145) * 2, 42 + (n - 145) * 2) for n in range(145, 155)]
+    games = [_event("KXNCAAMBTOTAL", "26DEC23", f"ABC{n:03d}Z", f"Game {n}", rungs) for n in range(101)]
+
+    def fetch(url, **kwargs):
+        body = {"events": games if "KXNCAAMBTOTAL" in url else [], "cursor": ""}
+        return json.dumps(body).encode(), None
+
+    monkeypatch.setattr(kalshi, "_cache", {})
+    monkeypatch.setattr(kalshi, "_http_fetch", fetch)
+    monkeypatch.setenv("SPORTS_SKILLS_ODDS_CACHE_SECONDS", "0")
+    result = markets.get_game_lines(sport="cbb", line="total")
+    assert result["message"] .startswith("The main line of every game listed, the one nearest an even price: 101 of 1010 ")
+    assert len(result["data"]["kalshi"]) == 101
+    assert "warnings" not in result["data"]
+
+
+class TestAnOutageIsNotALineThatIsNotOpen:
+    """A failed page or list gave "Kalshi's line ... is not open yet ...: say so."."""
+
+    @staticmethod
+    def _lines(monkeypatch, fail, **params):
+        import json
+
+        def fetch(url):
+            if fail(url):
+                return None, {"error": True, "status_code": 503, "message": "HTTP 503"}
+            if "cursor=" in url:
+                return json.dumps({"events": [], "cursor": ""}).encode(), None
+            series = "KXNBATOTAL" if "KXNBATOTAL" in url else "KXNBASPREAD"
+            rungs = OVERS if series == "KXNBATOTAL" else MARGINS
+            item = _event(series, "26DEC23", "DENLAL", "Denver vs Los Angeles L", rungs)
+            return json.dumps({"events": [item], "cursor": "p2"}).encode(), None
+
+        monkeypatch.setenv("SPORTS_SKILLS_SHARED_CACHE", "off")
+        monkeypatch.setattr(kalshi, "_cache", {})
+        monkeypatch.setattr(kalshi, "_http_fetch", fetch)
+        return markets.get_game_lines(sport="nba", date="2026-12-24", **params)
+
+    def test_a_later_page_that_failed_is_a_warning(self, monkeypatch):
+        result = self._lines(monkeypatch, lambda url: "cursor=" in url, line="total")
+        assert result["status"] is True
+        assert "not open yet" not in result["message"] and "do not say the line is not open" in result["message"]
+        assert result["data"]["warnings"] and "503" in result["data"]["warnings"][0]
+        assert result["data"]["dates_listed"] == ["2026-12-23"]
+
+    def test_a_list_that_failed_is_not_a_line_that_is_not_open(self, monkeypatch):
+        result = self._lines(monkeypatch, lambda url: "cursor=" in url or "KXNBASPREAD" in url)
+        assert result["status"] is True
+        assert "not open yet" not in result["message"]
+        assert any("spread lines could not be read" in w for w in result["data"]["warnings"])
+
+    def test_no_line_on_a_complete_read_still_says_not_open(self, monkeypatch):
+        result = self._lines(monkeypatch, lambda url: False, line="total")
+        assert result["status"] is True and "not open yet" in result["message"]
+
+
+def test_a_ladder_with_no_line_in_range_says_which_line_it_shows(venue):
+    """The message said lines priced below 10 or above 90 cents were left out while it showed one at 5."""
+    venue["KXNBATOTAL"] = [_event("KXNBATOTAL", "26DEC23", "DENLAL", "Denver vs Los Angeles L", [OVERS[0], OVERS[-1]])]
+    result = markets.get_game_lines(sport="nba", line="total", query="Lakers")
+    prices = [m["yes_price"] for event in result["data"]["kalshi"] for m in event["markets"]]
+    assert prices == [5]
+    assert "nearest an even price instead" in result["message"]
+    venue["KXNBATOTAL"] = [_event("KXNBATOTAL", "26DEC23", "DENLAL", "Denver vs Los Angeles L", OVERS)]
+    assert "instead" not in markets.get_game_lines(sport="nba", line="total", query="Lakers")["message"]

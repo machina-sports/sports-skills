@@ -31,7 +31,7 @@ def venue(monkeypatch):
     """Fake Kalshi; ``venue[series]`` is its open events, or an error message."""
     series, asked = {}, []
 
-    def fetch(query, max_events, ttl=60):
+    def fetch(query, max_events, ttl=60, report=None, budget=None):
         asked.append(query["series_ticker"])
         events = series.get(query["series_ticker"], [])
         return ([], {"error": True, "message": events}) if isinstance(events, str) else (events, None)
