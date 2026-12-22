@@ -1,3 +1,14 @@
+## [0.45.14]
+
+0.45.10 to 0.45.13 were tagged but not published. Their changes, listed below, are first published in 0.45.14.
+
+### Added
+- **nfl: `in_playoff_position`.** `get_standings` says whether a team's seed is a playoff place (seeds 1 to 7, for seasons from 2020 on). The feed ranks all 16 teams of a conference.
+- **football: the round of a cup match.** A match has `round_name`, such as "Final" or "Semifinals", when the feed names one.
+
+### Fixed
+- **f1: championship standings when the source is busy.** The results source allows four requests a second. A "Too Many Requests" answer is now asked again after 1, 2 and 3 seconds instead of failing the whole table.
+
 ## [0.45.13]
 
 0.45.10, 0.45.11 and 0.45.12 were tagged but not published. Their changes, listed below, are first published in 0.45.13.
