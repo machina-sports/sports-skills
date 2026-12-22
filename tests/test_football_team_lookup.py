@@ -149,15 +149,33 @@ def test_the_game_in_another_competition_is_said_as_it_is(monkeypatch, status, s
     assert said in one["note"]
 
 
-def test_a_game_of_the_same_league_is_not_another_competitions(monkeypatch):
-    """ESPN's two lists can carry one league game under two ids, or one list a game the other lacks."""
-    twin = _event("40", "2027-01-20T20:00Z", 2027, "bra.1")
+def _every_competition(monkeypatch, *events):
+    """ESPN's list of all games holds these; its league list holds January 27 alone."""
     _install(monkeypatch, lambda league, asked: (
-        {"requestedSeason": {"year": 2027}, "events": [twin, NEXT_LEAGUE]} if league == "all" else _between_seasons(league, asked)
+        {"requestedSeason": {"year": 2027}, "events": list(events)} if league == "all" else _between_seasons(league, asked)
     ))
-    for wanted in ({"competition_id": "serie-a-brazil"}, {"league_slug": "serie-a-brazil"}):
-        one = _schedule(**wanted)
-        assert one["next_game"]["id"] == "4" and "next_game_any_competition" not in one
+
+
+EARLIER_LEAGUE = _event("40", "2027-01-10T20:00Z", 2027, "bra.1")
+
+
+@pytest.mark.parametrize("wanted", [{"competition_id": "serie-a-brazil"}, {"league_slug": "serie-a-brazil"}])
+def test_a_sooner_game_of_the_same_league_is_the_next_one_but_not_another_competitions(monkeypatch, wanted):
+    """The list of all games can have a league game the league's own list lacks. A later cup game is not next."""
+    _every_competition(monkeypatch, EARLIER_LEAGUE, NEXT_STATE, NEXT_LEAGUE)
+    one = _schedule(**wanted)
+    assert one["next_game_any_competition"]["id"] == "40", "not the state game of January 13"
+    assert "another" not in one["note"]
+    assert "next_game_any_competition is its next game" in one["note"]
+
+
+def test_two_games_at_the_same_time_name_no_next_game(monkeypatch):
+    """Neither of two games with one start can be called the next one, whichever competition they are in."""
+    same_time = _event("41", "2027-01-13T20:00Z", 2027, "bra.1")
+    _every_competition(monkeypatch, same_time, NEXT_STATE, NEXT_LEAGUE)
+    one = _schedule(competition_id="serie-a-brazil")
+    assert "next_game_any_competition" not in one
+    assert "sooner" not in one["note"]
 
 
 def test_an_unknown_competition_is_not_an_empty_schedule_or_an_unknown_team(monkeypatch):
