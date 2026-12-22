@@ -1039,6 +1039,12 @@ def _game_log_columns(data):
 
 
 def espn_player_game_log(sport_path, params, league=None):
+    """``player_game_log`` with the player's name, which ESPN's gamelog leaves out."""
+    result = player_game_log(sport_path, params, league)
+    return result if result.get("error") else name_subject(result, "player", sport_path, result["player_id"])
+
+
+def player_game_log(sport_path, params, league=None):
     """One player's season, game by game, from ESPN's athlete gamelog.
 
     One request: ``site.web.api.espn.com/apis/common/v3/sports/{sport_path}/athletes/{id}/gamelog``.
@@ -1931,6 +1937,19 @@ def espn_core_request(sport_path, resource_path, ttl=300):
         return {"error": True, "message": "ESPN core API returned invalid JSON"}
 
 
+def name_subject(result, kind, sport_path, subject_id):
+    """``result`` with the team or player it is about first: ``{"team": {"id", "name"}, ...}``.
+
+    Two results that named only an id had their figures swapped in a comparison. A
+    name that cannot be read is left out; it never fails the result.
+    """
+    sport, league = CORE_LEAGUE_MAP.get(sport_path) or sport_path.split("/", 1)
+    folder = {"team": "teams", "player": "athletes"}[kind]
+    url = f"https://sports.core.api.espn.com/v2/sports/{sport}/leagues/{league}/{folder}/{subject_id}"
+    name = _resolve_athlete_ref(url)["name"]
+    return {kind: {"id": str(subject_id), "name": name}, **result} if name else result
+
+
 def _core_path(ref_url):
     """The path after ``/leagues/<league>/`` of a core API ``$ref`` URL (``""`` if none)."""
     parts = str(ref_url or "").split("/leagues/", 1)
@@ -2290,7 +2309,9 @@ def normalize_depth_chart(data):
                 "count": len(positions),
             }
         )
-    return {"charts": charts, "count": len(charts)}
+    team = _as_dict(data.get("team"))
+    named = {"team": {"id": str(team.get("id", "")), "name": team["displayName"]}} if team.get("displayName") else {}
+    return {**named, "charts": charts, "count": len(charts)}
 
 
 def normalize_boxscore(boxscore):
