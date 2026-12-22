@@ -388,6 +388,11 @@ LEAGUES = {
 }
 
 ESPN_TO_SLUG = {v["espn"]: k for k, v in LEAGUES.items() if v.get("espn")}
+_DOMESTIC_LEAGUES = {
+    league["espn"]
+    for league in LEAGUES.values()
+    if league.get("espn") and league["country"] not in ("Europe", "South America", "International")
+}
 
 STATUS_MAP = {
     "SCHEDULED": "not_started",
@@ -4983,7 +4988,7 @@ def get_player_profile(request_data):
                     "team": team_info.get("displayName", ""),
                     "team_id": str(team_info.get("id", "")),
                     # ESPN serves a player under any league's address and names their own.
-                    "league": _as_dict(data.get("league")).get("slug") or slug,
+                    "league": _as_dict(data.get("league")).get("slug") or None,
                     "league_name": _as_dict(data.get("league")).get("name", ""),
                     "photo": ath.get("headshot", {}).get("href", "")
                     if isinstance(ath.get("headshot"), dict)
@@ -5103,6 +5108,60 @@ def _league_totals(player_id, league, season):
     return {"league": league, "season": season, "stats": {n: found[n] for n in _LEAGUE_TOTAL_STATS if n in found}}, None
 
 
+def _is_domestic_league(code):
+    """ESPN also lists national divisions outside our directory, such as ksa.1."""
+    if not isinstance(code, str):
+        return False
+    if code in _DOMESTIC_LEAGUES:
+        return True
+    if code.partition(".")[0] in ("afc", "caf", "ofc", "uefa", "fifa", "concacaf", "conmebol"):
+        return False
+    return re.fullmatch(r"[a-z]{3}(?:\.w)?\.[1-9]\d*", code) is not None
+
+
+def _player_league(player_id, overview, competitions):
+    """Prefer a current domestic league or club to the order of the season splits."""
+    # The overview usually only names each split's team. The profile names the current
+    # club and league independently of the league used in the URL.
+    url = f"https://site.api.espn.com/apis/common/v3/sports/soccer/eng.1/athletes/{player_id}"
+    raw, err = _http_fetch(url, headers={"User-Agent": _USER_AGENT}, rate_limiter=_espn_rate_limiter, max_retries=0)
+    profile = {}
+    if not err and raw:
+        try:
+            profile = _as_dict(json.loads(raw))
+        except ValueError:
+            pass  # A failed profile lookup still leaves the overview's splits.
+    current = _as_dict(profile.get("league")).get("slug")
+    if _is_domestic_league(current):
+        return current, None
+    team = _as_dict(_as_dict(profile.get("athlete")).get("team")).get("id")
+    if not team:
+        fallback = _as_dict(overview.get("league")).get("slug")
+        if _is_domestic_league(fallback):
+            return fallback, None
+    leagues = []
+    team_leagues = []
+    for split in competitions:
+        code = split["league"]
+        if not _is_domestic_league(code):
+            continue
+        if code not in leagues:
+            leagues.append(code)
+        if team and split["team_id"] == str(team) and code not in team_leagues:
+            team_leagues.append(code)
+    if team and leagues and not team_leagues:
+        return None, f"No domestic split matched the current team. ESPN lists {', '.join(leagues)} for other clubs."
+    if team_leagues:
+        leagues = team_leagues
+    if not leagues:
+        return None, None
+    if len(leagues) > 1:
+        return None, f"Current league unclear. ESPN lists {', '.join(leagues)}. Pass league_slug to select a league."
+    if not profile:
+        return leagues[0], f"Profile unavailable. Using the only domestic league in ESPN's overview: {leagues[0]}."
+    return leagues[0], None
+
+
 def get_player_season_stats(request_data):
     """A player's season: totals per competition, league totals, and the last ~5 matches.
 
@@ -5120,7 +5179,7 @@ def get_player_season_stats(request_data):
     player_id = params.get("player_id") or params.get("command_attribute", {}).get(
         "player_id", ""
     )
-    asked_league = params.get("league_slug") or params.get("command_attribute", {}).get("league_slug")
+    asked_league = str(params.get("league_slug") or params.get("command_attribute", {}).get("league_slug") or "").strip()
 
     if not player_id:
         return {"error": True, "message": "player_id is required (ESPN athlete ID)"}
@@ -5149,24 +5208,25 @@ def get_player_season_stats(request_data):
         return {"error": True, "message": "ESPN returned invalid JSON"}
 
     season_totals = _season_totals(data.get("statistics"))
-    if not asked_league:
-        leagues = [c["league"] for c in season_totals["competitions"]]
-        # ESPN's code for a country's first division is "bra.1".
-        league_slug = next((code for code in leagues if re.fullmatch(r"[a-z]{3}\.1", code)), league_slug)
     warnings = []
+    if not asked_league:
+        league_slug, warning = _player_league(player_id, data, season_totals["competitions"])
+        if warning:
+            warnings.append(warning)
     # The league's split is named for its season ("2026 Futebol Brasileiro",
     # "2025-26 English Premier League"); ESPN's core API files it under the first year.
     season = None
     for competition in season_totals["competitions"]:
-        found = re.match(r"(\d{4})", competition["competition"])
-        if competition["league"] == league_slug and found:
+        found = re.match(r"(\d{4})", competition["competition"] or "")
+        if league_slug and competition["league"] == league_slug and found:
             season = int(found.group(1))
             break
     if season is None:
         league_totals = None
-        listed = ", ".join(c["competition"] for c in season_totals["competitions"]) or "none"
+        listed = ", ".join(c["competition"] or "" for c in season_totals["competitions"]) or "none"
+        reason = f"the player has no {league_slug} season" if league_slug else "no domestic league identified"
         warnings.append(
-            f"league_totals unavailable: the player has no {league_slug} season in ESPN's overview. "
+            f"league_totals unavailable: {reason} in ESPN's overview. "
             f"Competitions listed: {listed}."
         )
     else:
