@@ -169,7 +169,7 @@ def get_player_status(*, player_name: str, timezone: str | None = None) -> dict:
     he play next?", instead of search_player and three more lookups. ``summary`` says it in words.
     ``last_game`` is the club's latest match, with the player's own numbers when they played in it;
     otherwise ``last_played`` is the player's latest match, for club or country. ``season_stats.for_team``
-    adds up every competition for the club this season. Injuries are listed for Premier League players
+    adds up every competition for the club this season (not for Brazilian clubs, whose cups ESPN covers in part). Injuries are listed for Premier League players
     only: when ``injury_checked`` is false, nothing says whether the player is fit.
 
     Args:

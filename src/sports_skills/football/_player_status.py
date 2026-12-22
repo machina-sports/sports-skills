@@ -61,7 +61,12 @@ def _match(event, team_id, zone):
 
 
 def _for_team(competitions, league, league_stats):
-    """The sum of the season's competitions, or None when ESPN's list disagrees with its own league totals."""
+    """The sum of the season's competitions, or None when ESPN's list is known to miss matches.
+
+    It misses some in Brazil's cups and state championships, and it can disagree with its own league totals.
+    """
+    if str(league).startswith("bra."):
+        return None
     row = next((c["stats"] for c in competitions if c["league"] == league), {})
     if any(league_stats and row.get(key) != league_stats.get(key) for key in ("totalGoals", "goalAssists")):
         return None
@@ -109,6 +114,11 @@ def _summary(out, asked, keeper, zone):
             said.append(f"{text}, including {in_league}." if in_league else f"{text}.")
         elif in_league:
             said.append(f"{name} has {in_league} this season.")
+            if season["cups_incomplete"]:
+                said.append(
+                    "ESPN's numbers for Brazilian cups and state championships are incomplete:"
+                    " search for a total across all competitions."
+                )
         elif not season["competitions"]:
             said.append(f"ESPN lists no appearance for {team['name']} this season.")
     if last:
@@ -248,6 +258,7 @@ def get_player_status(request_data):
         if season.get("error")
         else {
             "for_team": _for_team(competitions, league.get("slug"), league_stats),
+            "cups_incomplete": str(league.get("slug")).startswith("bra."),
             "competitions": competitions,
             "league": league_stats,
         },

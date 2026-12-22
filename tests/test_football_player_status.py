@@ -317,3 +317,17 @@ def test_players_with_exactly_the_asked_name_are_offered(ask):
     out = ask(name="Pedro", players=[{**HAALAND, "name": "João Pedro"}, flamengo])
     assert "ESPN also has Pedro (Flamengo), if that is who is meant." in out["summary"]
     assert "ESPN also has" not in ask(players=[HAALAND, flamengo])["summary"]
+
+
+def test_brazilian_cups_are_not_added_up(ask):
+    # ESPN has 2 of one player's 6 goals in the state championship, and 1 of 2 in the cup.
+    page = {**PAGE, "league": {"slug": "bra.1", "name": "Brazilian Serie A"}}
+    totals = [_total("2026 Brasileiro", "bra.1", "382", 15, 0), _total("2026 Carioca", "bra.camp.carioca", "382", 2, 0)]
+    out = ask(page=page, season={**SEASON, "season_totals": {"competitions": totals}})
+    assert out["season_stats"]["for_team"] is None
+    assert "15 goals and 0 assists in 16 Brazilian Serie A appearances this season" in out["summary"]
+    assert (
+        "ESPN's numbers for Brazilian cups and state championships are incomplete:"
+        " search for a total across all competitions." in out["summary"]
+    )
+    assert "Brazilian cups" not in ask()["summary"]

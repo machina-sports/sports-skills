@@ -114,7 +114,7 @@ Returns:
 - `data.player`, `data.team` (club and league) and `data.other_players` (others the name can mean).
 - `data.last_game`: the club's latest match. `played` says whether the player was in it, with `role` ("Started" or "Sub") and `stats`. When not, `data.last_played` is the player's own latest match, for club or country.
 - `data.next_game`: the club's next match, or the one being played.
-- `data.season_stats`: `for_team` (this season's competitive matches for the club, added up; null when ESPN's list disagrees with its league totals), `competitions` and `league` (league totals).
+- `data.season_stats`: `for_team` (this season's competitive matches for the club, added up; null when ESPN's list disagrees with its league totals, and for Brazilian clubs, whose cups it covers in part: `cups_incomplete`), `competitions` and `league` (league totals).
 - `data.injury` and `data.injury_checked`: the player's listing in Fantasy Premier League. It covers Premier League players only: when `injury_checked` is false, nothing says whether the player is fit.
 - `data.unavailable`: sources that could not be read.
 
