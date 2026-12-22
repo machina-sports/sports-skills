@@ -361,6 +361,24 @@ def _live_http_fetch(
 # ============================================================
 
 
+#: Set to a list by a caller that needs the scoreboard pages as ESPN sent them, before normalizing: a
+#: normalized event defaults a missing score to "0". Each scoreboard page read is appended.
+scoreboard_pages = ContextVar("espn_scoreboard_pages", default=None)
+
+
+def score_sent(value):
+    """Whether ESPN sent a score, rather than leaving it out or blank."""
+    if isinstance(value, dict):
+        value = value.get("value", value.get("displayValue"))
+    return value is not None and not isinstance(value, bool) and str(value).strip() != ""
+
+
+def _keep_scoreboard(resource, data):
+    pages = scoreboard_pages.get()
+    if pages is not None and resource == "scoreboard" and isinstance(data, dict):
+        pages.append(data)
+
+
 def espn_request(sport_path, resource="scoreboard", params=None, max_retries=_MAX_RETRIES):
     """ESPN public site API request. Rate-limited and cached.
 
@@ -373,6 +391,7 @@ def espn_request(sport_path, resource="scoreboard", params=None, max_retries=_MA
     cache_key = f"espn:{sport_path}:{resource}:{json.dumps(params or {}, sort_keys=True)}"
     cached = _cache_get(cache_key)
     if cached is not None:
+        _keep_scoreboard(resource, cached)
         return cached
     query = "?" + urllib.parse.urlencode(params) if params else ""
     headers = {"User-Agent": _USER_AGENT}
@@ -390,6 +409,7 @@ def espn_request(sport_path, resource="scoreboard", params=None, max_retries=_MA
         try:
             data = json.loads(raw.decode())
             _cache_set(cache_key, data, ttl=120)
+            _keep_scoreboard(resource, data)
             return data
         except (json.JSONDecodeError, ValueError):
             return {"error": True, "message": "ESPN returned invalid JSON"}

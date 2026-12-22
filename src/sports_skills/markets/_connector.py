@@ -24,8 +24,8 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from sports_skills import _shared_cache
-from sports_skills._espn_base import ESPN_STATUS_MAP, incomplete_page
+from sports_skills import _espn_base, _shared_cache
+from sports_skills._espn_base import ESPN_STATUS_MAP, incomplete_page, score_sent
 
 logger = logging.getLogger("sports_skills.markets")
 
@@ -3810,12 +3810,14 @@ def get_sport_markets(request_data: dict) -> dict:
 
 #: The order of a day's board. Soccer competitions go between the two groups; college basketball fills most days.
 _BOARD_LEAGUES = (("nfl", "nba", "nhl", "mlb", "wnba", "cfb"), ("cbb",))
-#: A game in these states has a score worth showing. "delayed" and "suspended" only when a goal or run is on the board:
+#: A game in these states has a score worth showing. "delayed" and "suspended" only once play has begun:
 #: ESPN uses them both for a game stopped mid-play and for one that never began.
 _BOARD_IN_PLAY = {"live", "in_progress", "halftime", "period_break", "1st_half", "2nd_half"}
 _BOARD_STOPPED = {"delayed", "suspended"}
 #: Games still to be decided today, kept by ``after`` whatever their start.
 _BOARD_UNDECIDED = _BOARD_IN_PLAY | _BOARD_STOPPED
+#: ESPN soccer states the football module reads as "not_started", as the board names them.
+_BOARD_SOCCER_STOPPED = {"STATUS_DELAYED": "delayed", "STATUS_RAIN_DELAY": "delayed"}
 _DATE_ONLY = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 
 
@@ -3830,31 +3832,73 @@ def _board_start(game: dict) -> datetime | None:
         return None
 
 
+def _played(event: dict) -> bool:
+    """Whether ESPN says play began: a period under way, or a period's score on the board."""
+    comp = (event.get("competitions") or [{}])[0] if isinstance(event.get("competitions"), list) else {}
+    comp = comp if isinstance(comp, dict) else {}
+    status = comp.get("status") if isinstance(comp.get("status"), dict) else event.get("status")
+    period = status.get("period") if isinstance(status, dict) else None
+    if isinstance(period, (int, float)) and not isinstance(period, bool) and period > 0:
+        return True
+    sides = comp.get("competitors") if isinstance(comp.get("competitors"), list) else []
+    return any(isinstance(side, dict) and side.get("linescores") for side in sides)
+
+
+def _espn_note(event: dict | None) -> dict:
+    """What ESPN itself sent for one game: which scores, and whether play began."""
+    if not isinstance(event, dict):
+        return {"source": "espn", "score_sent": {"home": False, "away": False}, "started": False}
+    comp = (event.get("competitions") or [{}])[0] if isinstance(event.get("competitions"), list) else {}
+    sides = (comp.get("competitors") if isinstance(comp, dict) else None) or []
+    sent = {"home": False, "away": False}
+    for side in sides if isinstance(sides, list) else []:
+        if isinstance(side, dict) and side.get("homeAway") in ("home", "away"):
+            sent[side["homeAway"]] = score_sent(side.get("score"))
+    return {"source": "espn", "score_sent": sent, "started": _played(event)}
+
+
 def _soccer_games(date: str) -> tuple[list[dict], list[str]]:
     """A day's soccer matches in the shape of `_extract_games`, each filed under its competition."""
     from sports_skills import football
+    from sports_skills.football import _connector as football_connector
 
-    result = football.get_daily_schedule(date=date)
+    notes: list[dict] = []
+    token = football_connector.daily_schedule_notes.set(notes)
+    try:
+        result = football.get_daily_schedule(date=date)
+    finally:
+        football_connector.daily_schedule_notes.reset(token)
     if not result.get("status"):
         raise RuntimeError(result.get("message") or "schedule unavailable")
     data = result.get("data") or {}
     if data.get("partial") and not data.get("events") and not data.get("competitions_without_a_match"):
         # Not one competition answered: no match day was read at all.
         raise RuntimeError("; ".join(data.get("warnings") or []) or "schedule unavailable")
+    events = data.get("events") or []
+    if len(notes) != len(events):
+        # Nothing says where these matches came from or what they sent: no score is shown.
+        notes = [_espn_note(None) for _ in events]
     games = []
-    for event in data.get("events") or []:
+    for event, note in zip(events, notes):
         # A match without both teams is refused by the board, with a warning.
         sides = {side.get("qualifier"): side for side in event.get("competitors") or []}
         teams = {
             side: {"name": ((sides.get(side) or {}).get("team") or {}).get("name") or "", "score": (sides.get(side) or {}).get("score")}
             for side in ("home", "away")
         }
-        games.append({**event, **teams, "sport": (event.get("competition") or {}).get("name") or "Soccer"})
+        status = event.get("status")
+        if note.get("source") == "openfootball":
+            # openfootball has a score for a finished match and nothing else.
+            note = {**note, "score_sent": {"home": status == "closed", "away": status == "closed"}, "started": False}
+        elif status == "not_started":
+            status = _BOARD_SOCCER_STOPPED.get(note.get("espn_status"), "live" if note.get("espn_state") == "in" else status)
+        sport = (event.get("competition") or {}).get("name") or "Soccer"
+        games.append({**event, **teams, "status": status, "sport": sport, "_board": note})
     return games, list(data.get("warnings") or [])
 
 
-def _board_row(game: dict, soccer: bool, zone: ZoneInfo) -> dict:
-    """One line of a day's board: who plays, when, and only what else is known."""
+def _board_row(game: dict, soccer: bool, zone: ZoneInfo, warnings: list[str]) -> dict:
+    """One line of a day's board: who plays, when, and only what else is known. Gaps go in ``warnings``."""
 
     def side(team):
         rank = f"No. {team['rank']} " if team.get("rank") else ""
@@ -3879,12 +3923,21 @@ def _board_row(game: dict, soccer: bool, zone: ZoneInfo) -> dict:
     status = game.get("status")
     if status not in ("not_started", "scheduled"):
         row["status"] = status or ""
-        scores = [game[s].get("score") for s in (first, second)]
-        shown = status == "closed" or status in _BOARD_IN_PLAY
-        if status in _BOARD_STOPPED:
-            shown = any(str(score or "0") not in ("0", "0.0") for score in scores)
-        if shown and None not in scores:
-            row["score"] = ", ".join(f"{game[s].get('name', '')} {score}" for s, score in zip((first, second), scores))
+        note = game.get("_board") or {}
+        sent = note.get("score_sent") or {}
+        # A stopped game has a score only once play began; a score ESPN did not send is not a 0.
+        if status == "closed" or status in _BOARD_IN_PLAY or (status in _BOARD_STOPPED and note.get("started")):
+            names = {s: game[s].get("name", "") for s in (first, second)}
+            if not any(sent.get(s) for s in (first, second)):
+                row["score"] = "not sent"
+            else:
+                row["score"] = ", ".join(
+                    f"{names[s]} {game[s].get('score')}" if sent.get(s) else f"{names[s]} (no score sent)"
+                    for s in (first, second)
+                )
+            if not all(sent.get(s) for s in (first, second)):
+                unsent = " and ".join(names[s] for s in (first, second) if not sent.get(s))
+                warnings.append(f"{row['game']}: no score sent for {unsent}")
             shootout = game.get("shootout") or {}
             if status == "closed" and shootout.get("home") is not None and shootout.get("away") is not None:
                 row["penalties"] = ", ".join(f"{game[s].get('name', '')} {shootout[s]}" for s in (first, second))
@@ -3899,7 +3952,24 @@ def _board_row(game: dict, soccer: bool, zone: ZoneInfo) -> dict:
 
 def _board_read(league: str, date: str | None) -> tuple[list[dict], list[str], str]:
     """One league's games, its warnings, and "ok", "partial" or "failed"."""
-    games, problems = _fetch_all_schedules([league], date)
+    pages: list[dict] = []
+    token = _espn_base.scoreboard_pages.set(pages)
+    try:
+        games, problems = _fetch_all_schedules([league], date)
+    finally:
+        _espn_base.scoreboard_pages.reset(token)
+    sent: dict[str, dict] = {}
+    for page in pages:
+        for event in page.get("events") if isinstance(page.get("events"), list) else []:
+            if isinstance(event, dict):
+                sent.setdefault(str(event.get("id") or "").strip(), event)
+    for game in games:
+        if pages:
+            game["_board"] = _espn_note(sent.get(str(game.get("event_id") or "").strip()))
+        else:
+            # Not read from an ESPN scoreboard page: only the scores it gives, and no sign that play began.
+            sides = {side: score_sent((game.get(side) or {}).get("score")) for side in ("home", "away")}
+            game["_board"] = {"source": "", "score_sent": sides, "started": False}
     if not problems:
         return games, problems, "ok"
     return games, problems, "partial" if games or f"Incomplete {league} schedule" in problems else "failed"
@@ -3924,6 +3994,7 @@ def _schedule_board(
     warnings: list[str] = []
     missing: list[str] = []
     failed = 0
+    from_openfootball = False
     results = list(zip(labels, _run_parallel(reads)))
     # Soccer was read last and is shown before college basketball.
     order = results[: len(first)] + results[len(first) + len(last) :] + results[len(first) : len(first) + len(last)]
@@ -3936,7 +4007,8 @@ def _schedule_board(
         else:
             games, problems, state = result
         for game in games:
-            if not (game.get("home") or {}).get("name") or not (game.get("away") or {}).get("name"):
+            from_openfootball = from_openfootball or (game.get("_board") or {}).get("source") == "openfootball"
+            if not all(isinstance(name, str) and name.strip() for name in ((game.get(s) or {}).get("name") for s in ("home", "away"))):
                 problems.append(f"{game.get('name') or 'A ' + label + ' game'} without both teams, left out")
                 state = "partial" if state == "ok" else state
                 continue
@@ -3959,12 +4031,15 @@ def _schedule_board(
                 g for g in games if g["home"].get("rank") or g["away"].get("rank") or g.get("event_note")
             ]
         if games:
-            rows = [_board_row(game, league not in SCOREBOARD_SPORTS, zone) for game in listed]
+            rows = [_board_row(game, league not in SCOREBOARD_SPORTS, zone, warnings) for game in listed]
             leagues.append(
                 {"league": league, "games": len(games), "listed": rows, "not_listed": len(games) - len(rows)}
             )
 
     scope = f"ESPN's schedule for {date}, which follows the US Eastern date"
+    if from_openfootball:
+        # The football module falls back to openfootball when no match was read from ESPN.
+        scope += f" (soccer from openfootball's list for {date}, as no soccer match was read from ESPN)"
     later = (
         f", that start at or after {after} {zone.key} on {after_day}, have no start time yet,"
         " or are being played (delayed or suspended included)"
@@ -3976,7 +4051,7 @@ def _schedule_board(
     if missing:
         # A source that failed or sent part of its list: the counts are a floor, not every game.
         cover = (
-            f"only the games ESPN returned on {scope}{later}.{notes} "
+            f"only the games read from {scope}{later}.{notes} "
             f"Not read in full, so their counts may be short: {', '.join(missing)}."
         )
     board = {
