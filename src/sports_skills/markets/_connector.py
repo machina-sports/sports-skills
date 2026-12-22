@@ -2072,6 +2072,111 @@ def get_game_lines(request_data: dict) -> dict:
     )
 
 
+#: Kalshi's season-long markets: sport -> what is won -> its series.
+SEASON_ODDS_SERIES = {
+    "nba": {
+        "champion": "KXNBA",
+        "east": "KXNBAEAST",
+        "west": "KXNBAWEST",
+        "mvp": "KXNBAMVP",
+        "rookie": "KXNBAROY",
+        "defensive_player": "KXNBADPOY",
+        "sixth_man": "KXNBASIXTH",
+        "most_improved": "KXNBAMIMP",
+        "coach": "KXNBACOY",
+    },
+    "nfl": {
+        "champion": "KXSB",
+        "afc": "KXNFLAFCCHAMP",
+        "nfc": "KXNFLNFCCHAMP",
+        "mvp": "KXNFLMVP",
+        "offensive_player": "KXNFLOPOTY",
+        "defensive_player": "KXNFLDPOTY",
+        "offensive_rookie": "KXNFLOROTY",
+        "defensive_rookie": "KXNFLDROTY",
+        "coach": "KXNFLCOTY",
+    },
+    "nhl": {
+        "champion": "KXNHL",
+        "east": "KXNHLEAST",
+        "west": "KXNHLWEST",
+        "mvp": "KXNHLHART",
+        "rookie": "KXNHLCALDER",
+        "goalie": "KXNHLVEZINA",
+        "defenseman": "KXNHLNORRIS",
+        "top_goal_scorer": "KXNHLRICHARD",
+        "top_points": "KXNHLROSS",
+        "coach": "KXNHLADAMS",
+    },
+    "mlb": {"champion": "KXMLB"},
+    "wnba": {"champion": "KXWNBA", "mvp": "KXWNBAMVP"},
+    "cfb": {"champion": "KXNCAAF", "heisman": "KXHEISMAN"},
+    "cbb": {"champion": "KXMARMAD"},
+    "epl": {"champion": "KXPREMIERLEAGUE"},
+    "ucl": {"champion": "KXUCL"},
+    "laliga": {"champion": "KXLALIGA"},
+    "bundesliga": {"champion": "KXBUNDESLIGA"},
+    "seriea": {"champion": "KXSERIEA"},
+    "ligue1": {"champion": "KXLIGUE1"},
+    "mls": {"champion": "KXMLSCUP"},
+    "f1": {"champion": "KXF1", "constructors": "KXF1CONSTRUCTORS"},
+}
+_CHAMPION_NAMES = {
+    "",
+    "championship",
+    "title",
+    "winner",
+    "super_bowl",
+    "finals",
+    "stanley_cup",
+    "world_series",
+    "national_championship",
+    "march_madness",
+    "drivers",
+}
+_SEASON_NAMES_SHOWN = 10
+
+
+@_odds_cached("get_season_odds", ("sport", "market"))
+def get_season_odds(request_data: dict) -> dict:
+    """Kalshi's prices for a title, a conference or a season award, favorite first.
+
+    Params:
+        sport (str): One key of SEASON_ODDS_SERIES, or a league name.
+        market (str): Optional, one key of SEASON_ODDS_SERIES[sport]. Defaults to the champion.
+    """
+    from sports_skills.kalshi._connector import _sport_code
+
+    params = request_data.get("params", {})
+    sport = _sport_code(params.get("sport"))
+    series = SEASON_ODDS_SERIES.get(sport)
+    if not series:
+        return _error(f"Season odds are read for: {', '.join(SEASON_ODDS_SERIES)}. Got sport {params.get('sport')!r}.")
+    market = re.sub(r"[\s-]+", "_", str(params.get("market") or "").strip().lower())
+    if market in _CHAMPION_NAMES:
+        market = "champion"
+    if market not in series:
+        return _error(f"Unknown market {params.get('market')!r} for {sport}. Use one of: {', '.join(series)}.")
+    report: dict = {}
+    events = _search_kalshi("", sport, report=report, series_ticker=series[market], limit=1000)
+    if report.get("transport") == "error":
+        return _error(f"The {sport} {market} market could not be read: {report.get('detail')}")
+
+    listed = 0
+    for event in events:
+        names = [m for m in event["markets"] if _market_open(m) and 0 < m["yes_price"] < 100]
+        listed += len(names)
+        event["markets"] = sorted(names, key=lambda m: -m["yes_price"])[:_SEASON_NAMES_SHOWN]
+    events = [event for event in events if event["markets"]]
+    shown = sum(len(event["markets"]) for event in events)
+    return _success(
+        {"sport": sport, "market": market, "kalshi": events, "names_listed": listed},
+        f"{shown} of {listed} priced names, favorite first. A price in cents is the market's chance in percent."
+        if events
+        else f"Kalshi's {sport} {market} market is not open now.",
+    )
+
+
 def search_entity(request_data: dict) -> dict:
     """Search Kalshi, Polymarket, ProphetX, Novig and Gemini for a team/player/event name.
 

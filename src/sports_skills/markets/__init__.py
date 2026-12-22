@@ -40,6 +40,9 @@ from sports_skills.markets._connector import (
     get_price_history as _get_price_history,
 )
 from sports_skills.markets._connector import (
+    get_season_odds as _get_season_odds,
+)
+from sports_skills.markets._connector import (
     get_sport_markets as _get_sport_markets,
 )
 from sports_skills.markets._connector import (
@@ -141,6 +144,22 @@ def get_game_lines(
     lines; Kalshi opens them a few days ahead at most.
     """
     return _get_game_lines(_req(sport=sport, query=query, line=line, date=date))
+
+
+def get_season_odds(*, sport: str, market: str | None = None) -> dict:
+    """Who is favored to be champion, win a conference, MVP, rookie of the year or Heisman: prices, favorite first.
+
+    One read of the season's own market. ``search_entity`` and ``get_sport_markets`` search every
+    listing instead and are much slower for these questions.
+
+    Args:
+        sport: "nba", "nfl", "nhl", "mlb", "wnba", "cfb", "cbb", "epl", "ucl", "laliga", "bundesliga",
+            "seriea", "ligue1", "mls" or "f1".
+        market: "champion" (default), "mvp", "rookie", "coach", "defensive_player", "east", "west",
+            "afc", "nfc", "offensive_rookie", "defensive_rookie", "heisman" or "constructors". Not every
+            sport has each one; an unknown name lists the sport's own.
+    """
+    return _get_season_odds(_req(sport=sport, market=market))
 
 
 def get_player_props(
