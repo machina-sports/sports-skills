@@ -7,11 +7,10 @@ NBA's were up to 24 places off).
 """
 
 import json
-import urllib.parse
 
 from sports_skills._espn_base import _USER_AGENT, _cache_get, _cache_set, _espn_rate_limiter, _http_fetch
 
-_URL = "https://site.web.api.espn.com/apis/common/v3/sports/{path}/statistics/byteam?{query}"
+_URL = "https://site.web.api.espn.com/apis/common/v3/sports/{path}/statistics/byteam?limit=50&seasontype=2"
 _OWN, _OPPONENTS = "0", "900"
 
 # stat: (what it is, ESPN category, ESPN name, whose figure, whether the highest is first)
@@ -79,9 +78,8 @@ STATS = {
 }
 
 
-def _table(sport_path, season):
-    query = {"limit": 50, "seasontype": 2, **({"season": season} if season else {})}
-    url = _URL.format(path=sport_path, query=urllib.parse.urlencode(query))
+def _table(sport_path):
+    url = _URL.format(path=sport_path)
     cached = _cache_get(url)
     if cached is not None:
         return cached
@@ -105,7 +103,7 @@ def team_rankings(sport_path, request_data):
     if chosen is None:
         return {"error": True, "message": f"Unknown stat '{params.get('stat')}'. Use one of: {', '.join(stats)}."}
     label, category, name, whose, highest_first = chosen
-    data = _table(sport_path, params.get("season"))
+    data = _table(sport_path)
     if data.get("error"):
         return data
     names = next((c["names"] for c in data.get("categories") or [] if c["name"] == category and c.get("names")), [])
@@ -123,7 +121,7 @@ def team_rankings(sport_path, request_data):
     return {
         "stat": label,
         "order": "highest first" if highest_first else "lowest first",
-        "season": season.get("year"),
+        "season": season.get("displayName"),
         "season_type": (season.get("type") or {}).get("name", ""),
         "teams": [
             {"rank": order.index(value) + 1, "team": team, "value": shown} for value, team, shown in found

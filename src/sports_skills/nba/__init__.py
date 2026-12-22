@@ -332,14 +332,13 @@ def get_team_stats(*, team_id: str, season_year: int | None = None, season_type:
     return wrap(_get_team_stats(_params(team_id=team_id, season_year=season_year, season_type=season_type)))
 
 
-def get_team_rankings(*, stat: str, season: int | None = None) -> dict:
-    """Every NBA team ranked by one stat (best team at it, worst, a team's league rank): points, points_allowed, point_differential, field_goal_pct, field_goal_pct_allowed, three_point_pct, threes_made, free_throw_pct, rebounds, assists, turnovers, steals, blocks.
+def get_team_rankings(*, stat: str) -> dict:
+    """Every NBA team ranked by one stat in the current season (best team at it, worst, a team's league rank): points, points_allowed, point_differential, field_goal_pct, field_goal_pct_allowed, three_point_pct, threes_made, free_throw_pct, rebounds, assists, turnovers, steals, blocks.
 
     Args:
         stat: One of the stats above, e.g. "three_point_pct".
-        season: Season year. Defaults to the current one. Regular season only.
     """
-    return wrap(_team_rankings(_SPORT_PATH, _params(stat=stat, season=season)))
+    return wrap(_team_rankings(_SPORT_PATH, _params(stat=stat)))
 
 
 def get_player_stats(*, player_id: str, season_year: int | None = None, season_type: int | None = None) -> dict:

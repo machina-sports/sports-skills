@@ -298,14 +298,13 @@ def get_player_game_log(
     )
 
 
-def get_team_rankings(*, stat: str, season: int | None = None) -> dict:
-    """Every MLB team ranked by one stat (best team at it, worst, a team's league rank): runs, home_runs, batting_average, on_base_pct, slugging, ops, stolen_bases, era, whip, strikeouts, opponent_average, errors.
+def get_team_rankings(*, stat: str) -> dict:
+    """Every MLB team ranked by one stat in the current season (best team at it, worst, a team's league rank): runs, home_runs, batting_average, on_base_pct, slugging, ops, stolen_bases, era, whip, strikeouts, opponent_average, errors.
 
     Args:
         stat: One of the stats above, e.g. "era".
-        season: Season year. Defaults to the current one. Regular season only.
     """
-    return wrap(_team_rankings(_SPORT_PATH, _params(stat=stat, season=season)))
+    return wrap(_team_rankings(_SPORT_PATH, _params(stat=stat)))
 
 
 def get_player_stats(

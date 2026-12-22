@@ -116,11 +116,10 @@ Get depth chart for a specific team.
 Returns `charts[]` with positional depth and player depth order.
 
 ### get_team_rankings
-Every NBA team ranked by one stat, from the teams' own figures.
+Every NBA team ranked by one stat, from the teams' own figures. Current regular season only.
 - `stat` (str, required): `points`, `points_allowed`, `point_differential`, `field_goal_pct`, `field_goal_pct_allowed`, `three_point_pct`, `threes_made`, `free_throw_pct`, `rebounds`, `assists`, `turnovers`, `steals`, `blocks`
-- `season` (int, optional): Season year. Defaults to current. Regular season only.
 
-Returns `stat`, `order` (`highest first` or `lowest first`), `season`, `season_type` and `teams[]` with `rank`, `team` and `value`. Teams that are level share a rank.
+Returns `stat`, `order` (`highest first` or `lowest first`), `season` (such as `2026-27`), `season_type` and `teams[]` with `rank`, `team` and `value`. Teams that are level share a rank.
 
 ### get_team_stats
 Get full team statistical profile for a season.

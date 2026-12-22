@@ -1,6 +1,7 @@
 """Every team of a league ranked by one stat, from the teams' own values."""
 
 import importlib
+import inspect
 import json
 
 import pytest
@@ -23,7 +24,7 @@ def _team(name, own, allowed):
 def espn(monkeypatch):
     asked = []
     table = {
-        "requestedSeason": {"year": 2026, "displayName": "2026", "type": {"name": "Regular Season"}},
+        "requestedSeason": {"year": 2027, "displayName": "2026-27", "type": {"name": "Regular Season"}},
         "categories": [{"name": "passing", "names": NAMES}, {"name": "passing"}],
         "teams": [
             _team("49ers", [30.5, 21, 392.2], [19.9, 35, 300.0]),
@@ -51,15 +52,14 @@ def test_teams_are_ranked_by_their_own_values_and_a_tie_shares_its_place(espn):
     assert _rows(result) == [(1, "49ers", "30.5"), (1, "Bills", "30.5"), (3, "Chiefs", "24.1")]
     assert result["data"]["stat"] == "points per game"
     assert result["data"]["order"] == "highest first"
-    assert (result["data"]["season"], result["data"]["season_type"]) == (2026, "Regular Season")
-    assert "seasontype=2" in espn[0] and "season=" not in espn[0]
+    assert (result["data"]["season"], result["data"]["season_type"]) == ("2026-27", "Regular Season")
+    assert "seasontype=2" in espn[0]
 
 
 def test_what_a_team_allows_is_its_opponents_and_the_fewest_is_first(espn):
-    result = nfl.get_team_rankings(stat="points_allowed", season=2026)
+    result = nfl.get_team_rankings(stat="points_allowed")
     assert _rows(result) == [(1, "Chiefs", "17.1"), (2, "49ers", "19.9"), (3, "Bills", "22.1")]
     assert result["data"]["order"] == "lowest first"
-    assert "season=2026" in espn[0]
 
 
 def test_a_defenses_sacks_are_not_the_sacks_its_quarterback_took(espn):
@@ -90,3 +90,11 @@ def test_the_first_line_names_every_stat(league):
     first = importlib.import_module(f"sports_skills.{league}").get_team_rankings.__doc__.splitlines()[0]
     for stat in _team_rankings.STATS[league]:
         assert stat in first
+
+
+@pytest.mark.parametrize("league", LEAGUES)
+def test_only_the_current_season_can_be_asked_for(league):
+    """"2026" is last season to ESPN's NBA and NHL and this one to a reader, so a year ranked the wrong season."""
+    lookup = importlib.import_module(f"sports_skills.{league}").get_team_rankings
+    assert list(inspect.signature(lookup).parameters) == ["stat"]
+    assert "current season" in lookup.__doc__.splitlines()[0]

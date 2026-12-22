@@ -299,14 +299,13 @@ def get_player_game_log(
     )
 
 
-def get_team_rankings(*, stat: str, season: int | None = None) -> dict:
-    """Every NHL team ranked by one stat (best team at it, worst, a team's league rank): goals, goals_allowed, power_play, penalty_kill, shooting_pct, save_pct, shutouts, penalty_minutes.
+def get_team_rankings(*, stat: str) -> dict:
+    """Every NHL team ranked by one stat in the current season (best team at it, worst, a team's league rank): goals, goals_allowed, power_play, penalty_kill, shooting_pct, save_pct, shutouts, penalty_minutes.
 
     Args:
         stat: One of the stats above, e.g. "power_play".
-        season: Season year. Defaults to the current one. Regular season only.
     """
-    return wrap(_team_rankings(_SPORT_PATH, _params(stat=stat, season=season)))
+    return wrap(_team_rankings(_SPORT_PATH, _params(stat=stat)))
 
 
 def get_player_stats(
