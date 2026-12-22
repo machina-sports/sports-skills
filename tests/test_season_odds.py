@@ -1,4 +1,4 @@
-"""markets.get_season_odds: the best bids for a title, a conference or a season award."""
+"""markets.get_season_odds: the prices for a title, a conference or a season award."""
 
 import contextlib
 import json
@@ -72,8 +72,8 @@ def _rows(result):
 
 MVP = [
     ("Longshot Guy", "0.0000", "0.9900"),
-    ("Luka Doncic", "0.2500", "0.7400"),
-    ("Victor Wembanyama", "0.6800", "0.3100"),
+    ("Luka Doncic", "0.2500", "0.7500"),
+    ("Victor Wembanyama", "0.6800", "0.3200"),
 ]
 
 
@@ -88,27 +88,59 @@ def test_an_award_is_read_from_its_own_market_and_says_what_its_numbers_are(wire
     assert _rows(result) == [[("Victor Wembanyama", 68), ("Luka Doncic", 25)]]
     assert event["markets"][0]["title"] == "Pro Basketball MVP Winner: Victor Wembanyama"
     assert result["message"] == (
-        "Pro Basketball MVP Winner (2026-27 season): Victor Wembanyama leads with a best bid of 68 cents; "
-        "top 2 of 2 names with a bid. Prices are best bids in cents."
+        "Pro Basketball MVP Winner (2026-27 season): Victor Wembanyama leads at 68 cents; "
+        "top 2 of 2 names with a bid. A price in cents is what a buyer pays, about the market's chance in percent."
     )
-    assert "chance" not in result["message"]
     assert connector._cacheable_odds(result)
 
 
 def test_both_sides_keep_the_tenths_kalshi_quotes_and_rank_by_them(wire):
     rows = [
         ("Nathan MacKinnon", "0.0660", "0.9340"),
-        ("Connor McDavid", "0.0670", "0.0630"),
+        ("Connor McDavid", "0.0670", "0.9330"),
         ("Cale Makar", "0.0600", "0.9980"),
     ]
     wire["KXNHLHART"] = _listed(_event("KXNHLHART", "27", "NHL Hart Memorial Trophy", rows))
     result = markets.get_season_odds(sport="nhl", market="hart")
     prices = [(m["name"], m["yes_price"], m["no_price"]) for m in result["data"]["kalshi"][0]["markets"]]
-    assert prices == [("Connor McDavid", 6.7, 6.3), ("Nathan MacKinnon", 6.6, 93.4), ("Cale Makar", 6, 99.8)]
+    assert prices == [("Connor McDavid", 6.7, 93.3), ("Nathan MacKinnon", 6.6, 93.4), ("Cale Makar", 6, 99.8)]
+
+
+def test_a_price_below_a_cent_mark_is_still_what_a_buyer_pays(wire):
+    """The Hart Trophy on 2026-12-22: a bid in tenths of a cent was shown as the price, 1.8 for a name that cost 4.2."""
+    rows = [
+        ("Connor", "0.9300", "0.0640"),
+        ("Linus", "0.0100", "0.9810"),
+        ("Kirill", "0.0180", "0.9580"),
+        ("Quinn", "0.0050", "0.9810"),
+    ]
+    wire["KXNHLHART"] = _listed(_event("KXNHLHART", "27", "Hart", rows))
+    (event,) = markets.get_season_odds(sport="nhl", market="mvp")["data"]["kalshi"]
+    assert [(m["name"], m["yes_price"], m["no_price"]) for m in event["markets"]] == [
+        ("Connor", 93.6, 7),
+        ("Kirill", 4.2, 98.2),
+        ("Linus", 1.9, 99),
+        ("Quinn", 1.9, 99.5),
+    ]
+
+
+def test_the_favorite_is_the_name_the_market_rates_highest_not_the_dearest_to_buy(wire):
+    """A thin book asks more: Colorado, bid 20 and sold at 21, came second to Edmonton, bid 12 and sold at 22."""
+    rows = [("Edmonton", "0.1200", "0.7800"), ("Colorado", "0.2000", "0.7900")]
+    wire["KXNHL"] = _listed(_event("KXNHL", "27", "Stanley Cup", rows))
+    result = markets.get_season_odds(sport="nhl")
+    assert _rows(result) == [[("Colorado", 21), ("Edmonton", 22)]]
+    assert "Colorado leads at 21 cents" in result["message"] and "what a buyer pays" in result["message"]
+
+
+def test_a_name_with_bids_on_one_side_only_keeps_that_bid(wire):
+    rows = [("Leader", "0.9900", "0.0000"), ("Other", "0.0300", "0.9600")]
+    wire["KXSB"] = _listed(_event("KXSB", "27", "Champion", rows))
+    assert _rows(markets.get_season_odds(sport="nfl")) == [[("Leader", 99), ("Other", 4)]]
 
 
 def test_only_the_leading_ten_of_each_season_are_shown_and_the_rest_are_counted(wire):
-    rows = [(f"Team {i}", f"0.{i:02d}00", f"0.{99 - i:02d}00") for i in range(1, 21)]
+    rows = [(f"Team {i}", f"0.{i:02d}00", f"0.{100 - i:02d}00") for i in range(1, 21)]
     wire["KXSB"] = _listed(_event("KXSB", "27", "Pro Football Champion", rows))
     result = markets.get_season_odds(sport="nfl")
     assert [price for _, price in _rows(result)[0]] == [20, 19, 18, 17, 16, 15, 14, 13, 12, 11]
@@ -131,7 +163,7 @@ def test_a_season_past_the_thousandth_event_is_found(wire):
         _event("KXNBA", f"{i:04d}", "Old Champion", [("Old Team", "0.9900", "0.0100", {"status": "finalized"})])
         for i in range(1000)
     ]
-    new = _event("KXNBA", "9927", "2027 Pro Basketball Champion", [("Boston", "0.2000", "0.7900")], sub_title="2026-27")
+    new = _event("KXNBA", "9927", "2027 Pro Basketball Champion", [("Boston", "0.2000", "0.8000")], sub_title="2026-27")
     pages = [{"events": old[i : i + 200], "cursor": f"p{i}"} for i in range(0, 1000, 200)]
     wire["KXNBA"] = [*pages, {"events": [new], "cursor": ""}]
     assert _rows(markets.get_season_odds(sport="nba")) == [[("Boston", 20)]]
@@ -142,19 +174,19 @@ class TestTwoSeasonsOpenAtOnce:
 
     def test_each_season_is_its_own_list_named_by_its_season(self, wire):
         wire["KXNBAMVP"] = _listed(
-            _event("KXNBAMVP", "27", "Pro Basketball MVP Winner", [("Victor Wembanyama", "0.2500", "0.7300")]),
-            _event("KXNBAMVP", "26", "Pro Basketball MVP Winner", [("Shai Gilgeous-Alexander", "0.9500", "0.0400")]),
+            _event("KXNBAMVP", "27", "Pro Basketball MVP Winner", [("Victor Wembanyama", "0.2500", "0.7500")]),
+            _event("KXNBAMVP", "26", "Pro Basketball MVP Winner", [("Shai Gilgeous-Alexander", "0.9500", "0.0500")]),
         )
         result = markets.get_season_odds(sport="nba", market="mvp")
         assert [e["season"] for e in result["data"]["kalshi"]] == ["2025-26 season", "2026-27 season"]
         assert _rows(result) == [[("Shai Gilgeous-Alexander", 95)], [("Victor Wembanyama", 25)]]
         assert result["message"].startswith(
-            "Pro Basketball MVP Winner (2025-26 season): Shai Gilgeous-Alexander leads with a best bid of 95 cents"
+            "Pro Basketball MVP Winner (2025-26 season): Shai Gilgeous-Alexander leads at 95 cents"
         )
-        assert "(2026-27 season): Victor Wembanyama leads with a best bid of 25 cents" in result["message"]
+        assert "(2026-27 season): Victor Wembanyama leads at 25 cents" in result["message"]
 
     def test_without_a_sub_title_the_season_is_the_ticker_suffix(self, wire):
-        event = _event("KXNBA", "27", "Pro Basketball Champion", [("Boston", "0.1000", "0.8900")])
+        event = _event("KXNBA", "27", "Pro Basketball Champion", [("Boston", "0.1000", "0.9000")])
         del event["sub_title"]
         wire["KXNBA"] = _listed(event)
         assert markets.get_season_odds(sport="nba")["data"]["kalshi"][0]["season"] == "27"
@@ -247,7 +279,7 @@ class TestNotOpenIsSaidOnlyOfAWholeCleanRead:
         assert result["message"] == "Kalshi's nba mvp market is not open now."
 
     def test_a_row_open_until_later_is_kept(self, wire):
-        rows = [("Victor Wembanyama", "0.6800", "0.3100", {"close_time": "2099-06-01T00:00:00Z"})]
+        rows = [("Victor Wembanyama", "0.6800", "0.3200", {"close_time": "2099-06-01T00:00:00Z"})]
         wire["KXNBAMVP"] = _listed(_event("KXNBAMVP", "27", "Pro Basketball MVP Winner", rows))
         assert _rows(markets.get_season_odds(sport="nba", market="mvp")) == [[("Victor Wembanyama", 68)]]
 
@@ -269,7 +301,7 @@ class TestNotOpenIsSaidOnlyOfAWholeCleanRead:
         ]
 
 
-EVENT = _event("KXNBAMVP", "27", "Pro Basketball MVP Winner", [("Victor Wembanyama", "0.6800", "0.3100")])
+EVENT = _event("KXNBAMVP", "27", "Pro Basketball MVP Winner", [("Victor Wembanyama", "0.6800", "0.3200")])
 
 
 class TestAReadNotWholeIsSaid:
@@ -337,7 +369,7 @@ class TestEveryRowMustBelong:
         assert result["status"] is False and result["data"]["kalshi"] == []
 
     def test_an_event_that_says_another_series_is_not_read(self, wire):
-        event = _event("KXNBAMVP", "27", "Pro Basketball MVP Winner", [("Victor Wembanyama", "0.6800", "0.3100")])
+        event = _event("KXNBAMVP", "27", "Pro Basketball MVP Winner", [("Victor Wembanyama", "0.6800", "0.3200")])
         event["series_ticker"] = "KXNBAROY"
         wire["KXNBAMVP"] = _listed(event)
         assert markets.get_season_odds(sport="nba", market="mvp")["data"]["kalshi"] == []
@@ -389,7 +421,7 @@ class TestEveryRowMustBelong:
         assert result["data"]["warnings"] == ["KXNBAMVP-27-WEMBANYAMA has a bid of 100 or a quote outside 0-100 cents"]
 
     def test_the_runner_is_who_the_row_is_for_not_who_its_title_names(self, wire):
-        event = _event("KXNBAMVP", "27", "Pro Basketball MVP Winner", [("Victor Wembanyama", "0.6800", "0.3100")])
+        event = _event("KXNBAMVP", "27", "Pro Basketball MVP Winner", [("Victor Wembanyama", "0.6800", "0.3200")])
         event["markets"][0]["title"] = "Will Luka Doncic win MVP?"
         wire["KXNBAMVP"] = _listed(event)
         (row,) = markets.get_season_odds(sport="nba", market="mvp")["data"]["kalshi"][0]["markets"]
@@ -397,13 +429,13 @@ class TestEveryRowMustBelong:
         assert "Luka" not in json.dumps(row)
 
     def test_a_row_without_a_runner_keeps_its_title(self, wire):
-        event = _event("KXNBA", "27", "Pro Basketball Champion", [("Boston", "0.1000", "0.8900")])
+        event = _event("KXNBA", "27", "Pro Basketball Champion", [("Boston", "0.1000", "0.9000")])
         del event["markets"][0]["yes_sub_title"]
         wire["KXNBA"] = _listed(event)
         assert _rows(markets.get_season_odds(sport="nba")) == [[("Will Boston win?", 10)]]
 
     def test_the_dollar_quote_wins_over_a_stale_cent_field(self, wire):
-        event = _event("KXNBAMVP", "27", "Pro Basketball MVP Winner", [("Victor Wembanyama", "0.0660", "0.9220")])
+        event = _event("KXNBAMVP", "27", "Pro Basketball MVP Winner", [("Victor Wembanyama", "0.0660", "0.9340")])
         event["markets"][0]["yes_bid"] = 7
         wire["KXNBAMVP"] = _listed(event)
         assert _rows(markets.get_season_odds(sport="nba", market="mvp")) == [[("Victor Wembanyama", 6.6)]]
@@ -420,7 +452,7 @@ def test_every_sport_has_a_champion():
 def test_the_first_line_says_what_the_numbers_are():
     # An agent reads only the first line when it picks a command.
     first = markets.get_season_odds.__doc__.splitlines()[0]
-    assert "best bids" in first and "top 10 per season" in first and "MVP" in first and "champion" in first
+    assert "prices, favorite first" in first and "MVP" in first and "champion" in first
 
 
 def test_the_docstring_lists_every_market_the_error_lists():
@@ -429,8 +461,8 @@ def test_the_docstring_lists_every_market_the_error_lists():
     assert not missing
 
 
-WEMBY = ("Victor Wembanyama", "0.6800", "0.3100")
-LUKA = ("Luka Doncic", "0.2100", "0.7800")
+WEMBY = ("Victor Wembanyama", "0.6800", "0.3200")
+LUKA = ("Luka Doncic", "0.2100", "0.7900")
 
 
 def _mvp(*rows):
@@ -553,10 +585,10 @@ class TestAMalformedEventOrPageIsAGap:
 class TestTheMessageStaysShort:
     def test_a_tie_at_the_top_is_said(self, wire):
         wire["KXNBAMVP"] = _listed(
-            _mvp(WEMBY, ("Luka Doncic", "0.6800", "0.3100"), ("Nikola Jokic", "0.1000", "0.8900"))
+            _mvp(WEMBY, ("Luka Doncic", "0.6800", "0.3200"), ("Nikola Jokic", "0.1000", "0.9000"))
         )
         message = markets.get_season_odds(sport="nba", market="mvp")["message"]
-        assert "Victor Wembanyama and Luka Doncic tied at 68 cents; top 3 of 3" in message
+        assert "Victor Wembanyama and Luka Doncic tied for the lead; top 3 of 3" in message
         assert "leads" not in message
 
     def test_many_open_seasons_name_three_and_count_the_rest(self, wire):
@@ -625,7 +657,7 @@ class TestEachPagesCopyOfAnEventIsChecked:
         assert not connector._cacheable_odds(result)
 
     def test_a_copy_of_another_series_is_named_and_not_read(self, wire):
-        other = {**_mvp(("Zed Zulu", "0.9000", "0.0900")), "series_ticker": "KXSB"}
+        other = {**_mvp(("Zed Zulu", "0.9000", "0.1000")), "series_ticker": "KXSB"}
         wire["KXNBAMVP"] = self._two_pages(_mvp(WEMBY), other)
         result = markets_call()
         assert _rows(result) == [[("Victor Wembanyama", 68)]]
@@ -648,8 +680,8 @@ class TestEachPagesCopyOfAnEventIsChecked:
 
     @pytest.mark.parametrize("order", ["later", "first"])
     def test_a_row_priced_two_ways_on_two_copies_is_named_and_not_read(self, wire, order):
-        other = _mvp(("Victor Wembanyama", "0.1000", "0.8900"))
-        pages = (_mvp(("Victor Wembanyama", "0.8000", "0.1900"), LUKA), other)
+        other = _mvp(("Victor Wembanyama", "0.1000", "0.9000"))
+        pages = (_mvp(("Victor Wembanyama", "0.8000", "0.2000"), LUKA), other)
         wire["KXNBAMVP"] = self._two_pages(*(pages if order == "later" else pages[::-1]))
         result = markets_call()
         assert _rows(result) == [[("Luka Doncic", 21)]]
@@ -670,7 +702,7 @@ class TestEachPagesCopyOfAnEventIsChecked:
     @pytest.mark.parametrize("order", ["later", "first"])
     def test_a_bad_copy_of_a_row_never_replaces_a_good_one(self, wire, bad, why, order):
         """Page 1 A 65 / B 40, page 2 a broken A (or the other way round): A stays 65, the broken copy is named."""
-        good = _mvp(("Victor Wembanyama", "0.6500", "0.3400"), ("Luka Doncic", "0.4000", "0.5900"))
+        good = _mvp(("Victor Wembanyama", "0.6500", "0.3500"), ("Luka Doncic", "0.4000", "0.6000"))
         broken = _mvp(WEMBY)
         broken["markets"][0].update(bad)
         wire["KXNBAMVP"] = self._two_pages(good, broken) if order == "later" else self._two_pages(broken, good)
@@ -961,7 +993,7 @@ class TestARowIsReadOnlyAsKalshiWritesIt:
         assert not connector._cacheable_odds(result)
 
     def test_rows_without_a_ticker_are_told_apart_by_number(self, wire):
-        event = _mvp(WEMBY, LUKA, ("Nikola Jokic", "0.1000", "0.8900"))
+        event = _mvp(WEMBY, LUKA, ("Nikola Jokic", "0.1000", "0.9000"))
         event["markets"][0]["ticker"] = None
         event["markets"][1]["ticker"] = " "
         wire["KXNBAMVP"] = _listed(event)

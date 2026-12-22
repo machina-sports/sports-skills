@@ -1,0 +1,88 @@
+{
+ "id": "633850",
+ "uid": "s:600~l:606~e:633850",
+ "date": "2022-12-18T15:00Z",
+ "name": "France at Argentina",
+ "shortName": "FRA @ ARG",
+ "season": {
+  "year": 2022,
+  "type": 10948,
+  "slug": "final"
+ },
+ "competitions": [
+  {
+   "id": "633850",
+   "uid": "s:600~l:606~e:633850~c:633850",
+   "date": "2022-12-18T15:00Z",
+   "startDate": "2022-12-18T15:00Z",
+   "status": {
+    "clock": 7200.0,
+    "displayClock": "120'",
+    "period": 5,
+    "type": {
+     "id": "47",
+     "name": "STATUS_FINAL_PEN",
+     "state": "post",
+     "completed": true,
+     "description": "Final Score - After Penalties",
+     "detail": "FT-Pens",
+     "shortDetail": "FT-Pens"
+    }
+   },
+   "competitors": [
+    {
+     "id": "202",
+     "uid": "s:600~t:202",
+     "type": "team",
+     "order": 0,
+     "homeAway": "home",
+     "winner": true,
+     "score": "3",
+     "shootoutScore": 4,
+     "team": {
+      "id": "202",
+      "uid": "s:600~t:202",
+      "location": "Argentina",
+      "name": "Argentina",
+      "abbreviation": "ARG",
+      "displayName": "Argentina",
+      "shortDisplayName": "Argentina"
+     }
+    },
+    {
+     "id": "478",
+     "uid": "s:600~t:478",
+     "type": "team",
+     "order": 1,
+     "homeAway": "away",
+     "winner": false,
+     "score": "3",
+     "shootoutScore": 2,
+     "team": {
+      "id": "478",
+      "uid": "s:600~t:478",
+      "location": "France",
+      "name": "France",
+      "abbreviation": "FRA",
+      "displayName": "France",
+      "shortDisplayName": "France"
+     }
+    }
+   ]
+  }
+ ],
+ "status": {
+  "clock": 7200.0,
+  "displayClock": "120'",
+  "period": 5,
+  "type": {
+   "id": "47",
+   "name": "STATUS_FINAL_PEN",
+   "state": "post",
+   "completed": true,
+   "description": "Final Score - After Penalties",
+   "detail": "FT-Pens",
+   "shortDetail": "FT-Pens"
+  }
+ }
+}

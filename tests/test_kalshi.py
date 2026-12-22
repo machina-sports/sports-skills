@@ -479,6 +479,16 @@ class TestSearchByTeamName:
     def test_a_title_by_its_popular_name_finds_the_champion_market(self, sport, query, title):
         assert self._champion(sport, query, title, "Buffalo", "Denver") == ["Buffalo", "Denver"]
 
+    def test_a_title_by_its_popular_name_is_not_hidden_by_the_games(self):
+        # "moneyline" asks for a game's winner market first; no game is the Super Bowl.
+        game = {"event_ticker": "KXNFLGAME-26DEC22BUFDEN", "title": "Buffalo vs Denver", "markets": [{"ticker": "G"}]}
+        future = {"event_ticker": "KXSB-27", "title": "Pro Football Champion", "markets": [{"ticker": "SB"}]}
+        with patch("sports_skills.kalshi._connector._request", return_value={"events": [game, future], "cursor": ""}):
+            found = search_markets({"params": {"sport": "nfl", "query": "Super Bowl moneyline"}})
+            assert [m["ticker"] for m in found["data"]["markets"]] == ["SB"]
+            found = search_markets({"params": {"sport": "nfl", "query": "Buffalo Bills moneyline"}})
+            assert [m["ticker"] for m in found["data"]["markets"]] == ["G"]
+
     def test_a_team_query_returns_that_teams_future_not_every_teams(self):
         assert self._champion("nfl", "Buffalo Bills", "Pro Football Champion", "Arizona", "Buffalo", "Denver") == [
             "Buffalo"
@@ -1737,6 +1747,10 @@ class TestEveryAnswerSaysWhatKalshiLeftUnread:
 
     @classmethod
     def _kalshi_http(cls, url):
+        if urllib.parse.urlsplit(url).path.endswith("/markets") and "status=settled" in url:  # a day's results
+            market = {"ticker": "KXNBAGAME-26DEC15DENLAL-DEN", "event_ticker": "KXNBAGAME-26DEC15DENLAL"}
+            market.update(result="yes", status="finalized", close_time="2026-12-16T06:00:00Z")
+            return json.dumps({"markets": [market], "cursor": "loop" if cls.LOOP else ""}).encode(), None
         if "/events" not in url:
             return TestCachedRepliesAreNotChanged._kalshi_http(url)
         path = urllib.parse.urlsplit(url).path
@@ -1764,6 +1778,16 @@ class TestEveryAnswerSaysWhatKalshiLeftUnread:
 
     @staticmethod
     def _espn_http(url, *args, **kwargs):
+        if "dates=20261215" in url:  # a week before, finished
+            sides = [
+                {"homeAway": "home", "winner": False, "score": "99",
+                 "team": {"displayName": "Los Angeles Lakers", "abbreviation": "LAL", "id": "13"}},
+                {"homeAway": "away", "winner": True, "score": "104",
+                 "team": {"displayName": "Denver Nuggets", "abbreviation": "DEN", "id": "7"}},
+            ]
+            status = {"type": {"name": "STATUS_FINAL", "state": "post", "completed": True}}
+            competition = {"date": "2026-12-16T03:30Z", "competitors": sides, "status": status}
+            return json.dumps({"events": [{"id": "401810000", "competitions": [competition]}]}).encode(), None
         if "/summary" not in url:
             return TestCachedRepliesAreNotChanged._espn_http(url, *args, **kwargs)
         teams = {"home": ("Los Angeles Lakers", "Los Angeles", "LAL"), "away": ("Denver Nuggets", "Denver", "DEN")}
@@ -1792,12 +1816,12 @@ class TestEveryAnswerSaysWhatKalshiLeftUnread:
         "smart_money": lambda mk: mk.smart_money(sport="nba", date="2026-12-22"),
         "resolve_game_market": lambda mk: mk.resolve_game_market(sport="nba", event_id="401810001"),
         "get_live_tick": lambda mk: mk.get_live_tick(sport="nba", event_id="401810001"),
+        "get_upsets": lambda mk: mk.get_upsets(sport="nba", date="2026-12-15"),
         "get_season_odds": lambda mk: mk.get_season_odds(sport="nba"),
     }
 
     #: Public markets commands that read no Kalshi listing, or say its gaps elsewhere, and why.
     NOT_LISTED = {
-        "get_upsets": "reads settled game lists; its gap handling is being reworked on its own",
         "normalize_price": "converts a price; reads nothing",
         "evaluate_market": "evaluates the prices it is given; reads nothing",
         "get_market_price": "reads one market by its ticker, never a listing",

@@ -122,6 +122,7 @@ When a piece of the composition isn't covered (e.g. xG outside the top 5, H2H fo
 | `get_season_leaders` | Top scorers for a season, any league, past seasons included; `assist_leaders` too when the source is ESPN |
 | `get_season_teams` | Teams in a season |
 | `search_team` | Search for a team by name |
+| `get_player_status` | One player now: club, goals and assists this season, latest match with their numbers, next match, Premier League injury listing. Use it first for any question about one player |
 | `search_player` | Search for a player by name |
 | `get_team_profile` | Team info + current squad (roster) |
 | `get_daily_schedule` | All matches for a date across all leagues |
@@ -129,7 +130,7 @@ When a piece of the composition isn't covered (e.g. xG outside the top 5, H2H fo
 | `get_event_lineups` | Match lineups |
 | `get_event_statistics` | Match team statistics |
 | `get_event_timeline` | Match timeline (goals, cards, subs) |
-| `get_team_schedule` | A team's results and fixtures in every competition, with `last_game` and `next_game` |
+| `get_team_schedule` | From a team's id or name: its results and fixtures in every competition, with `last_game` and `next_game`; `name_note` says how a shared or short name was read, and a name that fits several teams ("Inter") is an error listing the candidates (name, id, league) |
 | `get_head_to_head` | Historical H2H results + stats (European domestic leagues, Liga MX) |
 | `get_team_strength` | Elo rating / two-team comparison (European clubs, Liga MX via local Elo); local-Elo fallback if ClubElo is down |
 | `get_match_forecast` | ClubElo win/draw/loss + scoreline forecast (~week ahead) |
@@ -180,9 +181,8 @@ Result: Market value, value history, and transfer history
 Example 5: Non-PL club
 User says: "Tell me about Corinthians"
 Actions:
-1. Call `search_team(query="Corinthians")` → team_id=874, competition=serie-a-brazil
-2. Call `get_team_schedule(team_id="874", competition_id="serie-a-brazil")` for fixtures
-3. Pick a recent match and call `get_event_timeline(event_id="...")` for goals, cards, subs
+1. Call `get_team_schedule(team_id="Corinthians")` for results and fixtures in every competition (an error listing candidates means the name fits several teams: pass the right one's id)
+2. Pick a recent match and call `get_event_timeline(event_id="...")` for goals, cards, subs
 Result: Fixtures, timeline events (note: xG, FPL stats, and season leaders NOT available for Brazilian Serie A)
 
 Example 6: Match preview (mix-and-match)
