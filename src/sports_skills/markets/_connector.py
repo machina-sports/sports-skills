@@ -4952,7 +4952,7 @@ def _kalshi_game_contract(sport: str, identity: dict, answer: dict | None = None
         for event in listed
         if str(event.get("event_ticker") or "").startswith(series) and event not in confirmed
     ]
-    if refused:
+    if refused and not confirmed:
         notes.append(
             f"Kalshi: no confirmed market for this game; {', '.join(refused)} does not match its "
             "venue day, start time or home/away order"
@@ -5003,34 +5003,41 @@ def _poly_game_contract(sport: str, identity: dict) -> tuple[dict, list[str]]:
     return contracts, notes
 
 
-def _games_of(query: str, games: list[dict], sport: str = "") -> list[dict]:
-    """The games of the team a fan names ("Pacers", "IND", "Indy Pacers").
+# A city's nickname fans type, and the words of ESPN's names it stands for.
+_CITY_NICKNAMES = {"indy": ("indiana", "indianapolis"), "philly": ("philadelphia",)}
 
-    When no team has every word, only the words that name some team of the league
-    are matched ("Indy Pacers" is the Pacers). "Chicago White Sox" is never the
-    Boston Red Sox: "Chicago" and "White" name another club, so they must match too.
+
+def _games_of(query: str, games: list[dict], sport: str = "") -> list[dict]:
+    """The games of the team a fan names ("Pacers", "IND", "OKC Thunder", "LA Lakers").
+
+    A team is named when every word asked (but a leading "the") is a word of its
+    name, its abbreviation, its city's initials ("LA", "NY", "GS") or one of its
+    known nicknames ("Sixers", "Indy"). No word is dropped: "Chicago White Sox" is never the
+    Boston Red Sox, and "Los Angeles Rams" is no NBA team.
     """
     from sports_skills.kalshi._connector import KALSHI_TEAMS
 
     words = _normalize_name(query).split()
+    if words[:1] == ["the"] and len(words) > 1:
+        words = words[1:]
+    entries = []
+    for city, nicknames in KALSHI_TEAMS.get(sport, {}).items():
+        # "los angeles l" is the Lakers' city: the one-letter word only tells the clubs apart.
+        town = [word for word in _normalize_name(city).split() if len(word) > 1]
+        initials = ["".join(word[0] for word in town)] if len(town) > 1 else []
+        entries.append(([*_normalize_name(" ".join(nicknames)).split(), *town, *initials], nicknames))
 
-    def name_of(team):
-        return _normalize_name(team.get("name") or "").split()
+    def forms_of(team):
+        name = _normalize_name(team.get("name") or "").split()
+        forms = set(name) | {_normalize_name(team.get("abbreviation") or "")}
+        forms |= {alias for alias, towns in _CITY_NICKNAMES.items() if forms & set(towns)}
+        joined = f" {' '.join(name)} "
+        for entry_words, nicknames in entries:
+            if any(f" {_normalize_name(nickname)} " in joined for nickname in nicknames):
+                forms |= set(entry_words)
+        return forms - {""}
 
-    def named(team, asked):
-        return asked == [_normalize_name(team.get("abbreviation") or "")] or set(asked) <= set(name_of(team))
-
-    def of(asked):
-        return [game for game in games if any(named(game.get(side) or {}, asked) for side in ("home", "away"))]
-
-    league = {
-        word
-        for city, nicknames in KALSHI_TEAMS.get(sport, {}).items()
-        for word in _normalize_name(" ".join((city, *nicknames))).split()
-    }
-    league |= {word for game in games for side in ("home", "away") for word in name_of(game.get(side) or {})}
-    known = [word for word in words if word in league]
-    return of(words) or (of(known) if known else [])
+    return [game for game in games if any(set(words) <= forms_of(game.get(side) or {}) for side in ("home", "away"))]
 
 
 def _slate_contracts(

@@ -195,8 +195,9 @@ class TestScanEv:
         )
         assert _games_of("Nets", [hornets]) == []
         assert _games_of("Red Sox", [red, white]) == [red]
-        # "White" names the Chicago club, so it must match too; "the" and "ChiSox" name no club.
-        assert _games_of("the ChiSox White Sox", [red, white]) == [white]
+        # "White" names the Chicago club, so it must match too; a word that names no side is not dropped.
+        assert _games_of("the White Sox", [red, white]) == [white]
+        assert _games_of("ChiSox White Sox", [red, white]) == []
         assert _games_of("Chicago White Sox", [red], "mlb") == []
         assert _games_of("Utah", [hornets, {"home": {}, "away": {}}]) == [hornets]
 

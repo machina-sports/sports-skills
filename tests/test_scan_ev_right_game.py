@@ -41,6 +41,7 @@ def venues(monkeypatch):
         monkeypatch.setattr(module, "_cache", {})
     state = {"games": [], "espn_down": set(), "listing": None, "bids": {}, "books_down": False, "poly": None}
     state["book_reads"] = 0
+    state["sends"] = {}  # every read, by host
 
     def body(value):
         return json.dumps(value).encode(), None
@@ -48,9 +49,12 @@ def venues(monkeypatch):
     def fetch(url, live_fetch, recordable=None):
         parsed = urlparse(url)
         path = unquote(parsed.path)
+        state["sends"].setdefault(parsed.netloc, []).append(url)
         if "espn" in parsed.netloc:
             if any(f"/{sport}/" in path for sport in state["espn_down"]) or "all" in state["espn_down"]:
                 return DOWN
+            if "by_sport" in state:
+                return body({"events": next((g for s, g in state["by_sport"].items() if f"/{s}/" in path), [])})
             return body({"events": state["games"]})
         if "kalshi" in parsed.netloc:
             if "orderbook" in path:
@@ -62,7 +66,7 @@ def venues(monkeypatch):
                 books = [{"ticker": t, "orderbook_fp": {"no_dollars": [[state["bids"][t[-3:]], "100"]]}} for t in tickers]
                 return body({"orderbooks": books} if path.endswith("orderbooks") else {"orderbook_fp": books[0]["orderbook_fp"]})
             if path.endswith("/events"):
-                return body({"events": [state["listing"]] if state["listing"] else []})
+                return body({"events": ([state["listing"]] if state["listing"] else []) + state.get("more", [])})
             if "/series/" in path:
                 return body({"series": {"fee_type": "quadratic", "fee_multiplier": 1}})
             return DOWN
@@ -267,3 +271,156 @@ def test_each_batch_of_books_carries_the_time_it_was_read(monkeypatch):
     assert (last - first).total_seconds() >= 2
     aged = connector._with_quote_ages({"data": {"opportunities": [quotes[0][0]]}})
     assert aged["data"]["opportunities"][0]["quote_age_seconds"] >= 2
+
+
+LAKERS = (("Los Angeles Lakers", "LAL"), ("Philadelphia 76ers", "PHI"))
+RAMS = (("Los Angeles Rams", "LAR"), ("Seattle Seahawks", "SEA"))
+
+
+def test_a_scan_of_every_sport_for_one_team_reads_only_that_teams_game(venues):
+    """'Los Angeles Rams' over every sport also priced the Lakers, and read their books."""
+    lakers = _listing("26DEC25PHILAL", ("LAL", "PHI"), "NBA")
+    rams = _listing("26DEC25SEALAR", ("LAR", "SEA"), "NFL")
+    venues.update(
+        by_sport={"nba": [_espn_game(*LAKERS, "2026-12-25T22:00Z")], "nfl": [_espn_game(*RAMS, "2026-12-26T01:15Z")]},
+        more=[lakers, rams],
+        bids={"LAL": ".55", "PHI": ".42", "LAR": ".55", "SEA": ".42"},
+    )
+    every = _scan(sport="all", date="2026-12-25", query="Los Angeles Rams")["data"]
+    assert [row["identifier"] for row in every["opportunities"]] == ["KXNFLGAME-26DEC25SEALAR-LAR"]
+    assert {row["sport"] for row in every["closest"]} == {"nfl"}
+    # Each league's open listings are read once, as on a scan without a query; the books
+    # and Polymarket are read for the Rams' game only.
+    reads = sorted(unquote(url).split("/v2/")[-1] for url in venues["sends"]["api.elections.kalshi.com"])
+    assert reads == [
+        "events?status=open&with_nested_markets=true&series_ticker=KXNBAGAME&limit=200",
+        "events?status=open&with_nested_markets=true&series_ticker=KXNFLGAME&limit=200",
+        "markets/orderbooks?tickers=KXNFLGAME-26DEC25SEALAR-LAR&tickers=KXNFLGAME-26DEC25SEALAR-SEA",
+    ]
+    assert venues["sends"]["gamma-api.polymarket.com"] == ["https://gamma-api.polymarket.com/sports"]
+
+
+@pytest.mark.parametrize("query", ["Los Angeles Rams", "New York Giants"])
+def test_another_leagues_team_is_no_game_of_this_league(venues, query):
+    venues.update(
+        games=[
+            _espn_game(*LAKERS, "2026-12-25T22:00Z"),
+            dict(_espn_game((("New York Knicks", "NY")), ("San Antonio Spurs", "SA"), "2026-12-25T17:00Z"), id="2"),
+        ],
+        more=[_listing("26DEC25PHILAL", ("LAL", "PHI"), "NBA")],
+        bids={"LAL": ".55", "PHI": ".42"},
+    )
+    result = _scan(sport="nba", date="2026-12-25", query=query)
+    assert result["data"]["opportunities"] == [] and result["data"]["closest"] == []
+    assert result["message"].startswith(f"No game of {query}")
+
+
+def test_okc_thunder_is_the_oklahoma_city_thunder(venues):
+    venues.update(
+        games=[_espn_game(("Oklahoma City Thunder", "OKC"), ("Detroit Pistons", "DET"), "2026-12-13T21:00Z")],
+        listing=_listing("26DEC13DETOKC", ("OKC", "DET"), "NBA"),
+        bids={"OKC": ".55", "DET": ".42"},
+    )
+    rows = _scan(sport="nba", date="2026-12-13", query="OKC Thunder")["data"]["opportunities"]
+    assert [row["identifier"] for row in rows] == ["KXNBAGAME-26DEC13DETOKC-OKC"]
+
+
+def test_la_lakers_is_the_los_angeles_lakers(venues):
+    venues.update(
+        games=[_espn_game(*LAKERS, "2026-12-25T22:00Z")],
+        listing=_listing("26DEC25PHILAL", ("LAL", "PHI"), "NBA"),
+        bids={"LAL": ".55", "PHI": ".42"},
+    )
+    rows = _scan(sport="nba", date="2026-12-25", query="LA Lakers")["data"]["opportunities"]
+    assert [row["identifier"] for row in rows] == ["KXNBAGAME-26DEC25PHILAL-LAL"]
+
+
+def test_an_earlier_meeting_already_over_makes_a_listing_without_a_start_unsure(venues):
+    """Two meetings on one day: a listing that names no start time is not this game's."""
+    venues.update(
+        games=[
+            dict(_espn_game(*PACERS, "2026-12-13T17:00Z", status="STATUS_FINAL"), id="2"),
+            _espn_game(*PACERS, "2026-12-13T23:00Z"),
+        ],
+        listing=_listing("26DEC13DETIND", ("IND", "DET"), "NBA"),
+        bids={"IND": ".55", "DET": ".42"},
+    )
+    data = _scan(sport="nba", date="2026-12-13")["data"]
+    assert data["opportunities"] == [] and "no confirmed market" in data["skipped"][0]["reason"]
+
+
+def test_a_finished_row_at_the_same_start_makes_the_start_unsure(venues):
+    """ESPN listing one meeting twice at one start (one row already final): no row is priced from it."""
+    venues.update(
+        games=[
+            dict(_espn_game(*PACERS, "2026-12-13T21:00Z", status="STATUS_FINAL"), id="2"),
+            _espn_game(*PACERS, "2026-12-13T21:00Z"),
+        ],
+        listing=_listing("26DEC131600DETIND", ("IND", "DET"), "NBA"),
+        bids={"IND": ".55", "DET": ".42"},
+    )
+    data = _scan(sport="nba", date="2026-12-13")["data"]
+    assert data["opportunities"] == [] and "no confirmed market" in data["skipped"][0]["reason"]
+
+
+def test_an_mlb_listing_without_a_start_is_not_used(venues):
+    """An MLB day can hold a doubleheader whose other game ESPN has not listed yet."""
+    venues.update(
+        games=[_espn_game(*RED_SOX, "2026-07-17T17:35Z")],
+        listing=_listing("26JUL17TBBOS", ("BOS", "TB")),
+        bids={"BOS": ".55", "-TB": ".42"},
+    )
+    data = _scan(sport="mlb", date="2026-07-17")["data"]
+    assert data["opportunities"] == [] and "no confirmed market" in data["skipped"][0]["reason"]
+
+
+def test_a_game_espn_lists_twice_is_priced_once(venues):
+    game = _espn_game(*PACERS, "2026-12-13T21:00Z")
+    venues.update(
+        games=[game, game], listing=_listing("26DEC13DETIND", ("IND", "DET"), "NBA"), bids={"IND": ".55", "DET": ".42"}
+    )
+    data = _scan(sport="nba", date="2026-12-13")["data"]
+    assert [row["identifier"] for row in data["opportunities"]] == ["KXNBAGAME-26DEC13DETIND-IND"]
+
+
+def test_sides_level_after_rounding_are_ranked_by_their_true_edge(venues):
+    """Edges of 0.0371 and 0.0374 both show as 0.037; the larger is first."""
+    venues.update(
+        games=[
+            _espn_game(*PACERS, "2026-12-13T21:00Z", ("+100", "+100")),
+            dict(
+                _espn_game(("Boston Celtics", "BOS"), ("Miami Heat", "MIA"), "2026-12-13T23:00Z", ("+100", "+100")),
+                id="2",
+            ),
+        ],
+        more=[
+            _listing("26DEC13DETIND", ("IND", "DET"), "NBA"),
+            _listing("26DEC13MIABOS", ("BOS", "MIA"), "NBA"),
+        ],
+        bids={"IND": ".5371", "DET": ".40", "BOS": ".5374", "MIA": ".40"},
+    )
+    rows = _scan(sport="nba", date="2026-12-13")["data"]["opportunities"]
+    assert [(row["team"], row["edge"]) for row in rows] == [("Boston Celtics", 0.037), ("Indiana Pacers", 0.037)]
+
+
+def test_an_arbitrage_scan_built_on_a_failed_book_read_says_so(venues):
+    venues.update(
+        games=[_espn_game(*PACERS, "2026-12-13T21:00Z")],
+        listing=_listing("26DEC13DETIND", ("IND", "DET"), "NBA"),
+        bids={"IND": ".55", "DET": ".42"},
+        books_down=True,
+    )
+    data = markets.scan_arbitrage(sport="nba", date="2026-12-13", fee_per_contract=0)["data"]
+    assert any("order book fetch failed" in w for w in data.get("warnings") or [])
+
+
+def test_a_priced_game_is_not_said_to_have_no_confirmed_market(venues):
+    """Tomorrow's back-to-back listing is refused; tonight's own listing still prices, with no such note."""
+    venues.update(
+        games=[_espn_game(*PACERS, "2026-12-14T00:30Z")],  # 19:30 Eastern on the 13th
+        more=[_listing("26DEC13DETIND", ("IND", "DET"), "NBA"), _listing("26DEC14DETIND", ("IND", "DET"), "NBA")],
+        bids={"IND": ".55", "DET": ".42"},
+    )
+    data = _scan(sport="nba", date="2026-12-13")["data"]
+    assert [row["identifier"] for row in data["opportunities"]] == ["KXNBAGAME-26DEC13DETIND-IND"]
+    assert not any("no confirmed market" in row["reason"] for row in data["skipped"])
