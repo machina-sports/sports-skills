@@ -64,6 +64,7 @@ ESPN names an NHL season by the year it ends: 2026-27 is `2027`, so in February 
 | `get_player_status` | One player now: current team, season and career stats, injury listing, latest game with stat line, next game. Use it first for any question about one player |
 | `get_player_game_log` | Per-game stats using `player_id` from `get_team_roster`. Pass `season_type="all"` to include all phases. Check the returned columns for this position. |
 | `get_team_schedule` | Schedule for a specific team |
+| `get_schedule_strength` | Every team's remaining schedule ranked by its opponents' records: hardest, easiest, ties, and back-to-backs left. One call; `conference` narrows it to a conference or division |
 | `get_game_summary` | Detailed box score and scoring plays |
 | `get_leaders` | NHL statistical leaders |
 | `get_news` | NHL news articles |
@@ -73,6 +74,7 @@ ESPN names an NHL season by the year it ends: 2026-27 is `2027`, so in February 
 | `get_transactions` | Recent transactions |
 | `get_futures` | Futures/odds markets |
 | `get_team_stats` | Team statistical profile |
+| `get_team_rankings` | Every team ranked by one stat, such as points allowed |
 | `get_player_stats` | Player statistical profile |
 | `find_nhl_player` | Search the NHL's player registry by name |
 | `get_nhlstats_schedule` | Games via the NHL API — team seasons to the Original Six era, NHL game ids |

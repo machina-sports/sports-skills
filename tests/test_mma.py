@@ -157,6 +157,24 @@ class TestEvents:
         assert [(e["event_id"], e["date"], e["ufc_card"]) for e in out["events"]] == [
             ("100", "2024-12-31", True), ("200", "2025-03-08", True), ("300", "2025-08-05", False)]
 
+    @pytest.mark.parametrize("today, year, expected", [
+        ("2025-01-02", 2025, "200"),
+        ("2025-03-08", 2025, "200"),  # tonight's card is still the next one
+        ("2024-12-31", 2024, "100"),  # after the year's last card, next year's first
+        ("2025-03-09", 2025, None),  # only a Contender Series night is left
+    ])
+    def test_the_running_year_names_the_next_card(self, served, monkeypatch, today, year, expected):
+        """In December, "When is the next UFC event?" got "none listed": the calendar ends with the year."""
+        monkeypatch.setattr(_connector, "_today", lambda: today)
+        found = _connector._next_event(year, _espn.events(year))
+        assert (found and found["event_id"]) == expected
+
+    def test_the_next_card_is_only_given_for_the_running_year(self, served, monkeypatch):
+        monkeypatch.setattr(_connector, "_today", lambda: "2025-01-02")
+        assert _connector.get_events({"params": {"year": 2025}})["next_event"]["event_id"] == "200"
+        monkeypatch.setattr(_connector, "_today", lambda: "2026-01-02")
+        assert "next_event" not in _connector.get_events({"params": {"year": 2025}})
+
     def test_wikipedia_when_espn_is_down(self, served):
         served[1]["espn_down"] = True
         out = _connector.get_events({"params": {"year": 2026}})
