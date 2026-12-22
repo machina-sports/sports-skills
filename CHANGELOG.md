@@ -1,3 +1,12 @@
+## [0.45.12]
+
+0.45.10 and 0.45.11 were tagged but not published. Their changes, listed below, are first published in 0.45.12.
+
+### Fixed
+- **markets: Polymarket prices from a valid, tight order book only.** `compare_odds` uses the order book midpoint (`price_kind` `book_mid`) only when the best bid and best ask are both real prices between 0 and 1, the bid is not above the ask, and the midpoint is between 0 and 1. A book with a price of 0, 1 or more, a negative price, a crossed book, or a value that is not a number falls back to the listing price (`price_kind` `outcome_price`).
+- **markets: a spread of exactly 10 cents counts as tight.** A book such as 0.30 / 0.40 is priced at 0.35 and 0.65. Floating-point error no longer makes the spread look wider than it is.
+- **markets: listed Polymarket rows keep their listing prices.** When the book prices a game, `polymarket_markets` still shows the prices the listing returned; only the quotes use the book.
+
 ## [0.45.11]
 
 ### Fixed
