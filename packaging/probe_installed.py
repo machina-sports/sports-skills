@@ -18,7 +18,7 @@ import unicodedata
 import urllib.parse
 from pathlib import Path
 
-VERSION = "0.45.17"
+VERSION = "0.45.21"
 SCOREBOARD_SPORTS = ("nba", "nfl", "mlb", "nhl", "wnba", "cfb", "cbb")
 POLYMARKET_TODAYS_PARAMS = ("offset", "date", "timezone", "sports_market_types", "compact")
 GLEAGUE_SOURCES = ("__init__.py", "_cdn.py", "_connector.py", "_stats.py")
@@ -159,6 +159,16 @@ nba = importlib.import_module("sports_skills.nba._connector")
 form = importlib.import_module("sports_skills.nba._form")
 if form.get_hot_players({"params": {"days": 5}})["message"] != "days must be 7, 15 or 30, got 5.":
     raise SystemExit("hot players window drift")
+# 0.45.18: a season market nobody offers is refused before any request.
+season_odds = importlib.import_module("sports_skills.markets._connector").get_season_odds
+if not season_odds({"params": {"sport": "curling"}})["message"].startswith("Season odds are read for: nba, nfl"):
+    raise SystemExit("season odds drift")
+# 0.45.19: the upsets ranking and the short schedule refuse bad input before any request.
+connector = importlib.import_module("sports_skills.markets._connector")
+if not connector.get_upsets({"params": {"sport": "curling"}})["message"].startswith("Unknown sport 'curling'"):
+    raise SystemExit("upsets drift")
+if "Use HH:MM" not in connector.get_sport_schedule({"params": {"sport": "all", "view": "board", "after": "4pm"}})["message"]:
+    raise SystemExit("schedule board drift")
 if Path(nba.__file__).resolve() != root / "sports_skills/nba/_connector.py":
     raise SystemExit(f"nba connector not installed: {nba.__file__}")
 if (nba._league_date("2026-11-03T00:30Z"), nba._league_date("2026-11-03T17:00Z"), nba._league_date("")) != (

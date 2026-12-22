@@ -479,6 +479,11 @@ class _RateLimiter:
         time.sleep(max(0, (1 - self.tokens) / self.refill_rate))
         self.acquire()
 
+    def ready(self):
+        """Whether ``acquire`` would return without waiting."""
+        with self.lock:
+            return self.tokens + (time.monotonic() - self.last_refill) * self.refill_rate >= 1
+
 
 _espn_rate_limiter = _RateLimiter(max_tokens=2, refill_rate=2.0)
 _understat_rate_limiter = _RateLimiter(max_tokens=1, refill_rate=0.5)
@@ -500,6 +505,7 @@ _RETRYABLE_CODES = {429, 500, 502, 503, 504}
 _MAX_RETRIES = 2  # up to 2 retries (3 total attempts)
 _RETRY_BASE_DELAY = 1.0  # 1s, 2s (exponential)
 _RETRY_MAX_DELAY = 4.0  # cap delay at 4s
+_FIRST_TRY_TIMEOUT = 3  # seconds
 
 
 def _is_retryable(exc):
@@ -551,16 +557,20 @@ def _live_http_fetch(
     Returns (data_bytes, None) on success or (None, error_dict) on failure.
     Only retries on transient errors (5xx, 429, timeouts, connection errors).
     Client errors (4xx except 429) fail immediately.
+    An ESPN read that stalls is asked again at once: it usually answers in a tenth of a second.
+    A caller that names its own ``timeout`` expects a slow page, and keeps it.
     """
+    quick_first_try = rate_limiter is _espn_rate_limiter and timeout == 30 and max_retries > 0
     last_error = None
     for attempt in range(1 + max_retries):
         if rate_limiter:
             rate_limiter.acquire()
+        limit = _FIRST_TRY_TIMEOUT if quick_first_try and attempt == 0 else timeout
         req = urllib.request.Request(url)
         for key, value in (headers or {}).items():
             req.add_header(key, value)
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
+            with urllib.request.urlopen(req, timeout=limit) as resp:
                 raw = resp.read()
                 if decode_gzip and resp.headers.get("Content-Encoding") == "gzip":
                     raw = gzip.decompress(raw)
@@ -601,6 +611,8 @@ def _live_http_fetch(
             )
 
         # Exponential backoff before retry
+        if attempt == 0 and quick_first_try and "status_code" not in last_error:
+            continue
         if attempt < max_retries:
             delay = min(_RETRY_BASE_DELAY * (2**attempt), _RETRY_MAX_DELAY)
             # Extra backoff for 429 rate limits
@@ -1669,7 +1681,8 @@ def _resolve_team_id(team_id, *, params=None):
                 or (params.get("command_attribute") or {}).get("competition_id")
                 or (params.get("command_attribute") or {}).get("league_slug")
             )
-            if comp:
+            # An unknown competition would find no team at all.
+            if _resolve_competition(comp)[0]:
                 search_params["competition_id"] = comp
         results = search_team({"params": search_params})  # noqa: F821
         if isinstance(results, dict):
@@ -2203,6 +2216,10 @@ def _normalize_espn_event(espn_event, league_slug=""):
     as_ = _parse_espn_score(away.get("score"))
     venue = comp.get("venue", {})
     shootout = _espn_shootout(home, away)
+    # On the teams too: a reader who takes the teams and the score only would report a draw.
+    best = max(shootout.values()) if shootout else 0
+    decided = {side: {"shootout_score": n, "winner": n == best} for side, n in (shootout or {}).items()}
+    decided = decided or {"home": {}, "away": {}}
     return {
         "id": str(espn_event.get("id", "")),
         "status": ESPN_STATUS_MAP.get(status_type, "not_started"),
@@ -2235,6 +2252,7 @@ def _normalize_espn_event(espn_event, league_slug=""):
                 },
                 "qualifier": "home",
                 "score": hs,
+                **decided["home"],
             },
             {
                 "team": {
@@ -2245,6 +2263,7 @@ def _normalize_espn_event(espn_event, league_slug=""):
                 },
                 "qualifier": "away",
                 "score": as_,
+                **decided["away"],
             },
         ],
         "scores": {
@@ -3472,6 +3491,10 @@ def get_team_schedule(request_data):
     season_year = params.get("season_year") or params.get("command_attribute", {}).get(
         "season_year", ""
     )
+    if not tid.isdigit():
+        scope = competition_id or league_slug
+        where = f" in {scope}" if _resolve_competition(scope)[0] else ""
+        return {"team": {}, "events": [], "error": True, "message": f"No soccer team found for '{tid}'{where}."}
     # "all" is ESPN's feed of every competition, cups and friendlies included.
     espn_slug = "all"
     for wanted in (league_slug, competition_id):
@@ -3508,19 +3531,35 @@ def get_team_schedule(request_data):
         if partial:
             result["coverage"] = {"completeness": "partial", "reason": "Upcoming fixtures unavailable."}
         return result
-    # Rows filed under different years are expected only when no season was named.
-    raw = merge_schedule_pages(pages, tid, season_year, mixed_seasons=not season_year)
-    checked = normalize_team_schedule(
-        raw, tid, "soccer", lambda row: _normalize_espn_schedule_row(row, espn_slug)
-    )
+
+    def games(pages, season):
+        # Rows filed under different years are expected only when no season was named.
+        raw = merge_schedule_pages(pages, tid, season, mixed_seasons=not season)
+        checked = normalize_team_schedule(
+            raw, tid, "soccer", lambda row: _normalize_espn_schedule_row(row, espn_slug)
+        )
+        rows = checked.get("events") or []
+        for wanted in (league_slug, competition_id):
+            if wanted:
+                _, comp_slug = _resolve_competition(wanted)
+                rows = [e for e in rows if e["competition"]["id"] == comp_slug]
+        return checked, sorted(rows, key=lambda e: e.get("start_time", ""))
+
+    checked, events = games(pages, season_year)
     if checked.get("error"):
         return checked
-    events = checked["events"]
-    for wanted in (league_slug, competition_id):
-        if wanted:
-            _, comp_slug = _resolve_competition(wanted)
-            events = [e for e in events if e["competition"]["id"] == comp_slug]
-    events.sort(key=lambda e: e.get("start_time", ""))
+    if not events and checked["events"]:
+        for wanted in (league_slug, competition_id):
+            if wanted and not _resolve_competition(wanted)[0]:
+                message = f"Unknown competition: {wanted}."
+                if espn_slug == "all":
+                    plays_in = ", ".join(sorted({e["competition"]["id"] for e in checked["events"]}))
+                    message += f" This team plays in: {plays_in}."
+                return {"team": {}, "events": [], "error": True, "message": message}
+    # A named season that is over still has a next game, in the season after it.
+    following = []
+    if season_year and not partial and fixture_season and str(int(fixture_season) - 1) == str(season_year):
+        following = games([fixture_data], None)[1]
     team_data = {}
     if events:
         for comp in events[0]["competitors"]:
@@ -3530,8 +3569,12 @@ def get_team_schedule(request_data):
     result = {
         "team": team_data,
         "events": events,
-        **schedule_bookends([] if partial else events),
+        **schedule_bookends([] if partial else events + following),
     }
+    if league_slug or competition_id:
+        # The days between two league games can hold a cup game.
+        note = "One competition's games only. Leave the competition out for the team's last or next game in any of them."
+        result = {"note": note, **result, "days_off": None}
     if partial:
         result["coverage"] = {"completeness": "partial", "reason": "Upcoming fixtures unavailable."}
     return result
@@ -5276,6 +5319,9 @@ def _tm_search_players(query, limit=5):
     """
     import html as html_mod
 
+    if not _tm_rate_limiter.ready():
+        # Two reads a minute are allowed. The ESPN results stand on their own, so never wait 30 seconds.
+        return []
     encoded_query = urllib.parse.quote_plus(query)
     url = (
         f"https://www.transfermarkt.com/schnellsuche/ergebnis/"
