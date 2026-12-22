@@ -6,7 +6,7 @@
 |---|---|---|---|
 | `get_sports_config` | | | Sport codes, aliases, and live tournaments |
 | `get_todays_events` | | sport, limit | Today's events (UTC) across tournaments |
-| `search_markets` | | sport, query, status, limit, api_version | Markets of the soonest matching events (bounded fan-out) |
+| `search_markets` | | sport, query, status, limit, api_version, games_only | Markets of the soonest matching events (bounded fan-out) |
 
 ## Raw API Commands
 

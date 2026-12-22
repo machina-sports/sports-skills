@@ -122,6 +122,10 @@ LEAGUE_HINTS = {
     "wta": "wta",
 }
 
+# Tournament ids of the leagues with a daily slate, so their games are one request instead of
+# nine pages of tournaments first. Each event names its tournament, so a stale id is noticed.
+LEAGUE_TOURNAMENTS = {"nfl": 31, "nba": 132, "nhl": 234, "mlb": 109, "wnba": 1600000176, "cfb": 27653, "cbb": 648}
+
 # ============================================================
 # Module-Level Cache (TTL-based)
 # ============================================================
@@ -691,6 +695,20 @@ def _scan_tournaments(sport):
     return sorted(league, key=lambda t: t["name"].lower() != hint), None
 
 
+def _league_only(sport):
+    """(tournaments, error_response): the league itself, without its props and futures tournaments."""
+    hint = _league_hint(sport)
+    known = LEAGUE_TOURNAMENTS.get(str(sport).strip().lower())
+    if known:
+        events, err = _fetch_events_paged(known, _PAGE_LIMIT)
+        if not err and all(str((e.get("tournament") or {}).get("name", "")).lower() == hint for e in events):
+            return [_normalize_tournament({"id": known, "name": hint})], None
+    tournaments, err = _scan_tournaments(sport)
+    if err or not hint:
+        return tournaments, err
+    return [t for t in tournaments if t["name"].lower() == hint], None
+
+
 def _names_both_sides(event, tokens):
     """Whether a query names both teams of an event, as in "Bengals Eagles"."""
     home, away = event["home"].lower(), event["away"].lower()
@@ -900,6 +918,7 @@ def search_markets(request_data):
             'active'/'open'), any raw upstream status value, or 'all' to disable
         limit (int): Max markets returned (default: 50)
         api_version (str): 'v1' (default) or 'v2'
+        games_only (bool): Read only the league's own games (default: False)
     """
     try:
         params = request_data.get("params", {})
@@ -912,7 +931,7 @@ def search_markets(request_data):
         limit = min(int(params.get("limit", 50)), 200)
         api_version = str(params.get("api_version", "v1")).lower()
 
-        tournaments, err = _scan_tournaments(sport)
+        tournaments, err = _league_only(sport) if params.get("games_only") else _scan_tournaments(sport)
         if err:
             return err
         if query_tokens:

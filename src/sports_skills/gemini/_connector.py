@@ -425,9 +425,15 @@ def search_markets(request_data):
             return err
         tokens = str(params.get("query") or "").lower().split()
 
-        events, truncated, err, warnings = _scan_events(query, prefix)
-        if err:
-            return err
+        # Upstream's `search` takes one word of a title or, seen since 2026-12-22, a team name: 0.2 MB,
+        # where a football scan is 30 MB. The whole query is still matched below.
+        words = sorted((t for t in tokens if len(t) > 3), key=len, reverse=True)[:2]
+        for word in words or [None]:
+            events, truncated, err, warnings = _scan_events(dict(query, search=word) if word else query, prefix)
+            if err:
+                return err
+            if events:
+                break
         markets = [
             m
             for m in _flatten(events)

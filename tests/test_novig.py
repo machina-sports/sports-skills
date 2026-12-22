@@ -434,6 +434,25 @@ def test_search_matches_tokens_and_keeps_event_context(upstream):
     assert _parse(market["start_time"]) == datetime(2026, 10, 20, 0, 15, tzinfo=timezone.utc)
 
 
+@pytest.mark.parametrize("fits, per_game", [(True, 0), (False, 1)])
+def test_search_reads_a_leagues_markets_once_when_they_fit_one_page(upstream, fits, per_game):
+    # A day's slate searches every game side by side: one request each is what the exchange answers with 429.
+    _serve_game(upstream)
+    asked = []
+
+    def markets(query):
+        asked.append(query)
+        whole = "event" not in query
+        return {"items": [SF_MONEY], **({"next": "m2"} if whole and not fits else {})}
+
+    upstream.routes["/catalog/markets"] = markets
+    result = _novig().search_markets(query="Commanders 49ers", league="NFL", market_type="MONEY")
+    assert [m["id"] for m in result["data"]["markets"]] == [SF_MARKET_ID]
+    assert result["data"]["truncated"] is False
+    assert len([q for q in asked if "event" in q]) == per_game
+    assert len(asked) == 1 + per_game
+
+
 def test_search_marks_truncated_when_event_markets_have_next_page(upstream):
     _serve_game(upstream)
     upstream.routes["/catalog/markets"] = {"items": [SF_MONEY], "next": "m2"}
@@ -821,7 +840,9 @@ def _mlb_doubleheader(upstream, asks, gap_ms=5 * 3600 * 1000):
         upstream.routes[f"/catalog/markets/{market_id}"] = market
         upstream.routes[f"/catalog/markets/{market_id}/book"] = _book_for(market, (nyy_bid, bos_bid))
     upstream.routes["/catalog/events"] = {"items": events}
-    upstream.routes["/catalog/markets"] = lambda q: {"items": [m for m in markets if m["eventId"] == q.get("event")]}
+    upstream.routes["/catalog/markets"] = lambda q: {
+        "items": [m for m in markets if q.get("event") in (None, m["eventId"])]
+    }
     return {
         "status": True,
         "data": {

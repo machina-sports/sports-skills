@@ -120,6 +120,7 @@ def search_markets(
     status: str = "open",
     limit: int = 50,
     api_version: str = "v1",
+    games_only: bool = False,
 ) -> dict:
     """Primary tool for finding ProphetX markets by sport and keyword.
 
@@ -135,8 +136,12 @@ def search_markets(
             'active'/'open'), any raw upstream status, or 'all' to disable.
         limit: Max markets to return (default: 50).
         api_version: 'v1' (default) or 'v2' (alt lines + player props).
+        games_only: Skip the league's props and futures tournaments. Faster when
+            ``query`` names both teams of a game (default: False).
     """
-    return _search_markets(_req(query=query, sport=sport, status=status, limit=limit, api_version=api_version))
+    return _search_markets(
+        _req(query=query, sport=sport, status=status, limit=limit, api_version=api_version, games_only=games_only)
+    )
 
 
 def get_todays_events(*, sport: str | None = None, limit: int = 50) -> dict:

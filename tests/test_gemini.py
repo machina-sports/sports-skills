@@ -153,8 +153,9 @@ def _all_events(events):
 class _Upstream:
     """Fake of the public events API, honoring its documented filters.
 
-    ``search`` matches titles only, as upstream documents, so a team-name
-    query must be matched client-side over participants.
+    ``search`` is documented to match titles, which name cities. Since 2026-12-22 it is seen to
+    match participants too: "pistons" finds "Detroit vs Oklahoma City". It takes one phrase, so a
+    query naming both teams must still be matched client-side.
     """
 
     def __init__(self):
@@ -198,13 +199,18 @@ class _Upstream:
         if "sport" in query:
             found = [e for e in found if (e.get("sportsMarket") or {}).get("sport") in query["sport"]]
         if "search" in query:
-            found = [e for e in found if query["search"][0].lower() in e.get("title", "").lower()]
+            found = [e for e in found if query["search"][0].lower() in self._searched_text(e)]
         limit = int(query.get("limit", ["50"])[0])
         offset = int(query.get("offset", ["0"])[0])
         return {
             "data": found[offset : offset + limit],
             "pagination": {"limit": limit, "offset": offset, "total": len(found)},
         }
+
+    @staticmethod
+    def _searched_text(event):
+        teams = event.get("participants") or []
+        return " ".join(str(x) for x in [event.get("title"), *(p.get("name") for p in teams)]).lower()
 
     def queries(self, path):
         return [
@@ -592,6 +598,33 @@ def test_search_matches_participants_and_flattens_child_markets_once(gm, upstrea
     tickers = [m["ticker"] for m in result["data"]["markets"]]
     assert sorted(tickers) == sorted([NBA_ML, NBA_SPREAD, NBA_TOTAL])
     assert result["data"]["truncated"] is False
+
+
+@pytest.mark.parametrize(
+    "query, answers_to, searched",
+    [
+        ("Timberwolves Magic", ("timberwolves", "magic"), ["timberwolves"]),
+        ("Timberwolves Magic", ("magic",), ["timberwolves", "magic"]),  # one side under another name
+        ("Timberwolves Magic", (), ["timberwolves", "magic"]),  # not listed: no scan of every event
+        ("MIN ORL", (), [None]),  # too short to search for
+        ("", (), [None]),
+    ],
+)
+def test_search_asks_upstream_for_a_word_instead_of_reading_every_event(gm, upstream, query, answers_to, searched):
+    # A football scan is five pages, 30 MB, to find one game. Upstream's `search` takes one word.
+    asked = []
+
+    def events(q):
+        word = q.get("search", [None])[0]
+        asked.append(word)
+        found = [NBA] if word is None or word in answers_to else []
+        return {"data": found, "pagination": {"limit": 100, "offset": 0, "total": len(found)}}
+
+    upstream.routes["/events"] = events
+    result = gm.search_markets(query=query, league="nba")
+    assert result["status"] is True
+    assert asked == searched
+    assert bool(result["data"]["markets"]) is bool(answers_to or searched == [None])
 
 
 def test_search_filters_market_type(gm, upstream):

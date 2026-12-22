@@ -623,7 +623,9 @@ def _prophetx_outcome_odds(outcome: dict) -> dict | None:
     return None
 
 
-def _search_prophetx(entity: str, sport: str | None = None, report: dict | None = None) -> list[dict]:
+def _search_prophetx(
+    entity: str, sport: str | None = None, report: dict | None = None, games_only: bool = False
+) -> list[dict]:
     """Use prophetx.search_markets for exchange market discovery.
 
     ProphetX's public API always exposes market structure (markets/lines/
@@ -642,6 +644,8 @@ def _search_prophetx(entity: str, sport: str | None = None, report: dict | None 
         kwargs = {"query": entity}
         if sport:
             kwargs["sport"] = sport
+        if games_only:
+            kwargs["games_only"] = True
         result = prophetx.search_markets(**kwargs)
     except Exception as exc:
         logger.warning("ProphetX search failed: %s", exc)
@@ -1652,7 +1656,7 @@ def get_todays_markets(request_data: dict) -> dict:
     venues = (
         ("kalshi", "Kalshi", _search_kalshi),
         ("polymarket", "Polymarket", _search_polymarket),
-        ("prophetx", "ProphetX", _search_prophetx),
+        ("prophetx", "ProphetX", functools.partial(_search_prophetx, games_only=True)),
         ("novig", "Novig", _search_novig),
         ("gemini", "Gemini", _search_gemini),
     )
@@ -2092,7 +2096,7 @@ def compare_odds(request_data: dict) -> dict:
     venues = (
         ("kalshi", lambda _query, sport, report=None: _search_kalshi_game(identity, sport, report=report)),
         ("polymarket", _search_polymarket),
-        ("prophetx", _search_prophetx),
+        ("prophetx", functools.partial(_search_prophetx, games_only=True)),
         ("novig", _search_novig),
         ("gemini", _search_gemini),
     )
