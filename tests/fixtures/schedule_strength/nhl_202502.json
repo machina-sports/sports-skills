@@ -1,0 +1,8 @@
+{
+  "leagues": [{"season":{"endDate":"2025-07-01T06:59Z"},"calendar":["2024-09-21T07:00Z","2025-06-17T07:00Z"]}],
+  "events": [
+    {"id":"401688921","date":"2025-02-21T01:00Z","season":{"type":2,"year":2025},"status":{"type":{"state":"post","name":"STATUS_FINAL","completed":true}},"competitions":[{"date":"2025-02-21T01:00Z","neutralSite":true,"timeValid":true,"type":{"id":"4","abbreviation":"ALLSTAR"},"status":{"type":{"state":"post","name":"STATUS_FINAL","completed":true}},"competitors":[{"homeAway":"home","team":{"id":"47844"}},{"homeAway":"away","team":{"id":"47836"}}]}]},
+    {"id":"401687575","date":"2025-02-13T01:00Z","season":{"type":2,"year":2025},"status":{"type":{"state":"post","name":"STATUS_FINAL","completed":true}},"competitions":[{"date":"2025-02-13T01:00Z","neutralSite":true,"timeValid":true,"type":{"id":"9","abbreviation":"QRR"},"status":{"type":{"state":"post","name":"STATUS_FINAL","completed":true}},"competitors":[{"homeAway":"home","team":{"id":"47842"}},{"homeAway":"away","team":{"id":"47836"}}]}]},
+    {"id":"401688425","date":"2025-02-01T18:00Z","season":{"type":2,"year":2025},"status":{"type":{"state":"post","name":"STATUS_FINAL","completed":true}},"competitions":[{"date":"2025-02-01T18:00Z","neutralSite":false,"timeValid":true,"type":{"id":"1","abbreviation":"STD"},"status":{"type":{"state":"post","name":"STATUS_FINAL","completed":true}},"competitors":[{"homeAway":"home","team":{"id":"26"}},{"homeAway":"away","team":{"id":"4"}}]}]}
+  ]
+}
