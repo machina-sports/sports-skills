@@ -3260,6 +3260,17 @@ def get_team_profile(request_data):
     return result
 
 
+def _complete_espn_match(espn_event):
+    """Whether a scoreboard row names its match and both teams."""
+    if not isinstance(espn_event, dict) or not str(espn_event.get("id") or "").strip():
+        return False
+    competitors = _as_dict((espn_event.get("competitions") or [{}])[0]).get("competitors") or []
+    sides = {
+        c.get("homeAway"): _as_dict(c.get("team")).get("displayName") for c in competitors if isinstance(c, dict)
+    }
+    return len(competitors) == 2 and set(sides) == {"home", "away"} and all(sides.values())
+
+
 @_replay_fails_closed
 def get_daily_schedule(request_data):
     """Get all matches for a specific date across all leagues."""
@@ -3272,6 +3283,7 @@ def get_daily_schedule(request_data):
     seen = set()
     attempted = 0
     failed = []
+    incomplete = []
     idle = []
     last_message = ""
     combined = {}
@@ -3298,6 +3310,9 @@ def get_daily_schedule(request_data):
             failed.append(slug)
             last_message = data.get("message", "") or last_message
             continue
+        if everything is None and incomplete_page(data) or any(not _complete_espn_match(e) for e in data.get("events") or []):
+            # A cut-off page, or a match without an id or without both teams, is not the whole day.
+            incomplete.append(slug)
         if not data.get("events"):
             idle.append(league["name"])
         for e in data.get("events", []):
@@ -3305,6 +3320,11 @@ def get_daily_schedule(request_data):
             if eid and eid not in seen:
                 seen.add(eid)
                 events.append(_normalize_espn_event(e, slug))
+    gaps = (
+        [f"{len(incomplete)} of {attempted} competitions sent an incomplete list "
+         f"({', '.join(incomplete[:5])}{', …' if len(incomplete) > 5 else ''})"]
+        if incomplete else []
+    )  # fmt: skip
     if events:
         result = {"date": date, "events": events, "competitions_without_a_match": idle}
         if failed:
@@ -3313,6 +3333,9 @@ def get_daily_schedule(request_data):
                 f"{len(failed)} of {attempted} competitions unavailable "
                 f"({', '.join(failed[:5])}{', …' if len(failed) > 5 else ''}): {last_message}"
             ]
+        if gaps:
+            result["partial"] = True
+            result["warnings"] = result.get("warnings", []) + gaps
         return result
     # openfootball fallback: scan all leagues for matches on this date
     for slug, league in LEAGUES.items():
@@ -3344,6 +3367,9 @@ def get_daily_schedule(request_data):
             f"{len(failed)} of {attempted} ESPN competitions unavailable ({last_message}); "
             "served from the openfootball fallback, which covers fewer competitions"
         ]
+    if gaps:
+        result["partial"] = True
+        result["warnings"] = result.get("warnings", []) + gaps
     return result
 
 
