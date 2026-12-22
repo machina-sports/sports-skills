@@ -1,0 +1,5781 @@
+{
+ "_note": "Trimmed from ESPN's summary replies for these games: the header, the plays near the parts the tests read, and only the fields get_game_part reads. Basketball substitutions are left out.",
+ "cbb_401909692": {
+  "header": {
+   "competitions": [
+    {
+     "status": {
+      "type": {
+       "state": "post",
+       "name": "STATUS_FINAL",
+       "detail": "Final"
+      }
+     },
+     "competitors": [
+      {
+       "homeAway": "home",
+       "score": "48",
+       "team": {
+        "id": "2641",
+        "abbreviation": "TTU",
+        "displayName": "Texas Tech Red Raiders"
+       }
+      },
+      {
+       "homeAway": "away",
+       "score": "68",
+       "team": {
+        "id": "150",
+        "abbreviation": "DUKE",
+        "displayName": "Duke Blue Devils"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "plays": [
+   {
+    "id": "401909692123386660",
+    "type": {
+     "text": "Jumpball"
+    },
+    "period": {
+     "number": 1
+    },
+    "clock": {
+     "displayValue": "20:00"
+    },
+    "text": "Start game",
+    "homeScore": 0,
+    "awayScore": 0,
+    "scoringPlay": false,
+    "shootingPlay": false,
+    "scoreValue": 0,
+    "pointsAttempted": 0
+   },
+   {
+    "id": "401909692123386662",
+    "type": {
+     "text": "Jumpball"
+    },
+    "period": {
+     "number": 1
+    },
+    "clock": {
+     "displayValue": "19:58"
+    },
+    "text": "Jump Ball won by Duke",
+    "homeScore": 0,
+    "awayScore": 0,
+    "scoringPlay": false,
+    "shootingPlay": false,
+    "scoreValue": 0,
+    "pointsAttempted": 0,
+    "team": {
+     "id": "150"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "5347090"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401909692123386664",
+    "type": {
+     "text": "Jumpball"
+    },
+    "period": {
+     "number": 1
+    },
+    "clock": {
+     "displayValue": "19:58"
+    },
+    "text": "Jump Ball lost by Texas Tech",
+    "homeScore": 0,
+    "awayScore": 0,
+    "scoringPlay": false,
+    "shootingPlay": false,
+    "scoreValue": 0,
+    "pointsAttempted": 0,
+    "team": {
+     "id": "2641"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "5241667"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401909692123386679",
+    "type": {
+     "text": "Lost Ball Turnover"
+    },
+    "period": {
+     "number": 1
+    },
+    "clock": {
+     "displayValue": "19:42"
+    },
+    "text": "Cayden Boozer bad pass\nturnover",
+    "homeScore": 0,
+    "awayScore": 0,
+    "scoringPlay": false,
+    "shootingPlay": false,
+    "scoreValue": 0,
+    "pointsAttempted": 0,
+    "team": {
+     "id": "150"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "5041937"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401909692123397213",
+    "type": {
+     "text": "LayUpShot"
+    },
+    "period": {
+     "number": 2
+    },
+    "clock": {
+     "displayValue": "19:35"
+    },
+    "text": "Cayden Boozer misses driving layup",
+    "homeScore": 28,
+    "awayScore": 31,
+    "scoringPlay": false,
+    "shootingPlay": true,
+    "scoreValue": 2,
+    "pointsAttempted": 2,
+    "team": {
+     "id": "150"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "5041937"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401909692123397224",
+    "type": {
+     "text": "Block Shot"
+    },
+    "period": {
+     "number": 2
+    },
+    "clock": {
+     "displayValue": "19:35"
+    },
+    "text": "Jamichael Stillwell Block.",
+    "homeScore": 28,
+    "awayScore": 31,
+    "scoringPlay": false,
+    "shootingPlay": false,
+    "scoreValue": 0,
+    "pointsAttempted": 0,
+    "team": {
+     "id": "2641"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "5241667"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401909692123397225",
+    "type": {
+     "text": "Defensive Rebound"
+    },
+    "period": {
+     "number": 2
+    },
+    "clock": {
+     "displayValue": "19:32"
+    },
+    "text": "Jamichael Stillwell Defensive Rebound.",
+    "homeScore": 28,
+    "awayScore": 31,
+    "scoringPlay": false,
+    "shootingPlay": false,
+    "scoreValue": 0,
+    "pointsAttempted": 0,
+    "team": {
+     "id": "2641"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "5241667"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401909692123407426",
+    "type": {
+     "text": "Lost Ball Turnover"
+    },
+    "period": {
+     "number": 2
+    },
+    "clock": {
+     "displayValue": "1:24"
+    },
+    "text": "Cayden Boozer bad pass\nturnover",
+    "homeScore": 48,
+    "awayScore": 64,
+    "scoringPlay": false,
+    "shootingPlay": false,
+    "scoreValue": 0,
+    "pointsAttempted": 0,
+    "team": {
+     "id": "150"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "5041937"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401909692123407427",
+    "type": {
+     "text": "Steal"
+    },
+    "period": {
+     "number": 2
+    },
+    "clock": {
+     "displayValue": "1:24"
+    },
+    "text": "Amari Barrett Steal.",
+    "homeScore": 48,
+    "awayScore": 64,
+    "scoringPlay": false,
+    "shootingPlay": false,
+    "scoreValue": 0,
+    "pointsAttempted": 0,
+    "team": {
+     "id": "2641"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "5383765"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401909692123407448",
+    "type": {
+     "text": "Lost Ball Turnover"
+    },
+    "period": {
+     "number": 2
+    },
+    "clock": {
+     "displayValue": "1:21"
+    },
+    "text": "Amari Barrett bad pass\nturnover",
+    "homeScore": 48,
+    "awayScore": 64,
+    "scoringPlay": false,
+    "shootingPlay": false,
+    "scoreValue": 0,
+    "pointsAttempted": 0,
+    "team": {
+     "id": "2641"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "5383765"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401909692123407449",
+    "type": {
+     "text": "Steal"
+    },
+    "period": {
+     "number": 2
+    },
+    "clock": {
+     "displayValue": "1:21"
+    },
+    "text": "Sebastian Wilkins Steal.",
+    "homeScore": 48,
+    "awayScore": 64,
+    "scoringPlay": false,
+    "shootingPlay": false,
+    "scoreValue": 0,
+    "pointsAttempted": 0,
+    "team": {
+     "id": "150"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "5144150"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401909692123407490",
+    "type": {
+     "text": "PersonalFoul"
+    },
+    "period": {
+     "number": 2
+    },
+    "clock": {
+     "displayValue": "1:01"
+    },
+    "text": "Foul on Amari Barrett.",
+    "homeScore": 48,
+    "awayScore": 64,
+    "scoringPlay": false,
+    "shootingPlay": false,
+    "scoreValue": 0,
+    "pointsAttempted": 0,
+    "team": {
+     "id": "2641"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "5383765"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401909692123407559",
+    "type": {
+     "text": "MadeFreeThrow"
+    },
+    "period": {
+     "number": 2
+    },
+    "clock": {
+     "displayValue": "1:01"
+    },
+    "text": "Dame Sarr makes free throw 1 of 2",
+    "homeScore": 48,
+    "awayScore": 65,
+    "scoringPlay": true,
+    "shootingPlay": true,
+    "scoreValue": 1,
+    "pointsAttempted": 1,
+    "team": {
+     "id": "150"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "5287474"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401909692123407637",
+    "type": {
+     "text": "MadeFreeThrow"
+    },
+    "period": {
+     "number": 2
+    },
+    "clock": {
+     "displayValue": "1:01"
+    },
+    "text": "Dame Sarr makes free throw 2 of 2",
+    "homeScore": 48,
+    "awayScore": 66,
+    "scoringPlay": true,
+    "shootingPlay": true,
+    "scoreValue": 1,
+    "pointsAttempted": 1,
+    "team": {
+     "id": "150"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "5287474"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401909692123407673",
+    "type": {
+     "text": "JumpShot"
+    },
+    "period": {
+     "number": 2
+    },
+    "clock": {
+     "displayValue": "0:44"
+    },
+    "text": "Donovan Atwell misses 26-foot three point jumper",
+    "homeScore": 48,
+    "awayScore": 66,
+    "scoringPlay": false,
+    "shootingPlay": true,
+    "scoreValue": 3,
+    "pointsAttempted": 3,
+    "team": {
+     "id": "2641"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "5107355"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401909692123407674",
+    "type": {
+     "text": "Defensive Rebound"
+    },
+    "period": {
+     "number": 2
+    },
+    "clock": {
+     "displayValue": "0:40"
+    },
+    "text": "Sebastian Wilkins Defensive Rebound.",
+    "homeScore": 48,
+    "awayScore": 66,
+    "scoringPlay": false,
+    "shootingPlay": false,
+    "scoreValue": 0,
+    "pointsAttempted": 0,
+    "team": {
+     "id": "150"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "5144150"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401909692123407699",
+    "type": {
+     "text": "DunkShot"
+    },
+    "period": {
+     "number": 2
+    },
+    "clock": {
+     "displayValue": "0:20"
+    },
+    "text": "Sebastian Wilkins makes 1-foot dunk (Caleb Foster assists)",
+    "homeScore": 48,
+    "awayScore": 68,
+    "scoringPlay": true,
+    "shootingPlay": true,
+    "scoreValue": 2,
+    "pointsAttempted": 2,
+    "team": {
+     "id": "150"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "5144150"
+      }
+     },
+     {
+      "athlete": {
+       "id": "4711256"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401909692123407991",
+    "type": {
+     "text": "PersonalFoul"
+    },
+    "period": {
+     "number": 2
+    },
+    "clock": {
+     "displayValue": "0:09"
+    },
+    "text": "Foul on Drew Scharnowski.",
+    "homeScore": 48,
+    "awayScore": 68,
+    "scoringPlay": false,
+    "shootingPlay": false,
+    "scoreValue": 0,
+    "pointsAttempted": 0,
+    "team": {
+     "id": "150"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "5176309"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401909692123408025",
+    "type": {
+     "text": "MadeFreeThrow"
+    },
+    "period": {
+     "number": 2
+    },
+    "clock": {
+     "displayValue": "0:09"
+    },
+    "text": "Amari Barrett misses free throw 1 of 2",
+    "homeScore": 48,
+    "awayScore": 68,
+    "scoringPlay": false,
+    "shootingPlay": true,
+    "scoreValue": 1,
+    "pointsAttempted": 1,
+    "team": {
+     "id": "2641"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "5383765"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401909692123408026",
+    "type": {
+     "text": "Dead Ball Rebound"
+    },
+    "period": {
+     "number": 2
+    },
+    "clock": {
+     "displayValue": "0:09"
+    },
+    "text": "Texas Tech Deadball Team Rebound.",
+    "homeScore": 48,
+    "awayScore": 68,
+    "scoringPlay": false,
+    "shootingPlay": false,
+    "scoreValue": 0,
+    "pointsAttempted": 0,
+    "team": {
+     "id": "2641"
+    }
+   },
+   {
+    "id": "401909692123408061",
+    "type": {
+     "text": "MadeFreeThrow"
+    },
+    "period": {
+     "number": 2
+    },
+    "clock": {
+     "displayValue": "0:09"
+    },
+    "text": "Amari Barrett misses free throw 2 of 2",
+    "homeScore": 48,
+    "awayScore": 68,
+    "scoringPlay": false,
+    "shootingPlay": true,
+    "scoreValue": 1,
+    "pointsAttempted": 1,
+    "team": {
+     "id": "2641"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "5383765"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401909692123408062",
+    "type": {
+     "text": "Defensive Rebound"
+    },
+    "period": {
+     "number": 2
+    },
+    "clock": {
+     "displayValue": "0:08"
+    },
+    "text": "Drew Scharnowski Defensive Rebound.",
+    "homeScore": 48,
+    "awayScore": 68,
+    "scoringPlay": false,
+    "shootingPlay": false,
+    "scoreValue": 0,
+    "pointsAttempted": 0,
+    "team": {
+     "id": "150"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "5176309"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401909692123408083",
+    "type": {
+     "text": "End Period"
+    },
+    "period": {
+     "number": 2
+    },
+    "clock": {
+     "displayValue": "0:00"
+    },
+    "text": "End of 2nd half",
+    "homeScore": 48,
+    "awayScore": 68,
+    "scoringPlay": false,
+    "shootingPlay": false,
+    "scoreValue": 0,
+    "pointsAttempted": 0
+   },
+   {
+    "id": "401909692123408462",
+    "type": {
+     "text": "End Game"
+    },
+    "period": {
+     "number": 2
+    },
+    "clock": {
+     "displayValue": "0:00"
+    },
+    "text": "End of Game",
+    "homeScore": 48,
+    "awayScore": 68,
+    "scoringPlay": false,
+    "shootingPlay": false,
+    "scoreValue": 0,
+    "pointsAttempted": 0
+   }
+  ]
+ },
+ "cbb_401921807": {
+  "header": {
+   "competitions": [
+    {
+     "status": {
+      "type": {
+       "state": "in",
+       "name": "STATUS_HALFTIME",
+       "detail": "Halftime"
+      },
+      "displayClock": "0:00",
+      "period": 1
+     },
+     "competitors": [
+      {
+       "homeAway": "home",
+       "score": "34",
+       "team": {
+        "id": "96",
+        "abbreviation": "UK",
+        "displayName": "Kentucky Wildcats"
+       }
+      },
+      {
+       "homeAway": "away",
+       "score": "42",
+       "team": {
+        "id": "2529",
+        "abbreviation": "SHU",
+        "displayName": "Sacred Heart Pioneers"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "plays": [
+   {
+    "id": "401921807123426794",
+    "type": {
+     "text": "JumpShot"
+    },
+    "period": {
+     "number": 1
+    },
+    "clock": {
+     "displayValue": "2:20"
+    },
+    "text": "Zoom Diallo misses 24-foot three point jumper",
+    "homeScore": 26,
+    "awayScore": 34,
+    "scoringPlay": false,
+    "shootingPlay": true,
+    "scoreValue": 3,
+    "pointsAttempted": 3,
+    "team": {
+     "id": "96"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "5060705"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401921807123426795",
+    "type": {
+     "text": "Defensive Rebound"
+    },
+    "period": {
+     "number": 1
+    },
+    "clock": {
+     "displayValue": "2:17"
+    },
+    "text": "Abdou Yadd Defensive Rebound.",
+    "homeScore": 26,
+    "awayScore": 34,
+    "scoringPlay": false,
+    "shootingPlay": false,
+    "scoreValue": 0,
+    "pointsAttempted": 0,
+    "team": {
+     "id": "2529"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "5144128"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401921807123426800",
+    "type": {
+     "text": "JumpShot"
+    },
+    "period": {
+     "number": 1
+    },
+    "clock": {
+     "displayValue": "2:02"
+    },
+    "text": "Abdou Yadd makes 22-foot three point jumper (Kedrick Curtis assists)",
+    "homeScore": 26,
+    "awayScore": 37,
+    "scoringPlay": true,
+    "shootingPlay": true,
+    "scoreValue": 3,
+    "pointsAttempted": 3,
+    "team": {
+     "id": "2529"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "5144128"
+      }
+     },
+     {
+      "athlete": {
+       "id": "5455079"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401921807123426849",
+    "type": {
+     "text": "LayUpShot"
+    },
+    "period": {
+     "number": 1
+    },
+    "clock": {
+     "displayValue": "1:45"
+    },
+    "text": "Malachi Moreno makes layup (Alex Wilkins assists)",
+    "homeScore": 28,
+    "awayScore": 37,
+    "scoringPlay": true,
+    "shootingPlay": true,
+    "scoreValue": 2,
+    "pointsAttempted": 2,
+    "team": {
+     "id": "96"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "5101849"
+      }
+     },
+     {
+      "athlete": {
+       "id": "5314511"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401921807123426856",
+    "type": {
+     "text": "PersonalFoul"
+    },
+    "period": {
+     "number": 1
+    },
+    "clock": {
+     "displayValue": "1:45"
+    },
+    "text": "Foul on Griffin Barrouk.",
+    "homeScore": 28,
+    "awayScore": 37,
+    "scoringPlay": false,
+    "shootingPlay": false,
+    "scoreValue": 0,
+    "pointsAttempted": 0,
+    "team": {
+     "id": "2529"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "4897700"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401921807123426907",
+    "type": {
+     "text": "MadeFreeThrow"
+    },
+    "period": {
+     "number": 1
+    },
+    "clock": {
+     "displayValue": "1:45"
+    },
+    "text": "Malachi Moreno makes free throw 1 of 1",
+    "homeScore": 29,
+    "awayScore": 37,
+    "scoringPlay": true,
+    "shootingPlay": true,
+    "scoreValue": 1,
+    "pointsAttempted": 1,
+    "team": {
+     "id": "96"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "5101849"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401921807123426930",
+    "type": {
+     "text": "Lost Ball Turnover"
+    },
+    "period": {
+     "number": 1
+    },
+    "clock": {
+     "displayValue": "1:34"
+    },
+    "text": "team  turnover",
+    "homeScore": 29,
+    "awayScore": 37,
+    "scoringPlay": false,
+    "shootingPlay": false,
+    "scoreValue": 0,
+    "pointsAttempted": 0,
+    "team": {
+     "id": "2529"
+    }
+   },
+   {
+    "id": "401921807123426940",
+    "type": {
+     "text": "JumpShot"
+    },
+    "period": {
+     "number": 1
+    },
+    "clock": {
+     "displayValue": "1:27"
+    },
+    "text": "Zoom Diallo misses 13-foot jumper",
+    "homeScore": 29,
+    "awayScore": 37,
+    "scoringPlay": false,
+    "shootingPlay": true,
+    "scoreValue": 2,
+    "pointsAttempted": 2,
+    "team": {
+     "id": "96"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "5060705"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401921807123426973",
+    "type": {
+     "text": "Defensive Rebound"
+    },
+    "period": {
+     "number": 1
+    },
+    "clock": {
+     "displayValue": "1:25"
+    },
+    "text": "Griffin Barrouk Defensive Rebound.",
+    "homeScore": 29,
+    "awayScore": 37,
+    "scoringPlay": false,
+    "shootingPlay": false,
+    "scoreValue": 0,
+    "pointsAttempted": 0,
+    "team": {
+     "id": "2529"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "4897700"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401921807123426978",
+    "type": {
+     "text": "LayUpShot"
+    },
+    "period": {
+     "number": 1
+    },
+    "clock": {
+     "displayValue": "1:08"
+    },
+    "text": "Jaylen Robinson misses layup",
+    "homeScore": 29,
+    "awayScore": 37,
+    "scoringPlay": false,
+    "shootingPlay": true,
+    "scoreValue": 2,
+    "pointsAttempted": 2,
+    "team": {
+     "id": "2529"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "5239673"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401921807123426982",
+    "type": {
+     "text": "Defensive Rebound"
+    },
+    "period": {
+     "number": 1
+    },
+    "clock": {
+     "displayValue": "1:05"
+    },
+    "text": "Zoom Diallo Defensive Rebound.",
+    "homeScore": 29,
+    "awayScore": 37,
+    "scoringPlay": false,
+    "shootingPlay": false,
+    "scoreValue": 0,
+    "pointsAttempted": 0,
+    "team": {
+     "id": "96"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "5060705"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401921807123426987",
+    "type": {
+     "text": "PersonalFoul"
+    },
+    "period": {
+     "number": 1
+    },
+    "clock": {
+     "displayValue": "1:00"
+    },
+    "text": "Foul on Abdou Yadd.",
+    "homeScore": 29,
+    "awayScore": 37,
+    "scoringPlay": false,
+    "shootingPlay": false,
+    "scoreValue": 0,
+    "pointsAttempted": 0,
+    "team": {
+     "id": "2529"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "5144128"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401921807123427000",
+    "type": {
+     "text": "MadeFreeThrow"
+    },
+    "period": {
+     "number": 1
+    },
+    "clock": {
+     "displayValue": "1:00"
+    },
+    "text": "Milan Momcilovic makes free throw 1 of 3",
+    "homeScore": 30,
+    "awayScore": 37,
+    "scoringPlay": true,
+    "shootingPlay": true,
+    "scoreValue": 1,
+    "pointsAttempted": 1,
+    "team": {
+     "id": "96"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "4848637"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401921807123427007",
+    "type": {
+     "text": "MadeFreeThrow"
+    },
+    "period": {
+     "number": 1
+    },
+    "clock": {
+     "displayValue": "1:00"
+    },
+    "text": "Milan Momcilovic makes free throw 2 of 3",
+    "homeScore": 31,
+    "awayScore": 37,
+    "scoringPlay": true,
+    "shootingPlay": true,
+    "scoreValue": 1,
+    "pointsAttempted": 1,
+    "team": {
+     "id": "96"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "4848637"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401921807123427012",
+    "type": {
+     "text": "MadeFreeThrow"
+    },
+    "period": {
+     "number": 1
+    },
+    "clock": {
+     "displayValue": "1:00"
+    },
+    "text": "Milan Momcilovic makes free throw 3 of 3",
+    "homeScore": 32,
+    "awayScore": 37,
+    "scoringPlay": true,
+    "shootingPlay": true,
+    "scoreValue": 1,
+    "pointsAttempted": 1,
+    "team": {
+     "id": "96"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "4848637"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401921807123427019",
+    "type": {
+     "text": "LayUpShot"
+    },
+    "period": {
+     "number": 1
+    },
+    "clock": {
+     "displayValue": "0:41"
+    },
+    "text": "Kedrick Curtis makes layup",
+    "homeScore": 32,
+    "awayScore": 39,
+    "scoringPlay": true,
+    "shootingPlay": true,
+    "scoreValue": 2,
+    "pointsAttempted": 2,
+    "team": {
+     "id": "2529"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "5455079"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401921807123427024",
+    "type": {
+     "text": "ShortTimeOut"
+    },
+    "period": {
+     "number": 1
+    },
+    "clock": {
+     "displayValue": "0:39"
+    },
+    "text": "Sacred Heart Timeout",
+    "homeScore": 32,
+    "awayScore": 39,
+    "scoringPlay": false,
+    "shootingPlay": false,
+    "scoreValue": 0,
+    "pointsAttempted": 0,
+    "team": {
+     "id": "2529"
+    }
+   },
+   {
+    "id": "401921807123427089",
+    "type": {
+     "text": "DunkShot"
+    },
+    "period": {
+     "number": 1
+    },
+    "clock": {
+     "displayValue": "0:13"
+    },
+    "text": "Malachi Moreno makes 3-foot dunk (Milan Momcilovic assists)",
+    "homeScore": 34,
+    "awayScore": 39,
+    "scoringPlay": true,
+    "shootingPlay": true,
+    "scoreValue": 2,
+    "pointsAttempted": 2,
+    "team": {
+     "id": "96"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "5101849"
+      }
+     },
+     {
+      "athlete": {
+       "id": "4848637"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401921807123427033",
+    "type": {
+     "text": "JumpShot"
+    },
+    "period": {
+     "number": 1
+    },
+    "clock": {
+     "displayValue": "0:03"
+    },
+    "text": "Mooda Gittens makes 23-foot three point jumper (Jaden Slaughter assists)",
+    "homeScore": 34,
+    "awayScore": 42,
+    "scoringPlay": true,
+    "shootingPlay": true,
+    "scoreValue": 3,
+    "pointsAttempted": 3,
+    "team": {
+     "id": "2529"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "5312135"
+      }
+     },
+     {
+      "athlete": {
+       "id": "5243020"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401921807123427035",
+    "type": {
+     "text": "End Period"
+    },
+    "period": {
+     "number": 1
+    },
+    "clock": {
+     "displayValue": "0:00"
+    },
+    "text": "End of 1st half",
+    "homeScore": 34,
+    "awayScore": 42,
+    "scoringPlay": false,
+    "shootingPlay": false,
+    "scoreValue": 0,
+    "pointsAttempted": 0
+   }
+  ]
+ },
+ "nba_401910145": {
+  "header": {
+   "competitions": [
+    {
+     "status": {
+      "type": {
+       "state": "post",
+       "name": "STATUS_FINAL",
+       "detail": "Final/OT"
+      }
+     },
+     "competitors": [
+      {
+       "homeAway": "home",
+       "score": "108",
+       "team": {
+        "id": "30",
+        "abbreviation": "CHA",
+        "displayName": "Charlotte Hornets"
+       }
+      },
+      {
+       "homeAway": "away",
+       "score": "119",
+       "team": {
+        "id": "22",
+        "abbreviation": "POR",
+        "displayName": "Portland Trail Blazers"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "plays": [
+   {
+    "id": "401910145542",
+    "type": {
+     "text": "Out of Bounds - Lost Ball Turnover"
+    },
+    "period": {
+     "number": 4
+    },
+    "clock": {
+     "displayValue": "11:40"
+    },
+    "text": "Naz Reid out of bounds lost ball turnover",
+    "homeScore": 83,
+    "awayScore": 81,
+    "scoringPlay": false,
+    "shootingPlay": false,
+    "scoreValue": 0,
+    "pointsAttempted": 0,
+    "team": {
+     "id": "30"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "4396971"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401910145652",
+    "type": {
+     "text": "Driving Floating Jump Shot"
+    },
+    "period": {
+     "number": 4
+    },
+    "clock": {
+     "displayValue": "2:22"
+    },
+    "text": "Deni Avdija misses driving floating jump shot",
+    "homeScore": 100,
+    "awayScore": 103,
+    "scoringPlay": false,
+    "shootingPlay": true,
+    "scoreValue": 0,
+    "pointsAttempted": 2,
+    "team": {
+     "id": "22"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "4683021"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401910145653",
+    "type": {
+     "text": "Defensive Rebound"
+    },
+    "period": {
+     "number": 4
+    },
+    "clock": {
+     "displayValue": "2:20"
+    },
+    "text": "Naz Reid defensive rebound",
+    "homeScore": 100,
+    "awayScore": 103,
+    "scoringPlay": false,
+    "shootingPlay": false,
+    "scoreValue": 0,
+    "pointsAttempted": 0,
+    "team": {
+     "id": "30"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "4396971"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401910145654",
+    "type": {
+     "text": "Driving Layup Shot"
+    },
+    "period": {
+     "number": 4
+    },
+    "clock": {
+     "displayValue": "2:13"
+    },
+    "text": "Naz Reid makes driving layup",
+    "homeScore": 102,
+    "awayScore": 103,
+    "scoringPlay": true,
+    "shootingPlay": true,
+    "scoreValue": 2,
+    "pointsAttempted": 2,
+    "team": {
+     "id": "30"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "4396971"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401910145655",
+    "type": {
+     "text": "Step Back Jump Shot"
+    },
+    "period": {
+     "number": 4
+    },
+    "clock": {
+     "displayValue": "1:45"
+    },
+    "text": "Ja Morant misses 22-foot step back jumpshot",
+    "homeScore": 102,
+    "awayScore": 103,
+    "scoringPlay": false,
+    "shootingPlay": true,
+    "scoreValue": 0,
+    "pointsAttempted": 2,
+    "team": {
+     "id": "22"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "4279888"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401910145656",
+    "type": {
+     "text": "Offensive Rebound"
+    },
+    "period": {
+     "number": 4
+    },
+    "clock": {
+     "displayValue": "1:44"
+    },
+    "text": "Toumani Camara offensive rebound",
+    "homeScore": 102,
+    "awayScore": 103,
+    "scoringPlay": false,
+    "shootingPlay": false,
+    "scoreValue": 0,
+    "pointsAttempted": 0,
+    "team": {
+     "id": "22"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "4431736"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401910145754",
+    "type": {
+     "text": "Lost Ball Turnover"
+    },
+    "period": {
+     "number": 4
+    },
+    "clock": {
+     "displayValue": "1:43"
+    },
+    "text": "Toumani Camara lost ball turnover (Grayson Allen steals)",
+    "homeScore": 102,
+    "awayScore": 103,
+    "scoringPlay": false,
+    "shootingPlay": false,
+    "scoreValue": 0,
+    "pointsAttempted": 0,
+    "team": {
+     "id": "22"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "4431736"
+      }
+     },
+     {
+      "athlete": {
+       "id": "3135045"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401910145657",
+    "type": {
+     "text": "Floating Jump Shot"
+    },
+    "period": {
+     "number": 4
+    },
+    "clock": {
+     "displayValue": "1:29"
+    },
+    "text": "Naz Reid makes 5-foot floating jump shot (Coby White assists)",
+    "homeScore": 104,
+    "awayScore": 103,
+    "scoringPlay": true,
+    "shootingPlay": true,
+    "scoreValue": 2,
+    "pointsAttempted": 2,
+    "team": {
+     "id": "30"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "4396971"
+      }
+     },
+     {
+      "athlete": {
+       "id": "4395651"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401910145659",
+    "type": {
+     "text": "Jump Shot"
+    },
+    "period": {
+     "number": 4
+    },
+    "clock": {
+     "displayValue": "1:10"
+    },
+    "text": "Naz Reid blocks Toumani Camara 's 26-foot three point jumper",
+    "homeScore": 104,
+    "awayScore": 103,
+    "scoringPlay": false,
+    "shootingPlay": true,
+    "scoreValue": 0,
+    "pointsAttempted": 3,
+    "team": {
+     "id": "22"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "4431736"
+      }
+     },
+     {
+      "athlete": {
+       "id": "4396971"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401910145660",
+    "type": {
+     "text": "Defensive Rebound"
+    },
+    "period": {
+     "number": 4
+    },
+    "clock": {
+     "displayValue": "1:08"
+    },
+    "text": "Moussa Diabate defensive rebound",
+    "homeScore": 104,
+    "awayScore": 103,
+    "scoringPlay": false,
+    "shootingPlay": false,
+    "scoreValue": 0,
+    "pointsAttempted": 0,
+    "team": {
+     "id": "30"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "4433249"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401910145661",
+    "type": {
+     "text": "Pullup Jump Shot"
+    },
+    "period": {
+     "number": 4
+    },
+    "clock": {
+     "displayValue": "42.3"
+    },
+    "text": "Brandon Miller misses 15-foot pullup jump shot",
+    "homeScore": 104,
+    "awayScore": 103,
+    "scoringPlay": false,
+    "shootingPlay": true,
+    "scoreValue": 0,
+    "pointsAttempted": 2,
+    "team": {
+     "id": "30"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "4433287"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401910145662",
+    "type": {
+     "text": "Defensive Rebound"
+    },
+    "period": {
+     "number": 4
+    },
+    "clock": {
+     "displayValue": "40.5"
+    },
+    "text": "Jrue Holiday defensive rebound",
+    "homeScore": 104,
+    "awayScore": 103,
+    "scoringPlay": false,
+    "shootingPlay": false,
+    "scoreValue": 0,
+    "pointsAttempted": 0,
+    "team": {
+     "id": "22"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "3995"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401910145663",
+    "type": {
+     "text": "Driving Finger Roll Layup"
+    },
+    "period": {
+     "number": 4
+    },
+    "clock": {
+     "displayValue": "15.8"
+    },
+    "text": "Ja Morant misses two point shot",
+    "homeScore": 104,
+    "awayScore": 103,
+    "scoringPlay": false,
+    "shootingPlay": true,
+    "scoreValue": 0,
+    "pointsAttempted": 2,
+    "team": {
+     "id": "22"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "4279888"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401910145664",
+    "type": {
+     "text": "Defensive Rebound"
+    },
+    "period": {
+     "number": 4
+    },
+    "clock": {
+     "displayValue": "14.2"
+    },
+    "text": "Moussa Diabate defensive rebound",
+    "homeScore": 104,
+    "awayScore": 103,
+    "scoringPlay": false,
+    "shootingPlay": false,
+    "scoreValue": 0,
+    "pointsAttempted": 0,
+    "team": {
+     "id": "30"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "4433249"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401910145665",
+    "type": {
+     "text": "Personal Foul"
+    },
+    "period": {
+     "number": 4
+    },
+    "clock": {
+     "displayValue": "11.9"
+    },
+    "text": "Toumani Camara personal foul",
+    "homeScore": 104,
+    "awayScore": 103,
+    "scoringPlay": false,
+    "shootingPlay": false,
+    "scoreValue": 0,
+    "pointsAttempted": 0,
+    "team": {
+     "id": "22"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "4431736"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401910145667",
+    "type": {
+     "text": "Full Timeout"
+    },
+    "period": {
+     "number": 4
+    },
+    "clock": {
+     "displayValue": "11.9"
+    },
+    "text": "Hornets Full timeout",
+    "homeScore": 104,
+    "awayScore": 103,
+    "scoringPlay": false,
+    "shootingPlay": false,
+    "scoreValue": 0,
+    "pointsAttempted": 0,
+    "team": {
+     "id": "30"
+    }
+   },
+   {
+    "id": "401910145675",
+    "type": {
+     "text": "Personal Take Foul"
+    },
+    "period": {
+     "number": 4
+    },
+    "clock": {
+     "displayValue": "7.6"
+    },
+    "text": "Jayson Kent personal take foul",
+    "homeScore": 104,
+    "awayScore": 103,
+    "scoringPlay": false,
+    "shootingPlay": false,
+    "scoreValue": 0,
+    "pointsAttempted": 0,
+    "team": {
+     "id": "22"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "4703889"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401910145677",
+    "type": {
+     "text": "Free Throw - 1 of 2"
+    },
+    "period": {
+     "number": 4
+    },
+    "clock": {
+     "displayValue": "7.6"
+    },
+    "text": "Naz Reid makes free throw 1 of 2",
+    "homeScore": 105,
+    "awayScore": 103,
+    "scoringPlay": true,
+    "shootingPlay": true,
+    "scoreValue": 1,
+    "pointsAttempted": 1,
+    "team": {
+     "id": "30"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "4396971"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401910145680",
+    "type": {
+     "text": "Free Throw - 2 of 2"
+    },
+    "period": {
+     "number": 4
+    },
+    "clock": {
+     "displayValue": "7.6"
+    },
+    "text": "Naz Reid makes free throw 2 of 2",
+    "homeScore": 106,
+    "awayScore": 103,
+    "scoringPlay": true,
+    "shootingPlay": true,
+    "scoreValue": 1,
+    "pointsAttempted": 1,
+    "team": {
+     "id": "30"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "4396971"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401910145681",
+    "type": {
+     "text": "Full Timeout"
+    },
+    "period": {
+     "number": 4
+    },
+    "clock": {
+     "displayValue": "7.6"
+    },
+    "text": "Trail Blazers Full timeout",
+    "homeScore": 106,
+    "awayScore": 103,
+    "scoringPlay": false,
+    "shootingPlay": false,
+    "scoreValue": 0,
+    "pointsAttempted": 0,
+    "team": {
+     "id": "22"
+    }
+   },
+   {
+    "id": "401910145692",
+    "type": {
+     "text": "Jump Shot"
+    },
+    "period": {
+     "number": 4
+    },
+    "clock": {
+     "displayValue": "3.3"
+    },
+    "text": "Toumani Camara makes 23-foot three point jumper (Ja Morant assists)",
+    "homeScore": 106,
+    "awayScore": 106,
+    "scoringPlay": true,
+    "shootingPlay": true,
+    "scoreValue": 3,
+    "pointsAttempted": 3,
+    "team": {
+     "id": "22"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "4431736"
+      }
+     },
+     {
+      "athlete": {
+       "id": "4279888"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401910145694",
+    "type": {
+     "text": "Full Timeout"
+    },
+    "period": {
+     "number": 4
+    },
+    "clock": {
+     "displayValue": "3.3"
+    },
+    "text": "Hornets Full timeout",
+    "homeScore": 106,
+    "awayScore": 106,
+    "scoringPlay": false,
+    "shootingPlay": false,
+    "scoreValue": 0,
+    "pointsAttempted": 0,
+    "team": {
+     "id": "30"
+    }
+   },
+   {
+    "id": "401910145704",
+    "type": {
+     "text": "Driving Floating Jump Shot"
+    },
+    "period": {
+     "number": 4
+    },
+    "clock": {
+     "displayValue": "0.0"
+    },
+    "text": "Brandon Miller misses driving floating jump shot",
+    "homeScore": 106,
+    "awayScore": 106,
+    "scoringPlay": false,
+    "shootingPlay": true,
+    "scoreValue": 0,
+    "pointsAttempted": 2,
+    "team": {
+     "id": "30"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "4433287"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401910145705",
+    "type": {
+     "text": "Offensive Rebound"
+    },
+    "period": {
+     "number": 4
+    },
+    "clock": {
+     "displayValue": "0.0"
+    },
+    "text": "Hornets offensive team rebound",
+    "homeScore": 106,
+    "awayScore": 106,
+    "scoringPlay": false,
+    "shootingPlay": false,
+    "scoreValue": 0,
+    "pointsAttempted": 0,
+    "team": {
+     "id": "30"
+    }
+   },
+   {
+    "id": "401910145706",
+    "type": {
+     "text": "End Period"
+    },
+    "period": {
+     "number": 4
+    },
+    "clock": {
+     "displayValue": "0.0"
+    },
+    "text": "End of the 4th Quarter",
+    "homeScore": 106,
+    "awayScore": 106,
+    "scoringPlay": false,
+    "shootingPlay": false,
+    "scoreValue": 0,
+    "pointsAttempted": 0
+   },
+   {
+    "id": "401910145720",
+    "type": {
+     "text": "Jumpball"
+    },
+    "period": {
+     "number": 5
+    },
+    "clock": {
+     "displayValue": "5:00"
+    },
+    "text": "Donovan Clingan vs. Moussa Diabate (Ja Morant gains possession)",
+    "homeScore": 106,
+    "awayScore": 106,
+    "scoringPlay": false,
+    "shootingPlay": false,
+    "scoreValue": 0,
+    "pointsAttempted": 0,
+    "team": {
+     "id": "22"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "5105565"
+      }
+     },
+     {
+      "athlete": {
+       "id": "4433249"
+      }
+     },
+     {
+      "athlete": {
+       "id": "4279888"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401910145723",
+    "type": {
+     "text": "Jump Shot"
+    },
+    "period": {
+     "number": 5
+    },
+    "clock": {
+     "displayValue": "4:46"
+    },
+    "text": "Toumani Camara makes 24-foot three point jumper (Deni Avdija assists)",
+    "homeScore": 106,
+    "awayScore": 109,
+    "scoringPlay": true,
+    "shootingPlay": true,
+    "scoreValue": 3,
+    "pointsAttempted": 3,
+    "team": {
+     "id": "22"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "4431736"
+      }
+     },
+     {
+      "athlete": {
+       "id": "4683021"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401910145725",
+    "type": {
+     "text": "Driving Layup Shot"
+    },
+    "period": {
+     "number": 5
+    },
+    "clock": {
+     "displayValue": "4:20"
+    },
+    "text": "Coby White misses driving layup",
+    "homeScore": 106,
+    "awayScore": 109,
+    "scoringPlay": false,
+    "shootingPlay": true,
+    "scoreValue": 0,
+    "pointsAttempted": 2,
+    "team": {
+     "id": "30"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "4395651"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401910145726",
+    "type": {
+     "text": "Offensive Rebound"
+    },
+    "period": {
+     "number": 5
+    },
+    "clock": {
+     "displayValue": "4:17"
+    },
+    "text": "Moussa Diabate offensive rebound",
+    "homeScore": 106,
+    "awayScore": 109,
+    "scoringPlay": false,
+    "shootingPlay": false,
+    "scoreValue": 0,
+    "pointsAttempted": 0,
+    "team": {
+     "id": "30"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "4433249"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401910145727",
+    "type": {
+     "text": "Tip Shot"
+    },
+    "period": {
+     "number": 5
+    },
+    "clock": {
+     "displayValue": "4:15"
+    },
+    "text": "Moussa Diabate makes tip shot",
+    "homeScore": 108,
+    "awayScore": 109,
+    "scoringPlay": true,
+    "shootingPlay": true,
+    "scoreValue": 2,
+    "pointsAttempted": 2,
+    "team": {
+     "id": "30"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "4433249"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401910145728",
+    "type": {
+     "text": "Cutting Layup Shot"
+    },
+    "period": {
+     "number": 5
+    },
+    "clock": {
+     "displayValue": "4:07"
+    },
+    "text": "Donovan Clingan makes layup (Ja Morant assists)",
+    "homeScore": 108,
+    "awayScore": 111,
+    "scoringPlay": true,
+    "shootingPlay": true,
+    "scoreValue": 2,
+    "pointsAttempted": 2,
+    "team": {
+     "id": "22"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "5105565"
+      }
+     },
+     {
+      "athlete": {
+       "id": "4279888"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401910145730",
+    "type": {
+     "text": "Pullup Jump Shot"
+    },
+    "period": {
+     "number": 5
+    },
+    "clock": {
+     "displayValue": "3:44"
+    },
+    "text": "Coby White misses 26-foot three point pullup jump shot",
+    "homeScore": 108,
+    "awayScore": 111,
+    "scoringPlay": false,
+    "shootingPlay": true,
+    "scoreValue": 0,
+    "pointsAttempted": 3,
+    "team": {
+     "id": "30"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "4395651"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401910145731",
+    "type": {
+     "text": "Defensive Rebound"
+    },
+    "period": {
+     "number": 5
+    },
+    "clock": {
+     "displayValue": "3:42"
+    },
+    "text": "Toumani Camara defensive rebound",
+    "homeScore": 108,
+    "awayScore": 111,
+    "scoringPlay": false,
+    "shootingPlay": false,
+    "scoreValue": 0,
+    "pointsAttempted": 0,
+    "team": {
+     "id": "22"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "4431736"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401910145732",
+    "type": {
+     "text": "Driving Floating Jump Shot"
+    },
+    "period": {
+     "number": 5
+    },
+    "clock": {
+     "displayValue": "3:24"
+    },
+    "text": "Moussa Diabate blocks Deni Avdija 's 5-foot driving floating jump shot",
+    "homeScore": 108,
+    "awayScore": 111,
+    "scoringPlay": false,
+    "shootingPlay": true,
+    "scoreValue": 0,
+    "pointsAttempted": 2,
+    "team": {
+     "id": "22"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "4683021"
+      }
+     },
+     {
+      "athlete": {
+       "id": "4433249"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401910145733",
+    "type": {
+     "text": "Offensive Rebound"
+    },
+    "period": {
+     "number": 5
+    },
+    "clock": {
+     "displayValue": "3:23"
+    },
+    "text": "Ja Morant offensive rebound",
+    "homeScore": 108,
+    "awayScore": 111,
+    "scoringPlay": false,
+    "shootingPlay": false,
+    "scoreValue": 0,
+    "pointsAttempted": 0,
+    "team": {
+     "id": "22"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "4279888"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401910145735",
+    "type": {
+     "text": "Bad Pass\nTurnover"
+    },
+    "period": {
+     "number": 5
+    },
+    "clock": {
+     "displayValue": "3:19"
+    },
+    "text": "Ja Morant bad pass\nturnover (Naz Reid steals)",
+    "homeScore": 108,
+    "awayScore": 111,
+    "scoringPlay": false,
+    "shootingPlay": false,
+    "scoreValue": 0,
+    "pointsAttempted": 0,
+    "team": {
+     "id": "22"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "4279888"
+      }
+     },
+     {
+      "athlete": {
+       "id": "4396971"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401910145737",
+    "type": {
+     "text": "Step Back Jump Shot"
+    },
+    "period": {
+     "number": 5
+    },
+    "clock": {
+     "displayValue": "2:54"
+    },
+    "text": "Naz Reid misses 24-foot three point step back jumpshot",
+    "homeScore": 108,
+    "awayScore": 111,
+    "scoringPlay": false,
+    "shootingPlay": true,
+    "scoreValue": 0,
+    "pointsAttempted": 3,
+    "team": {
+     "id": "30"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "4396971"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401910145738",
+    "type": {
+     "text": "Defensive Rebound"
+    },
+    "period": {
+     "number": 5
+    },
+    "clock": {
+     "displayValue": "2:53"
+    },
+    "text": "Deni Avdija defensive rebound",
+    "homeScore": 108,
+    "awayScore": 111,
+    "scoringPlay": false,
+    "shootingPlay": false,
+    "scoreValue": 0,
+    "pointsAttempted": 0,
+    "team": {
+     "id": "22"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "4683021"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401910145739",
+    "type": {
+     "text": "Full Timeout"
+    },
+    "period": {
+     "number": 5
+    },
+    "clock": {
+     "displayValue": "2:35"
+    },
+    "text": "Trail Blazers Full timeout",
+    "homeScore": 108,
+    "awayScore": 111,
+    "scoringPlay": false,
+    "shootingPlay": false,
+    "scoreValue": 0,
+    "pointsAttempted": 0,
+    "team": {
+     "id": "22"
+    }
+   },
+   {
+    "id": "401910145740",
+    "type": {
+     "text": "Lost Ball Turnover"
+    },
+    "period": {
+     "number": 5
+    },
+    "clock": {
+     "displayValue": "2:29"
+    },
+    "text": "Deni Avdija lost ball turnover (Grayson Allen steals)",
+    "homeScore": 108,
+    "awayScore": 111,
+    "scoringPlay": false,
+    "shootingPlay": false,
+    "scoreValue": 0,
+    "pointsAttempted": 0,
+    "team": {
+     "id": "22"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "4683021"
+      }
+     },
+     {
+      "athlete": {
+       "id": "3135045"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401910145742",
+    "type": {
+     "text": "Offensive Charge"
+    },
+    "period": {
+     "number": 5
+    },
+    "clock": {
+     "displayValue": "2:26"
+    },
+    "text": "Naz Reid offensive charge",
+    "homeScore": 108,
+    "awayScore": 111,
+    "scoringPlay": false,
+    "shootingPlay": false,
+    "scoreValue": 0,
+    "pointsAttempted": 0,
+    "team": {
+     "id": "30"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "4396971"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401910145744",
+    "type": {
+     "text": "Full Timeout"
+    },
+    "period": {
+     "number": 5
+    },
+    "clock": {
+     "displayValue": "2:26"
+    },
+    "text": "Trail Blazers Full timeout",
+    "homeScore": 108,
+    "awayScore": 111,
+    "scoringPlay": false,
+    "shootingPlay": false,
+    "scoreValue": 0,
+    "pointsAttempted": 0,
+    "team": {
+     "id": "22"
+    }
+   },
+   {
+    "id": "401910145745",
+    "type": {
+     "text": "Coach's Challenge (Overturned)"
+    },
+    "period": {
+     "number": 5
+    },
+    "clock": {
+     "displayValue": "2:26"
+    },
+    "text": "(02:26) [Trail Blazers] COACH'S CHALLENGE (CALL OVERTURNED) [Trail Blazers] retain their timeout",
+    "homeScore": 108,
+    "awayScore": 111,
+    "scoringPlay": false,
+    "shootingPlay": false,
+    "scoreValue": 0,
+    "pointsAttempted": 0,
+    "team": {
+     "id": "22"
+    }
+   },
+   {
+    "id": "401910145746",
+    "type": {
+     "text": "Offensive Foul Turnover"
+    },
+    "period": {
+     "number": 5
+    },
+    "clock": {
+     "displayValue": "2:26"
+    },
+    "text": "Naz Reid offensive foul turnover",
+    "homeScore": 108,
+    "awayScore": 111,
+    "scoringPlay": false,
+    "shootingPlay": false,
+    "scoreValue": 0,
+    "pointsAttempted": 0,
+    "team": {
+     "id": "30"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "4396971"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401910145747",
+    "type": {
+     "text": "Jump Shot"
+    },
+    "period": {
+     "number": 5
+    },
+    "clock": {
+     "displayValue": "2:10"
+    },
+    "text": "Toumani Camara misses 24-foot three point jumper",
+    "homeScore": 108,
+    "awayScore": 111,
+    "scoringPlay": false,
+    "shootingPlay": true,
+    "scoreValue": 0,
+    "pointsAttempted": 3,
+    "team": {
+     "id": "22"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "4431736"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401910145748",
+    "type": {
+     "text": "Offensive Rebound"
+    },
+    "period": {
+     "number": 5
+    },
+    "clock": {
+     "displayValue": "2:08"
+    },
+    "text": "Donovan Clingan offensive rebound",
+    "homeScore": 108,
+    "awayScore": 111,
+    "scoringPlay": false,
+    "shootingPlay": false,
+    "scoreValue": 0,
+    "pointsAttempted": 0,
+    "team": {
+     "id": "22"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "5105565"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401910145749",
+    "type": {
+     "text": "Driving Finger Roll Layup"
+    },
+    "period": {
+     "number": 5
+    },
+    "clock": {
+     "displayValue": "1:55"
+    },
+    "text": "Toumani Camara makes 2-foot two point shot (Ja Morant assists)",
+    "homeScore": 108,
+    "awayScore": 113,
+    "scoringPlay": true,
+    "shootingPlay": true,
+    "scoreValue": 2,
+    "pointsAttempted": 2,
+    "team": {
+     "id": "22"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "4431736"
+      }
+     },
+     {
+      "athlete": {
+       "id": "4279888"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401910145751",
+    "type": {
+     "text": "Driving Layup Shot"
+    },
+    "period": {
+     "number": 5
+    },
+    "clock": {
+     "displayValue": "1:31"
+    },
+    "text": "Moussa Diabate misses driving layup",
+    "homeScore": 108,
+    "awayScore": 113,
+    "scoringPlay": false,
+    "shootingPlay": true,
+    "scoreValue": 0,
+    "pointsAttempted": 2,
+    "team": {
+     "id": "30"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "4433249"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401910145752",
+    "type": {
+     "text": "Defensive Rebound"
+    },
+    "period": {
+     "number": 5
+    },
+    "clock": {
+     "displayValue": "1:29"
+    },
+    "text": "Ja Morant defensive rebound",
+    "homeScore": 108,
+    "awayScore": 113,
+    "scoringPlay": false,
+    "shootingPlay": false,
+    "scoreValue": 0,
+    "pointsAttempted": 0,
+    "team": {
+     "id": "22"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "4279888"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401910145753",
+    "type": {
+     "text": "Step Back Jump Shot"
+    },
+    "period": {
+     "number": 5
+    },
+    "clock": {
+     "displayValue": "1:06"
+    },
+    "text": "Deni Avdija makes 25-foot three point step back jumpshot",
+    "homeScore": 108,
+    "awayScore": 116,
+    "scoringPlay": true,
+    "shootingPlay": true,
+    "scoreValue": 3,
+    "pointsAttempted": 3,
+    "team": {
+     "id": "22"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "4683021"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401910145756",
+    "type": {
+     "text": "Offensive Foul"
+    },
+    "period": {
+     "number": 5
+    },
+    "clock": {
+     "displayValue": "58.1"
+    },
+    "text": "Brandon Miller offensive foul",
+    "homeScore": 108,
+    "awayScore": 116,
+    "scoringPlay": false,
+    "shootingPlay": false,
+    "scoreValue": 0,
+    "pointsAttempted": 0,
+    "team": {
+     "id": "30"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "4433287"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401910145758",
+    "type": {
+     "text": "Offensive Foul Turnover"
+    },
+    "period": {
+     "number": 5
+    },
+    "clock": {
+     "displayValue": "58.1"
+    },
+    "text": "Brandon Miller offensive foul turnover",
+    "homeScore": 108,
+    "awayScore": 116,
+    "scoringPlay": false,
+    "shootingPlay": false,
+    "scoreValue": 0,
+    "pointsAttempted": 0,
+    "team": {
+     "id": "30"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "4433287"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401910145759",
+    "type": {
+     "text": "Full Timeout"
+    },
+    "period": {
+     "number": 5
+    },
+    "clock": {
+     "displayValue": "58.1"
+    },
+    "text": "Hornets Full timeout",
+    "homeScore": 108,
+    "awayScore": 116,
+    "scoringPlay": false,
+    "shootingPlay": false,
+    "scoreValue": 0,
+    "pointsAttempted": 0,
+    "team": {
+     "id": "30"
+    }
+   },
+   {
+    "id": "401910145760",
+    "type": {
+     "text": "Coach's Challenge (Stands)"
+    },
+    "period": {
+     "number": 5
+    },
+    "clock": {
+     "displayValue": "58.1"
+    },
+    "text": "(00:58.1) [Hornets] COACH'S CHALLENGE (CALL STANDS) [Hornets] charged with a timeout",
+    "homeScore": 108,
+    "awayScore": 116,
+    "scoringPlay": false,
+    "shootingPlay": false,
+    "scoreValue": 0,
+    "pointsAttempted": 0,
+    "team": {
+     "id": "30"
+    }
+   },
+   {
+    "id": "401910145765",
+    "type": {
+     "text": "Driving Layup Shot"
+    },
+    "period": {
+     "number": 5
+    },
+    "clock": {
+     "displayValue": "35.6"
+    },
+    "text": "Jrue Holiday misses driving layup",
+    "homeScore": 108,
+    "awayScore": 116,
+    "scoringPlay": false,
+    "shootingPlay": true,
+    "scoreValue": 0,
+    "pointsAttempted": 2,
+    "team": {
+     "id": "22"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "3995"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401910145766",
+    "type": {
+     "text": "Defensive Rebound"
+    },
+    "period": {
+     "number": 5
+    },
+    "clock": {
+     "displayValue": "34.1"
+    },
+    "text": "Moussa Diabate defensive rebound",
+    "homeScore": 108,
+    "awayScore": 116,
+    "scoringPlay": false,
+    "shootingPlay": false,
+    "scoreValue": 0,
+    "pointsAttempted": 0,
+    "team": {
+     "id": "30"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "4433249"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401910145767",
+    "type": {
+     "text": "Lost Ball Turnover"
+    },
+    "period": {
+     "number": 5
+    },
+    "clock": {
+     "displayValue": "30.9"
+    },
+    "text": "Naz Reid lost ball turnover (Jrue Holiday steals)",
+    "homeScore": 108,
+    "awayScore": 116,
+    "scoringPlay": false,
+    "shootingPlay": false,
+    "scoreValue": 0,
+    "pointsAttempted": 0,
+    "team": {
+     "id": "30"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "4396971"
+      }
+     },
+     {
+      "athlete": {
+       "id": "3995"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401910145769",
+    "type": {
+     "text": "Jump Shot"
+    },
+    "period": {
+     "number": 5
+    },
+    "clock": {
+     "displayValue": "26.1"
+    },
+    "text": "Toumani Camara makes 23-foot three point jumper (Jrue Holiday assists)",
+    "homeScore": 108,
+    "awayScore": 119,
+    "scoringPlay": true,
+    "shootingPlay": true,
+    "scoreValue": 3,
+    "pointsAttempted": 3,
+    "team": {
+     "id": "22"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "4431736"
+      }
+     },
+     {
+      "athlete": {
+       "id": "3995"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401910145771",
+    "type": {
+     "text": "Pullup Jump Shot"
+    },
+    "period": {
+     "number": 5
+    },
+    "clock": {
+     "displayValue": "19.4"
+    },
+    "text": "Brandon Miller misses 25-foot three point pullup jump shot",
+    "homeScore": 108,
+    "awayScore": 119,
+    "scoringPlay": false,
+    "shootingPlay": true,
+    "scoreValue": 0,
+    "pointsAttempted": 3,
+    "team": {
+     "id": "30"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "4433287"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401910145772",
+    "type": {
+     "text": "Defensive Rebound"
+    },
+    "period": {
+     "number": 5
+    },
+    "clock": {
+     "displayValue": "17.9"
+    },
+    "text": "Jayson Kent defensive rebound",
+    "homeScore": 108,
+    "awayScore": 119,
+    "scoringPlay": false,
+    "shootingPlay": false,
+    "scoreValue": 0,
+    "pointsAttempted": 0,
+    "team": {
+     "id": "22"
+    },
+    "participants": [
+     {
+      "athlete": {
+       "id": "4703889"
+      }
+     }
+    ]
+   },
+   {
+    "id": "401910145773",
+    "type": {
+     "text": "End Period"
+    },
+    "period": {
+     "number": 5
+    },
+    "clock": {
+     "displayValue": "0.0"
+    },
+    "text": "End of the 1st  Overtime",
+    "homeScore": 108,
+    "awayScore": 119,
+    "scoringPlay": false,
+    "shootingPlay": false,
+    "scoreValue": 0,
+    "pointsAttempted": 0
+   },
+   {
+    "id": "401910145774",
+    "type": {
+     "text": "End Game"
+    },
+    "period": {
+     "number": 5
+    },
+    "clock": {
+     "displayValue": "0.0"
+    },
+    "text": "End of Game",
+    "homeScore": 108,
+    "awayScore": 119,
+    "scoringPlay": false,
+    "shootingPlay": false,
+    "scoreValue": 0,
+    "pointsAttempted": 0
+   }
+  ]
+ },
+ "nfl_401873139": {
+  "header": {
+   "competitions": [
+    {
+     "status": {
+      "type": {
+       "state": "post",
+       "name": "STATUS_FINAL",
+       "detail": "Final"
+      }
+     },
+     "competitors": [
+      {
+       "homeAway": "home",
+       "score": "20",
+       "team": {
+        "id": "12",
+        "abbreviation": "KC",
+        "displayName": "Kansas City Chiefs"
+       }
+      },
+      {
+       "homeAway": "away",
+       "score": "23",
+       "team": {
+        "id": "17",
+        "abbreviation": "NE",
+        "displayName": "New England Patriots"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "drives": {
+   "previous": [
+    {
+     "id": "4018731395",
+     "team": {
+      "id": "12",
+      "abbreviation": "KC"
+     },
+     "plays": [
+      {
+       "id": "401873139697",
+       "type": {
+        "text": "Rush"
+       },
+       "period": {
+        "number": 1
+       },
+       "clock": {
+        "displayValue": "4:58"
+       },
+       "text": "(Shotgun) K.Walker right guard to NE 2 for 3 yards (M.Jones; C.Davis).",
+       "homeScore": 0,
+       "awayScore": 7,
+       "scoringPlay": false
+      },
+      {
+       "id": "401873139719",
+       "type": {
+        "text": "Rushing Touchdown"
+       },
+       "period": {
+        "number": 1
+       },
+       "clock": {
+        "displayValue": "4:08"
+       },
+       "text": "K.Walker right end for 2 yards, TOUCHDOWN. J.Tucker extra point is GOOD, Center-J.Winchester, Holder-M.Araiza.",
+       "homeScore": 7,
+       "awayScore": 7,
+       "scoringPlay": true
+      },
+      {
+       "id": "401873139750",
+       "type": {
+        "text": "Official Timeout"
+       },
+       "period": {
+        "number": 1
+       },
+       "clock": {
+        "displayValue": "4:08"
+       },
+       "text": "Official Timeout at 04:08.",
+       "homeScore": 7,
+       "awayScore": 7,
+       "scoringPlay": false
+      }
+     ]
+    },
+    {
+     "id": "4018731396",
+     "team": {
+      "id": "17",
+      "abbreviation": "NE"
+     },
+     "plays": [
+      {
+       "id": "401873139757",
+       "type": {
+        "text": "Kickoff"
+       },
+       "period": {
+        "number": 1
+       },
+       "clock": {
+        "displayValue": "4:08"
+       },
+       "text": "J.Tucker kicks 62 yards from KC 35 to NE 3. K.Williams to NE 30 for 27 yards (J.Canady).",
+       "homeScore": 7,
+       "awayScore": 7,
+       "scoringPlay": false
+      },
+      {
+       "id": "401873139787",
+       "type": {
+        "text": "Rush"
+       },
+       "period": {
+        "number": 1
+       },
+       "clock": {
+        "displayValue": "4:03"
+       },
+       "text": "R.Stevenson up the middle to NE 32 for 2 yards (D.Tranquill).",
+       "homeScore": 7,
+       "awayScore": 7,
+       "scoringPlay": false
+      },
+      {
+       "id": "401873139809",
+       "type": {
+        "text": "Pass Incompletion"
+       },
+       "period": {
+        "number": 1
+       },
+       "clock": {
+        "displayValue": "3:26"
+       },
+       "text": "(Shotgun) T.DeVito pass incomplete short left to M.Hollins (M.Delane).",
+       "homeScore": 7,
+       "awayScore": 7,
+       "scoringPlay": false
+      },
+      {
+       "id": "401873139832",
+       "type": {
+        "text": "Pass Reception"
+       },
+       "period": {
+        "number": 1
+       },
+       "clock": {
+        "displayValue": "3:22"
+       },
+       "text": "(Shotgun) T.DeVito pass short left to R.Doubs to NE 45 for 13 yards (M.Delane).",
+       "homeScore": 7,
+       "awayScore": 7,
+       "scoringPlay": false
+      },
+      {
+       "id": "401873139857",
+       "type": {
+        "text": "Rush"
+       },
+       "period": {
+        "number": 1
+       },
+       "clock": {
+        "displayValue": "2:44"
+       },
+       "text": "M.Hollins left end to NE 44 for -1 yards (G.Karlaftis, N.Bolton).",
+       "homeScore": 7,
+       "awayScore": 7,
+       "scoringPlay": false
+      },
+      {
+       "id": "401873139879",
+       "type": {
+        "text": "Pass Reception"
+       },
+       "period": {
+        "number": 1
+       },
+       "clock": {
+        "displayValue": "2:05"
+       },
+       "text": "(Shotgun) T.DeVito pass short middle to E.Raridon to KC 44 for 12 yards (M.Delane; N.Bolton).",
+       "homeScore": 7,
+       "awayScore": 7,
+       "scoringPlay": false
+      },
+      {
+       "id": "401873139904",
+       "type": {
+        "text": "Rush"
+       },
+       "period": {
+        "number": 1
+       },
+       "clock": {
+        "displayValue": "1:30"
+       },
+       "text": "R.Stevenson up the middle to KC 42 for 2 yards (J.Cochrane).",
+       "homeScore": 7,
+       "awayScore": 7,
+       "scoringPlay": false
+      },
+      {
+       "id": "401873139926",
+       "type": {
+        "text": "Rush"
+       },
+       "period": {
+        "number": 1
+       },
+       "clock": {
+        "displayValue": "0:50"
+       },
+       "text": "R.Stevenson up the middle to KC 38 for 4 yards (D.Tranquill).",
+       "homeScore": 7,
+       "awayScore": 7,
+       "scoringPlay": false
+      },
+      {
+       "id": "401873139948",
+       "type": {
+        "text": "Rush"
+       },
+       "period": {
+        "number": 1
+       },
+       "clock": {
+        "displayValue": "0:14"
+       },
+       "text": "(Shotgun) R.Stevenson right guard to KC 31 for 7 yards (N.Williams; C.Conner).",
+       "homeScore": 7,
+       "awayScore": 7,
+       "scoringPlay": false
+      },
+      {
+       "id": "401873139970",
+       "type": {
+        "text": "End Period"
+       },
+       "period": {
+        "number": 1
+       },
+       "clock": {
+        "displayValue": "0:00"
+       },
+       "text": "END QUARTER 1",
+       "homeScore": 7,
+       "awayScore": 7,
+       "scoringPlay": false
+      }
+     ]
+    }
+   ]
+  },
+  "scoringPlays": [
+   {
+    "id": "401873139329",
+    "team": {
+     "id": "17",
+     "abbreviation": "NE"
+    }
+   },
+   {
+    "id": "401873139719",
+    "team": {
+     "id": "12",
+     "abbreviation": "KC"
+    }
+   },
+   {
+    "id": "4018731391060",
+    "team": {
+     "id": "17",
+     "abbreviation": "NE"
+    }
+   },
+   {
+    "id": "4018731391335",
+    "team": {
+     "id": "12",
+     "abbreviation": "KC"
+    }
+   },
+   {
+    "id": "4018731392201",
+    "team": {
+     "id": "17",
+     "abbreviation": "NE"
+    }
+   },
+   {
+    "id": "4018731392728",
+    "team": {
+     "id": "12",
+     "abbreviation": "KC"
+    }
+   },
+   {
+    "id": "4018731392972",
+    "team": {
+     "id": "12",
+     "abbreviation": "KC"
+    }
+   },
+   {
+    "id": "4018731393835",
+    "team": {
+     "id": "17",
+     "abbreviation": "NE"
+    }
+   },
+   {
+    "id": "4018731394374",
+    "team": {
+     "id": "17",
+     "abbreviation": "NE"
+    }
+   }
+  ]
+ },
+ "cfb_401874407": {
+  "header": {
+   "competitions": [
+    {
+     "status": {
+      "type": {
+       "state": "post",
+       "name": "STATUS_FINAL",
+       "detail": "Final"
+      }
+     },
+     "competitors": [
+      {
+       "homeAway": "home",
+       "score": "10",
+       "team": {
+        "id": "2393",
+        "abbreviation": "MTSU",
+        "displayName": "Middle Tennessee Blue Raiders"
+       }
+      },
+      {
+       "homeAway": "away",
+       "score": "45",
+       "team": {
+        "id": "2026",
+        "abbreviation": "APP",
+        "displayName": "App State Mountaineers"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "drives": {
+   "previous": [
+    {
+     "id": "40187440710",
+     "team": {
+      "id": "2026",
+      "abbreviation": "APP"
+     },
+     "plays": [
+      {
+       "id": "401874407243",
+       "type": {
+        "text": "Passing Touchdown"
+       },
+       "period": {
+        "number": 2
+       },
+       "clock": {
+        "displayValue": "9:48"
+       },
+       "text": "(09:58) No Huddle-Shotgun #3 M.Singleton pass complete short middle to #6 C.Lofton caught at MTSU38, for 52 yards to the MTSU00 TOUCHDOWN, clock 09:48, 1ST DOWN #83 J.London kick attempt good (H: #40 J.Dunn, LS: #34 P.Stone)",
+       "homeScore": 0,
+       "awayScore": 17,
+       "scoringPlay": true
+      },
+      {
+       "id": "401874407253",
+       "type": {
+        "text": "Timeout"
+       },
+       "period": {
+        "number": 2
+       },
+       "clock": {
+        "displayValue": "9:48"
+       },
+       "text": "Timeout App State, clock 09:48",
+       "homeScore": 0,
+       "awayScore": 17,
+       "scoringPlay": false
+      }
+     ]
+    },
+    {
+     "id": "40187440712",
+     "team": {
+      "id": "2393",
+      "abbreviation": "MTSU"
+     },
+     "plays": [
+      {
+       "id": "401874407251",
+       "type": {
+        "text": "Kickoff"
+       },
+       "period": {
+        "number": 2
+       },
+       "clock": {
+        "displayValue": "9:43"
+       },
+       "text": "(09:48) #83 J.London kickoff 65 yards to the MTSU00 #0 S.Fleming return 25 yards to the MTSU25 (#25 K.Purdy)",
+       "homeScore": 0,
+       "awayScore": 17,
+       "scoringPlay": false
+      },
+      {
+       "id": "401874407257",
+       "type": {
+        "text": "Interception Return Touchdown"
+       },
+       "period": {
+        "number": 2
+       },
+       "clock": {
+        "displayValue": "9:33"
+       },
+       "text": "(09:42) No Huddle-Shotgun #15 R.Williams pass intercepted by #16 K.Henderson at MTSU25 QB hurried by #50 J.Brown #16 K.Henderson return 25 yards to the MTSU00 TOUCHDOWN, clock 09:33. The previous play is under automatic review - \"Interception\". CALL UPHELD #83 J.London kick attempt good (H: #40 J.Dunn, LS: #34 P.Stone)",
+       "homeScore": 0,
+       "awayScore": 24,
+       "scoringPlay": true
+      },
+      {
+       "id": "401874407271",
+       "type": {
+        "text": "Timeout"
+       },
+       "period": {
+        "number": 2
+       },
+       "clock": {
+        "displayValue": "9:33"
+       },
+       "text": "Timeout App State, clock 09:33",
+       "homeScore": 0,
+       "awayScore": 24,
+       "scoringPlay": false
+      }
+     ]
+    },
+    {
+     "id": "40187440714",
+     "team": {
+      "id": "2393",
+      "abbreviation": "MTSU"
+     },
+     "plays": [
+      {
+       "id": "401874407269",
+       "type": {
+        "text": "Kickoff"
+       },
+       "period": {
+        "number": 2
+       },
+       "clock": {
+        "displayValue": "9:33"
+       },
+       "text": "(09:33) #83 J.London kickoff 65 yards to the MTSU00, Touchback",
+       "homeScore": 0,
+       "awayScore": 24,
+       "scoringPlay": false
+      },
+      {
+       "id": "401874407273",
+       "type": {
+        "text": "Rush"
+       },
+       "period": {
+        "number": 2
+       },
+       "clock": {
+        "displayValue": "9:26"
+       },
+       "text": "(09:32) No Huddle-Shotgun #8 A.Martin Jr. rush middle for 4 yards gain to the MTSU29 (#95 K.Harvey)",
+       "homeScore": 0,
+       "awayScore": 24,
+       "scoringPlay": false
+      }
+     ]
+    },
+    {
+     "id": "40187440729",
+     "team": {
+      "id": "2393",
+      "abbreviation": "MTSU"
+     },
+     "plays": [
+      {
+       "id": "401874407690",
+       "type": {
+        "text": "Rush"
+       },
+       "period": {
+        "number": 4
+       },
+       "clock": {
+        "displayValue": "4:59"
+       },
+       "text": "(05:08) No Huddle-Shotgun #15 R.Williams rush right for 2 yards gain to the APP30 (#93 K.Braddock)",
+       "homeScore": 7,
+       "awayScore": 45,
+       "scoringPlay": false
+      },
+      {
+       "id": "401874407694",
+       "type": {
+        "text": "Field Goal Good"
+       },
+       "period": {
+        "number": 4
+       },
+       "clock": {
+        "displayValue": "4:26"
+       },
+       "text": "(04:26) #91 D.Bourgeois field goal attempt from 48 yards GOOD (H: #92 A.Logan, LS: #59 H.Hamlin), clock 04:26",
+       "homeScore": 10,
+       "awayScore": 45,
+       "scoringPlay": true
+      }
+     ]
+    },
+    {
+     "id": "40187440731",
+     "team": {
+      "id": "2026",
+      "abbreviation": "APP"
+     },
+     "plays": [
+      {
+       "id": "401874407699",
+       "type": {
+        "text": "Kickoff"
+       },
+       "period": {
+        "number": 4
+       },
+       "clock": {
+        "displayValue": "4:26"
+       },
+       "text": "(04:26) #96 W.Joyce kickoff 59 yards to the APP06, out of bounds at APP06",
+       "homeScore": 10,
+       "awayScore": 45,
+       "scoringPlay": false
+      },
+      {
+       "id": "401874407703",
+       "type": {
+        "text": "Rush"
+       },
+       "period": {
+        "number": 4
+       },
+       "clock": {
+        "displayValue": "4:17"
+       },
+       "text": "(04:21) Shotgun #2 K.Roberts rush middle for 3 yards gain to the APP38 (#13 A.Taylor)",
+       "homeScore": 10,
+       "awayScore": 45,
+       "scoringPlay": false
+      },
+      {
+       "id": "401874407707",
+       "type": {
+        "text": "Pass Incompletion"
+       },
+       "period": {
+        "number": 4
+       },
+       "clock": {
+        "displayValue": "3:57"
+       },
+       "text": "(03:59) Shotgun #17 T.Ulatowski pass incomplete short middle to #18 K.Austin thrown to APP43",
+       "homeScore": 10,
+       "awayScore": 45,
+       "scoringPlay": false
+      },
+      {
+       "id": "401874407710",
+       "type": {
+        "text": "Pass Incompletion"
+       },
+       "period": {
+        "number": 4
+       },
+       "clock": {
+        "displayValue": "3:52"
+       },
+       "text": "(03:55) Shotgun #17 T.Ulatowski pass incomplete deep right to #18 K.Austin thrown to MTSU38",
+       "homeScore": 10,
+       "awayScore": 45,
+       "scoringPlay": false
+      },
+      {
+       "id": "401874407713",
+       "type": {
+        "text": "Punt"
+       },
+       "period": {
+        "number": 4
+       },
+       "clock": {
+        "displayValue": "3:38"
+       },
+       "text": "(03:48) #40 J.Dunn punt 57 yards to the MTSU05",
+       "homeScore": 10,
+       "awayScore": 45,
+       "scoringPlay": false
+      }
+     ]
+    },
+    {
+     "id": "40187440732",
+     "team": {
+      "id": "2393",
+      "abbreviation": "MTSU"
+     },
+     "plays": [
+      {
+       "id": "401874407717",
+       "type": {
+        "text": "Pass Incompletion"
+       },
+       "period": {
+        "number": 4
+       },
+       "clock": {
+        "displayValue": "3:31"
+       },
+       "text": "(03:36) No Huddle-Shotgun #15 R.Williams pass incomplete short right to #83 K.Perdue thrown to MTSU11",
+       "homeScore": 10,
+       "awayScore": 45,
+       "scoringPlay": false
+      },
+      {
+       "id": "401874407720",
+       "type": {
+        "text": "Rush"
+       },
+       "period": {
+        "number": 4
+       },
+       "clock": {
+        "displayValue": "3:22"
+       },
+       "text": "(03:26) No Huddle-Shotgun #29 D.Taylor rush middle for 5 yards gain to the MTSU10 (#52 M.McClenton; #36 L.Lair)",
+       "homeScore": 10,
+       "awayScore": 45,
+       "scoringPlay": false
+      },
+      {
+       "id": "401874407724",
+       "type": {
+        "text": "Pass Reception"
+       },
+       "period": {
+        "number": 4
+       },
+       "clock": {
+        "displayValue": "2:29"
+       },
+       "text": "(02:46) No Huddle-Shotgun #15 R.Williams pass complete short right to #17 B.Maddox caught at MTSU14, for 4 yards to the MTSU14 (#9 A.Robinson)",
+       "homeScore": 10,
+       "awayScore": 45,
+       "scoringPlay": false
+      },
+      {
+       "id": "401874407729",
+       "type": {
+        "text": "Rush"
+       },
+       "period": {
+        "number": 4
+       },
+       "clock": {
+        "displayValue": "1:55"
+       },
+       "text": "(02:00) No Huddle #15 R.Williams rush middle for 1 yard gain to the MTSU15 (#52 M.McClenton; #84 S.Arnold), 1ST DOWN",
+       "homeScore": 10,
+       "awayScore": 45,
+       "scoringPlay": false
+      },
+      {
+       "id": "401874407737",
+       "type": {
+        "text": "Timeout"
+       },
+       "period": {
+        "number": 4
+       },
+       "clock": {
+        "displayValue": "1:55"
+       },
+       "text": "Timeout Middle Tennessee, clock 01:55",
+       "homeScore": 10,
+       "awayScore": 45,
+       "scoringPlay": false
+      },
+      {
+       "id": "401874407735",
+       "type": {
+        "text": "Pass Reception"
+       },
+       "period": {
+        "number": 4
+       },
+       "clock": {
+        "displayValue": "1:52"
+       },
+       "text": "(01:52) No Huddle-Shotgun #15 R.Williams pass complete short right to #9 T.Brown Jr. caught at MTSU19, for 5 yards to the MTSU20 (#30 D.Medley), out of bounds",
+       "homeScore": 10,
+       "awayScore": 45,
+       "scoringPlay": false
+      },
+      {
+       "id": "401874407741",
+       "type": {
+        "text": "Pass Reception"
+       },
+       "period": {
+        "number": 4
+       },
+       "clock": {
+        "displayValue": "1:42"
+       },
+       "text": "(01:47) No Huddle-Shotgun #15 R.Williams pass complete deep middle to #13 Z.Butler caught at APP40, for 50 yards to the APP30 (#2 M.Williams; #49 R.Marion III), 1ST DOWN",
+       "homeScore": 10,
+       "awayScore": 45,
+       "scoringPlay": false
+      },
+      {
+       "id": "401874407746",
+       "type": {
+        "text": "Pass Reception"
+       },
+       "period": {
+        "number": 4
+       },
+       "clock": {
+        "displayValue": "1:13"
+       },
+       "text": "(01:20) No Huddle-Shotgun #15 R.Williams pass complete short right to #85 N.Clifton caught at APP26, for 4 yards to the APP26 (#30 D.Medley; #52 M.McClenton)",
+       "homeScore": 10,
+       "awayScore": 45,
+       "scoringPlay": false
+      },
+      {
+       "id": "401874407751",
+       "type": {
+        "text": "Pass Incompletion"
+       },
+       "period": {
+        "number": 4
+       },
+       "clock": {
+        "displayValue": "0:56"
+       },
+       "text": "(00:56) No Huddle-Shotgun #15 R.Williams pass incomplete short right to #9 T.Brown Jr. thrown to APP23",
+       "homeScore": 10,
+       "awayScore": 45,
+       "scoringPlay": false
+      },
+      {
+       "id": "401874407754",
+       "type": {
+        "text": "Pass Incompletion"
+       },
+       "period": {
+        "number": 4
+       },
+       "clock": {
+        "displayValue": "0:48"
+       },
+       "text": "(00:55) No Huddle-Shotgun #15 R.Williams pass incomplete deep right to #13 Z.Butler thrown to APP01 broken up by #24 J.Williams QB hurried by #84 S.Arnold and #19 C.Waring",
+       "homeScore": 10,
+       "awayScore": 45,
+       "scoringPlay": false
+      },
+      {
+       "id": "401874407757",
+       "type": {
+        "text": "Pass Incompletion"
+       },
+       "period": {
+        "number": 4
+       },
+       "clock": {
+        "displayValue": "0:43"
+       },
+       "text": "(00:46) No Huddle-Shotgun #15 R.Williams pass incomplete short right to #85 N.Clifton thrown to APP11 QB hurried by #97 X.Joseph and #84 S.Arnold, TURNOVER ON DOWNS",
+       "homeScore": 10,
+       "awayScore": 45,
+       "scoringPlay": false
+      }
+     ]
+    },
+    {
+     "id": "40187440733",
+     "team": {
+      "id": "2026",
+      "abbreviation": "APP"
+     },
+     "plays": [
+      {
+       "id": "401874407761",
+       "type": {
+        "text": "Rush"
+       },
+       "period": {
+        "number": 4
+       },
+       "clock": {
+        "displayValue": "0:40"
+       },
+       "text": "(00:40) Kneel down by #10 G.Fee at APP25 for loss of 1 yard",
+       "homeScore": 10,
+       "awayScore": 45,
+       "scoringPlay": false
+      },
+      {
+       "id": "401874407766",
+       "type": {
+        "text": "End of Game"
+       },
+       "period": {
+        "number": 4
+       },
+       "clock": {
+        "displayValue": "0:00"
+       },
+       "text": "End of 4th quarter.",
+       "homeScore": 10,
+       "awayScore": 45,
+       "scoringPlay": false
+      }
+     ]
+    }
+   ]
+  },
+  "scoringPlays": [
+   {
+    "id": "401874407136",
+    "team": {
+     "id": "2026",
+     "abbreviation": "APP"
+    }
+   },
+   {
+    "id": "401874407172",
+    "team": {
+     "id": "2026",
+     "abbreviation": "APP"
+    }
+   },
+   {
+    "id": "401874407243",
+    "team": {
+     "id": "2026",
+     "abbreviation": "APP"
+    }
+   },
+   {
+    "id": "401874407257",
+    "team": {
+     "id": "2026",
+     "abbreviation": "APP"
+    }
+   },
+   {
+    "id": "401874407321",
+    "team": {
+     "id": "2026",
+     "abbreviation": "APP"
+    }
+   },
+   {
+    "id": "401874407356",
+    "team": {
+     "id": "2393",
+     "abbreviation": "MTSU"
+    }
+   },
+   {
+    "id": "401874407529",
+    "team": {
+     "id": "2026",
+     "abbreviation": "APP"
+    }
+   },
+   {
+    "id": "401874407592",
+    "team": {
+     "id": "2026",
+     "abbreviation": "APP"
+    }
+   },
+   {
+    "id": "401874407694",
+    "team": {
+     "id": "2393",
+     "abbreviation": "MTSU"
+    }
+   }
+  ]
+ },
+ "nfl_401873128": {
+  "header": {
+   "competitions": [
+    {
+     "status": {
+      "type": {
+       "state": "post",
+       "name": "STATUS_FINAL",
+       "detail": "Final/OT"
+      }
+     },
+     "competitors": [
+      {
+       "homeAway": "home",
+       "score": "13",
+       "team": {
+        "id": "23",
+        "abbreviation": "PIT",
+        "displayName": "Pittsburgh Steelers"
+       }
+      },
+      {
+       "homeAway": "away",
+       "score": "13",
+       "team": {
+        "id": "33",
+        "abbreviation": "BAL",
+        "displayName": "Baltimore Ravens"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "drives": {
+   "previous": [
+    {
+     "id": "40187312824",
+     "team": {
+      "id": "33",
+      "abbreviation": "BAL"
+     },
+     "plays": [
+      {
+       "id": "4018731283990",
+       "type": {
+        "text": "Rush"
+       },
+       "period": {
+        "number": 4
+       },
+       "clock": {
+        "displayValue": "1:30"
+       },
+       "text": "(No Huddle) J.Brissett up the middle to BLT 49 for -1 yards (A.Highsmith, P.Wilson).",
+       "homeScore": 13,
+       "awayScore": 10,
+       "scoringPlay": false
+      },
+      {
+       "id": "4018731284001",
+       "type": {
+        "text": "Timeout"
+       },
+       "period": {
+        "number": 4
+       },
+       "clock": {
+        "displayValue": "1:26"
+       },
+       "text": "Timeout #3 by BLT at 01:26.",
+       "homeScore": 13,
+       "awayScore": 10,
+       "scoringPlay": false
+      },
+      {
+       "id": "4018731284012",
+       "type": {
+        "text": "Pass Reception"
+       },
+       "period": {
+        "number": 4
+       },
+       "clock": {
+        "displayValue": "1:26"
+       },
+       "text": "(Shotgun) J.Brissett pass deep right to J.Lane to PIT 28 for 23 yards (R.Spears-Jennings).",
+       "homeScore": 13,
+       "awayScore": 10,
+       "scoringPlay": false
+      },
+      {
+       "id": "4018731284044",
+       "type": {
+        "text": "Pass Reception"
+       },
+       "period": {
+        "number": 4
+       },
+       "clock": {
+        "displayValue": "0:53"
+       },
+       "text": "(No Huddle, Shotgun) J.Brissett pass short left to D.Henry to PIT 25 for 3 yards (J.Ramsey).",
+       "homeScore": 13,
+       "awayScore": 10,
+       "scoringPlay": false
+      },
+      {
+       "id": "4018731284069",
+       "type": {
+        "text": "Pass Incompletion"
+       },
+       "period": {
+        "number": 4
+       },
+       "clock": {
+        "displayValue": "0:28"
+       },
+       "text": "(No Huddle, Shotgun) J.Brissett pass incomplete short middle to Z.Flowers (P.Queen).",
+       "homeScore": 13,
+       "awayScore": 10,
+       "scoringPlay": false
+      },
+      {
+       "id": "4018731284081",
+       "type": {
+        "text": "Timeout"
+       },
+       "period": {
+        "number": 4
+       },
+       "clock": {
+        "displayValue": "0:24"
+       },
+       "text": "Timeout #1 by PIT at 00:24.",
+       "homeScore": 13,
+       "awayScore": 10,
+       "scoringPlay": false
+      },
+      {
+       "id": "4018731284092",
+       "type": {
+        "text": "Pass Incompletion"
+       },
+       "period": {
+        "number": 4
+       },
+       "clock": {
+        "displayValue": "0:24"
+       },
+       "text": "(Shotgun) J.Brissett pass incomplete deep left to J.Lane (J.Dean).",
+       "homeScore": 13,
+       "awayScore": 10,
+       "scoringPlay": false
+      },
+      {
+       "id": "4018731284122",
+       "type": {
+        "text": "Field Goal Good"
+       },
+       "period": {
+        "number": 4
+       },
+       "clock": {
+        "displayValue": "0:15"
+       },
+       "text": " T.Loop 43 yard field goal is GOOD, Center-N.Moore, Holder-R.Eckley.",
+       "homeScore": 13,
+       "awayScore": 13,
+       "scoringPlay": true
+      }
+     ]
+    },
+    {
+     "id": "40187312825",
+     "team": {
+      "id": "23",
+      "abbreviation": "PIT"
+     },
+     "plays": [
+      {
+       "id": "4018731284147",
+       "type": {
+        "text": "Kickoff"
+       },
+       "period": {
+        "number": 4
+       },
+       "clock": {
+        "displayValue": "0:15"
+       },
+       "text": "T.Loop kicks 62 yards from BLT 35 to PIT 3. M.Hurleman to PIT 27 for 24 yards (K.Jackson; J.Higgins).",
+       "homeScore": 13,
+       "awayScore": 13,
+       "scoringPlay": false
+      },
+      {
+       "id": "4018731284170",
+       "type": {
+        "text": "Pass Reception"
+       },
+       "period": {
+        "number": 4
+       },
+       "clock": {
+        "displayValue": "0:09"
+       },
+       "text": "(Shotgun) M.Rudolph pass short right to G.Bernard to PIT 33 for 6 yards (E.Burke).",
+       "homeScore": 13,
+       "awayScore": 13,
+       "scoringPlay": false
+      },
+      {
+       "id": "4018731284183",
+       "type": {
+        "text": "Timeout"
+       },
+       "period": {
+        "number": 4
+       },
+       "clock": {
+        "displayValue": "0:03"
+       },
+       "text": "Timeout #2 by PIT at 00:03.",
+       "homeScore": 13,
+       "awayScore": 13,
+       "scoringPlay": false
+      },
+      {
+       "id": "4018731284195",
+       "type": {
+        "text": "Rush"
+       },
+       "period": {
+        "number": 4
+       },
+       "clock": {
+        "displayValue": "0:03"
+       },
+       "text": "M.Rudolph kneels to PIT 32 for -1 yards.",
+       "homeScore": 13,
+       "awayScore": 13,
+       "scoringPlay": false
+      },
+      {
+       "id": "4018731284224",
+       "type": {
+        "text": "End of Regulation"
+       },
+       "period": {
+        "number": 4
+       },
+       "clock": {
+        "displayValue": "0:00"
+       },
+       "text": "END QUARTER 4",
+       "homeScore": 13,
+       "awayScore": 13,
+       "scoringPlay": false
+      }
+     ]
+    },
+    {
+     "id": "40187312826",
+     "team": {
+      "id": "33",
+      "abbreviation": "BAL"
+     },
+     "plays": [
+      {
+       "id": "4018731284254",
+       "type": {
+        "text": "Kickoff"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "10:00"
+       },
+       "text": "M.Badgley kicks 65 yards from PIT 35 to landing zone to end zone, Touchback to the BLT 20.",
+       "homeScore": 13,
+       "awayScore": 13,
+       "scoringPlay": false
+      },
+      {
+       "id": "4018731284271",
+       "type": {
+        "text": "Rush"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "10:00"
+       },
+       "text": "(Shotgun) J.Brissett scrambles right end ran ob at BLT 22 for 2 yards (P.Queen).",
+       "homeScore": 13,
+       "awayScore": 13,
+       "scoringPlay": false
+      },
+      {
+       "id": "4018731284298",
+       "type": {
+        "text": "Pass Incompletion"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "9:24"
+       },
+       "text": "(Shotgun) J.Brissett pass incomplete short middle.",
+       "homeScore": 13,
+       "awayScore": 13,
+       "scoringPlay": false
+      },
+      {
+       "id": "4018731284321",
+       "type": {
+        "text": "Pass Reception"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "9:21"
+       },
+       "text": "(Shotgun) J.Brissett pass short right to D.Henry to BLT 25 for 3 yards (P.Wilson).",
+       "homeScore": 13,
+       "awayScore": 13,
+       "scoringPlay": false
+      },
+      {
+       "id": "4018731284346",
+       "type": {
+        "text": "Punt"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "8:47"
+       },
+       "text": "R.Eckley punts 62 yards to PIT 13, Center-N.Moore. M.Hurleman to PIT 24 for 11 yards (K.Jackson).",
+       "homeScore": 13,
+       "awayScore": 13,
+       "scoringPlay": false
+      }
+     ]
+    },
+    {
+     "id": "40187312827",
+     "team": {
+      "id": "23",
+      "abbreviation": "PIT"
+     },
+     "plays": [
+      {
+       "id": "4018731284372",
+       "type": {
+        "text": "Rush"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "8:35"
+       },
+       "text": "J.Warren left guard to PIT 31 for 7 yards (T.Simpson).",
+       "homeScore": 13,
+       "awayScore": 13,
+       "scoringPlay": false
+      },
+      {
+       "id": "4018731284394",
+       "type": {
+        "text": "Rush"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "8:01"
+       },
+       "text": "J.Warren up the middle to PIT 30 for -1 yards (M.Starks, Z.Young).",
+       "homeScore": 13,
+       "awayScore": 13,
+       "scoringPlay": false
+      },
+      {
+       "id": "4018731284416",
+       "type": {
+        "text": "Pass Incompletion"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "7:20"
+       },
+       "text": "(Shotgun) M.Rudolph pass incomplete short right to G.Bernard [Z.Young].",
+       "homeScore": 13,
+       "awayScore": 13,
+       "scoringPlay": false
+      },
+      {
+       "id": "4018731284439",
+       "type": {
+        "text": "Punt"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "7:14"
+       },
+       "text": "C.Johnston punts 57 yards to BLT 13, Center-C.Kuntz. D.Duvernay to BLT 26 for 13 yards (D.Slaughter).",
+       "homeScore": 13,
+       "awayScore": 13,
+       "scoringPlay": false
+      }
+     ]
+    },
+    {
+     "id": "40187312828",
+     "team": {
+      "id": "33",
+      "abbreviation": "BAL"
+     },
+     "plays": [
+      {
+       "id": "4018731284465",
+       "type": {
+        "text": "Rush"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "7:03"
+       },
+       "text": "D.Henry right end to BLT 29 for 3 yards (P.Wilson; J.Ramsey).",
+       "homeScore": 13,
+       "awayScore": 13,
+       "scoringPlay": false
+      },
+      {
+       "id": "4018731284487",
+       "type": {
+        "text": "Pass Reception"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "6:25"
+       },
+       "text": "(Shotgun) J.Brissett pass short right to J.Lane to BLT 37 for 8 yards (J.Dean).",
+       "homeScore": 13,
+       "awayScore": 13,
+       "scoringPlay": false
+      },
+      {
+       "id": "4018731284512",
+       "type": {
+        "text": "Penalty"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "5:46"
+       },
+       "text": "C.Vinson reported in as eligible.  PENALTY on BLT-O.Ioane, False Start, 5 yards, enforced at BLT 37 - No Play.",
+       "homeScore": 13,
+       "awayScore": 13,
+       "scoringPlay": false
+      },
+      {
+       "id": "4018731284538",
+       "type": {
+        "text": "Pass Incompletion"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "5:46"
+       },
+       "text": "(Shotgun) J.Brissett pass incomplete short right to R.Bateman (J.Dean) [K.Benton].",
+       "homeScore": 13,
+       "awayScore": 13,
+       "scoringPlay": false
+      },
+      {
+       "id": "4018731284561",
+       "type": {
+        "text": "Pass Reception"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "5:41"
+       },
+       "text": "(Shotgun) J.Brissett pass short right to Z.Flowers to BLT 36 for 4 yards (P.Queen; J.Brisker).",
+       "homeScore": 13,
+       "awayScore": 13,
+       "scoringPlay": false
+      },
+      {
+       "id": "4018731284586",
+       "type": {
+        "text": "Penalty"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "4:59"
+       },
+       "text": "(Shotgun) J.Brissett scrambles right end to PIT 47 for 17 yards (R.Spears-Jennings). PENALTY on BLT-J.Simpson, Offensive Holding, 10 yards, enforced at BLT 36 - No Play.",
+       "homeScore": 13,
+       "awayScore": 13,
+       "scoringPlay": false
+      },
+      {
+       "id": "4018731284619",
+       "type": {
+        "text": "Pass Reception"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "4:50"
+       },
+       "text": "(Shotgun) J.Brissett pass short left to J.Hill to BLT 38 for 12 yards (A.Samuel). ** Injury Update: BLT-J.Hill has returned to the game.",
+       "homeScore": 13,
+       "awayScore": 13,
+       "scoringPlay": false
+      },
+      {
+       "id": "4018731284644",
+       "type": {
+        "text": "Punt"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "4:16"
+       },
+       "text": "R.Eckley punts 48 yards to PIT 14, Center-N.Moore, fair catch by M.Hurleman. PENALTY on BLT-J.Cuevas, Illegal Formation, 5 yards, enforced at PIT 14.",
+       "homeScore": 13,
+       "awayScore": 13,
+       "scoringPlay": false
+      }
+     ]
+    },
+    {
+     "id": "40187312829",
+     "team": {
+      "id": "23",
+      "abbreviation": "PIT"
+     },
+     "plays": [
+      {
+       "id": "4018731284678",
+       "type": {
+        "text": "Pass Reception"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "4:09"
+       },
+       "text": "M.Rudolph pass short left to D.Metcalf to PIT 30 for 11 yards (J.Hawkins; M.Humphrey).",
+       "homeScore": 13,
+       "awayScore": 13,
+       "scoringPlay": false
+      },
+      {
+       "id": "4018731284703",
+       "type": {
+        "text": "Pass Incompletion"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "3:30"
+       },
+       "text": "M.Rudolph pass incomplete deep right to G.Bernard (T.Tampa).",
+       "homeScore": 13,
+       "awayScore": 13,
+       "scoringPlay": false
+      },
+      {
+       "id": "4018731284726",
+       "type": {
+        "text": "Pass Reception"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "3:22"
+       },
+       "text": "(Shotgun) M.Rudolph pass short middle to D.Metcalf to PIT 39 for 9 yards (M.Humphrey).",
+       "homeScore": 13,
+       "awayScore": 13,
+       "scoringPlay": false
+      },
+      {
+       "id": "4018731284751",
+       "type": {
+        "text": "Rush"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "2:50"
+       },
+       "text": "Direct snap to P.Freiermuth.  P.Freiermuth up the middle to PIT 39 for no gain (N.Madubuike; R.Smith).",
+       "homeScore": 13,
+       "awayScore": 13,
+       "scoringPlay": false
+      },
+      {
+       "id": "4018731284763",
+       "type": {
+        "text": "Two-minute warning"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "2:00"
+       },
+       "text": "Two-Minute Warning",
+       "homeScore": 13,
+       "awayScore": 13,
+       "scoringPlay": false
+      },
+      {
+       "id": "4018731284775",
+       "type": {
+        "text": "Rush"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "2:00"
+       },
+       "text": "Direct snap to P.Freiermuth.  P.Freiermuth up the middle to PIT 40 for 1 yard (R.Smith; N.Madubuike).",
+       "homeScore": 13,
+       "awayScore": 13,
+       "scoringPlay": false
+      },
+      {
+       "id": "4018731284806",
+       "type": {
+        "text": "Rush"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "1:27"
+       },
+       "text": "J.Warren left guard to PIT 40 for no gain (T.Simpson; C.Campbell).",
+       "homeScore": 13,
+       "awayScore": 13,
+       "scoringPlay": false
+      },
+      {
+       "id": "4018731284817",
+       "type": {
+        "text": "Timeout"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "1:20"
+       },
+       "text": "Timeout #1 by PIT at 01:20.",
+       "homeScore": 13,
+       "awayScore": 13,
+       "scoringPlay": false
+      },
+      {
+       "id": "4018731284828",
+       "type": {
+        "text": "Pass Incompletion"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "1:20"
+       },
+       "text": "(Shotgun) M.Rudolph pass incomplete short right to G.Bernard (T.Tampa).",
+       "homeScore": 13,
+       "awayScore": 13,
+       "scoringPlay": false
+      },
+      {
+       "id": "4018731284858",
+       "type": {
+        "text": "Pass Reception"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "1:16"
+       },
+       "text": "(Shotgun) M.Rudolph pass short left to D.Metcalf to PIT 49 for 9 yards (M.Starks; M.Humphrey).",
+       "homeScore": 13,
+       "awayScore": 13,
+       "scoringPlay": false
+      },
+      {
+       "id": "4018731284871",
+       "type": {
+        "text": "Timeout"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "0:38"
+       },
+       "text": "Timeout #2 by PIT at 00:38.",
+       "homeScore": 13,
+       "awayScore": 13,
+       "scoringPlay": false
+      },
+      {
+       "id": "4018731284883",
+       "type": {
+        "text": "Rush"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "0:38"
+       },
+       "text": "Direct snap to P.Freiermuth.  P.Freiermuth up the middle to PIT 49 for no gain (E.Burke; N.Madubuike). The Replay Official reviewed the short of the line to gain ruling, and the play was REVERSED. Direct snap to P.Freiermuth.  P.Freiermuth up the middle to 50 for 1 yard (E.Burke; N.Madubuike).  10-second runoff.",
+       "homeScore": 13,
+       "awayScore": 13,
+       "scoringPlay": false
+      },
+      {
+       "id": "4018731284942",
+       "type": {
+        "text": "Pass Incompletion"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "0:23"
+       },
+       "text": "(Shotgun) M.Rudolph pass incomplete short left [E.Burke].",
+       "homeScore": 13,
+       "awayScore": 13,
+       "scoringPlay": false
+      },
+      {
+       "id": "4018731284967",
+       "type": {
+        "text": "Pass Incompletion"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "0:18"
+       },
+       "text": "(Shotgun) M.Rudolph pass incomplete deep middle to R.Wilson.",
+       "homeScore": 13,
+       "awayScore": 13,
+       "scoringPlay": false
+      },
+      {
+       "id": "4018731284990",
+       "type": {
+        "text": "Pass Incompletion"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "0:12"
+       },
+       "text": " (Shotgun) M.Rudolph pass incomplete deep left.",
+       "homeScore": 13,
+       "awayScore": 13,
+       "scoringPlay": false
+      },
+      {
+       "id": "4018731285002",
+       "type": {
+        "text": "Timeout"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "0:03"
+       },
+       "text": "Timeout #1 by BLT at 00:03.",
+       "homeScore": 13,
+       "awayScore": 13,
+       "scoringPlay": false
+      },
+      {
+       "id": "4018731285013",
+       "type": {
+        "text": "Pass Incompletion"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "0:03"
+       },
+       "text": "(Shotgun) M.Rudolph pass incomplete short middle to D.Washington.",
+       "homeScore": 13,
+       "awayScore": 13,
+       "scoringPlay": false
+      },
+      {
+       "id": "4018731285043",
+       "type": {
+        "text": "End of Game"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "0:00"
+       },
+       "text": "END GAME",
+       "homeScore": 13,
+       "awayScore": 13,
+       "scoringPlay": false
+      }
+     ]
+    }
+   ]
+  },
+  "scoringPlays": [
+   {
+    "id": "4018731281449",
+    "team": {
+     "id": "23",
+     "abbreviation": "PIT"
+    }
+   },
+   {
+    "id": "4018731281700",
+    "team": {
+     "id": "33",
+     "abbreviation": "BAL"
+    }
+   },
+   {
+    "id": "4018731282032",
+    "team": {
+     "id": "23",
+     "abbreviation": "PIT"
+    }
+   },
+   {
+    "id": "4018731283453",
+    "team": {
+     "id": "33",
+     "abbreviation": "BAL"
+    }
+   },
+   {
+    "id": "4018731283831",
+    "team": {
+     "id": "23",
+     "abbreviation": "PIT"
+    }
+   },
+   {
+    "id": "4018731284122",
+    "team": {
+     "id": "33",
+     "abbreviation": "BAL"
+    }
+   }
+  ]
+ },
+ "cfb_401874298": {
+  "header": {
+   "competitions": [
+    {
+     "status": {
+      "type": {
+       "state": "post",
+       "name": "STATUS_FINAL",
+       "detail": "Final/2OT"
+      }
+     },
+     "competitors": [
+      {
+       "homeAway": "home",
+       "score": "35",
+       "team": {
+        "id": "2390",
+        "abbreviation": "MIA",
+        "displayName": "Miami Hurricanes"
+       }
+      },
+      {
+       "homeAway": "away",
+       "score": "33",
+       "team": {
+        "id": "2641",
+        "abbreviation": "TTU",
+        "displayName": "Texas Tech Red Raiders"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "drives": {
+   "previous": [
+    {
+     "id": "40187429833",
+     "team": {
+      "id": "2390",
+      "abbreviation": "MIA"
+     },
+     "plays": [
+      {
+       "id": "401874298872",
+       "type": {
+        "text": "Pass Reception"
+       },
+       "period": {
+        "number": 4
+       },
+       "clock": {
+        "displayValue": "0:45"
+       },
+       "text": "(00:56) Shotgun #10 D.Mensah pass complete short right to #1 M.Toney caught at MIAMI13, for 3 yards to the MIAMI15 (#15 A.Romaine)",
+       "homeScore": 17,
+       "awayScore": 20,
+       "scoringPlay": false
+      },
+      {
+       "id": "401874298877",
+       "type": {
+        "text": "Pass Reception"
+       },
+       "period": {
+        "number": 4
+       },
+       "clock": {
+        "displayValue": "0:32"
+       },
+       "text": "(00:37) No Huddle-Shotgun #10 D.Mensah pass complete short middle to #8 V.Jacobs caught at MIAMI23, for 23 yards to the MIAMI38 (#7 B.Jordan; #14 B.Pollock), 1ST DOWN",
+       "homeScore": 17,
+       "awayScore": 20,
+       "scoringPlay": false
+      },
+      {
+       "id": "401874298882",
+       "type": {
+        "text": "Pass Reception"
+       },
+       "period": {
+        "number": 4
+       },
+       "clock": {
+        "displayValue": "0:23"
+       },
+       "text": "(00:28) No Huddle-Shotgun #10 D.Mensah pass complete short right to #1 M.Toney caught at MIAMI45, for 7 yards to the MIAMI45, End Of Play",
+       "homeScore": 17,
+       "awayScore": 20,
+       "scoringPlay": false
+      },
+      {
+       "id": "401874298889",
+       "type": {
+        "text": "Timeout"
+       },
+       "period": {
+        "number": 4
+       },
+       "clock": {
+        "displayValue": "0:26"
+       },
+       "text": "Timeout Miami, clock 00:26",
+       "homeScore": 17,
+       "awayScore": 20,
+       "scoringPlay": false
+      },
+      {
+       "id": "401874298906",
+       "type": {
+        "text": "Pass Reception"
+       },
+       "period": {
+        "number": 4
+       },
+       "clock": {
+        "displayValue": "0:25"
+       },
+       "text": "(00:25) No Huddle-Shotgun #10 D.Mensah pass complete short middle to #1 M.Toney caught at TTU43, for 13 yards to the TTU42 (#3 P.Morgan), 1ST DOWN",
+       "homeScore": 17,
+       "awayScore": 20,
+       "scoringPlay": false
+      },
+      {
+       "id": "401874298911",
+       "type": {
+        "text": "Timeout"
+       },
+       "period": {
+        "number": 4
+       },
+       "clock": {
+        "displayValue": "0:13"
+       },
+       "text": "Timeout Texas Tech, clock 00:13",
+       "homeScore": 17,
+       "awayScore": 20,
+       "scoringPlay": false
+      },
+      {
+       "id": "401874298893",
+       "type": {
+        "text": "Pass Incompletion"
+       },
+       "period": {
+        "number": 4
+       },
+       "clock": {
+        "displayValue": "0:22"
+       },
+       "text": "(00:22) No Huddle #10 D.Mensah pass incomplete, Spike",
+       "homeScore": 17,
+       "awayScore": 20,
+       "scoringPlay": false
+      },
+      {
+       "id": "401874298896",
+       "type": {
+        "text": "Pass Reception"
+       },
+       "period": {
+        "number": 4
+       },
+       "clock": {
+        "displayValue": "0:14"
+       },
+       "text": "(00:20) Shotgun #10 D.Mensah pass complete short right to #21 J.Mallory caught at TTU42, for 26 yards to the TTU16 (#3 P.Morgan), 1ST DOWN",
+       "homeScore": 17,
+       "awayScore": 20,
+       "scoringPlay": false
+      },
+      {
+       "id": "401874298901",
+       "type": {
+        "text": "Pass Incompletion"
+       },
+       "period": {
+        "number": 4
+       },
+       "clock": {
+        "displayValue": "0:13"
+       },
+       "text": "(00:13) #10 D.Mensah pass incomplete, Spike",
+       "homeScore": 17,
+       "awayScore": 20,
+       "scoringPlay": false
+      },
+      {
+       "id": "401874298904",
+       "type": {
+        "text": "Pass Incompletion"
+       },
+       "period": {
+        "number": 4
+       },
+       "clock": {
+        "displayValue": "0:09"
+       },
+       "text": "(00:11) No Huddle-Shotgun #10 D.Mensah pass incomplete short right to #18 C.Barkate thrown to TTU01 broken up by #4 D.Martin",
+       "homeScore": 17,
+       "awayScore": 20,
+       "scoringPlay": false
+      },
+      {
+       "id": "401874298913",
+       "type": {
+        "text": "Field Goal Good"
+       },
+       "period": {
+        "number": 4
+       },
+       "clock": {
+        "displayValue": "0:06"
+       },
+       "text": "(00:06) #22 J.Weinberg field goal attempt from 34 yards GOOD (H: #94 D.Joyce, LS: #54 A.Booker), clock 00:06",
+       "homeScore": 20,
+       "awayScore": 20,
+       "scoringPlay": true
+      }
+     ]
+    },
+    {
+     "id": "40187429835",
+     "team": {
+      "id": "2641",
+      "abbreviation": "TTU"
+     },
+     "plays": [
+      {
+       "id": "401874298916",
+       "type": {
+        "text": "Kickoff"
+       },
+       "period": {
+        "number": 4
+       },
+       "clock": {
+        "displayValue": "0:06"
+       },
+       "text": "(00:06) #22 J.Weinberg kickoff 65 yards to the TTU00, Touchback",
+       "homeScore": 20,
+       "awayScore": 20,
+       "scoringPlay": false
+      },
+      {
+       "id": "401874298930",
+       "type": {
+        "text": "Rush"
+       },
+       "period": {
+        "number": 4
+       },
+       "clock": {
+        "displayValue": "0:04"
+       },
+       "text": "(00:04) Kneel down by Texas Tech at TTU22 for loss of 3 yards",
+       "homeScore": 20,
+       "awayScore": 20,
+       "scoringPlay": false
+      },
+      {
+       "id": "401874298933",
+       "type": {
+        "text": "End of Regulation"
+       },
+       "period": {
+        "number": 4
+       },
+       "clock": {
+        "displayValue": "0:00"
+       },
+       "text": "End of 4th quarter.",
+       "homeScore": 20,
+       "awayScore": 20,
+       "scoringPlay": false
+      }
+     ]
+    },
+    {
+     "id": "40187429836",
+     "team": {
+      "id": "2641",
+      "abbreviation": "TTU"
+     },
+     "plays": [
+      {
+       "id": "401874298942",
+       "type": {
+        "text": "Pass Reception"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "0:00"
+       },
+       "text": "(00:00) No Huddle-Shotgun #4 T.Castellanos pass complete short middle to #2 K.Johnson caught at MIAMI18, for 13 yards to the MIAMI12 (#9 C.Smith; #6 X.Lucas), 1ST DOWN",
+       "homeScore": 20,
+       "awayScore": 20,
+       "scoringPlay": false
+      },
+      {
+       "id": "401874298949",
+       "type": {
+        "text": "Passing Touchdown"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "0:00"
+       },
+       "text": "(00:00) No Huddle-Shotgun #4 T.Castellanos pass complete short middle to #7 T.Carter Jr. caught at MIAMI03, for 12 yards to the MIAMI00 TOUCHDOWN, clock 00:00, 1ST DOWN #48 S.Harrington kick attempt good (H: #49 W.Karoll, LS: #89 J.Llewellyn)",
+       "homeScore": 20,
+       "awayScore": 27,
+       "scoringPlay": true
+      }
+     ]
+    },
+    {
+     "id": "40187429837",
+     "team": {
+      "id": "2390",
+      "abbreviation": "MIA"
+     },
+     "plays": [
+      {
+       "id": "401874298958",
+       "type": {
+        "text": "Pass Reception"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "0:00"
+       },
+       "text": "(00:00) No Huddle-Shotgun #10 D.Mensah pass complete short middle to #18 C.Barkate caught at TTU13, for 12 yards to the TTU13, End Of Play, 1ST DOWN",
+       "homeScore": 20,
+       "awayScore": 27,
+       "scoringPlay": false
+      },
+      {
+       "id": "401874298963",
+       "type": {
+        "text": "Pass Reception"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "0:00"
+       },
+       "text": "(00:00) Shotgun #10 D.Mensah pass complete short middle to #18 C.Barkate caught at TTU11, for 3 yards to the TTU10 (#14 B.Pollock)",
+       "homeScore": 20,
+       "awayScore": 27,
+       "scoringPlay": false
+      },
+      {
+       "id": "401874298968",
+       "type": {
+        "text": "Pass Reception"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "0:00"
+       },
+       "text": "(00:00) Shotgun #10 D.Mensah pass complete short right to #21 J.Mallory caught at TTU14, for 3 yards to the TTU07 (#15 A.Romaine; #6 J.Curry)",
+       "homeScore": 20,
+       "awayScore": 27,
+       "scoringPlay": false
+      },
+      {
+       "id": "401874298973",
+       "type": {
+        "text": "Passing Touchdown"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "0:00"
+       },
+       "text": "(00:00) Shotgun #10 D.Mensah pass complete short right to #9 E.Lofton caught at TTU00, for 7 yards to the TTU00 TOUCHDOWN, clock 00:00, 1ST DOWN #22 J.Weinberg kick attempt good (H: #94 D.Joyce, LS: #54 A.Booker)",
+       "homeScore": 27,
+       "awayScore": 27,
+       "scoringPlay": true
+      },
+      {
+       "id": "401874298984",
+       "type": {
+        "text": "End Period"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "0:00"
+       },
+       "text": "End of OT.",
+       "homeScore": 27,
+       "awayScore": 27,
+       "scoringPlay": false
+      }
+     ]
+    },
+    {
+     "id": "40187429838",
+     "team": {
+      "id": "2390",
+      "abbreviation": "MIA"
+     },
+     "plays": [
+      {
+       "id": "401874298990",
+       "type": {
+        "text": "Rush"
+       },
+       "period": {
+        "number": 6
+       },
+       "clock": {
+        "displayValue": "0:00"
+       },
+       "text": "(00:00) Shotgun #21 J.Mallory rush middle for 4 yards gain to the TTU21 (#13 B.Roberts)",
+       "homeScore": 27,
+       "awayScore": 27,
+       "scoringPlay": false
+      },
+      {
+       "id": "401874298996",
+       "type": {
+        "text": "Pass Incompletion"
+       },
+       "period": {
+        "number": 6
+       },
+       "clock": {
+        "displayValue": "0:00"
+       },
+       "text": "(00:00) Shotgun #10 D.Mensah pass incomplete short left to #9 E.Lofton thrown to TTU12",
+       "homeScore": 27,
+       "awayScore": 27,
+       "scoringPlay": false
+      },
+      {
+       "id": "4018742981001",
+       "type": {
+        "text": "Timeout"
+       },
+       "period": {
+        "number": 6
+       },
+       "clock": {
+        "displayValue": "15:00"
+       },
+       "text": "Timeout Miami, clock 15:00",
+       "homeScore": 27,
+       "awayScore": 27,
+       "scoringPlay": false
+      },
+      {
+       "id": "401874298999",
+       "type": {
+        "text": "Pass Reception"
+       },
+       "period": {
+        "number": 6
+       },
+       "clock": {
+        "displayValue": "0:00"
+       },
+       "text": "(00:00) Shotgun #10 D.Mensah pass complete short right to #18 C.Barkate caught at TTU16, for 6 yards to the TTU15 (#4 D.Martin), 1ST DOWN",
+       "homeScore": 27,
+       "awayScore": 27,
+       "scoringPlay": false
+      },
+      {
+       "id": "4018742981005",
+       "type": {
+        "text": "Pass Reception"
+       },
+       "period": {
+        "number": 6
+       },
+       "clock": {
+        "displayValue": "0:00"
+       },
+       "text": "(00:00) Shotgun #10 D.Mensah pass complete short left to #9 E.Lofton caught at TTU18, for 7 yards to the TTU08 (#15 A.Romaine; #7 B.Jordan)",
+       "homeScore": 27,
+       "awayScore": 27,
+       "scoringPlay": false
+      },
+      {
+       "id": "4018742981010",
+       "type": {
+        "text": "Rush"
+       },
+       "period": {
+        "number": 6
+       },
+       "clock": {
+        "displayValue": "0:00"
+       },
+       "text": "(00:00) Shotgun #21 J.Mallory rush middle for 4 yards gain to the TTU04 (#24 M.Esquerra), 1ST DOWN",
+       "homeScore": 27,
+       "awayScore": 27,
+       "scoringPlay": false
+      },
+      {
+       "id": "4018742981014",
+       "type": {
+        "text": "Rush"
+       },
+       "period": {
+        "number": 6
+       },
+       "clock": {
+        "displayValue": "0:00"
+       },
+       "text": "(00:00) Shotgun #21 J.Mallory rush middle for 1 yard gain to the TTU03 (#92 B.Butler)",
+       "homeScore": 27,
+       "awayScore": 27,
+       "scoringPlay": false
+      },
+      {
+       "id": "4018742981018",
+       "type": {
+        "text": "Rush"
+       },
+       "period": {
+        "number": 6
+       },
+       "clock": {
+        "displayValue": "0:00"
+       },
+       "text": "(00:00) Shotgun #21 J.Mallory rush left for 0 yards to the TTU03 (#2 T.White; #10 A.Holmes Jr.). #21 J.Mallory injured on the play",
+       "homeScore": 27,
+       "awayScore": 27,
+       "scoringPlay": false
+      },
+      {
+       "id": "4018742981024",
+       "type": {
+        "text": "Timeout"
+       },
+       "period": {
+        "number": 6
+       },
+       "clock": {
+        "displayValue": "15:00"
+       },
+       "text": "Timeout Miami, clock 15:00",
+       "homeScore": 27,
+       "awayScore": 27,
+       "scoringPlay": false
+      },
+      {
+       "id": "4018742981022",
+       "type": {
+        "text": "Passing Touchdown"
+       },
+       "period": {
+        "number": 6
+       },
+       "clock": {
+        "displayValue": "0:00"
+       },
+       "text": "(00:00) Shotgun #10 D.Mensah pass complete short middle to #18 C.Barkate caught at TTU00, for 3 yards to the TTU00 TOUCHDOWN, clock 00:00 #1 M.Toney pass attempt Successful",
+       "homeScore": 35,
+       "awayScore": 27,
+       "scoringPlay": true
+      }
+     ]
+    },
+    {
+     "id": "40187429839",
+     "team": {
+      "id": "2641",
+      "abbreviation": "TTU"
+     },
+     "plays": [
+      {
+       "id": "4018742981034",
+       "type": {
+        "text": "Sack"
+       },
+       "period": {
+        "number": 6
+       },
+       "clock": {
+        "displayValue": "0:00"
+       },
+       "text": "(00:00) No Huddle-Shotgun #4 T.Castellanos sacked for loss of 10 yards to the MIAMI35 (#18 A.Blount)",
+       "homeScore": 35,
+       "awayScore": 27,
+       "scoringPlay": false
+      },
+      {
+       "id": "4018742981038",
+       "type": {
+        "text": "Pass Reception"
+       },
+       "period": {
+        "number": 6
+       },
+       "clock": {
+        "displayValue": "0:00"
+       },
+       "text": "(00:00) Shotgun #4 T.Castellanos pass complete short middle to #2 K.Johnson caught at MIAMI25, for 26 yards to the MIAMI09, out of bounds at MIAMI09, 1ST DOWN",
+       "homeScore": 35,
+       "awayScore": 27,
+       "scoringPlay": false
+      },
+      {
+       "id": "4018742981043",
+       "type": {
+        "text": "Pass Incompletion"
+       },
+       "period": {
+        "number": 6
+       },
+       "clock": {
+        "displayValue": "0:00"
+       },
+       "text": "(00:00) No Huddle-Shotgun #4 T.Castellanos pass incomplete short left thrown to MIAMI01 QB hurried by #7 Z.Poyser",
+       "homeScore": 35,
+       "awayScore": 27,
+       "scoringPlay": false
+      },
+      {
+       "id": "4018742981046",
+       "type": {
+        "text": "Rush"
+       },
+       "period": {
+        "number": 6
+       },
+       "clock": {
+        "displayValue": "0:00"
+       },
+       "text": "(00:00) No Huddle-Shotgun #4 T.Castellanos rush middle for 0 yards to the MIAMI09 (#8 M.Lightfoot)",
+       "homeScore": 35,
+       "awayScore": 27,
+       "scoringPlay": false
+      },
+      {
+       "id": "4018742981050",
+       "type": {
+        "text": "Pass Incompletion"
+       },
+       "period": {
+        "number": 6
+       },
+       "clock": {
+        "displayValue": "0:00"
+       },
+       "text": "(00:00) No Huddle-Shotgun #4 T.Castellanos pass incomplete short right to #2 K.Johnson thrown to MIAMI00",
+       "homeScore": 35,
+       "awayScore": 27,
+       "scoringPlay": false
+      },
+      {
+       "id": "4018742981053",
+       "type": {
+        "text": "Passing Touchdown"
+       },
+       "period": {
+        "number": 6
+       },
+       "clock": {
+        "displayValue": "0:00"
+       },
+       "text": "(00:00) Shotgun #4 T.Castellanos pass complete short right to #7 T.Carter Jr. caught at MIAMI00, for 9 yards to the MIAMI00 TOUCHDOWN, clock 00:00 #4 T.Castellanos pass attempt failed",
+       "homeScore": 35,
+       "awayScore": 33,
+       "scoringPlay": true
+      },
+      {
+       "id": "4018742981064",
+       "type": {
+        "text": "End of Game"
+       },
+       "period": {
+        "number": 6
+       },
+       "clock": {
+        "displayValue": "0:00"
+       },
+       "text": "End of OT.",
+       "homeScore": 35,
+       "awayScore": 33,
+       "scoringPlay": false
+      }
+     ]
+    }
+   ]
+  },
+  "scoringPlays": [
+   {
+    "id": "401874298243",
+    "team": {
+     "id": "2390",
+     "abbreviation": "MIA"
+    }
+   },
+   {
+    "id": "401874298288",
+    "team": {
+     "id": "2641",
+     "abbreviation": "TTU"
+    }
+   },
+   {
+    "id": "401874298387",
+    "team": {
+     "id": "2390",
+     "abbreviation": "MIA"
+    }
+   },
+   {
+    "id": "401874298529",
+    "team": {
+     "id": "2641",
+     "abbreviation": "TTU"
+    }
+   },
+   {
+    "id": "401874298590",
+    "team": {
+     "id": "2641",
+     "abbreviation": "TTU"
+    }
+   },
+   {
+    "id": "401874298744",
+    "team": {
+     "id": "2390",
+     "abbreviation": "MIA"
+    }
+   },
+   {
+    "id": "401874298794",
+    "team": {
+     "id": "2641",
+     "abbreviation": "TTU"
+    }
+   },
+   {
+    "id": "401874298913",
+    "team": {
+     "id": "2390",
+     "abbreviation": "MIA"
+    }
+   },
+   {
+    "id": "401874298949",
+    "team": {
+     "id": "2641",
+     "abbreviation": "TTU"
+    }
+   },
+   {
+    "id": "401874298973",
+    "team": {
+     "id": "2390",
+     "abbreviation": "MIA"
+    }
+   },
+   {
+    "id": "4018742981022",
+    "team": {
+     "id": "2390",
+     "abbreviation": "MIA"
+    }
+   },
+   {
+    "id": "4018742981053",
+    "team": {
+     "id": "2641",
+     "abbreviation": "TTU"
+    }
+   }
+  ]
+ },
+ "nba_401910145_heave": {
+  "id": "401910145353",
+  "type": {
+   "text": "Heave Jump Shot"
+  },
+  "period": {
+   "number": 2
+  },
+  "clock": {
+   "displayValue": "0.0"
+  },
+  "text": "Deni Avdija misses heave jump shot",
+  "homeScore": 56,
+  "awayScore": 49,
+  "scoringPlay": false,
+  "shootingPlay": true,
+  "scoreValue": 0,
+  "pointsAttempted": 3,
+  "team": {
+   "id": "22"
+  },
+  "participants": [
+   {
+    "athlete": {
+     "id": "4683021"
+    }
+   }
+  ]
+ }
+}

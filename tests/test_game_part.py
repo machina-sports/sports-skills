@@ -1,10 +1,13 @@
 """get_game_part: one quarter or the last minutes of a game, with a player's numbers in it."""
 
+import io
+import json
 import time
+from pathlib import Path
 
 import pytest
 
-from sports_skills import _game_part, cbb, cfb, nba, nfl, wnba
+from sports_skills import _espn_base, _game_part, cbb, cfb, nba, nfl, wnba
 from sports_skills.cli import _REGISTRY
 
 NOW = int(time.time())
@@ -155,7 +158,11 @@ def test_a_long_part_gives_its_scoring_plays_only(game):
 
 
 def test_the_last_minutes_of_a_live_game_end_now(game):
-    game["header"]["competitions"][0]["status"]["type"] = {"state": "in", "name": "STATUS_IN_PROGRESS", "detail": "1:59 - 4th Quarter"}
+    game["header"]["competitions"][0]["status"] = {
+        "displayClock": "1:59",
+        "period": 4,
+        "type": {"state": "in", "name": "STATUS_IN_PROGRESS", "detail": "1:59 - 4th Quarter"},
+    }
     game["plays"] = game["plays"][:7]
     data = nba.get_game_part(event_id="77", last_minutes=2)["data"]
     assert data["game"]["status"] == "1:59 - 4th Quarter"
@@ -245,3 +252,137 @@ def test_every_league_offers_it(sport, module):
     assert _REGISTRY[sport]["get_game_part"] == {"optional": ["team_id", "event_id", "period", "last_minutes", "player"]}
     first_line = module.get_game_part.__doc__.splitlines()[0]
     assert "last" in first_line and "minutes" in first_line and "team" in first_line
+
+
+ESPN = json.loads((Path(__file__).parent / "fixtures" / "game_part_espn.json").read_text())
+
+
+@pytest.fixture
+def espn(monkeypatch):
+    """ESPN's summary endpoint answers each event's reply in turn, through the real fetch and cache."""
+    monkeypatch.setattr(_espn_base, "_cache", {})
+    replies, asked = {}, []
+
+    def urlopen(request, timeout=None, context=None):
+        event_id = request.full_url.rpartition("event=")[2]
+        asked.append(event_id)
+        return io.BytesIO(json.dumps(replies[event_id]).encode())
+
+    monkeypatch.setattr(_espn_base.urllib.request, "urlopen", urlopen)
+    return replies, asked
+
+
+def _side(home_away, team_id, abbreviation):
+    return {"homeAway": home_away, "score": "0", "team": {"id": team_id, "abbreviation": abbreviation, "displayName": abbreviation}}
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        {},
+        {"header": {}},
+        {"header": {"competitions": []}},
+        {"header": {"competitions": [{"status": {"type": {"state": "post"}}, "competitors": [_side("home", "1", "CLE")]}]}, "plays": []},
+    ],
+    ids=["empty", "no-competitions", "competitions-empty", "one-side-missing"],
+)
+def test_an_unreadable_summary_is_no_data_and_is_asked_again(espn, reply):
+    replies, asked = espn
+    replies["999"] = reply
+    for _ in range(2):
+        result = nba.get_game_part(event_id="999", period=1)
+        assert result["status"] is False and result["message"] == "No data found for event 999"
+    assert asked == ["999", "999"]
+
+
+def test_a_player_name_without_letters_is_refused(game):
+    result = nba.get_game_part(event_id="77", period=4, player=" .- ")
+    assert result["status"] is False and result["message"] == "player must be a player's name"
+
+
+def test_college_basketball_overtime_follows_two_halves(espn):
+    espn[0]["401909692"] = ESPN["cbb_401909692"]
+    assert cbb.get_game_part(event_id="401909692", period=2)["data"]["part"] == "2nd half"
+    result = cbb.get_game_part(event_id="401909692", period=3)
+    assert result["status"] is False and result["message"] == "This game has no 1st overtime"
+
+
+def test_the_last_minute_leaves_out_a_play_just_before_it(espn):
+    """Duke's free throws at 1:01 of the 2nd half are before the game's last minute."""
+    espn[0]["401909692"] = ESPN["cbb_401909692"]
+    data = cbb.get_game_part(event_id="401909692", last_minutes=1)["data"]
+    assert [p["clock"] for p in data["plays"]][0] == "0:44"
+    assert data["score_before"] == {"TTU": 48, "DUKE": 66} and data["score_after"] == {"TTU": 48, "DUKE": 68}
+    assert cbb.get_game_part(event_id="401909692", period=2, last_minutes=1)["data"]["score_before"] == {"TTU": 48, "DUKE": 66}
+
+
+def test_a_live_game_at_halftime_ends_with_the_half(espn):
+    """At halftime the last 2 minutes end at 0:00, not at the last play (0:03), so a three at 2:02 is left out.
+
+    A play at 1:00 is in the last minute.
+    """
+    espn[0]["401921807"] = ESPN["cbb_401921807"]
+    data = cbb.get_game_part(event_id="401921807", last_minutes=2)["data"]
+    assert data["game"]["status"] == "Halftime"
+    assert data["plays"][0]["clock"] == "1:45" and data["score_before"] == {"UK": 26, "SHU": 37}
+    last_minute = cbb.get_game_part(event_id="401921807", last_minutes=1)["data"]
+    assert last_minute["plays"][0]["clock"] == "1:00" and last_minute["score_before"] == {"UK": 29, "SHU": 37}
+
+
+def test_overtime_is_five_minutes(espn):
+    espn[0]["401910145"] = ESPN["nba_401910145"]
+    data = nba.get_game_part(event_id="401910145", last_minutes=1)["data"]
+    assert data["plays"][0]["period"] == 5 and data["score_before"] == {"CHA": 108, "POR": 116}
+
+
+def test_the_last_minutes_reach_back_from_overtime_into_the_4th_quarter(espn):
+    """Overtime is five minutes, so the last 7 minutes start at 2:00 of the 4th quarter."""
+    espn[0]["401910145"] = ESPN["nba_401910145"]
+    data = nba.get_game_part(event_id="401910145", last_minutes=7)["data"]
+    assert data["part"] == "last 7 minutes"
+    assert (data["plays"][0]["period"], data["plays"][0]["clock"]) == (4, "1:45")
+    assert (data["plays"][-1]["period"], data["plays"][-1]["clock"]) == (5, "17.9")
+    assert data["score_before"] == {"CHA": 102, "POR": 103} and data["score_after"] == {"CHA": 108, "POR": 119}
+
+
+def test_football_minutes_count_from_the_end_of_the_quarter(espn):
+    espn[0]["401873139"] = ESPN["nfl_401873139"]
+    data = nfl.get_game_part(event_id="401873139", period=1, last_minutes=4)["data"]
+    assert data["part"] == "last 4 minutes of the 1st quarter"
+    assert all(_game_part._seconds(p["clock"]) <= 240 for p in data["plays"])
+    assert data["score_before"] == {"KC": 7, "NE": 7}
+
+
+def test_nfl_overtime_is_as_long_as_its_clock_starts(espn):
+    """A regular-season overtime starts at 10:00, so the last 11 minutes take in the 4th quarter's last minute."""
+    espn[0]["401873128"] = ESPN["nfl_401873128"]
+    data = nfl.get_game_part(event_id="401873128", last_minutes=11)["data"]
+    assert (data["plays"][0]["period"], data["plays"][0]["clock"]) == (4, "0:53")
+    assert data["score_before"] == {"PIT": 13, "BAL": 10} and data["score_after"] == {"PIT": 13, "BAL": 13}
+
+
+def test_a_defensive_touchdown_is_scored_by_the_defense(espn):
+    espn[0]["401874407"] = ESPN["cfb_401874407"]
+    plays = cfb.get_game_part(event_id="401874407", period=2)["data"]["plays"]
+    touchdown = next(p for p in plays if p["clock"] == "9:33")
+    assert "intercepted" in touchdown["text"] and touchdown["team"] == "APP" and touchdown["score"] == "MTSU 0, APP 24"
+    assert cfb.get_game_part(event_id="401874407", last_minutes=4)["data"]["score_before"] == {"MTSU": 10, "APP": 45}
+
+
+def test_college_football_overtime_has_no_minutes_to_count(espn):
+    espn[0]["401874298"] = ESPN["cfb_401874298"]
+    for params in ({"last_minutes": 1}, {"period": 5, "last_minutes": 1}):
+        result = cfb.get_game_part(event_id="401874298", **params)
+        assert result["status"] is False and "no game clock" in result["message"]
+    assert cfb.get_game_part(event_id="401874298", period=5)["data"]["part"] == "1st overtime"
+    assert cfb.get_game_part(event_id="401874298", period=4, last_minutes=1)["data"]["part"] == "last minute of the 4th quarter"
+
+
+def test_a_made_heave_counts_as_a_field_goal():
+    """ESPN leaves a missed heave out of the box score; one that goes in is a made three."""
+    missed = ESPN["nba_401910145_heave"]
+    made = {**missed, "text": missed["text"].replace("misses", "makes"), "scoringPlay": True, "scoreValue": 3}
+    shooter = missed["participants"][0]["athlete"]["id"]
+    for raw, numbers in ((missed, ("0", "0-0", "0-0")), (made, ("3", "1-1", "1-1"))):
+        counts = _game_part._count(_game_part._basketball_plays({"plays": [raw]}, {}), shooter)
+        assert (str(counts["PTS"]), counts["FG"], counts["3PT"]) == numbers
