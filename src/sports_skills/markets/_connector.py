@@ -478,10 +478,42 @@ def _kalshi_cents(value) -> bool:
     return type(value) in (int, float) and 0 < value < 100 and int(value) == value
 
 
+def _buy_price(other_bid) -> float | None:
+    """What one side costs in cents: 100 less the best bid on the other side, or None when nobody bids it."""
+    return round(100 - other_bid, 2) if type(other_bid) in (int, float) and 0 < other_bid < 100 else None
+
+
+def _bids_as_sent(yes_bid, no_bid) -> bool:
+    """Whether a book gives no buy price: no bid on either side, or bids that add up to more than 100."""
+    yes_price, no_price = _buy_price(no_bid), _buy_price(yes_bid)
+    if yes_price is None or no_price is None:
+        return yes_price is None and no_price is None
+    return yes_bid + no_bid > 100
+
+
+def _yes_priced(market: dict) -> bool:
+    """Whether a contract has a YES price in (0, 100): a book with only NO for sale has none, and is not listed by it."""
+    price = market.get("yes_price")
+    return type(price) in (int, float) and 0 < price < 100
+
+
 def _middle(market: dict) -> float:
-    """The middle of a contract's market in cents, or its one bid: what it costs says more of a thin book than of the chance."""
+    """The middle of a contract's market in cents, or its one price: what it costs says more of a thin book than of the chance.
+
+    A book with only YES for sale has no middle, and is ranked at its YES buy price, which is at or above
+    the middle it would have: no midpoint is made up for it.
+    """
     yes, no = market["yes_price"], market.get("no_price")
     return (yes + 100 - no) / 2 if no else yes
+
+
+def _tie_order(market: dict) -> tuple:
+    """How rows tied on the middle (to 4 decimals) are ordered: the narrower spread, then the title and ticker.
+
+    A book with one side for sale has no spread and comes after the others it ties with.
+    """
+    no = market.get("no_price")
+    return (round(market["yes_price"] + no - 100, 4) if no else math.inf), market.get("title", ""), market.get("ticker", "")
 
 
 def _unique_dashboard_rows(rows: list[dict]) -> list[dict]:
@@ -696,16 +728,22 @@ def _search_kalshi(
             both_open = _market_open(events_map[event_ticker]) and _market_open(m)
             events_map[event_ticker]["status"] = "active" if both_open else "mixed"
         yes_bid, no_bid = m.get("yes_bid"), m.get("no_bid")
-        both_bid = all(type(bid) in (int, float) and 0 < bid < 100 for bid in (yes_bid, no_bid)) and yes_bid + no_bid <= 100
+        # A buyer pays what the best bid on the other side leaves of a dollar.
+        yes_price, no_price = _buy_price(no_bid), _buy_price(yes_bid)
+        if _bids_as_sent(yes_bid, no_bid):
+            # No bid on either side, or bids that cross: the bids or last price as they are.
+            yes_price, no_price = m.get("yes_bid", m.get("last_price", 0)), m.get("no_bid", 0)
+            if report is not None:
+                report.setdefault("not_buy_prices", set()).add(m.get("ticker", ""))
         events_map[event_ticker]["markets"].append(
             {
                 "ticker": m.get("ticker", ""),
                 "title": m.get("title", ""),
                 "subtitle": m.get("subtitle", ""),
                 "status": status,
-                # A buyer pays what the best bid on the other side leaves of a dollar.
-                "yes_price": round(100 - no_bid, 2) if both_bid else m.get("yes_bid", m.get("last_price", 0)),
-                "no_price": round(100 - yes_bid, 2) if both_bid else m.get("no_bid", 0),
+                # With one side bid, the other side has no seller: its price is None, not the bid.
+                "yes_price": yes_price,
+                "no_price": no_price,
                 "volume": m.get("volume", 0),
             }
         )
@@ -1984,20 +2022,30 @@ def _college_contracts(answer: dict) -> dict | None:
 
 
 def _buy_prices(yes_bid, no_bid) -> tuple:
-    """What a buyer pays for each side: what the best bid on the other leaves of a dollar, else the side's one bid."""
-    both_bid = all(type(bid) in (int, float) and 0 < bid < 100 for bid in (yes_bid, no_bid)) and yes_bid + no_bid <= 100
-    return (round(100 - no_bid, 2), round(100 - yes_bid, 2)) if both_bid else (yes_bid, no_bid)
+    """What a buyer pays for each side: what the best bid on the other leaves of a dollar.
+
+    A side nobody bids against has no seller: its price is None, not its bid. With no bid on
+    either side, or bids that add up to more than 100, the bids are given as sent.
+    """
+    if _bids_as_sent(yes_bid, no_bid):
+        return yes_bid, no_bid
+    return _buy_price(no_bid), _buy_price(yes_bid)
 
 
-def _college_event_view(event: dict) -> dict:
-    """A raw Kalshi event as the series search lists it, so every view reads one shape."""
+def _college_event_view(event: dict, report: dict | None = None) -> dict:
+    """A raw Kalshi event as the series search lists it, so every view reads one shape.
+
+    A contract whose prices are its bids as sent (``_bids_as_sent``) is named in
+    ``report["not_buy_prices"]``, as the series search does.
+    """
     from sports_skills.kalshi._connector import _price_cents, _volume_units
 
     markets = []
     for market in event.get("markets") or []:
-        yes_price, no_price = _buy_prices(
-            _price_cents(market, "yes_bid", exact=True), _price_cents(market, "no_bid", exact=True)
-        )
+        yes_bid, no_bid = _price_cents(market, "yes_bid", exact=True), _price_cents(market, "no_bid", exact=True)
+        yes_price, no_price = _buy_prices(yes_bid, no_bid)
+        if report is not None and _bids_as_sent(yes_bid, no_bid):
+            report.setdefault("not_buy_prices", set()).add(market.get("ticker", ""))
         markets.append(
             {
                 "ticker": market.get("ticker", ""),
@@ -2119,7 +2167,7 @@ def _college_kalshi_search(identity: dict, sport: str, report: dict | None = Non
     event, codes = answer["priced"]
     for side in ("away", "home"):
         identity[side]["kalshi_code"] = codes[side]
-    return [_college_event_view(event)]
+    return [_college_event_view(event, report)]
 
 
 def _coded_sides(event: dict, sport: str, identity: dict) -> bool:
@@ -2368,7 +2416,7 @@ def _cacheable_odds(result) -> bool:
     )
 
 
-def _odds_cached(name: str, fields: tuple[str, ...], version: int = 3):
+def _odds_cached(name: str, fields: tuple[str, ...], version: int = 4):
     """Serve ``name``'s successful results from the shared cache, keyed by ``fields``.
 
     Concurrent callers for the same key wait for the first one instead of
@@ -2791,7 +2839,7 @@ def _kalshi_lines(sport: str, query: str, date: str, series: dict[str, str], key
             warnings.append(f"{name} lines were read only in part: {report['incomplete']}")
         for event in found or []:
             game_date, _ = _kalshi_event_date_pair(event["event_ticker"].partition("-")[2])
-            lines = [m for m in event["markets"] if _market_open(m) and 0 < m["yes_price"] < 100]
+            lines = [m for m in event["markets"] if _market_open(m) and _yes_priced(m)]
             if not lines:
                 continue
             dates.add(game_date)
@@ -2819,7 +2867,7 @@ _UNREAD_LINES = (
 
 
 def _nearest_even(lines: list[dict]) -> dict:
-    return min(lines, key=lambda line: abs(_middle(line) - 50))
+    return min(lines, key=lambda line: (round(abs(_middle(line) - 50), 4), *_tie_order(line)))
 
 
 def _main_player_lines(lines: list[dict], players_shown: int) -> list[dict]:
@@ -2831,7 +2879,7 @@ def _main_player_lines(lines: list[dict], players_shown: int) -> list[dict]:
 
     def height(line):
         number = re.search(r"(\d+(?:\.\d+)?)\+", line["title"])
-        return (float(number[1]) if number else 0, line["yes_price"])
+        return (float(number[1]) if number else 0, _middle(line))
 
     return sorted(main, key=height, reverse=True)[:players_shown]
 
@@ -3840,12 +3888,18 @@ def _season_events(found: list, series: str, unusable: list, now: datetime) -> l
 
 
 def _season_event(ticker: str, event: dict, series: str, rows: list) -> dict | None:
-    """One open season: its priced names, favorite first, or None when nothing is open."""
+    """One open season: its priced names, favorite first, or None when nothing is open.
+
+    A name bid on YES with no NO bid has no YES price (nobody sells it) but is still listed:
+    after every priced name, the highest YES bid (the cheapest NO) first, then by title and ticker.
+    """
     if not rows:
         return None
     priced = [row for row in rows if row["yes_price"]]
-    if priced:
-        shown = sorted(priced, key=lambda row: -_middle(row))
+    yes_bid_only = [row for row in rows if row["yes_price"] is None and row["no_price"]]
+    if priced or yes_bid_only:
+        shown = sorted(priced, key=lambda row: (-round(_middle(row), 4), *_tie_order(row)))
+        shown += sorted(yes_bid_only, key=lambda row: (row["no_price"], row["title"], row["ticker"]))
     else:
         # An ask of 100 is no offer: Kalshi lists it when nobody sells.
         shown = sorted((row for row in rows if 0 < (row.get("yes_ask") or 0) < 100), key=lambda row: -row["yes_ask"])
@@ -3857,21 +3911,25 @@ def _season_event(ticker: str, event: dict, series: str, rows: list) -> dict | N
         "price_unit": "cents",
         "season": _season_text(event, "sub_title", ticker[len(series) + 1 :]),
         "names_listed": len(rows),
-        "names_bid": len(priced),
+        "names_bid": len(priced) + len(yes_bid_only),
         "markets": shown[:_SEASON_NAMES_SHOWN],
     }
 
 
 def _season_line(event: dict) -> str:
     where = f"{event['title'].rstrip('?')} ({event['season']})"
-    if event["names_bid"]:
-        rows = event["markets"]
-        tied = [row["name"] for row in rows if _middle(row) == _middle(rows[0])]
+    rows = event["markets"]
+    priced = [row for row in rows if row["yes_price"]]
+    if priced:
+        tied = [row["name"] for row in priced if _middle(row) == _middle(priced[0])]
         if len(tied) == 1:
-            lead = f"{tied[0]} leads at {rows[0]['yes_price']} cents"
+            lead = f"{tied[0]} leads at {priced[0]['yes_price']} cents"
         else:
             lead = f"{', '.join(tied[:-1])} and {tied[-1]} tied for the lead"
         return f"{where}: {lead}; top {len(rows)} of {event['names_bid']} names with a bid"
+    if event["names_bid"]:
+        count = event["names_bid"]
+        return f"{where}: nobody sells YES now; {count} {'name is' if count == 1 else 'names are'} bid on YES only"
     count = event["names_listed"]
     return f"{where}: listed, no bids now ({count} {'name' if count == 1 else 'names'})"
 
@@ -3880,7 +3938,7 @@ def _season_line(event: dict) -> str:
 _SEASONS_SAID = 3
 
 
-@_odds_cached("get_season_odds", ("sport", "market"), version=5)
+@_odds_cached("get_season_odds", ("sport", "market"), version=6)
 @_one_kalshi_budget
 @_kalshi_gap_scope
 def get_season_odds(request_data: dict) -> dict:
@@ -4715,9 +4773,9 @@ def compare_odds(request_data: dict) -> dict:
             provenance = _provenance(
                 market_id=kalshi_event_of.get(ticker),
                 contract_id=ticker,
-                # yes_price is the buy price, or the best bid or last price when a
-                # side has no bid; which one is not recorded, so it stays unknown.
-                price_kind=None,
+                # A buy price (100 less the other side's bid), unless the book had no bids
+                # or crossed ones and the number is a bid or last price.
+                price_kind=None if ticker in transports["kalshi"].get("not_buy_prices", ()) else "buy_yes",
             )
             side_prices[side].append((probability, f"kalshi_{identity[side]['name']}", provenance))
 

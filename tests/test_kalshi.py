@@ -1605,7 +1605,8 @@ class TestASlateOfGamesReadsEachPageOnce:
             if i >= listed_from:
                 ticker = f"{series}-26DEC22{away}{home}"
                 sides = [
-                    {"ticker": f"{ticker}-{s}", "title": f"{s} wins", "status": "active", "yes_bid_dollars": "0.53"}
+                    {"ticker": f"{ticker}-{s}", "title": f"{s} wins", "status": "active", "yes_bid_dollars": "0.53",
+                     "no_bid_dollars": "0.47"}
                     for s in (away, home)
                 ]
                 events.append({"event_ticker": ticker, "title": f"{away} vs {home}", "markets": sides})

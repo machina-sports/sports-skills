@@ -1574,9 +1574,9 @@ class TestQuoteProvenance:
             retrieved_at="2026-09-21T23:40:00Z",
         )
         assert away["novig"]["outcome_id"] == "01a0f000-0000-7000-8000-0000000000b2"
-        # Kalshi: the validated ticker per side, under its event; price field unknown.
-        assert home["kalshi"] == dict(unknown, market_id="KXNFLGAME-26SEP21NYGLAR", contract_id=KALSHI_HOME_TICKER)
-        assert away["kalshi"] == dict(unknown, market_id="KXNFLGAME-26SEP21NYGLAR", contract_id=KALSHI_AWAY_TICKER)
+        # Kalshi: the validated ticker per side, under its event; a buy price.
+        assert home["kalshi"] == dict(unknown, market_id="KXNFLGAME-26SEP21NYGLAR", contract_id=KALSHI_HOME_TICKER, price_kind="buy_yes")
+        assert away["kalshi"] == dict(unknown, market_id="KXNFLGAME-26SEP21NYGLAR", contract_id=KALSHI_AWAY_TICKER, price_kind="buy_yes")
         # Nothing was dated: kickoff is never an observation time.
         assert all(q["observed_at"] is None for s in ("home", "away") for q in side_prices[s]["quotes"])
 

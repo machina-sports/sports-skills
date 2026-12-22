@@ -152,7 +152,7 @@ Example: Over/unders and spreads
 User says: "What's the over/under in Lakers-Nuggets?" or "Will the Chiefs cover?"
 Actions:
 1. Call `get_game_lines(sport="nba", query="Lakers", line="total")`, or without `query` for every game's main lines
-Result: Kalshi lines such as "Full Game: Over 228.5 points scored" with `yes_price` in cents. `dates_listed` has the game dates that have open lines
+Result: Kalshi lines such as "Full Game: Over 228.5 points scored" with `yes_price` in cents, what a buyer pays; a side nobody sells has `null`. `dates_listed` has the game dates that have open lines
 
 Example: Player props
 User says: "Any player props tonight?" or "Will Curry hit four threes?"
