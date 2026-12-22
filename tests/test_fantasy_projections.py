@@ -394,7 +394,7 @@ def test_the_order_uses_espn_s_own_projection_not_the_rounded_one(espn):
         assert ranked.index(higher) < ranked.index(lower)
 
 
-@pytest.mark.parametrize("reply", [b"[]", b"null", b"{}", b'{"events": []}', b'{"events": {}}', _unavailable()])
+@pytest.mark.parametrize("reply", [b"[]", b"null", b"{}", b'{"events": []}', b'{"events": {}}', pytest.param(_unavailable(), id="unavailable")])
 def test_a_schedule_that_cannot_be_read_leaves_the_games_unknown_and_is_read_again(espn, reply):
     sent = espn(scoreboard=reply)
     result = nfl.get_fantasy_projections(limit=1)
