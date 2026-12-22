@@ -1869,6 +1869,22 @@ def default_standings_season(data, requested, load):
     return prior, year
 
 
+def playoff_race(data):
+    """``{"playoff_race": {"Clinched Division": [names], ...}}`` from an ESPN standings table, or ``{}``.
+
+    ESPN's letter alone does not say it: "x" is a division title in MLB and a playoff berth in the WNBA.
+    """
+    race = {}
+    for child in data.get("children") or []:
+        for what, teams in playoff_race(child).get("playoff_race", {}).items():
+            race.setdefault(what, []).extend(teams)
+    for entry in (data.get("standings") or {}).get("entries") or []:
+        for stat in entry.get("stats") or []:
+            if stat.get("name") == "clincher" and stat.get("displayValue") and stat.get("description"):
+                race.setdefault(stat["description"], []).append((entry.get("team") or {}).get("displayName", ""))
+    return {"playoff_race": race} if race else {}
+
+
 def standings_fields(data, requested, defaulted_from):
     """``season``/``season_type``/``season_status`` (and the default note) for a response."""
     info = standings_season(data)
@@ -1942,6 +1958,41 @@ def _league_team_names(sport, league):
             names = {}
     _cache_set(cache_key, names, ttl=3600 if names else 60)
     return names
+
+
+def espn_team_id(sport_path, team):
+    """``(id, None)`` for a team's ESPN id, abbreviation or name, else ``(None, error)``.
+
+    ESPN's schedule takes "SF", but its rows carry only the id, so the games could not be checked.
+    """
+    text = str(team).strip()
+    if text.isdigit():
+        return text, None
+    data = espn_request(sport_path, "teams", {"limit": 1000})
+    if data.get("error"):
+        return None, data
+    rows = [
+        _as_dict(entry.get("team"))
+        for sport in data.get("sports") or []
+        for league in sport.get("leagues") or []
+        for entry in league.get("teams") or []
+    ]
+    wanted = text.casefold()
+    keys = ("abbreviation", "displayName", "shortDisplayName", "name", "location")
+    found = {str(t["id"]) for t in rows if t.get("id") and wanted in {str(t.get(k, "")).casefold() for k in keys}}
+    if not found and len(wanted) == 3:
+        # The league writes GSW and NYK where ESPN writes GS and NY.
+        found = {str(t["id"]) for t in rows if t.get("id") and str(t.get("abbreviation", "")).casefold() == wanted[:2]}
+    if len(found) == 1:
+        return found.pop(), None
+    label = _LEAGUE_LABELS.get(sport_path) or sport_path.split("/")[-1].upper()
+    return None, {
+        "error": True,
+        "message": f"No single {label} team is called '{text}'. Use the full name, or the id from get_teams.",
+    }
+
+
+_LEAGUE_LABELS = {"football/college-football": "CFB", "basketball/mens-college-basketball": "CBB"}
 
 
 def _resolve_team_ref(ref_url: str) -> str:
@@ -2268,6 +2319,58 @@ def normalize_core_stats(data):
             }
         )
     return {"categories": categories, "count": len(categories)}
+
+
+_BASKETBALL_KEY_STATS = (
+    "avgPoints", "fieldGoalPct", "threePointPct", "freeThrowPct", "effectiveFGPct",
+    "avgRebounds", "avgAssists", "avgTurnovers", "avgSteals", "avgBlocks",
+)
+_FOOTBALL_KEY_STATS = (
+    "totalPointsPerGame", "netYardsPerGame", "netPassingYardsPerGame", "rushingYardsPerGame", "completionPct",
+    "QBRating", "thirdDownConvPct", "redzoneTouchdownPct", ("Defense", "sacks"),
+    "totalGiveaways", "totalTakeaways", "turnOverDifferential",
+)
+# The numbers a team is compared by. A name two categories share is given with its category.
+_TEAM_KEY_STATS = {
+    "basketball": _BASKETBALL_KEY_STATS,
+    "football": _FOOTBALL_KEY_STATS,
+    "hockey": (
+        "avgGoals", "avgGoalsAgainst", "goalDifferential", "powerPlayPct", "penaltyKillPct",
+        "avgShots", "avgShotsAgainst", "savePct", "faceoffPercent",
+    ),
+    "baseball": (
+        "runs", "homeRuns", "avg", "onBasePct", "slugAvg", "OPS", "stolenBases",
+        "ERA", "WHIP", "strikeoutsPerNineInnings", "opponentAvg", "errors",
+    ),
+}
+
+
+# Checked against every team's value: these leagues' ranks do rank the league. The NBA's were up to 24
+# places off the order of its 30 teams, and college ranks run past the size of the top division.
+_RANKED_LEAGUES = {"football/nfl", "hockey/nhl", "baseball/mlb", "basketball/wnba"}
+# First in giveaways is the worst team, and strikeouts per nine had ranks past 600 in a league of 30.
+_MISLEADING_RANKS = {"totalGiveaways", "strikeoutsPerNineInnings"}
+
+
+def normalize_team_stats(data, sport_path):
+    """``normalize_core_stats`` with a team's main numbers first, as ``{"key_stats": {label: "30.5 (1st)"}}``."""
+    result = normalize_core_stats(data)
+    found = {}
+    for category in result["categories"]:
+        for stat in category["stats"]:
+            if sport_path == "basketball/nba":
+                stat.pop("rank", None)
+                stat.pop("rank_display", None)
+            if stat["name"].endswith("Pct") and not stat["value"]:
+                continue  # ESPN sends 0 for a percentage it does not have.
+            shown = stat["display_value"]
+            if stat.get("rank_display") and sport_path in _RANKED_LEAGUES and stat["name"] not in _MISLEADING_RANKS:
+                shown += f" ({stat['rank_display']})"
+            found.setdefault(stat["name"], (stat["display_name"], shown))
+            found[category["name"], stat["name"]] = (f"{category['name']} {stat['display_name']}", shown)
+    wanted = _TEAM_KEY_STATS.get(sport_path.split("/")[0], ())
+    key_stats = dict(found[name] for name in wanted if name in found)
+    return {"key_stats": key_stats, **result} if key_stats else result
 
 
 def _future_group_priority(group):
