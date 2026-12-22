@@ -20,6 +20,7 @@ Bridges ESPN live schedules (NBA, NFL, MLB, NHL, WNBA, CFB, CBB) with Kalshi and
 ```bash
 sports-skills markets get_todays_markets --sport=nba
 sports-skills markets search_entity --query="Lakers" --sport=nba
+sports-skills markets get_game_lines --sport=nba --query="Lakers" --line=total
 sports-skills markets get_player_props --sport=nba --query="Stephen Curry" --stat=threes
 sports-skills markets compare_odds --sport=nba --event_id=401234567
 sports-skills markets compare_market_url --url=https://polymarket.com/event/nfl-sf-sea-2026-10-11
@@ -41,6 +42,7 @@ from sports_skills import markets
 
 markets.get_todays_markets(sport="nba")
 markets.search_entity(query="Lakers", sport="nba")
+markets.get_game_lines(sport="nfl", line="spread")  # over/unders and spreads
 markets.get_player_props(sport="nba")  # each game's top players, at the line nearest an even price
 markets.compare_odds(sport="nba", event_id="401234567")
 markets.compare_market_url(url="https://kalshi.com/markets/kxnflgame/sf-vs-sea/kxnflgame-26oct11sfsea")
@@ -141,6 +143,12 @@ User says: "Find me Lakers markets on Kalshi and Polymarket"
 Actions:
 1. Call `search_entity(query="Lakers", sport="nba")`
 Result: Lakers search hits from Kalshi, Polymarket, ProphetX, Novig and Gemini (discovery only — not verified as the same contract)
+
+Example: Over/unders and spreads
+User says: "What's the over/under in Lakers-Nuggets?" or "Will the Chiefs cover?"
+Actions:
+1. Call `get_game_lines(sport="nba", query="Lakers", line="total")`, or without `query` for every game's main lines
+Result: Kalshi lines such as "Full Game: Over 228.5 points scored" with `yes_price` in cents. `dates_listed` has the game dates that have open lines
 
 Example: Player props
 User says: "Any player props tonight?" or "Will Curry hit four threes?"

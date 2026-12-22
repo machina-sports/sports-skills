@@ -228,6 +228,16 @@ def test_the_injury_comes_from_the_players_own_page(ask):
     assert ask([MAHOMES], injuries=[{**listed, "status": "Active"}])["injury"] is None
 
 
+def test_a_rest_day_does_not_read_as_out_of_the_next_game(ask):
+    # A star rested on Monday: "Is he playing tomorrow?" was answered "Listed out".
+    rest = {"status": "Out", "date": "2026-12-21T19:00:00Z", "details": {"type": "Rest", "returnDate": "2026-12-27"}}
+    about_last = "That rest day was for the last game; nothing newer rules Patrick Mahomes out of the next one."
+    assert about_last in ask([MAHOMES], log=None, injuries=[rest])["summary"]
+    assert about_last not in ask([MAHOMES], log=None, injuries=[{**rest, "date": "2026-12-26T19:00:00Z"}])["summary"]
+    assert about_last not in ask([MAHOMES], injuries=[rest])["summary"], "he played in the last game"
+    assert about_last not in ask([MAHOMES], log=None, injuries=[{**rest, "details": {"type": "Knee"}}])["summary"]
+
+
 def test_a_shared_name_lists_the_other_players(ask):
     buf = {"id": "2", "name": "Buffalo Bills", "abbreviation": "BUF"}
     ari = {"id": "22", "name": "Arizona Cardinals", "abbreviation": "ARI"}

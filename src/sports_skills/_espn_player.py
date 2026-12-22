@@ -199,6 +199,9 @@ def _summary(out, zone):
                 " (often only the team's next game, not a confirmed return)"
             )
         said.append(f"Injury listing: {injury['status']}{kind}{back}.")
+        sat_out_last = last and last["played"] is False and injury["updated"] <= str(last["start_time"])[:10]
+        if injury["type"] == "Rest" and injury["updated"] and sat_out_last:
+            said.append(f"That rest day was for the last game; nothing newer rules {name} out of the next one.")
     elif team and "injury listing" not in out["unavailable"]:
         said.append(f"ESPN lists no injury, so nothing rules {name} out; teams confirm lineups on game day.")
     if out["unavailable"]:

@@ -19,6 +19,9 @@ from sports_skills.markets._connector import (
     evaluate_market as _evaluate_market,
 )
 from sports_skills.markets._connector import (
+    get_game_lines as _get_game_lines,
+)
+from sports_skills.markets._connector import (
     get_live_tick as _get_live_tick,
 )
 from sports_skills.markets._connector import (
@@ -115,6 +118,29 @@ def search_entity(*, query: str, sport: str | None = None) -> dict:
         sport: Optional sport key or league name ("nba", "la-liga", "soccer") to scope the search.
     """
     return _search_entity(_req(query=query, sport=sport))
+
+
+def get_game_lines(
+    *, sport: str, query: str | None = None, line: str | None = None, date: str | None = None
+) -> dict:
+    """Over/unders and spreads with prices: "over/under tonight?", "Lakers spread", "will the Chiefs cover?".
+
+    Without ``query`` each game gives its total and its spread nearest an even price. With a
+    team's name it gives that game's other lines too, except the ones priced below 10 or above 90 cents.
+
+    Args:
+        sport: "nba", "wnba", "nfl", "nhl", "mlb", "cbb", "cfb", "epl", "ucl", "laliga",
+            "bundesliga", "seriea", "ligue1" or "mls".
+        query: Optional team name (e.g. "Lakers").
+        line: Optional, "total" (over/under) or "spread". Both when omitted.
+        date: Optional US Eastern game date in YYYY-MM-DD. Omit for every game with open lines.
+
+    Returns ``kalshi``: one entry per game and line, whose ``markets`` hold ``title``
+    ("Full Game: Over 228.5 points scored", "Denver wins by over 1.5 points") and ``yes_price``
+    in cents, the market's chance in percent. ``dates_listed`` has the game dates with open
+    lines; Kalshi opens them a few days ahead at most.
+    """
+    return _get_game_lines(_req(sport=sport, query=query, line=line, date=date))
 
 
 def get_player_props(
