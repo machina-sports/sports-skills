@@ -3919,16 +3919,17 @@ def get_team_schedule(request_data):
             every = _as_dict(_espn_request("all", f"teams/{tid}/schedule", {"fixture": "true"}, max_retries=0))
             rows = normalize_team_schedule(
                 every, tid, "soccer", lambda row: _normalize_espn_schedule_row(row, "all")
-            ).get("events")
-            sooner, here = schedule_bookends(rows)["next_game"], result["next_game"]
+            ).get("events") or []
+            asked = {_resolve_competition(wanted)[1] for wanted in (league_slug, competition_id) if wanted}
+            others = [row for row in rows if row["competition"]["id"] not in asked]
+            sooner, here = schedule_bookends(others)["next_game"], result["next_game"]
             if sooner and (not here or (
                 sooner["id"] != here["id"] and epoch_seconds(sooner["start_time"]) < epoch_seconds(here["start_time"])
             )):
-                result["note"] = "One competition's games only. " + (
-                    "The team plays sooner in another: next_game_any_competition is its next game."
-                    if sooner["status"] == "not_started" else
-                    "The team has a game under way in another: next_game_any_competition is that game."
-                )
+                result["note"] = "One competition's games only. The team " + {
+                    "not_started": "plays sooner in another: next_game_any_competition is its next game.",
+                    "suspended": "has a suspended game in another: next_game_any_competition is that game.",
+                }.get(sooner["status"], "has a game under way in another: next_game_any_competition is that game.")
                 result["next_game_any_competition"] = sooner
     if name_note:
         result["name_note"] = name_note

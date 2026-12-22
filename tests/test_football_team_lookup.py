@@ -130,6 +130,36 @@ def test_one_competitions_games_name_a_sooner_game_in_another(monkeypatch):
         assert "sooner" not in same["note"]
 
 
+@pytest.mark.parametrize(
+    ("status", "said"),
+    [
+        ("STATUS_SECOND_HALF", "has a game under way in another"),
+        ("STATUS_SUSPENDED", "has a suspended game in another"),
+        ("STATUS_DELAYED", "plays sooner in another"),  # soccer reads it as not started
+    ],
+)
+def test_the_game_in_another_competition_is_said_as_it_is(monkeypatch, status, said):
+    """Play that is stopped is not under way."""
+    other = _event("3", "2027-01-13T20:00Z", 2027, "bra.camp.carioca", status)
+    _install(monkeypatch, lambda league, asked: (
+        {"requestedSeason": {"year": 2027}, "events": [other, NEXT_LEAGUE]} if league == "all" else _between_seasons(league, asked)
+    ))
+    one = _schedule(competition_id="serie-a-brazil")
+    assert one["next_game_any_competition"]["id"] == "3"
+    assert said in one["note"]
+
+
+def test_a_game_of_the_same_league_is_not_another_competitions(monkeypatch):
+    """ESPN's two lists can carry one league game under two ids, or one list a game the other lacks."""
+    twin = _event("40", "2027-01-20T20:00Z", 2027, "bra.1")
+    _install(monkeypatch, lambda league, asked: (
+        {"requestedSeason": {"year": 2027}, "events": [twin, NEXT_LEAGUE]} if league == "all" else _between_seasons(league, asked)
+    ))
+    for wanted in ({"competition_id": "serie-a-brazil"}, {"league_slug": "serie-a-brazil"}):
+        one = _schedule(**wanted)
+        assert one["next_game"]["id"] == "4" and "next_game_any_competition" not in one
+
+
 def test_an_unknown_competition_is_not_an_empty_schedule_or_an_unknown_team(monkeypatch):
     """"ucl" read as a club without games by its id."""
     _install(monkeypatch, _between_seasons)
