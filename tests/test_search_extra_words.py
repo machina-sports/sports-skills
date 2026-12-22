@@ -235,3 +235,154 @@ def test_a_kind_whose_only_list_failed_is_an_error(monkeypatch):
     result = _search("cfb", "Oklahoma Wisconsin spread")
     assert result["status"] is False and result["data"]["failed_series"] == ["KXNCAAFSPREAD"]
     assert result["message"] == "No match in the lists that answered; KXNCAAFSPREAD failed: HTTP 503"
+
+
+def _wire(monkeypatch, listed, failing=()):
+    """Kalshi's transport: each series answers with its own events (a page of the global
+    feed with all of them); a series in ``failing`` answers HTTP 503. Returns the series sent."""
+    import json
+    import urllib.parse
+
+    sent = []
+
+    def http(url):
+        series = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query).get("series_ticker", [None])[0]
+        sent.append(series)
+        if series in failing:
+            return None, {"error": True, "status_code": 503, "message": "HTTP 503"}
+        events = [
+            {
+                "event_ticker": ticker,
+                "title": title,
+                "markets": [{"ticker": f"{ticker}-A", "title": line, "status": "active"}],
+            }
+            for ticker, (title, line) in ((t, v if isinstance(v, tuple) else (v, v)) for t, v in listed.items())
+            if series is None or ticker.split("-")[0] == series
+        ]
+        return json.dumps({"events": events, "cursor": ""}).encode(), None
+
+    monkeypatch.setenv("SPORTS_SKILLS_SHARED_CACHE", "off")
+    monkeypatch.setattr(kalshi, "_cache", {})
+    monkeypatch.setattr(kalshi, "_http_fetch", http)
+    return sent
+
+
+def _series(result):
+    return [m["ticker"].split("-")[0] for m in (result.get("data") or {}).get("markets", [])]
+
+
+@pytest.mark.parametrize("sport", ["cs2", "lol", "dota2"])
+@pytest.mark.parametrize("kind", ["spread", "total"])
+def test_a_sport_of_one_list_with_no_kind_of_that_reads_nothing(monkeypatch, sport, kind):
+    # A sport whose list is its one winner series was read as a series the caller named,
+    # "read whole": the winner market came back for "spread".
+    game = kalshi.KALSHI_SERIES[sport][0]
+    sent = _wire(monkeypatch, {f"{game}-26DEC22FAZNAV": "FaZe vs NAVI"})
+    result = _search(sport, f"FaZe NAVI {kind}")
+    assert sent == [] and result["status"] is True and _series(result) == []
+    assert f"Kalshi lists no {kind} market for {sport}" in result["message"]
+    # A series the caller names is still read as what it is.
+    named = kalshi.search_markets({"params": {"series_ticker": game, "query": f"FaZe NAVI {kind}"}})
+    assert sent == [game] and _series(named) == [game]
+    assert f"{game} lists no {kind} market; read whole" in named["message"]
+
+
+@pytest.mark.parametrize("sport", ["soccer", "football"])
+@pytest.mark.parametrize("kind", ["spread", "total"])
+def test_football_without_a_league_reads_each_leagues_list_of_the_kind(monkeypatch, sport, kind):
+    # Its own list is each league's games and champion: "Arsenal spread" read nothing and
+    # said Kalshi lists no spread for football, while epl had one.
+    kind_lists = [s for code in kalshi._FOOTBALL for s in kalshi.KALSHI_SERIES[code] if s.endswith(kind.upper())]
+    sent = _wire(
+        monkeypatch,
+        {
+            "KXEPLGAME-26DEC22ARSCHE": "Arsenal vs Chelsea",
+            "KXEPLSPREAD-26DEC22ARSCHE": "Arsenal vs Chelsea: Spread",
+            "KXEPLTOTAL-26DEC22ARSCHE": "Arsenal vs Chelsea: Total Goals",
+        },
+    )
+    result = _search(sport, f"Arsenal {kind}")
+    assert _series(result) == [f"KXEPL{kind.upper()}"] and "lists no" not in result["message"]
+    assert kind_lists and set(kind_lists) <= set(sent)
+    sent.clear()
+    kalshi._cache.clear()
+    assert _series(_search(sport, "Arsenal")) == ["KXEPLGAME"]
+    assert set(sent) == set(kalshi.KALSHI_SERIES["football"])  # no kind word: no kind list
+
+
+def test_two_kinds_return_both(monkeypatch):
+    # "Dallas spread moneyline" returned the spread only: its title has "spread", the game's has not.
+    _wire(
+        monkeypatch,
+        {
+            "KXNBAGAME-26DEC22DALDEN": "Dallas vs Denver",
+            "KXNBASPREAD-26DEC22DALDEN": "Dallas vs Denver: Spread",
+            "KXNBATOTAL-26DEC22DALDEN": "Dallas vs Denver: Total Points",
+            "KXNBAGAME-26DEC22BOSNYK": "Boston vs New York",
+        },
+    )
+    assert sorted(_series(_search("nba", "Dallas spread moneyline"))) == ["KXNBAGAME", "KXNBASPREAD"]
+    result = kalshi.search_markets({"params": {"sport": "nba", "query": "NBA spread moneyline", "limit": 1000}})
+    assert sorted(_series(result)) == ["KXNBAGAME", "KXNBAGAME", "KXNBASPREAD"]
+    assert result["data"]["kinds"] == ["spread", "moneyline"]
+
+
+def test_a_kind_word_in_a_title_of_another_kind_is_not_that_kind(monkeypatch):
+    # "Dallas total" took a player-points list and a season-wins future, both titled "Total".
+    _wire(
+        monkeypatch,
+        {
+            "KXNBAPTS-26DEC22DALDEN": ("Dallas vs Denver: Total Points", "P.J. Washington: 20+ points"),
+            "KXNBA-27": ("Dallas Total Wins", "Dallas Total Wins"),
+            "KXNBATOTAL-26DEC22DALDEN": "Dallas at Denver: Points",
+        },
+    )
+    assert _series(_search("nba", "Dallas total")) == ["KXNBATOTAL"]
+
+
+def test_a_kind_word_that_is_a_name_is_found_in_the_game_and_its_failure_said(monkeypatch):
+    _wire(monkeypatch, {"KXNCAAFGAME-26DEC22TOTWIS": "Total State vs Wisconsin"})
+    assert _series(_search("cfb", "Total State odds")) == ["KXNCAAFGAME"]
+    # The game list failed: nothing is known, not "Found 0 markets".
+    _wire(monkeypatch, {}, failing={"KXNCAAFGAME"})
+    result = _search("cfb", "Total State odds")
+    assert result["status"] is False and "KXNCAAFGAME failed: HTTP 503" in result["message"]
+
+
+def test_the_global_feed_says_no_kind_only_when_none_was_read(monkeypatch):
+    # The spread was on the page; it did not match the query. And "moneyline" alone is
+    # every winner market read, not 0 with "no moneyline market among the events read".
+    _wire(
+        monkeypatch,
+        {
+            "KXNBASPREAD-26DEC22DENDAL": "Denver at Dallas: Spread",
+            "KXNBAGAME-26DEC22DENDAL": "Denver at Dallas",
+            "KXUFCFIGHT-26DEC22ALPBET": "Alpha vs Beta",
+            "KXATPMATCH-26DEC22GAMDEL": "Gamma vs Delta",
+        },
+    )
+    result = _search(None, "Boston spread")
+    assert _series(result) == [] and "no spread market among the events read" not in result["message"]
+    assert sorted(_series(_search(None, "moneyline"))) == ["KXATPMATCH", "KXNBAGAME", "KXUFCFIGHT"]
+    assert "no total market among the events read" in _search(None, "Boston total")["message"]
+
+
+def test_a_title_moneyline_is_the_champion_market_and_says_so(monkeypatch):
+    _wire(
+        monkeypatch,
+        {"KXNFLGAME-26DEC22BUFDEN": "Buffalo vs Denver", "KXSB-27": ("Pro Football Champion", "Buffalo")},
+    )
+    result = _search("nfl", "Super Bowl moneyline")
+    assert _series(result) == ["KXSB"]
+    assert "'moneyline' read as the super bowl champion market" in result["message"]
+    assert result["data"]["kind_note"] == "'moneyline' read as the super bowl champion market"
+
+
+def test_football_without_a_league_keeps_the_kind_lists_on_a_retry(monkeypatch):
+    # Every games and champion list failed; the spread list answered, with no Arsenal
+    # spread. A retry with fewer words ("Arsenal") still counts the spread list read: not
+    # every list failed, so the gap is named, not a bare "HTTP 503".
+    _wire(monkeypatch, {}, failing=set(kalshi.KALSHI_SERIES["football"]))
+    result = _search("football", "Arsenal spread odds")
+    assert result["status"] is False and result["data"]["markets"] == []
+    assert result["message"].startswith("No match in the lists that answered; KXEPLGAME failed: HTTP 503")
