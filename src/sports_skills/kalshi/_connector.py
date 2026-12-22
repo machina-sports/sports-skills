@@ -1043,6 +1043,14 @@ def _plain(text):
     return "".join(c for c in decomposed if not unicodedata.combining(c))
 
 
+#: Words of a question that name no team, player or event.
+_EXTRA_WORDS = {
+    *("a", "at", "for", "in", "on", "over", "the", "under", "v", "vs"),
+    *("bowl", "game", "match", "today", "tomorrow", "tonight", "win"),
+    *("line", "lines", "market", "markets", "moneyline", "odds", "price", "prices", "spread", "total"),
+}
+
+
 def search_markets(request_data):
     """Search Kalshi markets by sport and/or keyword.
 
@@ -1052,12 +1060,10 @@ def search_markets(request_data):
             'ligue1', 'mls', 'worldcup', 'f1'). Resolves to series_ticker(s) automatically.
         query (str): Keyword to match in event/market titles.
         status (str): Market status filter (default: 'open').
-        limit (int): Max events fetched per series (default: 50, max: 1000) —
-            the returned market count can exceed this, since each event holds
-            several markets. Each series is paged through in full
-            (cursor-following), so a multi-series sport like 'worldcup' is no
-            longer cut off at one page — previously the soonest matchdays were
-            silently dropped.
+        limit (int): Max markets returned, and without a query the max events
+            fetched per series (default: 50, max: 1000). A query reads each
+            series in full (cursor-following), so a multi-series sport like
+            'worldcup' is not cut off at one page.
     """
     try:
         params = request_data.get("params", {})
@@ -1089,7 +1095,7 @@ def search_markets(request_data):
                     "with_nested_markets": "true",
                     "series_ticker": series_ticker,
                 }
-                events, err = _fetch_events_paged(event_query, max_events=limit, ttl=60)
+                events, err = _fetch_events_paged(event_query, max_events=1000 if query else limit, ttl=60)
                 if err:
                     last_err = err
                     failed_series.append(series_ticker)
@@ -1188,6 +1194,11 @@ def search_markets(request_data):
                         "status": m.get("status", ""),
                     }
                 )
+
+        # "Oklahoma vs Wisconsin bowl game": no title has the last words. The lists are read already.
+        teams_only = " ".join(word for word in query.split() if word.strip("?,.") not in _EXTRA_WORDS)
+        if not all_markets and teams_only and teams_only != query:
+            return search_markets({"params": {**params, "query": teams_only}})
 
         # "0 markets" would say they do not exist; a list that failed cannot.
         if failed_series and not all_markets:
