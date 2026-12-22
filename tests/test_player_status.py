@@ -128,9 +128,11 @@ def test_names_the_current_team_and_both_games_in_the_callers_day(ask):
     assert out["summary"] == (
         "Patrick Mahomes plays for the Kansas City Chiefs. Last game: today, Mon, Dec 21, 5:15 PM PST, home against the"
         " New England Patriots, lost 20-23; Patrick Mahomes played in it. Next game: Sun, Dec 27, 1:25 PM PST, home"
-        " against the San Francisco 49ers. ESPN lists no injury, so nothing rules Patrick Mahomes out; teams confirm"
-        " lineups on game day."
+        " against the San Francisco 49ers. Patrick Mahomes is on track to play: ESPN lists no injury and Patrick Mahomes"
+        " played in the last game. Teams confirm lineups on game day."
     )
+    # Without the last game there is less to go on: say only what the listing says.
+    assert "ESPN lists no injury, so nothing rules Patrick Mahomes out" in ask([MAHOMES], log=None)["summary"]
 
 
 def test_carries_the_season_and_career_numbers(ask):
@@ -229,13 +231,25 @@ def test_the_injury_comes_from_the_players_own_page(ask):
 
 
 def test_a_rest_day_does_not_read_as_out_of_the_next_game(ask):
-    # A star rested on Monday: "Is he playing tomorrow?" was answered "Listed out".
+    # A star rested on Monday: "Is he playing tomorrow?" was answered "Probably not, ESPN lists him out".
     rest = {"status": "Out", "date": "2026-12-21T19:00:00Z", "details": {"type": "Rest", "returnDate": "2026-12-27"}}
-    about_last = "That rest day was for the last game; nothing newer rules Patrick Mahomes out of the next one."
-    assert about_last in ask([MAHOMES], log=None, injuries=[rest])["summary"]
-    assert about_last not in ask([MAHOMES], log=None, injuries=[{**rest, "date": "2026-12-26T19:00:00Z"}])["summary"]
-    assert about_last not in ask([MAHOMES], injuries=[rest])["summary"], "he played in the last game"
-    assert about_last not in ask([MAHOMES], log=None, injuries=[{**rest, "details": {"type": "Knee"}}])["summary"]
+    out = ask([MAHOMES], log=None, injuries=[rest])
+    assert out["injury"] is None and out["rested_last_game"] is True
+    assert (
+        "Patrick Mahomes sat out the last game for rest, not an injury, and is on track to play the next one: ESPN"
+        " expects a return by then." in out["summary"]
+    )
+    assert "Injury listing" not in out["summary"]
+    for listed, log in (
+        ({**rest, "date": "2026-12-26T19:00:00Z"}, None),  # a new rest day
+        ({**rest, "details": {"type": "Rest", "returnDate": "2026-12-30"}}, None),  # back after the next game
+        ({**rest, "details": {"type": "Rest"}}, None),
+        ({**rest, "details": {"type": "Knee", "returnDate": "2026-12-27"}}, None),
+        (rest, LINE),  # played in the last game
+    ):
+        out = ask([MAHOMES], log=log, injuries=[listed])
+        assert out["injury"]["status"] == "Out" and out["rested_last_game"] is False, listed
+        assert "Injury listing: Out" in out["summary"] and "on track" not in out["summary"]
 
 
 def test_a_shared_name_lists_the_other_players(ask):
@@ -304,7 +318,7 @@ def test_every_league_exposes_it_for_its_own_players(module, path, monkeypatch):
     monkeypatch.setattr(
         module,
         "_espn_player_status",
-        lambda sport, params, schedule: seen.update(sport=sport, **params) or {"player": {}},
+        lambda sport, params, *reads: seen.update(sport=sport, **params) or {"player": {}},
     )
     assert module.get_player_status(player_name="A B", timezone="UTC")["status"] is True
     assert seen == {"sport": path, "player_name": "A B", "timezone": "UTC"}

@@ -94,6 +94,9 @@ from sports_skills.nba._connector import (
 from sports_skills.nba._connector import (
     get_win_probability as _get_win_probability,
 )
+from sports_skills.nba._injury_report import (
+    official_injury_report as _official_injury_report,
+)
 from sports_skills.nba._stats import (
     find_nba_player as _find_nba_player,
 )
@@ -262,7 +265,12 @@ def get_win_probability(*, event_id: str) -> dict:
 
 
 def get_injuries() -> dict:
-    """Get current NBA injury report for all teams."""
+    """Get current NBA injury report for all teams.
+
+    ``teams`` is ESPN's listing. ``official_report`` is the league's own report for the games of
+    today and tomorrow (null when it could not be read): for those games it wins over ESPN's
+    listing, and a team with ``submitted`` false has not filed yet.
+    """
     return wrap(_get_injuries(_params()))
 
 
@@ -651,14 +659,15 @@ def get_player_status(*, player_name: str, timezone: str | None = None) -> dict:
     do?", "what team is he on?"): players change teams, so never assume the team. ``summary``
     says it in words. ``last_game`` has the player's stat line when they played in it, and
     ``next_game`` can be a game in progress. ``season_stats`` has the season's per-game averages and
-    the career's, so a question about those needs no other lookup.
+    the career's, so a question about those needs no other lookup. ``official_report`` is the
+    player's line in the NBA's own injury report for the next game.
 
     Args:
         player_name: Player name, full or partial (e.g. "LeBron James").
         timezone: IANA zone for the days and times (default "America/New_York").
     """
     params = _params(player_name=player_name, timezone=timezone)["params"]
-    return wrap(_espn_player_status(_SPORT_PATH, params, _get_team_schedule))
+    return wrap(_espn_player_status(_SPORT_PATH, params, _get_team_schedule, _official_injury_report))
 
 
 def get_player_game_log(
