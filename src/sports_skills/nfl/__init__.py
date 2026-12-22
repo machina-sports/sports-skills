@@ -7,6 +7,8 @@ from __future__ import annotations
 
 from sports_skills._espn_player import espn_player_status as _espn_player_status
 from sports_skills._response import wrap
+from sports_skills._schedule_strength import schedule_strength as _schedule_strength
+from sports_skills._team_rankings import team_rankings as _team_rankings
 from sports_skills.nfl._connector import SPORT_PATH as _SPORT_PATH
 from sports_skills.nfl._connector import (
     get_depth_chart as _get_depth_chart,
@@ -108,12 +110,28 @@ def get_scoreboard(*, date: str | None = None, week: int | None = None, season: 
 
 
 def get_standings(*, season: int | None = None) -> dict:
-    """Get NFL standings by conference and division.
+    """Get NFL standings by conference and division, and who has clinched or been eliminated.
 
     Args:
         season: Season year (e.g. 2025). Defaults to current.
     """
     return wrap(_get_standings(_params(season=season)))
+
+
+def get_schedule_strength(*, conference: str | None = None) -> dict:
+    """Rank every NFL team's remaining schedule, hardest first, in one call.
+
+    Use it for "hardest schedule left", "easiest remaining schedule" or "how tough is their run-in?"
+    instead of reading team schedules one by one. ``hardest`` and ``easiest`` say the answer in
+    words, with every team in a tie. ``teams`` ranks everyone by the combined record of the
+    opponents still to play.
+    Teams with no games left are omitted. Check ``complete`` and ``warnings`` before using the ranking.
+    No ranking is returned when only last season's standings are available.
+
+    Args:
+        conference: "AFC", "NFC" or a division such as "NFC East". Defaults to the whole league.
+    """
+    return wrap(_schedule_strength(_SPORT_PATH, _get_standings, _params(conference=conference)))
 
 
 def get_teams() -> dict:
@@ -131,10 +149,10 @@ def get_team_roster(*, team_id: str) -> dict:
 
 
 def get_team_schedule(*, team_id: str, season: int | None = None) -> dict:
-    """Get schedule for a specific NFL team.
+    """Get schedule for a specific NFL team, by name, abbreviation or ESPN id.
 
     Args:
-        team_id: ESPN team ID.
+        team_id: ESPN team ID, abbreviation or name (e.g. "49ers").
         season: Season year. Defaults to current.
     """
     return wrap(_get_team_schedule(_params(team_id=team_id, season=season)))
@@ -235,10 +253,10 @@ def get_depth_chart(*, team_id: str) -> dict:
 def get_team_stats(
     *, team_id: str, season_year: int | None = None, season_type: int | None = None
 ) -> dict:
-    """Get NFL team season statistics.
+    """Get NFL team season statistics, main numbers first, by team name, abbreviation or ESPN id.
 
     Args:
-        team_id: ESPN team ID.
+        team_id: ESPN team ID, abbreviation or name (e.g. "49ers").
         season_year: Season year. Defaults to current.
         season_type: 2 = regular season (default), 3 = postseason.
     """
@@ -247,6 +265,15 @@ def get_team_stats(
             _params(team_id=team_id, season_year=season_year, season_type=season_type)
         )
     )
+
+
+def get_team_rankings(*, stat: str) -> dict:
+    """Every NFL team ranked by one stat in the current season (best team at it, worst, a team's league rank): points, points_allowed, yards, yards_allowed, passing, passing_allowed, rushing, rushing_allowed, third_down, third_down_allowed, sacks, sacks_allowed, takeaways, giveaways, turnover_differential.
+
+    Args:
+        stat: One of the stats above, e.g. "points_allowed".
+    """
+    return wrap(_team_rankings(_SPORT_PATH, _params(stat=stat)))
 
 
 def get_player_stats(

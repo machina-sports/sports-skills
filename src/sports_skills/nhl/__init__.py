@@ -8,6 +8,8 @@ from __future__ import annotations
 from sports_skills._espn_base import espn_player_game_log
 from sports_skills._espn_player import espn_player_status as _espn_player_status
 from sports_skills._response import wrap
+from sports_skills._schedule_strength import schedule_strength as _schedule_strength
+from sports_skills._team_rankings import team_rankings as _team_rankings
 from sports_skills.nhl._connector import SPORT_PATH as _SPORT_PATH
 from sports_skills.nhl._connector import (
     get_futures as _get_futures,
@@ -101,13 +103,29 @@ def get_scoreboard(*, date: str | None = None) -> dict:
 
 
 def get_standings(*, season: int | None = None) -> dict:
-    """Get NHL standings by conference and division.
+    """Get NHL standings by conference and division, and who has clinched or been eliminated.
 
     Args:
         season: The year the season ends: 2027 means the 2026-27 season. Omit it for the
             current season; set it only when a past season is asked for.
     """
     return wrap(_get_standings(_params(season=season)))
+
+
+def get_schedule_strength(*, conference: str | None = None) -> dict:
+    """Rank every NHL team's remaining schedule in one call: hardest, easiest, most or fewest back-to-backs left.
+
+    Use it for "hardest schedule left", "easiest remaining schedule", "most back-to-backs left" or
+    "how tough is their run-in?" instead of reading team schedules one by one. ``hardest``,
+    ``easiest``, ``most_back_to_backs`` and ``fewest_back_to_backs`` say the answer in words, with
+    every team in a tie. ``teams`` ranks everyone by the combined record of the opponents still to play.
+    Teams with no games left are omitted. Check ``complete`` and ``warnings`` before using the ranking.
+    No ranking is returned when only last season's standings are available.
+
+    Args:
+        conference: "East", "West" or a division such as "Atlantic". Defaults to the whole league.
+    """
+    return wrap(_schedule_strength(_SPORT_PATH, _get_standings, _params(conference=conference)))
 
 
 def get_teams() -> dict:
@@ -125,10 +143,10 @@ def get_team_roster(*, team_id: str) -> dict:
 
 
 def get_team_schedule(*, team_id: str, season: int | None = None) -> dict:
-    """Get schedule for a specific NHL team.
+    """Get schedule for a specific NHL team, by name, abbreviation or ESPN id.
 
     Args:
-        team_id: ESPN team ID.
+        team_id: ESPN team ID, abbreviation or name (e.g. "Bruins").
         season: The year the season ends: 2027 means the 2026-27 season. Omit it for the
             current season; set it only when a past season is asked for.
     """
@@ -211,10 +229,10 @@ def get_futures(*, limit: int | None = None, season_year: int | None = None) -> 
 def get_team_stats(
     *, team_id: str, season_year: int | None = None, season_type: int | None = None
 ) -> dict:
-    """Get NHL team season statistics.
+    """Get NHL team season statistics, main numbers first, by team name, abbreviation or ESPN id.
 
     Args:
-        team_id: ESPN team ID.
+        team_id: ESPN team ID, abbreviation or name (e.g. "Bruins").
         season_year: Season year. Defaults to current.
         season_type: 2 = regular season (default), 3 = postseason.
     """
@@ -281,6 +299,15 @@ def get_player_game_log(
             )["params"],
         )
     )
+
+
+def get_team_rankings(*, stat: str) -> dict:
+    """Every NHL team ranked by one stat in the current season (best team at it, worst, a team's league rank): goals, goals_allowed, power_play, penalty_kill, shooting_pct, save_pct, shutouts, penalty_minutes.
+
+    Args:
+        stat: One of the stats above, e.g. "power_play".
+    """
+    return wrap(_team_rankings(_SPORT_PATH, _params(stat=stat)))
 
 
 def get_player_stats(

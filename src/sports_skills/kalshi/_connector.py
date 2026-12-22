@@ -1179,16 +1179,21 @@ def search_markets(request_data):
                     ]
             else:
                 markets = event.get("markets", [])
+            titles = [m.get("title", m.get("subtitle", "")) for m in event.get("markets", [])]
             for m in markets:
+                name = m.get("title", m.get("subtitle", ""))
+                # "Who will win Hart Memorial Trophy?" on every row: say who each one is for.
+                if titles.count(name) > 1 and m.get("yes_sub_title"):
+                    name = f"{name.rstrip('?')}: {m['yes_sub_title']}"
                 all_markets.append(
                     {
                         "ticker": m.get("ticker", ""),
                         "event_ticker": event.get("event_ticker", ""),
-                        "title": m.get("title", m.get("subtitle", "")),
+                        "title": name,
                         "subtitle": m.get("subtitle", ""),
                         "event_title": title,
                         "yes_bid": _price_cents(m, "yes_bid", exact=True),
-                        "no_bid": _price_cents(m, "no_bid"),
+                        "no_bid": _price_cents(m, "no_bid", exact=True),
                         "last_price": _price_cents(m, "last_price"),
                         "volume": _volume_units(m),
                         "status": m.get("status", ""),

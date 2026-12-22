@@ -559,11 +559,12 @@ def _normalize_market(market, event_id=None, api_version="v1"):
 # ============================================================
 
 
-def _fetch_tournaments_paged(max_items, ttl=_TOURNAMENTS_TTL, max_pages=_MAX_TOURNAMENT_PAGES):
+def _fetch_tournaments_paged(max_items, ttl=_TOURNAMENTS_TTL, max_pages=_MAX_TOURNAMENT_PAGES, warnings=None):
     """Collect /v1/tournaments pages following the integer `next` cursor.
 
     Returns (tournaments, next_cursor, error): error only when the FIRST page
-    fails; next_cursor lets callers resume past ``max_items``.
+    fails; next_cursor lets callers resume past ``max_items``. A later page that
+    fails keeps the pages read and adds a warning to ``warnings`` when given.
     """
     tournaments = []
     cursor = None
@@ -577,11 +578,14 @@ def _fetch_tournaments_paged(max_items, ttl=_TOURNAMENTS_TTL, max_pages=_MAX_TOU
         err = _check_error(response)
         if err:
             if tournaments and not _is_replay_failure(err):
+                _page_failed(warnings, "tournaments_page", "The tournament directory", cursor, err)
                 return tournaments, cursor, None
             return [], None, err
-        page, cursor = _unwrap(response, "tournaments")
+        asked, (page, cursor) = cursor, _unwrap(response, "tournaments")
         if page is None:
             if tournaments:
+                shape = _error("Unexpected tournaments payload shape (schema drift)")
+                _page_failed(warnings, "tournaments_page", "The tournament directory", asked, shape)
                 return tournaments, None, None
             return [], None, _error("Unexpected tournaments payload shape (schema drift)")
         tournaments.extend(page)
@@ -590,8 +594,24 @@ def _fetch_tournaments_paged(max_items, ttl=_TOURNAMENTS_TTL, max_pages=_MAX_TOU
     return tournaments[:max_items], cursor, None
 
 
-def _fetch_events_paged(tournament_id, max_items, ttl=60):
-    """Collect /v1/tournaments/{id}/events pages following the string cursor."""
+def _page_failed(warnings, stage, what, cursor, err, **extra):
+    """Record that a page after the first failed: the rows before it are kept, but are not all."""
+    if warnings is not None:
+        message = f"{what} stopped at a failed page (next={cursor}): {err.get('message', '')}; the list is incomplete"
+        warnings.append({"stage": stage, **extra, "message": message})
+
+
+def _incomplete_note(warnings):
+    if not warnings:
+        return ""
+    return f" ({len(warnings)} read{'' if len(warnings) == 1 else 's'} failed; results incomplete)"
+
+
+def _fetch_events_paged(tournament_id, max_items, ttl=60, warnings=None):
+    """Collect /v1/tournaments/{id}/events pages following the string cursor.
+
+    A later page that fails keeps the pages read and adds a warning to ``warnings`` when given.
+    """
     events = []
     cursor = None
     for _ in range(_MAX_EVENT_PAGES_PER_TOURNAMENT):
@@ -604,14 +624,24 @@ def _fetch_events_paged(tournament_id, max_items, ttl=60):
         err = _check_error(response)
         if err:
             if events and not _is_replay_failure(err):
+                _page_failed(
+                    warnings, "events_page", f"Events for tournament {tournament_id}", cursor, err, tournament_id=tournament_id
+                )
                 return events, None
             return [], err
-        page, cursor = _unwrap(response, "events")
+        asked, (page, cursor) = cursor, _unwrap(response, "events")
         if page is None:
             if events:
+                shape = _error("Unexpected events payload shape (schema drift)")
+                _page_failed(warnings, "events_page", f"Events for tournament {tournament_id}", asked, shape, tournament_id=tournament_id)
                 return events, None
             return [], _error("Unexpected events payload shape (schema drift)")
-        events.extend(page)
+        rows = [e for e in page if isinstance(e, dict)]
+        if len(rows) < len(page) and warnings is not None:
+            skipped = len(page) - len(rows)
+            message = f"Events for tournament {tournament_id}: {skipped} row(s) that are not events were skipped"
+            warnings.append({"stage": "events_rows", "tournament_id": tournament_id, "message": message})
+        events.extend(rows)
         if not cursor or not page:
             break
     return events[:max_items], None
@@ -665,7 +695,7 @@ def _league_hint(sport):
     return LEAGUE_HINTS.get(code)
 
 
-def _scan_tournaments(sport):
+def _scan_tournaments(sport, warnings=None):
     """(tournaments, error_response) to scan for ``sport``.
 
     A league alias resolves to its whole sport (nba -> basketball), so keep only
@@ -678,10 +708,12 @@ def _scan_tournaments(sport):
         result = get_tournaments({"params": params})
         if not result.get("status"):
             return None, result
+        if warnings is not None:
+            warnings.extend(result["data"].get("warnings") or [])
         return result["data"]["tournaments"], None
     _, sport_id = _resolve_sport(sport)
     tournaments, _, err = _fetch_tournaments_paged(
-        _MAX_LEAGUE_TOURNAMENT_PAGES * _PAGE_LIMIT, max_pages=_MAX_LEAGUE_TOURNAMENT_PAGES
+        _MAX_LEAGUE_TOURNAMENT_PAGES * _PAGE_LIMIT, max_pages=_MAX_LEAGUE_TOURNAMENT_PAGES, warnings=warnings
     )
     if err:
         return None, err
@@ -695,15 +727,16 @@ def _scan_tournaments(sport):
     return sorted(league, key=lambda t: t["name"].lower() != hint), None
 
 
-def _league_only(sport):
+def _league_only(sport, warnings=None):
     """(tournaments, error_response): the league itself, without its props and futures tournaments."""
     hint = _league_hint(sport)
     known = LEAGUE_TOURNAMENTS.get(str(sport).strip().lower())
     if known:
         events, err = _fetch_events_paged(known, _PAGE_LIMIT)
-        if not err and all(str((e.get("tournament") or {}).get("name", "")).lower() == hint for e in events):
+        # An empty list is not proof: a remembered id can go stale, so check the directory.
+        if not err and events and all(str((e.get("tournament") or {}).get("name", "")).lower() == hint for e in events):
             return [_normalize_tournament({"id": known, "name": hint})], None
-    tournaments, err = _scan_tournaments(sport)
+    tournaments, err = _scan_tournaments(sport, warnings)
     if err or not hint:
         return tournaments, err
     return [t for t in tournaments if t["name"].lower() == hint], None
@@ -742,6 +775,7 @@ def get_tournaments(request_data):
         limit = min(int(params.get("limit", 50)), 200)
         sport = params.get("sport")
         sport_id = None
+        warnings = []
         if sport:
             code, sport_id = _resolve_sport(sport)
             if code is None:
@@ -761,7 +795,7 @@ def get_tournaments(request_data):
             if tournaments is None:
                 return _error("Unexpected tournaments payload shape (schema drift)")
         else:
-            tournaments, cursor, err = _fetch_tournaments_paged(limit)
+            tournaments, cursor, err = _fetch_tournaments_paged(limit, warnings=warnings)
             if err:
                 return err
 
@@ -772,7 +806,9 @@ def get_tournaments(request_data):
         data = {"tournaments": normalized, "count": len(normalized)}
         if cursor is not None:
             data["next"] = cursor
-        return _success(data, f"Retrieved {len(normalized)} tournaments")
+        if warnings:
+            data["warnings"] = warnings
+        return _success(data, f"Retrieved {len(normalized)} tournaments" + _incomplete_note(warnings))
     except Exception as e:
         return _error(f"Error fetching tournaments: {str(e)}")
 
@@ -796,7 +832,8 @@ def get_events(request_data):
             return _error(f"tournament_id must be an integer, got '{tournament_id}'")
 
         limit = min(int(params.get("limit", 50)), 200)
-        events, err = _fetch_events_paged(tournament_id, limit)
+        warnings = []
+        events, err = _fetch_events_paged(tournament_id, limit, warnings=warnings)
         if err:
             return err
 
@@ -805,10 +842,10 @@ def get_events(request_data):
             events = [e for e in events if e.get("status") == status]
 
         normalized = [_normalize_event(e) for e in events]
-        return _success(
-            {"events": normalized, "count": len(normalized), "tournament_id": tournament_id},
-            f"Retrieved {len(normalized)} events",
-        )
+        data = {"events": normalized, "count": len(normalized), "tournament_id": tournament_id}
+        if warnings:
+            data["warnings"] = warnings
+        return _success(data, f"Retrieved {len(normalized)} events" + _incomplete_note(warnings))
     except Exception as e:
         return _error(f"Error fetching events: {str(e)}")
 
@@ -931,9 +968,15 @@ def search_markets(request_data):
         limit = min(int(params.get("limit", 50)), 200)
         api_version = str(params.get("api_version", "v1")).lower()
 
-        tournaments, err = _league_only(sport) if params.get("games_only") else _scan_tournaments(sport)
+        scan_warnings = []
+        tournaments, err = (
+            _league_only(sport, scan_warnings) if params.get("games_only") else _scan_tournaments(sport, scan_warnings)
+        )
         if err:
             return err
+        if not tournaments and scan_warnings:
+            # Only an unrelated directory page answered: nothing was read for the league asked.
+            return _error(f"No tournament could be read: {scan_warnings[0]['message']}", {"warnings": scan_warnings})
         if query_tokens:
             # Rank query-name matches ahead of the scan cap so they are actually reached.
             tournaments = sorted(
@@ -944,17 +987,21 @@ def search_markets(request_data):
 
         candidate_events = []
         first_error = None
+        failed_tournaments = []
+        read = 0
         league = _league_hint(sport)
         for tournament in tournaments:
             in_league = league is None or tournament["name"].lower() == league
             events, err = _fetch_events_paged(
-                tournament["id"], _PAGE_LIMIT, ttl=60 if in_league else _SIDE_EVENTS_TTL
+                tournament["id"], _PAGE_LIMIT, ttl=60 if in_league else _SIDE_EVENTS_TTL, warnings=scan_warnings
             )
             if _is_replay_failure(err):
                 return err
             if err:
                 first_error = first_error or err
+                failed_tournaments.append((tournament, err))
                 continue
+            read += 1
             for event in events:
                 normalized = _normalize_event(event, tournament=tournament)
                 haystack = " ".join(
@@ -975,23 +1022,38 @@ def search_markets(request_data):
             ):
                 break
 
+        # A tournament whose events could not be read is unknown, not empty.
+        tournament_warnings = scan_warnings + [
+            {
+                "stage": "tournament_events",
+                "tournament_id": tournament["id"],
+                "message": f"Events for tournament {tournament['name']} unavailable: {err.get('message', '')}",
+            }
+            for tournament, err in failed_tournaments
+        ]
         if not candidate_events:
-            if first_error and not query:
+            if first_error and not read:
                 return first_error
+            data = {"markets": [], "count": 0, "events_scanned": 0}
+            if tournament_warnings:
+                data["warnings"] = tournament_warnings
             return _success(
-                {"markets": [], "count": 0, "events_scanned": 0},
-                "No matching events found",
+                data,
+                "No matching events found"
+                + (f" ({len(tournament_warnings)} tournament reads failed; results incomplete)" if tournament_warnings else ""),
             )
 
         candidate_events.sort(key=lambda e: e.get("scheduled") or "9999")
         selected_events = candidate_events[:_MAX_MARKET_EVENTS]
 
         markets = []
+        failed = []
         for event in selected_events:
             event_markets, used_version, err = _fetch_event_markets(event["id"], api_version)
             if _is_replay_failure(err):
                 return err
             if err:
+                failed.append((event, err))
                 continue
             for market in event_markets:
                 market_status = market.get("status")
@@ -1010,13 +1072,28 @@ def search_markets(request_data):
             if len(markets) >= limit:
                 break
 
+        # A failed market read is not an event without markets.
+        if failed and not markets:
+            return failed[0][1]
+        data = {
+            "markets": markets,
+            "count": len(markets),
+            "events_scanned": len(selected_events),
+        }
+        if failed or tournament_warnings:
+            data["warnings"] = tournament_warnings + [
+                {
+                    "stage": "event_markets",
+                    "event_id": event["id"],
+                    "message": f"Markets for event {event['id']} unavailable: {err.get('message', '')}",
+                }
+                for event, err in failed
+            ]
         return _success(
-            {
-                "markets": markets,
-                "count": len(markets),
-                "events_scanned": len(selected_events),
-            },
-            f"Retrieved {len(markets)} markets across {len(selected_events)} events",
+            data,
+            f"Retrieved {len(markets)} markets across {len(selected_events)} events"
+            + (f" ({len(failed)} event market reads failed; results incomplete)" if failed else "")
+            + (f" ({len(tournament_warnings)} tournament reads failed; results incomplete)" if tournament_warnings else ""),
         )
     except Exception as e:
         return _error(f"Error searching markets: {str(e)}")
@@ -1034,7 +1111,8 @@ def get_todays_events(request_data):
         sport = params.get("sport")
         limit = min(int(params.get("limit", 50)), 200)
 
-        tournaments, err = _scan_tournaments(sport)
+        warnings = []
+        tournaments, err = _scan_tournaments(sport, warnings)
         if err:
             return err
         tournaments = tournaments[:_MAX_TOURNAMENTS_SCANNED]
@@ -1044,11 +1122,19 @@ def get_todays_events(request_data):
         first_error = None
         scanned = 0
         for tournament in tournaments:
-            events, err = _fetch_events_paged(tournament["id"], _PAGE_LIMIT)
+            events, err = _fetch_events_paged(tournament["id"], _PAGE_LIMIT, warnings=warnings)
             if _is_replay_failure(err):
                 return err
             if err:
                 first_error = first_error or err
+                # A tournament that could not be read has unknown games today, not none.
+                warnings.append(
+                    {
+                        "stage": "tournament_events",
+                        "tournament_id": tournament["id"],
+                        "message": f"Events for tournament {tournament['name']} unavailable: {err.get('message', '')}",
+                    }
+                )
                 continue
             scanned += 1
             for event in events:
@@ -1059,13 +1145,16 @@ def get_todays_events(request_data):
 
         if not events_today and first_error and scanned == 0:
             return first_error
+        if scanned == 0 and warnings:
+            # Only an unrelated directory page answered: no tournament's events were read.
+            return _error(f"No tournament could be read: {warnings[0]['message']}", {"warnings": warnings})
 
         events_today.sort(key=lambda e: e.get("scheduled") or "")
         events_today = events_today[:limit]
-        return _success(
-            {"events": events_today, "count": len(events_today), "date": today.isoformat()},
-            f"Retrieved {len(events_today)} events for {today.isoformat()}",
-        )
+        data = {"events": events_today, "count": len(events_today), "date": today.isoformat()}
+        if warnings:
+            data["warnings"] = warnings
+        return _success(data, f"Retrieved {len(events_today)} events for {today.isoformat()}" + _incomplete_note(warnings))
     except Exception as e:
         return _error(f"Error fetching today's events: {str(e)}")
 

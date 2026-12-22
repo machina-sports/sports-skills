@@ -6,11 +6,13 @@
 |---|---|---|---|
 | `get_todays_markets` | | sport, date | Fetch ESPN schedule → search supported Kalshi, Polymarket, ProphetX, Novig and Gemini listings → unified dashboard |
 | `get_game_lines` | sport | query, line, date | Kalshi over/unders and spreads: each game's line nearest an even price, or a named game's lines between 10 and 90 cents |
+| `get_season_odds` | sport | market | Kalshi prices for a title, a conference or a season award, favorite first; `market` defaults to the champion |
+| `get_upsets` | | sport, date | A day's finished games won by the underdog, by Kalshi's last price before the start; `date` defaults to yesterday |
 | `get_player_props` | sport | query, stat, date | Kalshi player lines (`nba`, `nfl`): each game's top players at the line nearest an even price, or every line for one player |
 | `search_entity` | query | sport | Search Kalshi, Polymarket, ProphetX, Novig and Gemini for a team/player/event name; each venue retains its supported sport coverage |
 | `compare_odds` | sport, event_id | | ESPN odds + prediction market prices → normalized side-by-side reference quotes (listed, not ranked) |
 | `get_sport_markets` | sport | status, limit | Sport-filtered market listing on both platforms (uses sport code, not text query) |
-| `get_sport_schedule` | | sport, date | Unified ESPN schedule across one or all sports |
+| `get_sport_schedule` | | sport, date, view, after, timezone | Unified ESPN schedule across one or all sports. `view="board"` is the short list by league, soccer included, with start times in `timezone`; `after` (HH:MM) keeps later games and those being played |
 | `normalize_price` | price, source | | Convert any source format to common {implied_prob, american, decimal} |
 | `evaluate_market` | sport, event_id | token_id, kalshi_ticker, outcome, fee_per_contract | ESPN odds + executable ask → devig → fee-aware edge → Kelly |
 | `match_markets` | sport | date | Pair the same game across Kalshi and Polymarket (date + team-code join, fuzzy title fallback), then add its Novig, ProphetX and Gemini event |
@@ -54,7 +56,7 @@
 
 ### `compare_odds` notes
 
-- `sources` gives a per-source outcome (`ok` / `empty` / `error` / `unmatched`) and `completeness` lists which sources actually priced this game's sides. A provider that errored is distinguishable from one with genuinely no markets. When nothing is usable the call fails instead of returning an empty success.
+- `sources` gives a per-source outcome (`ok` / `empty` / `error` / `unmatched`, or `partial` when a venue's listing was read only in part and found nothing; its gap is also in the top-level `warnings`) and `completeness` lists which sources actually priced this game's sides. `completeness.complete` is false when a source did not price them or when a venue's listing was read only in part (`completeness.read_in_part` names those venues), even if that venue still priced the game: the page that failed may have held a better price. A provider that errored is distinguishable from one with genuinely no markets. When nothing is usable the call fails instead of returning an empty success.
 - `side_prices.home` / `side_prices.away` list every admitted reference quote with its provenance. They are not ranked: `lowest_reference` and `arbitrage_check` are always `null`.
 - `ranking_status` is `insufficient_evidence` when quotes exist, or `no_quotes` when none were admitted. `ranking_reason` explains it: current feeds do not prove that the venues settle this game identically, that their prices mean the same thing, or that they were observed at the same moment. Coverage (`sources`, `completeness`) does not imply ranking eligibility.
 - Polymarket US (`polymarket_us`) is attempted only when a global Polymarket moneyline was admitted. The US event comes from `polymarket.resolve_us_market` (confirmed by game ID, or by slug with agreeing game ID and kickoff) and must still be the single open, two-way moneyline of this ESPN game: same date and start, both teams named on distinct sides, each side with a mid in (0, 1). Quotes: `market_id` and `contract_id` are the US market slug, `outcome_id` is `long` or `short`, `price_kind` is `book_mid` (midpoint of the cached best bid and ask; the short side mirrors the long book). No confirmed US event is `empty`, a US API failure is `error`, and a refused market is `unmatched` with the reason in `sources.polymarket_us.detail`. The US event's moneyline markets are returned in `polymarket_us_markets`.

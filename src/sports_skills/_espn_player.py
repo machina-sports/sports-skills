@@ -66,7 +66,7 @@ def _read(url, ttl):
 
 
 def _search(sport_path, name):
-    """(players of one league that match a name, error). Keep ESPN's order for ties."""
+    """(players of one league that match a name, in ESPN's order, error)."""
     sport, league = sport_path.split("/")
     query = {"query": name, "type": "player", "sport": sport, "league": league, "limit": 10}
     data, err = _read(f"{_SEARCH}?{urllib.parse.urlencode(query)}", _SEARCH_TTL)
@@ -85,6 +85,11 @@ def _search(sport_path, name):
                 and {"id": str(team["id"]), "name": team["displayName"], "abbreviation": team.get("abbreviation", "")},
             }
         )
+    return players, err
+
+
+def _by_name(players, name):
+    """Sort a search's players by how well they fit the name, ESPN's order for ties; an error if the suffix fits none."""
     wanted, suffix = _player_key(name)
     keys = {p["name"]: _player_key(p["name"]) for p in players}
     explicit = {base for base, generation in keys.values() if generation}
@@ -105,8 +110,8 @@ def _search(sport_path, name):
 
     players.sort(key=rank)
     if players and rank(players[0]) == (2,):
-        return [], {"error": True, "message": f"Could not match the requested suffix for {name!r} in ESPN's results."}
-    return players, err
+        return {"error": True, "message": f"Could not match the requested suffix for {name!r} in ESPN's results."}
+    return None
 
 
 def _injury(sport_path, player_id):
@@ -317,6 +322,9 @@ def espn_player_status(sport_path, params, get_team_schedule, get_official_repor
             "error": True,
             "message": f"ESPN has no {league} player named {name!r}. Check the spelling or the league; retired players may be missing.",
         }
+    err = _by_name(players, name)
+    if err:
+        return err
     found, others = players[0], players[1:]
     team = found["team"]
 
