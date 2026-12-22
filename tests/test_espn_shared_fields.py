@@ -140,6 +140,8 @@ def test_leader_values_are_written_the_way_the_sport_writes_them(name, raw, writ
         ("Points", "1e400", "", ""),
         ("Points Per Game", 9.95, "10.0", "10.0"),
         ("Points Per Game", 9.94, "10.0", "9.9"),
+        ("Assists Per Game", 9.949999809265137, "10.0", "10.0"),
+        ("Assists Per Game", 9.94999, "10.0", "9.9"),
     ],
 )
 def test_single_leader_stat_keeps_published_precision_without_losing_the_value(name, raw, display, expected):
@@ -176,6 +178,15 @@ def test_single_leader_stat_keeps_published_precision_without_losing_the_value(n
         ("Field Goal Percentage", 1, "1"),
         ("Field Goal Percentage", 0, "0"),
         ("Blocks", 0.5, "0.5"),
+        ("Sacks", 0.5, "0.5"),
+        ("Shooting Percentage", 0.185, "0.185"),
+        ("Win Percentage", 0.625, "0.625"),
+        ("Win Ratio", 0.625, "0.625"),
+        ("Yards Per Rush Attempt", 5.0, "5.0"),
+        ("Yards Per Reception", 15.0, "15.0"),
+        ("Yards Per Carry", 4.0, "4.0"),
+        ("Total QBR", 80.0, "80.0"),
+        ("QBR", 80.0, "80.0"),
     ],
 )
 def test_leader_without_display_text_uses_the_category_precision(name, raw, expected):

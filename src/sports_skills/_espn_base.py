@@ -2696,18 +2696,20 @@ def leaders_limit(params):
 
 def _leader_decimals(category, number):
     """Use the same precision for ESPN's field name and its human-readable label."""
-    key = re.sub(r"[^a-z]", "", category.lower().replace("+", "plus"))
+    key = re.sub(r"[^a-z]", "", category.lower())
     if key in ("era", "gaa", "whip", "earnedrunaverage", "goalsagainstaverage") or key.startswith("walksplushitsper"):
         return 2
-    # Some feeds report a percentage as a fraction (0.456), others as 45.6.
-    if key.endswith("percentage") and 0 < number < 1:
-        return 3
     if key in (
         "battingaverage", "onbasepercentage", "sluggingpercentage", "onbaseplusslugging", "ops", "savepercentage"
     ):
         return 3
-    if "pergame" in key or key in ("passerrating", "yardsperattempt", "yardsperpassattempt"):
+    if key in ("passerrating", "totalqbr", "qbr") or key.endswith(("pergame", "perreception", "percarry")):
         return 1
+    if "per" in key and key.endswith("attempt"):
+        return 1
+    # Preserve fractional rates such as 0.456 without padding half-counts.
+    if 0 < number < 1 and key not in ("blocks", "sacks"):
+        return 3
     return None
 
 
@@ -2727,7 +2729,9 @@ def _leader_value(category, raw, display=""):
     if isinstance(display, str) and re.fullmatch(r"[+-]?\d*\.\d+", display):
         places = len(display.partition(".")[2])
         published = float(display)
-        if decimals in (None, places) and abs(published - number) <= 0.5 * 10**-places + math.ulp(number):
+        # The source can be float32: 9.95 can arrive as 9.949999809265137.
+        tolerance = 0.5 * 10**-places + abs(number) * 2**-24
+        if decimals in (None, places) and abs(published - number) <= tolerance:
             return f"{published:.{places}f}"
     if decimals is None:
         if number.is_integer():
