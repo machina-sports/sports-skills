@@ -94,6 +94,13 @@ def test_an_award_is_read_from_its_own_market_and_says_what_its_numbers_are(wire
     assert connector._cacheable_odds(result)
 
 
+def test_a_season_names_its_venue_state_and_unit_as_other_kalshi_events_do(wire):
+    """Without them a reader cannot tell 27 cents from 27 dollars, or an open contract from a settled one."""
+    wire["KXNBAMVP"] = _listed(_event("KXNBAMVP", "27", "Pro Basketball MVP Winner", MVP))
+    (event,) = markets.get_season_odds(sport="nba", market="MVP")["data"]["kalshi"]
+    assert (event["source"], event["status"], event["price_unit"]) == ("kalshi", "active", "cents")
+
+
 def test_both_sides_keep_the_tenths_kalshi_quotes_and_rank_by_them(wire):
     rows = [
         ("Nathan MacKinnon", "0.0660", "0.9340"),
@@ -621,7 +628,7 @@ def test_an_answer_stored_before_this_shape_is_not_served(wire, monkeypatch):
     result = markets.get_season_odds(sport="nfl", market="Super Bowl")
     assert result["message"] == "Kalshi's nfl champion market is not open now."
     asked = [key for key in keys if key.startswith("markets:")]
-    assert asked and all(key.startswith("markets:v4:get_season_odds:") for key in asked)
+    assert asked and all(key.startswith("markets:v5:get_season_odds:") for key in asked)
 
 
 def test_the_reference_lists_every_sports_markets():
