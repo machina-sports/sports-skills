@@ -1861,7 +1861,7 @@ CROSS_SPORT_GAMES = [
     ),
     pytest.param(
         "cfb",
-        "KXCFBGAME",
+        "KXNCAAFGAME",
         "OSU",
         "Ohio State Buckeyes",
         "Ohio State",
@@ -1873,7 +1873,7 @@ CROSS_SPORT_GAMES = [
     ),
     pytest.param(
         "cbb",
-        "KXCBBGAME",
+        "KXNCAAMBGAME",
         "DUKE",
         "Duke Blue Devils",
         "Duke",

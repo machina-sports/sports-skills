@@ -41,8 +41,8 @@ KALSHI_SERIES = {
     "mlb": "KXMLB",
     "nhl": "KXNHL",
     "wnba": "KXWNBA",
-    "cfb": "KXCFB",
-    "cbb": "KXCBB",
+    "cfb": "KXNCAAF",
+    "cbb": "KXNCAAMB",
     # Football
     "epl": "KXEPLGAME",
     "ucl": "KXUCL",
