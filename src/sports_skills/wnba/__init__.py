@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from sports_skills._espn_player import espn_player_status as _espn_player_status
 from sports_skills._response import wrap
+from sports_skills._team_rankings import team_rankings as _team_rankings
 from sports_skills.wnba._connector import SPORT_PATH as _SPORT_PATH
 from sports_skills.wnba._connector import (
     get_futures as _get_futures,
@@ -78,7 +79,7 @@ def get_scoreboard(*, date: str | None = None) -> dict:
 
 
 def get_standings(*, season: int | None = None) -> dict:
-    """Get WNBA standings by conference.
+    """Get WNBA standings by conference, and who has clinched or been eliminated.
 
     Args:
         season: Season year (e.g. 2025). Defaults to current.
@@ -101,10 +102,10 @@ def get_team_roster(*, team_id: str) -> dict:
 
 
 def get_team_schedule(*, team_id: str, season: int | None = None, season_type: str | None = None) -> dict:
-    """Get schedule for a specific WNBA team.
+    """Get schedule for a specific WNBA team, by name, abbreviation or ESPN id.
 
     Args:
-        team_id: ESPN team ID.
+        team_id: ESPN team ID, abbreviation or name (e.g. "Liberty").
         season: Season year. Defaults to current.
         season_type: "regular", "postseason" (alias "playoffs"), "preseason", or "all"
             (regular + postseason). Omitted, ESPN's default (every game, each row's
@@ -198,10 +199,10 @@ def get_futures(*, limit: int | None = None, season_year: int | None = None) -> 
 def get_team_stats(
     *, team_id: str, season_year: int | None = None, season_type: int | None = None
 ) -> dict:
-    """Get WNBA team season statistics.
+    """Get WNBA team season statistics, main numbers first, by team name, abbreviation or ESPN id.
 
     Args:
-        team_id: ESPN team ID.
+        team_id: ESPN team ID, abbreviation or name (e.g. "Liberty").
         season_year: Season year. Defaults to current.
         season_type: 2 = regular season (default), 3 = postseason.
     """
@@ -210,6 +211,15 @@ def get_team_stats(
             _params(team_id=team_id, season_year=season_year, season_type=season_type)
         )
     )
+
+
+def get_team_rankings(*, stat: str) -> dict:
+    """Every WNBA team ranked by one stat in the current season (best team at it, worst, a team's league rank): points, points_allowed, point_differential, field_goal_pct, field_goal_pct_allowed, three_point_pct, threes_made, free_throw_pct, rebounds, assists, turnovers, steals, blocks.
+
+    Args:
+        stat: One of the stats above, e.g. "three_point_pct".
+    """
+    return wrap(_team_rankings(_SPORT_PATH, _params(stat=stat)))
 
 
 def get_player_stats(
