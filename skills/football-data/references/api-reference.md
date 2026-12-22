@@ -111,12 +111,12 @@ One player's club, season, latest match, next match and injury listing in one ca
 
 Returns:
 - `data.summary`: the answer in words.
-- `data.player`, `data.team` (club and league) and `data.other_players` (others the name can mean).
-- `data.last_game`: the club's latest match. `played` says whether the player was in it, with `role` ("Started" or "Sub") and `stats`. When not, `data.last_played` is the player's own latest match, for club or country.
+- `data.player`, `data.team` (club and league) and `data.other_players` (others the name can mean; the summary names those with exactly the asked name).
+- `data.last_game`: the club's latest match. `played` says whether the player was in it, with `role` ("Started" or "Sub") and `stats`; it is null when ESPN's list of the player's latest matches does not reach back to it or could not be read. `data.last_played` is the player's own latest match, for club or country, when it is another one.
 - `data.next_game`: the club's next match, or the one being played.
-- `data.season_stats`: `for_team` (this season's competitive matches for the club, added up; null when ESPN's list disagrees with its league totals, and for Brazilian clubs, whose cups it covers in part: `cups_incomplete`), `competitions` and `league` (league totals).
-- `data.injury` and `data.injury_checked`: the player's listing in Fantasy Premier League. It covers Premier League players only: when `injury_checked` is false, nothing says whether the player is fit.
-- `data.unavailable`: sources that could not be read.
+- `data.season_stats`: `for_team` (this season's competitive matches for the club, added up; null when the league's own totals could not be read or disagree with ESPN's list, and for Brazilian clubs, whose cups it covers in part: `cups_incomplete`), `competitions` and `league` (league totals). Null when the season could not be read.
+- `data.injury` and `data.injury_checked`: the player's listing in Fantasy Premier League, among his own club's players only. It covers Premier League players only: when `injury_checked` is false (not listed for his club, two listings fit, or the list could not be read), nothing says whether the player is fit.
+- `data.unavailable`: sources that could not be read, in this order: "player page", "season stats", "league totals", "team schedule", "team fixtures", "injury list". What they would have said is left out, never told as an absence. The lookup stops after 20 seconds, and the summary names any source that had not answered.
 
 ### search_player
 Search for a football player by name.
