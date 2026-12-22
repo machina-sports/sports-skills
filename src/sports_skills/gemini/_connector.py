@@ -428,19 +428,20 @@ def search_markets(request_data):
         # Upstream's `search` takes one word of a title or, seen since 2026-12-22, a team name: 0.2 MB,
         # where a football scan is 30 MB. The whole query is still matched below.
         words = sorted((t for t in tokens if len(t) > 3), key=len, reverse=True)[:2]
+        # Stop at the first word whose results match the whole query, not merely any result.
         for word in words or [None]:
             events, truncated, err, warnings = _scan_events(dict(query, search=word) if word else query, prefix)
             if err:
                 return err
-            if events:
+            markets = [
+                m
+                for m in _flatten(events)
+                if _in_league(m["_raw"], prefix)
+                and (market_type is None or m["market_type"] == market_type)
+                and all(t in _haystack(m) for t in tokens)
+            ]
+            if markets:
                 break
-        markets = [
-            m
-            for m in _flatten(events)
-            if _in_league(m["_raw"], prefix)
-            and (market_type is None or m["market_type"] == market_type)
-            and all(t in _haystack(m) for t in tokens)
-        ]
         markets.sort(key=lambda m: m["start_time"] or "9999")
         if len(markets) > limit:
             truncated = True

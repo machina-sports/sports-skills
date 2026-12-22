@@ -67,3 +67,30 @@ def test_a_day_off_keeps_the_last_games_and_a_named_date_is_kept(read):
     pages = {(None, None): _page("closed"), ("2026-12-21", None): _page("closed")}
     assert read("nhl", "2026-12-24T12:00", pages)[0] == ["closed"]
     assert read("nhl", "2026-12-22T05:55", pages, date="2026-12-21") == (["closed"], [("2026-12-21", None)])
+
+
+@pytest.mark.parametrize(
+    "sport, first, later, label",
+    [("nfl", _page("closed", week=15), (None, 16), "week 16"), ("nhl", _page("closed"), ("2026-12-22", None), "2026-12-22")],
+)
+def test_a_failed_read_of_the_next_slate_is_reported_not_taken_as_empty(monkeypatch, sport, first, later, label):
+    # Week 15 is over and week 16 fails: the finished games stay, but the board must not read as complete.
+    outage = {"status": False, "message": "HTTP 503"}
+
+    class League:
+        @staticmethod
+        def get_scoreboard(date=None, week=None):
+            return outage if (date, week) == later else first
+
+    class Clock(datetime.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls.fromisoformat("2026-12-22T05:55").replace(tzinfo=ET).astimezone(tz)
+
+    monkeypatch.setattr(markets, "_load_sport_module", lambda name: League)
+    monkeypatch.setattr(markets, "datetime", Clock)
+    incomplete = set()
+    games, warnings = markets._fetch_all_schedules([sport], None, incomplete)
+    assert [game["status"] for game in games] == ["closed"]
+    assert warnings == [f"Failed to fetch {sport} {label}: HTTP 503"]
+    assert incomplete == {sport}

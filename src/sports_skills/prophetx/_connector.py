@@ -701,7 +701,8 @@ def _league_only(sport):
     known = LEAGUE_TOURNAMENTS.get(str(sport).strip().lower())
     if known:
         events, err = _fetch_events_paged(known, _PAGE_LIMIT)
-        if not err and all(str((e.get("tournament") or {}).get("name", "")).lower() == hint for e in events):
+        # An empty list is not proof: a remembered id can go stale, so check the directory.
+        if not err and events and all(str((e.get("tournament") or {}).get("name", "")).lower() == hint for e in events):
             return [_normalize_tournament({"id": known, "name": hint})], None
     tournaments, err = _scan_tournaments(sport)
     if err or not hint:
@@ -987,11 +988,13 @@ def search_markets(request_data):
         selected_events = candidate_events[:_MAX_MARKET_EVENTS]
 
         markets = []
+        failed = []
         for event in selected_events:
             event_markets, used_version, err = _fetch_event_markets(event["id"], api_version)
             if _is_replay_failure(err):
                 return err
             if err:
+                failed.append((event, err))
                 continue
             for market in event_markets:
                 market_status = market.get("status")
@@ -1010,13 +1013,27 @@ def search_markets(request_data):
             if len(markets) >= limit:
                 break
 
+        # A failed market read is not an event without markets.
+        if failed and not markets:
+            return failed[0][1]
+        data = {
+            "markets": markets,
+            "count": len(markets),
+            "events_scanned": len(selected_events),
+        }
+        if failed:
+            data["warnings"] = [
+                {
+                    "stage": "event_markets",
+                    "event_id": event["id"],
+                    "message": f"Markets for event {event['id']} unavailable: {err.get('message', '')}",
+                }
+                for event, err in failed
+            ]
         return _success(
-            {
-                "markets": markets,
-                "count": len(markets),
-                "events_scanned": len(selected_events),
-            },
-            f"Retrieved {len(markets)} markets across {len(selected_events)} events",
+            data,
+            f"Retrieved {len(markets)} markets across {len(selected_events)} events"
+            + (f" ({len(failed)} event market reads failed; results incomplete)" if failed else ""),
         )
     except Exception as e:
         return _error(f"Error searching markets: {str(e)}")

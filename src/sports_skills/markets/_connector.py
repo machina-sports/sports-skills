@@ -310,6 +310,12 @@ def _fetch_schedule(sport: str, date: str | None, warnings: list[str] | None = N
             following = mod.get_scoreboard(**later) if later != kwargs else {}
             if _open_events(following):
                 result = following
+            elif following and not following.get("status") and warnings is not None:
+                # The finished games are still shown, but the next slate is unknown, not empty.
+                label = f"week {later['week']}" if "week" in later else later["date"]
+                warnings.append(
+                    f"Failed to fetch {sport} {label}: {following.get('message') or 'scoreboard unavailable'}"
+                )
     except Exception as exc:
         logger.warning("Failed to fetch %s scoreboard: %s", sport, exc)
         if warnings is not None:

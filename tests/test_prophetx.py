@@ -784,6 +784,45 @@ class TestSearchAndToday:
         assert read == ["/v1/tournaments/31/events", "/v1/tournaments", "/v1/tournaments/27/events", "/v1/events/19742/markets"]
 
     @patch("sports_skills.prophetx._connector._request")
+    def test_games_only_looks_the_league_up_when_its_known_id_lists_nothing(self, mock_request):
+        # A remembered id that has gone stale answers with no events, which is not "no games".
+        mock_request.side_effect = lambda endpoint, params=None, ttl=60: (
+            {"next": None, "data": []} if endpoint == "/v1/tournaments/31/events" else self._league_with_props(endpoint, params, ttl)
+        )
+        result = search_markets({"params": {"sport": "nfl", "query": "bengals eagles", "games_only": True}})
+        assert result["status"] is True
+        assert result["data"]["count"] == 1
+        read = list(dict.fromkeys(c.args[0] for c in mock_request.call_args_list))
+        assert read == ["/v1/tournaments/31/events", "/v1/tournaments", "/v1/tournaments/27/events", "/v1/events/19742/markets"]
+
+    @patch("sports_skills.prophetx._connector._request")
+    def test_a_failed_market_read_is_an_error_not_an_event_without_markets(self, mock_request):
+        mock_request.side_effect = lambda endpoint, params=None, ttl=60: (
+            {"error": True, "status_code": 503, "message": "HTTP 503"}
+            if endpoint.endswith("/markets")
+            else self._league_with_props(endpoint, params, ttl)
+        )
+        result = search_markets({"params": {"sport": "nfl", "query": "bengals eagles"}})
+        assert result["status"] is False
+        assert "503" in result["message"]
+
+    @patch("sports_skills.prophetx._connector._request")
+    def test_markets_found_beside_a_failed_read_are_flagged_incomplete(self, mock_request):
+        def answer(endpoint, params=None, ttl=60):
+            if endpoint == "/v1/tournaments/27/events":
+                return {"next": None, "data": [_event(19742), _event(19743)]}
+            if endpoint == "/v1/events/19743/markets":
+                return {"error": True, "status_code": 503, "message": "HTTP 503"}
+            return self._league_with_props(endpoint, params, ttl)
+
+        mock_request.side_effect = answer
+        result = search_markets({"params": {"sport": "nfl", "query": "bengals eagles"}})
+        assert result["status"] is True
+        assert result["data"]["count"] == 1
+        assert [w["event_id"] for w in result["data"]["warnings"]] == [19743]
+        assert "incomplete" in result["message"]
+
+    @patch("sports_skills.prophetx._connector._request")
     def test_side_tournaments_are_reread_less_often_than_the_league(self, mock_request):
         mock_request.side_effect = self._league_with_props
         search_markets({"params": {"sport": "nfl", "query": "bengals cowboys"}})

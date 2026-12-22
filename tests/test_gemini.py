@@ -627,6 +627,24 @@ def test_search_asks_upstream_for_a_word_instead_of_reading_every_event(gm, upst
     assert bool(result["data"]["markets"]) is bool(answers_to or searched == [None])
 
 
+def test_search_goes_on_to_the_next_word_when_the_first_finds_only_other_games(gm, upstream):
+    # "Timberwolves" also names another game: that answer does not match "Magic", so it is not the answer.
+    other = json.loads(json.dumps(NBA).replace("Magic", "Suns").replace("Orlando", "Phoenix").replace("ORL", "PHX"))
+    asked = []
+
+    def events(q):
+        word = q.get("search", [None])[0]
+        asked.append(word)
+        found = [other] if word == "timberwolves" else [NBA]
+        return {"data": found, "pagination": {"limit": 100, "offset": 0, "total": 1}}
+
+    upstream.routes["/events"] = events
+    result = gm.search_markets(query="Timberwolves Magic", league="nba")
+    assert result["status"] is True
+    assert asked == ["timberwolves", "magic"]
+    assert sorted(m["ticker"] for m in result["data"]["markets"]) == sorted([NBA_ML, NBA_SPREAD, NBA_TOTAL])
+
+
 def test_search_filters_market_type(gm, upstream):
     result = gm.search_markets(query="Timberwolves Magic", league="nba", market_type="moneyline")
     assert [m["ticker"] for m in result["data"]["markets"]] == [NBA_ML]
