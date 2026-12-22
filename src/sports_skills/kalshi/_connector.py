@@ -1298,13 +1298,18 @@ def get_esports_odds(request_data):
         series_tickers = [ESPORTS_SERIES[game]] if game else list(ESPORTS_SERIES.values())
 
         out = []
+        failed_series, errors = [], {}
         for st in series_tickers:
             resp = _request(
                 "/markets",
                 params={"series_ticker": st, "status": status, "limit": limit},
                 ttl=60,
             )
-            if _check_error(resp):
+            err = _check_error(resp)
+            if err:
+                # A list that failed is not a list with no markets: name it, as search_markets does.
+                failed_series.append(st)
+                errors[st] = err["message"]
                 continue
             for m in resp.get("markets", []):
                 # Cents (0-100), migration-tolerant — consistent with search_markets.
@@ -1334,9 +1339,17 @@ def get_esports_odds(request_data):
                         "status": m.get("status", ""),
                     }
                 )
+        missing = _missing_lists(failed_series, [], errors)
+        if len(failed_series) == len(series_tickers):
+            return _error(f"Kalshi esports markets could not be read; {missing}")
         return _success(
-            {"markets": out, "count": len(out), "game": game or "all"},
-            f"Retrieved {len(out)} esports markets",
+            {
+                "markets": out,
+                "count": len(out),
+                "game": game or "all",
+                **({"failed_series": failed_series} if failed_series else {}),
+            },
+            f"Retrieved {len(out)} esports markets" + (f"; the listing is incomplete, {missing}" if missing else ""),
         )
     except Exception as e:
         return _error(f"Error fetching esports odds: {e}")

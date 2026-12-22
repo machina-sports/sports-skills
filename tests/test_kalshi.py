@@ -1099,3 +1099,33 @@ class TestEveryWrapperSaysTheListingIsIncomplete:
         message = markets.get_game_lines(sport="nba", line="total")["message"]
         assert message.startswith("1 of the 1 open Kalshi lines returned:")
         assert "The listing is incomplete: total lines were read only in part" in message
+
+
+class TestEsportsListsThatFailAreSaid:
+    """A failed esports list was skipped: an outage read as "Retrieved 0 esports markets"."""
+
+    @staticmethod
+    def _odds(monkeypatch, answers):
+        from sports_skills import kalshi
+        from sports_skills.kalshi import _connector as k
+
+        def fetch(url):
+            market = {"ticker": "CS1", "title": "A vs B", "last_price_dollars": "0.51", "status": "open"}
+            if "KXCS2GAME" in url and answers:
+                return json.dumps({"markets": [market]}).encode(), None
+            return None, {"error": True, "status_code": 503, "message": "HTTP 503"}
+
+        monkeypatch.setenv("SPORTS_SKILLS_SHARED_CACHE", "off")
+        monkeypatch.setattr(k, "_cache", {})
+        monkeypatch.setattr(k, "_http_fetch", fetch)
+        return kalshi.get_esports_odds()
+
+    def test_every_list_failing_is_an_error(self, monkeypatch):
+        result = self._odds(monkeypatch, answers=False)
+        assert result["status"] is False and "KXLOLGAME failed: HTTP 503" in result["message"]
+
+    def test_a_list_that_failed_is_named_beside_the_markets_read(self, monkeypatch):
+        result = self._odds(monkeypatch, answers=True)
+        assert result["status"] is True and result["data"]["count"] == 1
+        assert result["data"]["failed_series"] == ["KXLOLGAME", "KXDOTA2GAME"]
+        assert "the listing is incomplete" in result["message"]
