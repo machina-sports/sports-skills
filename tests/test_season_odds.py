@@ -143,3 +143,32 @@ def test_the_first_line_names_awards_and_titles():
     # An agent reads only the first line when it picks a command.
     first = markets.get_season_odds.__doc__.splitlines()[0]
     assert "MVP" in first and "champion" in first
+
+
+def test_a_price_below_a_cent_mark_is_still_what_a_buyer_pays(venue):
+    """The Hart Trophy on 2026-12-22: a bid in tenths of a cent was shown as the price, 1.8 for a name that cost 4.2."""
+    venue["KXNHLHART"] = [
+        _event("KXNHLHART-27", "Hart", [("Connor", 93, 6.4), ("Linus", 1, 98.1), ("Kirill", 1.8, 95.8), ("Quinn", 0.5, 98.1)])
+    ]
+    (event,) = markets.get_season_odds(sport="nhl", market="mvp")["data"]["kalshi"]
+    assert [(m["title"].split()[1], m["yes_price"], m["no_price"]) for m in event["markets"]] == [
+        ("Connor", 93.6, 7),
+        ("Kirill", 4.2, 98.2),
+        ("Linus", 1.9, 99),
+        ("Quinn", 1.9, 99.5),
+    ]
+
+
+def test_the_favorite_is_the_name_the_market_rates_highest_not_the_dearest_to_buy(venue):
+    """A thin book asks more: Colorado, bid 20 and sold at 21, came second to Edmonton, bid 12 and sold at 22."""
+    venue["KXNHL"] = [_event("KXNHL-27", "Stanley Cup", [("Edmonton", 12, 78), ("Colorado", 20, 79)])]
+    result = markets.get_season_odds(sport="nhl")
+    (event,) = result["data"]["kalshi"]
+    assert [(m["title"], m["yes_price"]) for m in event["markets"]] == [("Will Colorado win?", 21), ("Will Edmonton win?", 22)]
+    assert "what a buyer pays" in result["message"]
+
+
+def test_a_name_with_bids_on_one_side_only_keeps_that_bid(venue):
+    venue["KXSB"] = [_event("KXSB-27", "Champion", [("Leader", 99, 0), ("Other", 3, 96)])]
+    (event,) = markets.get_season_odds(sport="nfl")["data"]["kalshi"]
+    assert [m["yes_price"] for m in event["markets"]] == [99, 4]

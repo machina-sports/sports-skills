@@ -173,7 +173,7 @@ Event `type` values: `goal`, `penalty_goal`, `own_goal`, `penalty_missed` (misse
 
 ### get_team_schedule
 Get schedule for a specific team (past results + upcoming fixtures).
-- `team_id` (str, required): ESPN team ID, or the team's exact name ("Flamengo"; case and accents aside). A name several teams share, or none has exactly, is an error whose message lists the candidates (name, id, league); the men's side is taken over a women's side of the same name, noted in `name_note`. A search that fails says so.
+- `team_id` (str, required): ESPN team ID, or the team's name ("Flamengo"). `name_note` says how a shared ("Liverpool") or short ("Tottenham") name was read and what else it can mean; the men's side is taken over a women's side of the same name. A name that fits several teams ("Inter") is an error whose message lists the candidates (name, id, league). A search that fails says so.
 - `league_slug` (str, optional): League hint
 - `season_year` (str, optional): Season year filter
 - `competition_id` (str, optional): Filter to a single competition

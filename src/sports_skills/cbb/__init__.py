@@ -132,10 +132,10 @@ def get_team_roster(*, team_id: str) -> dict:
 
 
 def get_team_schedule(*, team_id: str, season: int | None = None, season_type: str | None = None) -> dict:
-    """Get schedule for a specific college basketball team.
+    """Get schedule for a specific college basketball team, by name, abbreviation or ESPN id.
 
     Args:
-        team_id: ESPN team ID.
+        team_id: ESPN team ID, abbreviation or name (e.g. "Duke").
         season: Season year. Defaults to current.
         season_type: "regular", "postseason" (alias "playoffs"), "preseason", or "all"
             (regular + postseason). Omitted, ESPN's default (regular season) is returned.
@@ -218,10 +218,10 @@ def get_futures(*, limit: int | None = None, season_year: int | None = None) -> 
 def get_team_stats(
     *, team_id: str, season_year: int | None = None, season_type: int | None = None
 ) -> dict:
-    """Get college basketball team season statistics.
+    """Get college basketball team season statistics, main numbers first, by team name, abbreviation or ESPN id.
 
     Args:
-        team_id: ESPN team ID.
+        team_id: ESPN team ID, abbreviation or name (e.g. "Duke").
         season_year: Season year. Defaults to current.
         season_type: 2 = regular season (default), 3 = postseason.
     """

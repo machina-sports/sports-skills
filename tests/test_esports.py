@@ -399,7 +399,7 @@ class TestKalshiEsportsOdds:
 
 class TestPolymarketEsportsEvents:
     @patch("sports_skills.polymarket._connector._gamma_request")
-    def test_non_dict_elements_skipped(self, mock_request):
+    def test_non_dict_elements_are_a_failed_read(self, mock_request):
         mock_request.return_value = [
             {"title": "LoL Worlds Final", "slug": "lol-worlds"},
             "garbage-non-dict-element",
@@ -408,9 +408,9 @@ class TestPolymarketEsportsEvents:
         from sports_skills.polymarket._connector import get_esports_events
 
         out = get_esports_events({"params": {}})
-        assert out["status"] is True
-        # Only the one valid dict event is normalized; no crash on the junk.
-        assert out["data"]["count"] == 1
+        # A list with rows that are not events is a broken reply, not a shorter list: no crash, no partial answer.
+        assert out["status"] is False
+        assert "did not return a list of events" in out["message"]
 
     @patch("sports_skills.polymarket._connector._gamma_request")
     def test_query_filter(self, mock_request):

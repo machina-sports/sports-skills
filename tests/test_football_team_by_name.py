@@ -108,17 +108,43 @@ def test_a_short_name_is_exact_within_a_competition(espn):
     assert _team_asked(espn) == ["360"]
 
 
-@pytest.mark.parametrize("name, ids", [("Liverpool", ["364", "5492"]), ("Inter", ["20232", "1936", "110"])])
-def test_a_name_that_is_not_one_teams_lists_the_candidates_and_picks_none(espn, name, ids):
-    """"Inter" was Inter Miami and "Liverpool" a guess: the caller now picks the id."""
-    result = _schedule(name)
+def test_a_name_that_fits_several_teams_lists_the_candidates_and_picks_none(espn):
+    """"Inter" was Inter Miami: the caller now picks the id."""
+    result = _schedule("Inter")
     assert result["error"] is True and _team_asked(espn) == []
-    lead = "Several teams are named" if name == "Liverpool" else "No team is named exactly"
-    assert result["message"].startswith(f"{lead} '{name}': ")
+    assert result["message"].startswith("No team is named exactly 'Inter': ")
     assert result["message"].endswith(". Pass one's id as team_id.")
-    for tid in ids:
+    for tid in ("20232", "1936", "110"):
         assert f"({tid}, " in result["message"]
-    assert "Liverpool (364, premier-league)" in result["message"] or name != "Liverpool"
+
+
+def test_a_shared_name_is_the_team_in_a_covered_competition_and_the_other_is_said(espn):
+    result = _schedule("Liverpool")
+    assert _team_asked(espn) == ["364"]
+    assert result["name_note"].startswith("'Liverpool' is read as Liverpool (364, premier-league). Others it can mean: ")
+    assert "Liverpool (5492, " in result["name_note"]
+
+
+def _item(tid, name, league):
+    return {"id": tid, "displayName": name, "abbreviation": "", "defaultLeagueSlug": league, "logos": []}
+
+
+@pytest.mark.parametrize("name, items, tid", [
+    ("Tottenham", [("367", "Tottenham Hotspur", "eng.1"), ("20062", "Tottenham Hotspur", "eng.w.1"),
+                   ("18787", "Tottenham Hotspur U21", "eng.trophy")], "367"),
+    ("Inter Milan", [("110", "Internazionale", "ita.1"), ("131635", "Internazionale", "uefa.wchampions"),
+                     ("132511", "Internazionale U23", "club.friendly")], "110"),
+    ("Man United", [("360", "Manchester United", "eng.1"), ("20061", "Manchester United", "eng.w.1"),
+                    ("21088", "FC United of Manchester", "eng.fa_qual")], "360"),
+    # Neither league is covered: ESPN's first is taken, and the note names the other.
+    ("River Plate", [("16", "River Plate", "arg.trofeo_de_la_campeones"), ("5498", "River Plate", "uru.1")], "16"),
+])
+def test_a_short_or_shared_name_takes_the_team_that_clearly_fits_and_says_so(espn, monkeypatch, name, items, tid):
+    monkeypatch.setitem(NAMES["search"], name, [_item(*item) for item in items])
+    result = _schedule(name)
+    assert _team_asked(espn) == [tid]
+    assert result["name_note"].startswith(f"'{name}' is read as {items[0][1]} ({tid}, ")
+    assert all(f"({other}, " in result["name_note"] for other, _, _ in items[1:])
 
 
 def test_the_competition_is_named_only_when_the_lookup_was_in_it(espn):

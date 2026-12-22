@@ -9,6 +9,7 @@ import json
 import logging
 import os
 import re
+import socket
 import tempfile
 import threading
 import time
@@ -388,6 +389,11 @@ LEAGUES = {
 }
 
 ESPN_TO_SLUG = {v["espn"]: k for k, v in LEAGUES.items() if v.get("espn")}
+_DOMESTIC_LEAGUES = {
+    league["espn"]
+    for league in LEAGUES.values()
+    if league.get("espn") and league["country"] not in ("Europe", "South America", "International")
+}
 
 STATUS_MAP = {
     "SCHEDULED": "not_started",
@@ -501,7 +507,10 @@ _RETRYABLE_CODES = {429, 500, 502, 503, 504}
 _MAX_RETRIES = 2  # up to 2 retries (3 total attempts)
 _RETRY_BASE_DELAY = 1.0  # 1s, 2s (exponential)
 _RETRY_MAX_DELAY = 4.0  # cap delay at 4s
-_FIRST_TRY_TIMEOUT = 3  # seconds
+_FIRST_TRY_TIMEOUT = 3  # seconds to connect and get the reply's headers on a first ESPN try
+_DEFAULT_TIMEOUT = 30  # seconds, when the caller does not name a limit
+#: Default ``timeout``: tells "no limit named" apart from an explicit ``timeout=30``.
+_UNSET = object()
 
 
 def _is_retryable(exc):
@@ -514,11 +523,28 @@ def _is_retryable(exc):
     return False
 
 
+def _is_timeout(exc):
+    """True for a read or connect that ran out of time (not a reset, DNS failure or HTTP error)."""
+    if isinstance(exc, urllib.error.URLError):  # an HTTPError's reason is its text
+        exc = exc.reason
+    return isinstance(exc, (TimeoutError, socket.timeout))  # the same class from Python 3.10
+
+
+def _allow_full_read(resp, timeout):
+    """Give the rest of a reply that has started the full ``timeout`` per read; False if not possible."""
+    sock = getattr(getattr(getattr(resp, "fp", None), "raw", None), "_sock", None)
+    try:
+        sock.settimeout(timeout)
+    except (AttributeError, OSError, ValueError, TypeError):
+        return False
+    return True
+
+
 def _http_fetch(
     url,
     headers=None,
     rate_limiter=None,
-    timeout=30,
+    timeout=_UNSET,
     max_retries=_MAX_RETRIES,
     decode_gzip=False,
 ):
@@ -544,7 +570,7 @@ def _live_http_fetch(
     url,
     headers=None,
     rate_limiter=None,
-    timeout=30,
+    timeout=_UNSET,
     max_retries=_MAX_RETRIES,
     decode_gzip=False,
 ):
@@ -553,25 +579,34 @@ def _live_http_fetch(
     Returns (data_bytes, None) on success or (None, error_dict) on failure.
     Only retries on transient errors (5xx, 429, timeouts, connection errors).
     Client errors (4xx except 429) fail immediately.
-    An ESPN read that stalls is asked again at once: it usually answers in a tenth of a second.
-    A caller that names its own ``timeout`` expects a slow page, and keeps it.
+    An ESPN read that gets no reply within three seconds is asked again at once:
+    ESPN usually starts answering in a tenth of a second. A reply that has started
+    is read to the end with the full limit, so a large or slow page is not asked twice.
+    A caller that names its own ``timeout`` (even 30) expects a slow page, and keeps it.
     """
-    quick_first_try = rate_limiter is _espn_rate_limiter and timeout == 30 and max_retries > 0
+    quick_first_try = rate_limiter is _espn_rate_limiter and timeout is _UNSET and max_retries > 0
+    if timeout is _UNSET:
+        timeout = _DEFAULT_TIMEOUT
     last_error = None
     for attempt in range(1 + max_retries):
         if rate_limiter:
             rate_limiter.acquire()
-        limit = _FIRST_TRY_TIMEOUT if quick_first_try and attempt == 0 else timeout
+        # Only the wait for the reply to start is short; see _allow_full_read.
+        short = quick_first_try and attempt == 0
+        limit = _FIRST_TRY_TIMEOUT if short else timeout
         req = urllib.request.Request(url)
         for key, value in (headers or {}).items():
             req.add_header(key, value)
         try:
             with urllib.request.urlopen(req, timeout=limit) as resp:
+                if short:
+                    short = not _allow_full_read(resp, timeout)
                 raw = resp.read()
                 if decode_gzip and resp.headers.get("Content-Encoding") == "gzip":
                     raw = gzip.decompress(raw)
                 return raw, None
         except urllib.error.HTTPError as e:
+            error = e
             body = ""
             try:
                 body = e.read().decode() if e.fp else ""
@@ -594,6 +629,7 @@ def _live_http_fetch(
                 url,
             )
         except Exception as e:
+            error = e
             last_error = {"error": True, "message": str(e)}
             if not _is_retryable(e):
                 logger.debug("Non-retryable error for %s: %s", url, e)
@@ -607,7 +643,7 @@ def _live_http_fetch(
             )
 
         # Exponential backoff before retry
-        if attempt == 0 and quick_first_try and "status_code" not in last_error:
+        if short and _is_timeout(error):
             continue
         if attempt < max_retries:
             delay = min(_RETRY_BASE_DELAY * (2**attempt), _RETRY_MAX_DELAY)
@@ -3134,14 +3170,19 @@ def _fold_team_name(name):
     return "".join(ch for ch in letters if not unicodedata.combining(ch))
 
 
+#: A youth or reserve side: "Tottenham Hotspur U21", "LAFC 2".
+_YOUTH_SIDE = re.compile(r"\b(?:U-?\d\d|II|B|2)$")
+
+
 def _schedule_team(team_id, competition_id, league_slug):
     """get_team_schedule's team: (ESPN id, note), or (None, error) for a name it can't settle.
 
-    An id passes through. A name is taken only when exactly one team carries it
-    exactly, case and accents aside: in the named competition's team list when one
-    is given, otherwise in ESPN's team search, where a club's or country's women's
-    side gives way to its men's side and the note says so. Anything else is an
-    error whose message lists the candidates (name, id, league), so the caller can pass an id; a search that
+    An id passes through. A name is looked up in the named competition's team list when
+    one is given, otherwise in ESPN's team search, where a club's or country's women's
+    side gives way to its men's side. A shared name ("Liverpool") or a short one
+    ("Tottenham") is taken when one team clearly fits, and the note says which and what
+    else it can mean. A name that fits several ("Inter") is an error whose message lists
+    the candidates (name, id, league), so the caller can pass an id; a search that
     failed says so rather than that no team exists.
     """
     tid = str(team_id or "").strip()
@@ -3183,20 +3224,34 @@ def _schedule_team(team_id, competition_id, league_slug):
         near = found
     fields = ("displayName", "shortDisplayName", "name", "location", "abbreviation")
     exact = [t for t in found if wanted in {_fold_team_name(t["raw"].get(k)) for k in fields}]
-    note = None
+
+    def listing(teams):
+        return ", ".join(f"{t['name']} ({t['id']}, {t['league']})" for t in teams)
+
     mens = [t for t in exact if not t.get("womens")]
     if mens and len(mens) < len(exact):
-        others = ", ".join(f"{t['name']} ({t['id']}, {t['league']})" for t in exact if t.get("womens"))
-        note = f"'{tid}' is taken as the men's team; the women's team is {others}."
-        exact = mens
-    if len(exact) == 1:
-        return exact[0]["id"], note
+        womens = listing([t for t in exact if t.get("womens")])
+        note = f"'{tid}' is taken as the men's team; the women's team is {womens}."
+    else:
+        mens, note = mens or exact, None
+    if len(mens) == 1:
+        return mens[0]["id"], note
+    # Several share the name, or it is a short form ("Tottenham"): senior men's sides whose name fits, and
+    # of those the only one in a competition we cover. For a shared exact name ESPN's first is taken.
+    senior = mens or [t for t in near if not t.get("womens") and not _YOUTH_SIDE.search(t["name"])]
+    fits = mens or [t for t in senior if _teams_match(tid, t["name"])] or senior
+    covered = [t for t in fits if _resolve_competition(t["league"])[0]]
+    chosen = fits[0] if len(fits) == 1 else covered[0] if len(covered) == 1 else mens[0] if mens else None
+    if chosen:
+        others = [t for t in (exact or near) if t is not chosen]
+        note = f"'{tid}' is read as {listing([chosen])}." + (f" Others it can mean: {listing(others)}." if others else "")
+        return chosen["id"], note
     candidates = [{"id": t["id"], "name": t["name"], "league": t["league"]} for t in (exact or near)]
     if not candidates:
         message = f"No soccer team found for '{tid}'{where}."
     else:
         listed = "; ".join(f"{c['name']} ({c['id']}, {c['league']})" for c in candidates)
-        lead = f"Several teams are named '{tid}'" if exact else f"No team is named exactly '{tid}'"
+        lead = f"No team is named exactly '{tid}'"
         message = f"{lead}{where}: {listed}. Pass one's id as team_id."
     return None, {"team": {}, "events": [], "error": True, "message": message}
 
@@ -3643,7 +3698,14 @@ def get_team_schedule(request_data):
     if not partial and not (season_year and fixture_season and str(fixture_season) != str(season_year)):
         pages.append(fixture_data)
     if not any(page.get("events") for page in pages):
-        result = {"team": {}, "events": [], "message": "Team schedule not found", "last_game": None, "next_game": None}
+        result = {
+            "team": {},
+            "events": [],
+            "message": "Team schedule not found",
+            "last_game": None,
+            "next_game": None,
+            "days_off": None,
+        }
         if name_note:
             result["name_note"] = name_note
         if partial:
@@ -5101,7 +5163,7 @@ def get_player_profile(request_data):
                     "team": team_info.get("displayName", ""),
                     "team_id": str(team_info.get("id", "")),
                     # ESPN serves a player under any league's address and names their own.
-                    "league": _as_dict(data.get("league")).get("slug") or slug,
+                    "league": _as_dict(data.get("league")).get("slug") or None,
                     "league_name": _as_dict(data.get("league")).get("name", ""),
                     "photo": ath.get("headshot", {}).get("href", "")
                     if isinstance(ath.get("headshot"), dict)
@@ -5221,6 +5283,60 @@ def _league_totals(player_id, league, season):
     return {"league": league, "season": season, "stats": {n: found[n] for n in _LEAGUE_TOTAL_STATS if n in found}}, None
 
 
+def _is_domestic_league(code):
+    """ESPN also lists national divisions outside our directory, such as ksa.1."""
+    if not isinstance(code, str):
+        return False
+    if code in _DOMESTIC_LEAGUES:
+        return True
+    if code.partition(".")[0] in ("afc", "caf", "ofc", "uefa", "fifa", "concacaf", "conmebol"):
+        return False
+    return re.fullmatch(r"[a-z]{3}(?:\.w)?\.[1-9]\d*", code) is not None
+
+
+def _player_league(player_id, overview, competitions):
+    """Prefer a current domestic league or club to the order of the season splits."""
+    # The overview usually only names each split's team. The profile names the current
+    # club and league independently of the league used in the URL.
+    url = f"https://site.api.espn.com/apis/common/v3/sports/soccer/eng.1/athletes/{player_id}"
+    raw, err = _http_fetch(url, headers={"User-Agent": _USER_AGENT}, rate_limiter=_espn_rate_limiter, max_retries=0)
+    profile = {}
+    if not err and raw:
+        try:
+            profile = _as_dict(json.loads(raw))
+        except ValueError:
+            pass  # A failed profile lookup still leaves the overview's splits.
+    current = _as_dict(profile.get("league")).get("slug")
+    if _is_domestic_league(current):
+        return current, None
+    team = _as_dict(_as_dict(profile.get("athlete")).get("team")).get("id")
+    if not team:
+        fallback = _as_dict(overview.get("league")).get("slug")
+        if _is_domestic_league(fallback):
+            return fallback, None
+    leagues = []
+    team_leagues = []
+    for split in competitions:
+        code = split["league"]
+        if not _is_domestic_league(code):
+            continue
+        if code not in leagues:
+            leagues.append(code)
+        if team and split["team_id"] == str(team) and code not in team_leagues:
+            team_leagues.append(code)
+    if team and leagues and not team_leagues:
+        return None, f"No domestic split matched the current team. ESPN lists {', '.join(leagues)} for other clubs."
+    if team_leagues:
+        leagues = team_leagues
+    if not leagues:
+        return None, None
+    if len(leagues) > 1:
+        return None, f"Current league unclear. ESPN lists {', '.join(leagues)}. Pass league_slug to select a league."
+    if not profile:
+        return leagues[0], f"Profile unavailable. Using the only domestic league in ESPN's overview: {leagues[0]}."
+    return leagues[0], None
+
+
 def get_player_season_stats(request_data):
     """A player's season: totals per competition, league totals, and the last ~5 matches.
 
@@ -5238,7 +5354,7 @@ def get_player_season_stats(request_data):
     player_id = params.get("player_id") or params.get("command_attribute", {}).get(
         "player_id", ""
     )
-    asked_league = params.get("league_slug") or params.get("command_attribute", {}).get("league_slug")
+    asked_league = str(params.get("league_slug") or params.get("command_attribute", {}).get("league_slug") or "").strip()
 
     if not player_id:
         return {"error": True, "message": "player_id is required (ESPN athlete ID)"}
@@ -5267,24 +5383,25 @@ def get_player_season_stats(request_data):
         return {"error": True, "message": "ESPN returned invalid JSON"}
 
     season_totals = _season_totals(data.get("statistics"))
-    if not asked_league:
-        leagues = [c["league"] for c in season_totals["competitions"]]
-        # ESPN's code for a country's first division is "bra.1".
-        league_slug = next((code for code in leagues if re.fullmatch(r"[a-z]{3}\.1", code)), league_slug)
     warnings = []
+    if not asked_league:
+        league_slug, warning = _player_league(player_id, data, season_totals["competitions"])
+        if warning:
+            warnings.append(warning)
     # The league's split is named for its season ("2026 Futebol Brasileiro",
     # "2025-26 English Premier League"); ESPN's core API files it under the first year.
     season = None
     for competition in season_totals["competitions"]:
-        found = re.match(r"(\d{4})", competition["competition"])
-        if competition["league"] == league_slug and found:
+        found = re.match(r"(\d{4})", competition["competition"] or "")
+        if league_slug and competition["league"] == league_slug and found:
             season = int(found.group(1))
             break
     if season is None:
         league_totals = None
-        listed = ", ".join(c["competition"] for c in season_totals["competitions"]) or "none"
+        listed = ", ".join(c["competition"] or "" for c in season_totals["competitions"]) or "none"
+        reason = f"the player has no {league_slug} season" if league_slug else "no domestic league identified"
         warnings.append(
-            f"league_totals unavailable: the player has no {league_slug} season in ESPN's overview. "
+            f"league_totals unavailable: {reason} in ESPN's overview. "
             f"Competitions listed: {listed}."
         )
     else:

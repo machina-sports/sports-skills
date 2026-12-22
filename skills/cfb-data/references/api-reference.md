@@ -31,7 +31,7 @@ Returns `athletes[]` with name, position, jersey number, height, weight.
 
 ### get_team_schedule
 Get schedule for a specific college football team.
-- `team_id` (str, required): ESPN team ID.
+- `team_id` (str, required): ESPN team ID, abbreviation or name
 - `season` (int, optional): Season year. Defaults to current.
 - `season_type` (str, optional): `regular`, `postseason` (alias `playoffs`), `preseason`, or `all` (regular + postseason). Omitted, ESPN returns the regular season only, so bowl and CFP games need `postseason` or `all`.
 
@@ -115,11 +115,11 @@ Returns `futures[]` with market name and entries (team/player name + odds value)
 
 ### get_team_stats
 Get full team statistical profile for a season.
-- `team_id` (str, required): ESPN team ID.
+- `team_id` (str, required): ESPN team ID, abbreviation or name
 - `season_year` (int, optional): Season year. Defaults to current.
 - `season_type` (int, optional): 2=regular (default), 3=postseason.
 
-Returns `categories[]` with detailed stats including value, rank, and per-game averages.
+Returns `key_stats` (the main numbers, with a league rank where ESPN's ranks the league) and `categories[]` with detailed stats including value, rank, and per-game averages.
 
 ### get_player_stats
 Get full player statistical profile for a season.

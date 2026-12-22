@@ -265,17 +265,18 @@ def get_team_schedule(
     season_year: str | None = None,
     competition_id: str | None = None,
 ) -> dict:
-    """Get a team's results and fixtures, with its ``last_game`` and ``next_game``, from its id or its exact name ("Flamengo").
+    """Get a team's results and fixtures, with its ``last_game`` and ``next_game``, from its id or its name ("Flamengo"); no search needed first.
 
-    A name is taken only when exactly one team has it (case and accents aside; a
-    women's side gives way to the men's, as ``name_note`` says). Otherwise the
-    error message lists the candidates (name, id, league); pass one's id as ``team_id``.
+    ``name_note`` says how a shared or short name was read, and what else it can mean (the
+    men's side is taken over a women's side of the same name). A name that fits several
+    teams, such as "Inter", is an error that lists the candidates (name, id, league); pass
+    one's id as ``team_id``.
 
     Covers every competition, cups and friendlies included. Name a competition
     only when the question is about that competition.
 
     Args:
-        team_id: The club or national team's exact name (e.g. "Flamengo", "Internazionale"), or its ESPN team ID. With a competition, its short name there works too ("Inter Milan" in serie-a).
+        team_id: The club or national team's full name (e.g. "Flamengo", "Inter Milan"), or its ESPN team ID.
         league_slug: ESPN league slug (e.g. "eng.1", "esp.1"); narrows the lookup to one league.
         season_year: Only for an earlier season, as a 4-digit year (e.g. "2025"). NOT a season/league slug.
         competition_id: Competition slug from get_competitions() (e.g. "premier-league", "la-liga"). Optional — filters the schedule to one competition.
