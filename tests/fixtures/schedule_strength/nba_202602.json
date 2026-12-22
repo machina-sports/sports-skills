@@ -1,0 +1,7 @@
+{
+  "leagues": [{"season":{"endDate":"2026-06-27T06:59Z"},"calendar":["2025-10-02T07:00Z","2026-06-13T07:00Z"]}],
+  "events": [
+    {"id":"401838140","date":"2026-02-15T22:00Z","season":{"type":2,"year":2026},"status":{"type":{"state":"post","name":"STATUS_FINAL","completed":true}},"competitions":[{"date":"2026-02-15T22:00Z","neutralSite":false,"timeValid":true,"type":{"id":"4","abbreviation":"ALLSTAR"},"status":{"type":{"state":"post","name":"STATUS_FINAL","completed":true}},"competitors":[{"homeAway":"home","team":{"id":"132374"}},{"homeAway":"away","team":{"id":"111386"}}]}]},
+    {"id":"401810557","date":"2026-02-01T20:30Z","season":{"type":2,"year":2026},"status":{"type":{"state":"post","name":"STATUS_FINAL","completed":true}},"competitions":[{"date":"2026-02-01T20:30Z","neutralSite":false,"timeValid":true,"type":{"id":"1","abbreviation":"STD"},"status":{"type":{"state":"post","name":"STATUS_FINAL","completed":true}},"competitors":[{"homeAway":"home","team":{"id":"2"}},{"homeAway":"away","team":{"id":"15"}}]}]}
+  ]
+}

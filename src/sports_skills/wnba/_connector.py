@@ -24,6 +24,7 @@ from sports_skills._espn_base import (
     espn_player_game_log,
     espn_request,
     espn_summary,
+    espn_team_id,
     espn_team_schedule,
     espn_web_request,
     event_season_type,
@@ -39,7 +40,9 @@ from sports_skills._espn_base import (
     normalize_scoring_plays,
     normalize_summary_odds,
     normalize_team_schedule,
+    normalize_team_stats,
     normalize_transactions,
+    playoff_race,
     schedule_bookends,
     scoreboard_coverage,
     standings_fields,
@@ -75,7 +78,7 @@ def _normalize_event(espn_event):
                 "logo": team_logo(team),
             },
             "home_away": c.get("homeAway", ""),
-            "score": normalize_score(c.get("score", "0")),
+            "score": normalize_score(c["score"]) if c.get("score") is not None else None,  # none sent is not 0
             "period_scores": [int(p.get("value", 0)) for p in linescores],
             "record": competitor_record(c),
             "winner": c.get("winner", False),
@@ -100,6 +103,7 @@ def _normalize_event(espn_event):
             "state": comp.get("venue", {}).get("address", {}).get("state", ""),
         },
         "competitors": competitors,
+        "neutral_site": comp.get("neutralSite") is True,
         "odds": odds,
         "broadcasts": broadcasts,
     }
@@ -378,6 +382,7 @@ def get_standings(request_data):
 
     groups = _normalize_standings(data)
     return {
+        **playoff_race(data),
         "groups": groups,
         # The tables' own season (ESPN's envelope reports the *current* one)
         # or the requested one, with its type and status.
@@ -446,6 +451,9 @@ def get_team_schedule(request_data):
     season = params.get("season")
     if not team_id:
         return {"error": True, "message": "team_id is required"}
+    team_id, unknown = espn_team_id(SPORT_PATH, team_id)
+    if unknown:
+        return unknown
 
     data = espn_team_schedule(SPORT_PATH, team_id, season, params.get("season_type"))
     data = normalize_team_schedule(data, team_id, SPORT_PATH, _normalize_event)
@@ -695,6 +703,9 @@ def get_team_stats(request_data):
     team_id = params.get("team_id")
     if not team_id:
         return {"error": True, "message": "team_id is required"}
+    team_id, unknown = espn_team_id(SPORT_PATH, team_id)
+    if unknown:
+        return unknown
     requested_season = params.get("season_year")
     season_year = requested_season or _current_year()
     season_type = params.get("season_type", 2)
@@ -708,7 +719,7 @@ def get_team_stats(request_data):
     )
     if data.get("error"):
         return data
-    result = normalize_core_stats(data)
+    result = normalize_team_stats(data, SPORT_PATH)
     if season_note:
         result["warnings"] = [season_note]
     result["team_id"] = str(team_id)

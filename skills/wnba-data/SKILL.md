@@ -64,12 +64,14 @@ Derive the current year from the system prompt's date (e.g., `currentDate: 2026-
 | `get_leaders` | WNBA statistical leaders |
 | `get_news` | WNBA news articles |
 | `get_play_by_play` | Full play-by-play for a game |
+| `get_game_part` | One quarter or the last minutes of a game, with a player's numbers in it |
 | `get_win_probability` | Win probability chart data |
 | `get_schedule` | Schedule for a specific date or season |
 | `get_injuries` | Injury reports across all teams |
 | `get_transactions` | Recent transactions |
 | `get_futures` | Futures/odds markets |
 | `get_team_stats` | Team statistical profile |
+| `get_team_rankings` | Every team ranked by one stat, such as points allowed |
 | `get_player_status` | One player now: current team, season and career stats, injury listing, latest game with stat line, next game. Use it first for any question about one player |
 | `get_player_stats` | Player statistical profile |
 | `get_player_game_log` | One player's games in a season (opponent, home/away, result, stat line) |

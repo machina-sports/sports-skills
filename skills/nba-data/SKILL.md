@@ -68,6 +68,7 @@ ESPN names an NBA season by the year it ends: 2026-27 is `2027`, so in February 
 | `get_leaders` | NBA statistical leaders |
 | `get_news` | NBA news articles |
 | `get_play_by_play` | Full play-by-play for a game |
+| `get_game_part` | One quarter or the last minutes of a game, with a player's numbers in it |
 | `get_event_summary` | One game as its scoreboard event plus its play-by-play, in one read |
 | `get_win_probability` | Win probability chart data |
 | `get_schedule` | Games on a specific date (no season filter; see `get_team_schedule`) |
@@ -76,6 +77,7 @@ ESPN names an NBA season by the year it ends: 2026-27 is `2027`, so in February 
 | `get_futures` | Futures/odds markets |
 | `get_depth_chart` | Depth chart for a team |
 | `get_team_stats` | Team statistical profile |
+| `get_team_rankings` | Every team ranked by one stat, such as points allowed |
 | `get_player_status` | One player now: current team, season and career stats, injury listing, latest game with stat line, next game. Use it first for any question about one player |
 | `get_hot_players` | Who is hot: players ranked by their averages over the last 7, 15 or 30 days, next to their season averages, and the biggest rises. `max_rostered=50` finds fantasy waiver pickups |
 | `get_player_stats` | Player statistical profile |

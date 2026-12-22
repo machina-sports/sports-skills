@@ -73,6 +73,7 @@ Derive the current year from the system prompt's date (e.g., `currentDate: 2026-
 | `get_rankings` | AP Top 25 and Coaches Poll rankings. Each poll has its `date`, `week_label` and `season_type`; a past season without a week returns its last (postseason) poll, so pass `week=<regular_season_weeks>` for the final regular-season poll |
 | `get_news` | College basketball news |
 | `get_play_by_play` | Full play-by-play for a game |
+| `get_game_part` | One half or the last minutes of a game, with a player's numbers in it |
 | `get_win_probability` | Win probability chart data |
 | `get_schedule` | Schedule for a date (use `get_team_schedule` for a full season) |
 | `get_futures` | Futures/odds markets (National Championship, etc.) |
