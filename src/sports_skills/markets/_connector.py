@@ -1962,10 +1962,16 @@ def _poly_book_mid(token_id: str) -> float | None:
     from sports_skills import polymarket
 
     book = polymarket.get_order_book(token_id=token_id).get("data") or {}
-    bid, ask = book.get("best_bid"), book.get("best_ask")
-    if not bid or not ask or not 0 <= ask - bid <= _MAX_BOOK_SPREAD:
+    levels = [book.get("best_bid"), book.get("best_ask")]
+    # get_order_book returns float levels (0 for an empty side). Anything else is not a price.
+    if any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) for v in levels):
         return None
-    return round((bid + ask) / 2, 4)
+    bid, ask = levels
+    # Compare in cents, so a spread of exactly the limit is not lost to float error (0.40 - 0.30).
+    if not 0 < bid <= ask < 1 or round((ask - bid) * 100, 6) > round(_MAX_BOOK_SPREAD * 100, 6):
+        return None
+    mid = round((bid + ask) / 2, 4)
+    return mid if 0 < mid < 1 else None
 
 
 def _poly_us_legs(us_event: dict, identity: dict, side_for_label) -> tuple[list, dict | None, str]:
@@ -2203,6 +2209,8 @@ def compare_odds(request_data: dict) -> dict:
     poly_price_kind = "outcome_price"
     poly_mid = _poly_book_mid(poly_outcomes[0].get("token_id")) if poly_outcomes else None
     if poly_mid is not None:
+        # Price copies: the listed rows in polymarket_markets keep what the listing returned.
+        poly_outcomes = [dict(outcome) for outcome in poly_outcomes]
         poly_outcomes[0]["price"], poly_outcomes[1]["price"] = poly_mid, round(1 - poly_mid, 4)
         poly_price_kind = "book_mid"
     for outcome in poly_outcomes:
