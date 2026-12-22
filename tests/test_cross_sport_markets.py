@@ -179,6 +179,27 @@ def test_polymarket_status_preserved_through_market_identity(monkeypatch):
     assert "not active" in connector._poly_market_identity(market, {}, "away")
 
 
+def test_a_search_gives_polymarkets_buy_prices(monkeypatch):
+    """The listing's own price is the middle of the book: 57.5 cents, where a buyer pays 58."""
+    outcomes = [
+        {"name": "Mavericks", "price": 0.575, "buy_price": 0.58, "clob_token_id": "a"},
+        {"name": "Warriors", "price": 0.425, "buy_price": 0.43, "clob_token_id": "b"},
+    ]
+    wide = [{"name": "Yes", "price": 0.49}, {"name": "No", "price": 0.51}]
+    markets = [{"id": str(i), "status": "active", "outcomes": rows} for i, rows in enumerate((outcomes, wide))]
+    monkeypatch.setattr(polymarket, "search_markets", lambda **kwargs: {"status": True, "data": {"markets": markets}})
+    # Other callers price the game from its live book, so the listing reaches them as it is.
+    plain = connector._search_polymarket("Warriors", "nba")
+    assert [[o["price"] for o in market["outcomes"]] for market in plain] == [[0.575, 0.425], [0.49, 0.51]]
+    assert all("price_kind" not in market and "buy_price" not in market["outcomes"][0] for market in plain)
+    for venue in ("kalshi", "prophetx", "novig", "gemini"):
+        monkeypatch.setattr(connector, f"_search_{venue}", lambda *args, **kwargs: [])
+    found = connector.search_entity({"params": {"query": "Warriors", "sport": "nba"}})["data"]["polymarket"]
+    assert [[o["price"] for o in market["outcomes"]] for market in found] == [[0.58, 0.43], [0.49, 0.51]]
+    # A listing's own price is never said to be what a buyer pays.
+    assert [market["price_kind"] for market in found] == ["book_ask", "outcome_price"]
+
+
 def test_inactive_books_cannot_supply_exchange_odds(monkeypatch):
     from sports_skills import novig, prophetx
 
