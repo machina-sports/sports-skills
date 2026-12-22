@@ -495,6 +495,7 @@ _RETRYABLE_CODES = {429, 500, 502, 503, 504}
 _MAX_RETRIES = 2  # up to 2 retries (3 total attempts)
 _RETRY_BASE_DELAY = 1.0  # 1s, 2s (exponential)
 _RETRY_MAX_DELAY = 4.0  # cap delay at 4s
+_FIRST_TRY_TIMEOUT = 3  # seconds
 
 
 def _is_retryable(exc):
@@ -546,16 +547,20 @@ def _live_http_fetch(
     Returns (data_bytes, None) on success or (None, error_dict) on failure.
     Only retries on transient errors (5xx, 429, timeouts, connection errors).
     Client errors (4xx except 429) fail immediately.
+    An ESPN read that stalls is asked again at once: it usually answers in a tenth of a second.
+    A caller that names its own ``timeout`` expects a slow page, and keeps it.
     """
+    quick_first_try = rate_limiter is _espn_rate_limiter and timeout == 30 and max_retries > 0
     last_error = None
     for attempt in range(1 + max_retries):
         if rate_limiter:
             rate_limiter.acquire()
+        limit = _FIRST_TRY_TIMEOUT if quick_first_try and attempt == 0 else timeout
         req = urllib.request.Request(url)
         for key, value in (headers or {}).items():
             req.add_header(key, value)
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
+            with urllib.request.urlopen(req, timeout=limit) as resp:
                 raw = resp.read()
                 if decode_gzip and resp.headers.get("Content-Encoding") == "gzip":
                     raw = gzip.decompress(raw)
@@ -596,6 +601,8 @@ def _live_http_fetch(
             )
 
         # Exponential backoff before retry
+        if attempt == 0 and quick_first_try and "status_code" not in last_error:
+            continue
         if attempt < max_retries:
             delay = min(_RETRY_BASE_DELAY * (2**attempt), _RETRY_MAX_DELAY)
             # Extra backoff for 429 rate limits
