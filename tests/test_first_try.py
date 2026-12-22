@@ -26,7 +26,8 @@ def calls(monkeypatch):
     monkeypatch.setattr("urllib.request.urlopen", urlopen)
     monkeypatch.setattr("time.sleep", seen["sleeps"].append)
     for module in MODULES:
-        monkeypatch.setattr(module._espn_rate_limiter, "acquire", lambda: None)
+        # On the class: undoing a patch on the shared object would leave the method on it.
+        monkeypatch.setattr(type(module._espn_rate_limiter), "acquire", lambda _self: None)
     return seen
 
 
