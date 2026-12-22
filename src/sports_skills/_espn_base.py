@@ -2804,15 +2804,50 @@ def leaders_limit(params):
     return limit, None
 
 
-def _leader_value(category, number):
-    """36.4 points, .316 at the plate, a 1.80 ERA: the decimals each number is known by."""
-    if number == int(number):
-        return str(int(number))
-    category = category.lower()
-    if any(kind in category for kind in ("earned run", "goals against", "walks plus hits")):
-        return f"{number:.2f}"
-    # Under 2 is a rate (batting average, OPS, save percentage), unless it counts something per game.
-    return f"{number:.3f}" if number < 2 and "per game" not in category else f"{number:.1f}"
+def _leader_decimals(category, number):
+    """Use the same precision for ESPN's field name and its human-readable label."""
+    key = re.sub(r"[^a-z]", "", category.lower())
+    if key in ("era", "gaa", "whip", "earnedrunaverage", "goalsagainstaverage") or key.startswith("walksplushitsper"):
+        return 2
+    if key in (
+        "battingaverage", "onbasepercentage", "sluggingpercentage", "onbaseplusslugging", "ops", "savepercentage"
+    ):
+        return 3
+    if key in ("passerrating", "totalqbr", "qbr") or key.endswith(("pergame", "perreception", "percarry")):
+        return 1
+    if "per" in key and key.endswith("attempt"):
+        return 1
+    # Preserve fractional rates such as 0.456 without padding half-counts.
+    if 0 < number < 1 and key not in ("blocks", "sacks"):
+        return 3
+    return None
+
+
+def _leader_value(category, raw, display=""):
+    """36.4 points, 0.316 at the plate, a 1.80 ERA: the decimals each number is known by."""
+    if isinstance(raw, bool):
+        return display
+    try:
+        number = float(raw)
+    except (ValueError, TypeError, OverflowError):
+        return display
+    if not math.isfinite(number):
+        return display
+    decimals = _leader_decimals(category, number)
+    # Honor ESPN's rounding at the displayed precision, but not a whole
+    # batting line or a rounded integer count (13.5 sacks can read "14").
+    if isinstance(display, str) and re.fullmatch(r"[+-]?\d*\.\d+", display):
+        places = len(display.partition(".")[2])
+        published = float(display)
+        # The source can be float32: 9.95 can arrive as 9.949999809265137.
+        tolerance = 0.5 * 10**-places + abs(number) * 2**-24
+        if decimals in (None, places) and abs(published - number) <= tolerance:
+            return f"{published:.{places}f}"
+    if decimals is None:
+        if number.is_integer():
+            return str(int(number))
+        decimals = 1
+    return f"{number:.{decimals}f}"
 
 
 def _resolve_leaders(categories: list, limit=None) -> list:
@@ -2842,17 +2877,9 @@ def _resolve_leaders(categories: list, limit=None) -> list:
                 name = ""
                 athlete_id = ""
 
-            # Use numeric value over displayValue — displayValue can be
-            # a full stat line string (e.g. MLB batting: "179-541, 53 HR...")
-            raw_value = leader.get("value")
-            display_value = leader.get("displayValue", "")
-            if raw_value is not None:
-                try:
-                    value = _leader_value(cat.get("displayName") or "", float(raw_value))
-                except (ValueError, TypeError):
-                    value = display_value
-            else:
-                value = display_value
+            value = _leader_value(
+                cat.get("displayName") or cat.get("name") or "", leader.get("value"), leader.get("displayValue") or ""
+            )
 
             leaders_list.append(
                 {
