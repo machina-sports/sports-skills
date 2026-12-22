@@ -558,7 +558,7 @@ def test_a_healthy_answer(world):
         " lineups are confirmed about an hour before kickoff."
     )
     assert out["injury"] is None and out["injury_checked"] is True
-    assert len(world.calls) == 7
+    assert len(world.calls) == 8  # the season lookup reads the player's page too, for the league
     world.calls.clear()
     assert answer() == out and world.calls == []
 
@@ -1253,4 +1253,4 @@ def test_every_read_carries_the_deadline(world, monkeypatch):
     monkeypatch.setattr("sports_skills._espn_player._http_fetch", watched)
     monkeypatch.setattr(_connector, "_http_fetch", watched)
     assert answer()["unavailable"] == []
-    assert len(seen) == 7 and None not in seen
+    assert len(seen) == 8 and None not in seen

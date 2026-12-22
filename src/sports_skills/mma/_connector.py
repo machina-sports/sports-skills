@@ -10,7 +10,7 @@ from __future__ import annotations
 import functools
 import logging
 import re
-from datetime import date
+from datetime import date, datetime, timezone
 from typing import Any
 
 from sports_skills._shaping import ShapingError, shape_rows
@@ -75,6 +75,26 @@ def _int(value: Any, what: str, default: int = 0) -> int:
 # ---------------------------------------------------------------- events
 
 
+def _today() -> str:
+    """Today's US Pacific date, the dates events are listed under."""
+    return _espn.pacific_date(datetime.now(timezone.utc).isoformat())
+
+
+def _next_event(year: int, rows: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """The first UFC card from today on when ``year`` is the running one; next year's first after its last."""
+    today = _today()
+    if str(year) != today[:4]:
+        return None
+
+    def ahead(events):
+        return next((e for e in events if e["ufc_card"] and e["date"] >= today), None)
+
+    try:
+        return ahead(rows) or ahead(_espn.events(year + 1))
+    except EspnError:
+        return None
+
+
 @_guard
 def get_events(request_data: dict[str, Any]) -> dict[str, Any]:
     params = request_data.get("params", {})
@@ -89,6 +109,8 @@ def get_events(request_data: dict[str, Any]) -> dict[str, Any]:
               "notes": "Dates are US Pacific (ESPN) or local event dates (Wikipedia)."}
     if source == "wikipedia":
         result.update(fallback_reason=note, license=_wikipedia.LICENSE)
+    elif next_event := _next_event(year, rows):
+        result["next_event"] = next_event
     return result
 
 

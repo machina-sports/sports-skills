@@ -175,7 +175,7 @@ Event `type` values: `goal`, `penalty_goal`, `own_goal`, `penalty_missed` (misse
 
 ### get_team_schedule
 Get schedule for a specific team (past results + upcoming fixtures).
-- `team_id` (str, required): ESPN team ID
+- `team_id` (str, required): ESPN team ID, or the team's name ("Flamengo")
 - `league_slug` (str, optional): League hint
 - `season_year` (str, optional): Season year filter
 - `competition_id` (str, optional): Filter to a single competition
