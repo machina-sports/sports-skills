@@ -33,6 +33,10 @@ _OFF_CENTER = 0.07
 _PITCH = (14.0, 14.1)
 #: Lines are kept to 0.1 pt, so the words of one printed line may land 0.1 apart.
 _ROUNDING = 0.1
+#: How far apart two pieces of one word may be drawn. The report draws a word with a letter such as "ó" in
+#: pieces ("L", "ó", "pez,"), and a hyphenated word in two ("Karl-", "Anthony"). In real reports the pieces
+#: of a word end and start 0 to 0.07 pt apart, and two words are at least a space, 2.26 pt, apart.
+_ABUT = 1.0
 #: The statuses the report uses.
 _STATUSES = {"Out", "Questionable", "Doubtful", "Probable", "Available"}
 #: The teams as the report names them, with the code its matchups use.
@@ -56,40 +60,128 @@ _CELLS = {
     "time": re.compile(r"(0[1-9]|1[0-2]):[0-5]\d \(ET\)"),
     "matchup": re.compile(r"[A-Z]+@[A-Z]+"),
 }
-_TEXT = re.compile(rb"BT|(-?[\d.]+) (-?[\d.]+) Td|\(((?:\\.|[^\\)])*)\) Tj")
+_TEXT = re.compile(rb"(?<!\S)(?:BT|q|Q)(?!\S)|(-?[\d.]+) (-?[\d.]+) Td|/(\w+) (-?[\d.]+) Tf|\(((?:\\.|[^\\)])*)\) Tj")
+_STRING = re.compile(rb"\((?:\\.|[^\\)])*\)")
 
 
 def _now():
     return datetime.datetime.now(datetime.timezone.utc)
 
 
+def _object(pdf, number):
+    """The dictionary of object ``number``, and its stream unpacked (b"" when it has none)."""
+    found = re.search(rb"(?<!\d)%s 0 obj\s*<<(.*?)>>\s*(stream\r?\n|endobj)" % number, pdf, re.S)
+    if not found:
+        return b"", b""
+    if found.group(2) == b"endobj":
+        return found.group(1), b""
+    try:
+        return found.group(1), zlib.decompressobj().decompress(pdf[found.end() :])
+    except zlib.error:
+        return found.group(1), b""
+
+
+def _font(pdf, number):
+    """A font as (bytes a letter, {code: (letter, width)}), or None when it cannot be measured."""
+    font, _ = _object(pdf, number)
+    if b"/Subtype/Type0" not in font:  # one byte a letter, in the Windows code page
+        widths = re.search(rb"/FirstChar (\d+).*?/Widths\s*\[([\d\s]*)\]", font, re.S)
+        if not widths:
+            return None
+        first = int(widths.group(1))
+        letters = enumerate(widths.group(2).split(), first)
+        return 1, {code: (bytes([code]).decode("cp1252", "replace"), int(width)) for code, width in letters}
+    # two bytes a letter: the widths are the descendant font's, the letters are its character map's
+    descendant, cmap = re.search(rb"/DescendantFonts\s*\[\s*(\d+)", font), re.search(rb"/ToUnicode (\d+)", font)
+    if b"/Identity-H" not in font or not descendant or not cmap:
+        return None
+    widths = re.search(
+        rb"/W\s*\[((?:\s*\d+\s*\[[\d\s]*\]|\s*\d+\s+\d+\s+\d+)*)\s*\]", _object(pdf, descendant.group(1))[0]
+    )
+    sizes = {}
+    for run in re.finditer(rb"(\d+)\s*\[([\d\s]*)\]|(\d+)\s+(\d+)\s+(\d+)", widths.group(1) if widths else b""):
+        if run.group(1):
+            sizes |= {code: int(width) for code, width in enumerate(run.group(2).split(), int(run.group(1)))}
+        else:
+            sizes |= dict.fromkeys(range(int(run.group(3)), int(run.group(4)) + 1), int(run.group(5)))
+    letters = {}
+    ranges = re.findall(rb"<([\da-fA-F]{4})>\s*<([\da-fA-F]{4})>\s*<([\da-fA-F]{4})>", _object(pdf, cmap.group(1))[1])
+    for low, high, letter in ranges:
+        for code in range(int(low, 16), int(high, 16) + 1):
+            letters[code] = chr(int(letter, 16) + code - int(low, 16))
+    return 2, {code: (letter, sizes[code]) for code, letter in letters.items() if code in sizes}
+
+
+def _fonts(pdf):
+    """Each font the pages name, as ``_font`` reads it; a name used for two fonts is left out."""
+    names = {}
+    for resources in re.findall(rb"/Font\s*<<([^>]*)>>", pdf):
+        for name, number in re.findall(rb"/(\w+)\s+(\d+)\s+0\s+R", resources):
+            names.setdefault(name, set()).add(number)
+    return {name: _font(pdf, numbers.pop()) for name, numbers in names.items() if len(numbers) == 1}
+
+
 def _pages(pdf):
     """The printed lines of each page, top to bottom: (y, [(x, word), ...]); a page without text is [].
 
-    A page whose text cannot be placed is None, and is the last.
+    A page whose text cannot be placed or measured is None, and is the last. Pieces of a word drawn one
+    after the other read as one word.
     """
+    fonts = _fonts(pdf)
     for stream in re.finditer(rb"stream\r?\n(.*?)endstream", pdf, re.S):
         try:
             content = zlib.decompressobj().decompress(stream.group(1))
         except zlib.error:  # an image or the metadata
             continue
-        if not content.isascii() or content.lstrip().startswith(b"<") or b"begincmap" in content:
+        if not _STRING.sub(b"", content).isascii() or content.lstrip().startswith(b"<") or b"begincmap" in content:
             continue  # a font, an image, metadata or a character map: no page
+        if set(re.findall(rb"(-?[\d.]+) Tz", content)) - {b"-100", b"100"}:
+            yield None  # letters stretched: their widths are not the font's
+            return
         x = y = 0.0
-        lines = {}
+        lines, font, saved = {}, None, []
         for token in _TEXT.finditer(content):
-            if token.group(0) == b"BT":
-                x = y = 0.0
-            elif token.group(1):
+            if token.group(0) in (b"BT", b"q", b"Q"):
+                if token.group(0) == b"BT":
+                    x = y = 0.0
+                elif token.group(0) == b"q":
+                    saved.append(font)
+                elif not saved:
+                    yield None
+                    return
+                else:
+                    font = saved.pop()
+            elif token.group(1) or token.group(3):
                 try:
-                    x, y = x + float(token.group(1)), y + float(token.group(2))
-                except ValueError:  # a position that is no number
+                    if token.group(3):
+                        font = fonts.get(token.group(3)), abs(float(token.group(4)))
+                    else:
+                        x, y = x + float(token.group(1)), y + float(token.group(2))
+                except ValueError:  # a position or size that is no number
                     yield None
                     return
             else:
-                word = re.sub(rb"\\(.)", rb"\1", token.group(3)).decode("cp1252", "replace")
-                lines.setdefault(round(y, 1), []).append((x, word))
-        yield [(at, sorted(words)) for at, words in sorted(lines.items())]
+                text = re.sub(rb"\\(.)", rb"\1", token.group(5))
+                if font is None or font[0] is None or len(text) % font[0][0]:
+                    yield None  # no font, or one that cannot be measured
+                    return
+                (size, letters), points = font[0], font[1]
+                codes = [int.from_bytes(text[i : i + size], "big") for i in range(0, len(text), size)]
+                if not all(code in letters for code in codes):
+                    yield None  # a letter the font has no width or meaning for
+                    return
+                end = x + sum(letters[code][1] for code in codes) * points / 1000
+                lines.setdefault(round(y, 1), []).append((x, "".join(letters[code][0] for code in codes), end))
+        page = []
+        for at, pieces in sorted(lines.items()):
+            words = []
+            for x, text, end in sorted(pieces):
+                if words and -_ROUNDING <= x - words[-1][2] < _ABUT:  # not words drawn over each other
+                    words[-1] = (words[-1][0], words[-1][1] + text, end)  # the next piece of the same word
+                else:
+                    words.append((x, text, end))
+            page.append((at, [(x, text) for x, text, _ in words]))
+        yield page
 
 
 def _nearest(rows, y):
@@ -120,7 +212,7 @@ def _name(at, lines):
     texts = [text for _, text in lines]
     if not _centered(at, lines) or len(texts) not in (1, 2) or len(texts) == 2 and not texts[0].endswith(","):
         return None  # two whole names, or a wrap we do not know
-    name = _SUFFIXED.sub(r"\1 \2, \3", re.sub(r"(?<=\w)- (?=\w)", "-", " ".join(texts)))
+    name = _SUFFIXED.sub(r"\1 \2, \3", " ".join(texts))
     return name if _NAME.fullmatch(name) else None
 
 

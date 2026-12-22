@@ -5,6 +5,7 @@ report had him Questionable for that night's game.
 """
 
 import datetime
+import re
 import zlib
 
 import pytest
@@ -25,7 +26,7 @@ def _footer(page):
     return (545.4, [(398, "Page"), (420, str(page)), (428, "of"), (438, "2")])
 
 
-NOT_FILED = [(667, "NOT"), (687, "YET"), (704, "SUBMITTED")]
+NOT_FILED = [(667.1, "NOT"), (687.3, "YET"), (704.2, "SUBMITTED")]
 #: Real rows and positions: a reason above and below its player, one cut by the end of the page, a "de" name.
 PAGE_1 = [
     TITLE,
@@ -56,12 +57,30 @@ PAGE_2 = [
 ]  # fmt: skip
 
 
+#: The widths of the font the report prints its table in, as every real report carries them.
+CALIBRI = (
+    "0 506 506 506 506 506 506 506 506 506 506 506 506 0 506 506 506 506 506 506 506 506 506 506 506 506 506 506 506 506 506 506 "
+    "226 325 400 498 506 714 682 220 303 303 498 498 249 306 252 386 506 506 506 506 506 506 506 506 506 506 267 267 498 498 498 463 "
+    "894 578 543 533 615 488 459 630 623 251 318 519 420 854 645 662 516 672 542 459 487 641 567 889 519 487 468 306 386 306 498 498 "
+    "291 479 525 422 525 497 305 470 525 229 239 454 229 798 525 527 525 525 348 391 334 525 451 714 433 452 395 314 460 314 498 506 "
+    "506 506 249 305 418 690 498 498 395 1038 459 338 866 506 468 506 506 249 249 418 418 498 498 905 450 705 391 338 849 506 395 487 "
+    "226 325 498 506 498 506 498 498 392 834 402 512 498 306 506 394 338 498 335 334 291 549 585 252 307 246 422 512 636 671 675 463 "
+    "578 578 578 578 578 578 763 533 488 488 488 488 251 251 251 251 624 645 662 662 662 662 662 498 663 641 641 641 641 487 516 527 "
+    "479 479 479 479 479 479 772 422 497 497 497 497 229 229 229 229 525 525 527 527 527 527 527 498 529 525 525 525 525 452 525 452"
+)
+
+
 def _pdf(*pages, numbered=True):
     """The shape the league's file has: one compressed text stream for each page, among other streams.
 
     A page with text and no page number gets the one the league prints, unless ``numbered`` is false.
     """
     out = b"%PDF-1.4\n1 0 obj\nstream\n<?xpacket?>\nendstream\n"
+    out += b"3 0 obj\n<<\n/Font\n<<\n/F1 4 0 R\n>>\n>>\nendobj\n"
+    out += (
+        b"4 0 obj\n<<\n/Type/Font\n/BaseFont/AAAAAA+Calibri\n/FirstChar 0\n/LastChar 255\n/Widths[%s]\n>>\nendobj\n"
+        % CALIBRI.encode()
+    )
     for number, lines in enumerate(pages, 1):
         if (
             numbered
@@ -164,7 +183,7 @@ def test_the_injury_list_carries_the_official_pdf(league, monkeypatch):
 
 
 GAME = [(24, "12/22/2026"), (121, "07:30"), (146, r"\(ET\)"), (201, "OKC@MEM")]
-OKC = [(265, "Oklahoma"), (307, "City"), (330, "Thunder")]
+OKC = [(265.2, "Oklahoma"), (309.1, "City"), (326.8, "Thunder")]
 #: Teams as the report prints them.
 _OTHER = {
     "MEM": [(265, "Memphis"), (305, "Grizzlies")],
@@ -182,7 +201,7 @@ WRAPPED = [
     (280.3, [*GAME, *OKC, (587, "Out"), (667, "Injury/Illness"), (722, "-"), (727, "Right"), (750, "Ankle")]),
     (287.3, [(426, "Shai")]),
     (500.7, [(667, "Injury/Illness"), (722, "-"), (727, "Right"), (750, "Hip")]),
-    (507.7, [(426, "Holmgren,"), (468, "Chet"), (587, "Out")]),
+    (507.7, [(426, "Holmgren,"), (470.9, "Chet"), (587, "Out")]),
     (514.7, [(667, "Injury"), (700, "Management")]),
 ]  # fmt: skip
 
@@ -394,8 +413,8 @@ REAL_TEAMS = [
         [
             ("Cade Cunningham", "Out", "Right Knee Tendinopathy"),
             ("Jalen Duren", "Out", "Right Hamstring Injury Management"),
-            ("Isaac Jones", "Out", "G League - Two- Way"),
-            ("Ugonna Onyenso", "Out", "G League - Two- Way"),
+            ("Isaac Jones", "Out", "G League - Two-Way"),
+            ("Ugonna Onyenso", "Out", "G League - Two-Way"),
             ("Taurean Prince", "Out", "Right Knee Arthroscopy"),
         ],
     ),
@@ -422,7 +441,7 @@ REAL_TEAMS = [
             ("Sergio de Larrea", "Probable", "Right Knee Sprain"),
             ("Jett Howard", "Out", "Right Knee Sprain"),
             ("Kyrie Irving", "Out", "Left Knee Injury Management"),
-            ("Tobi Lawal", "Questionable", "G League - Two- Way"),
+            ("Tobi Lawal", "Questionable", "G League - Two-Way"),
             ("Dereck Lively II", "Out", "Right Foot Surgery"),
             ("Naji Marshall", "Questionable", "Right Shoulder Stinger"),
             ("Caleb Martin", "Available", "Right Thumb Splint"),
@@ -1077,7 +1096,7 @@ def test_a_real_name_with_its_suffix_between_commas_reads_first_last_suffix():
                 ("Donovan Mitchell", "Questionable", "Left Knee Contusion/Injury Management"),
                 ("Evan Mobley", "Out", "Left Great Toe Sprain"),
                 ("Nae'Qwan Tomlin", "Out", "Low Back Stress Reaction"),
-                ("Ernest Udeh Jr.", "Out", "G League - Two- Way"),
+                ("Ernest Udeh Jr.", "Out", "G League - Two-Way"),
                 ("Peyton Watson", "Questionable", "Right Hamstring Injury Management"),
             ],
         )
@@ -1095,7 +1114,7 @@ def test_a_real_reason_on_three_lines_reads_whole():
                 ("Bradley Beal", "Out", "Left Hip; Fracture"),
                 ("Derrick Jones Jr.", "Out", "Right Knee; Sprain"),
                 ("Chris Paul", "Out", "Not With Team"),
-                ("TyTy Washington Jr.", "Out", "G League - Two- Way"),
+                ("TyTy Washington Jr.", "Out", "G League - Two-Way"),
             ],
         ),
         (
@@ -1110,11 +1129,243 @@ def test_a_real_reason_on_three_lines_reads_whole():
     ]
 
 
-def test_a_name_wrapped_at_its_hyphen_is_found_by_the_player_status_lookup(ask):
+#: The end of page 3 and the top of page 4 of the real report of 25 October 2026 at 5:30 PM: Memphis's
+#: rows go on over the page break, and page 4 draws "López," in pieces, "L", "ó" and "pez,". The report
+#: prints the game's date on an earlier page; here it is on Memphis's line.
+MEMPHIS = [
+    (457.6, [(24.1, "10/25/2026"), (120.6, "09:00"), (145.8, r"\(ET\)"), (201.0, "MEM@SAC"), (265.2, "Memphis"),
+             (305.7, "Grizzlies"), (426.0, "Coward,"), (462.0, "Cedric"), (586.7, "Questionable"),
+             (667.1, "Injury/Illness"), (721.8, "-"), (727.1, "Left"), (745.0, "Wrist"), (769.2, "Sprain")]),
+    (479.6, [(667.1, "Injury/Illness"), (721.8, "-"), (727.1, "Left"), (745.0, "Ankle"), (770.1, "Injury")]),
+    (486.7, [(426.0, "Edey,"), (450.4, "Zach"), (586.7, "Out")]),
+    (493.7, [(667.1, "Management")]),
+]  # fmt: skip
+SACRAMENTO = [
+    (89.9, [(667.1, "Injury/Illness"), (721.8, "-"), (727.1, "Right"), (750.4, "Knee"), (773.1, "Contusion")]),
+    (96.9, [(426.0, "L"), (430.2, "ó"), (435.5, "pez,"), (454.4, "Karim"), (586.7, "Questionable")]),
+    (104.0, [(667.1, "/"), (673.2, "Bone"), (696.4, "Bruise")]),
+    (127.0, [(265.2, "Sacramento"), (316.2, "Kings"), (426.0, "Cardwell,"), (466.3, "Dylan"), (586.7, "Out"),
+             (667.1, "Injury/Illness"), (721.8, "-"), (727.1, "Left"), (745.0, "Calf"), (762.7, "Strain")]),
+    (149.0, [(426.0, "Murray,"), (460.8, "Keegan"), (586.7, "Doubtful"), (667.1, "Injury/Illness"), (721.8, "-"),
+             (727.1, "Left"), (745.0, "Ankle"), (770.1, "capsulitis")]),
+    (171.1, [(426.0, "Pedulla,"), (460.8, "Sean"), (586.7, "Out"), (667.1, "G"), (675.6, "League"), (706.8, "-"),
+             (712.1, "Two-"), (732.5, "Way")]),
+    (193.1, [(667.1, "Injury/Illness"), (721.8, "-"), (727.1, "Right"), (750.4, "Patella")]),
+    (200.1, [(426.0, "Raynaud,"), (466.0, "Maxime"), (586.7, "Out")]),
+    (207.1, [(667.1, "Subluxation")]),
+    (229.2, [(667.1, "Injury/Illness"), (721.8, "-"), (727.1, "Right"), (750.4, "Achilles"), (783.7, "Tendon")]),
+    (236.2, [(426.0, "Simmons,"), (468.0, "Ben"), (586.7, "Out")]),
+    (243.2, [(667.1, "Repair"), (695.6, "/"), (701.7, "Surgery")]),
+]  # fmt: skip
+
+
+def _october_25(*pages):
+    """A report of the given real lines of 25 October as pages after a first one with only its header."""
+    title = (62.0, [(289.1, "Injury"), (355.6, "Report:"), (438.3, "10/25/26"), (539.8, "05:30"), (602.5, "PM")])
+    return _pdf([title, REAL_HEADER], *([title, *page] for page in pages))
+
+
+def test_a_real_name_with_an_accent_drawn_in_pieces_reads_whole():
+    assert _read(_injury_report._parse(_october_25(MEMPHIS, SACRAMENTO))) == [
+        (
+            "Memphis Grizzlies",
+            "MEM@SAC",
+            True,
+            [
+                ("Cedric Coward", "Questionable", "Left Wrist Sprain"),
+                ("Zach Edey", "Out", "Left Ankle Injury Management"),
+                ("Karim López", "Questionable", "Right Knee Contusion / Bone Bruise"),
+            ],
+        ),
+        (
+            "Sacramento Kings",
+            "MEM@SAC",
+            True,
+            [
+                ("Dylan Cardwell", "Out", "Left Calf Strain"),
+                ("Keegan Murray", "Doubtful", "Left Ankle capsulitis"),
+                ("Sean Pedulla", "Out", "G League - Two-Way"),
+                ("Maxime Raynaud", "Out", "Right Patella Subluxation"),
+                ("Ben Simmons", "Out", "Right Achilles Tendon Repair / Surgery"),
+            ],
+        ),
+    ]
+
+
+# Page 4 of 6 of 25 October at 5:30 PM as the league wrote it, trimmed to its footer and the row of
+# Karim López, whose "ó" is a byte of its own between "L" and "pez,".
+REAL_LOPEZ_PAGE = (
+    b"q\n1 0 0 -1 0 595.35 cm -100 Tz\n"
+    b"BT\n0.267 g\n/F1 -10 Tf\n398.5336 545.4334 Td (Page) Tj\n21.8994 0 Td (4) Tj\n7.3291 0 Td (of) Tj\n"
+    b"10.5859 0 Td (6) Tj\nET\n"
+    b"q\n420.975 75.4 160.7305 36.0762 re\nW* n\nBT\n0 g\n425.975 96.9405 Td (L) Tj\n4.2041 0 Td (\xf3) Tj\n"
+    b"5.2734 0 Td (pez,) Tj\n18.9355 0 Td (Karim) Tj\nET\nQ\n"
+    b"q\n581.7055 75.4 80.3653 36.0762 re\nW* n\nBT\n0 g\n586.7055 96.9405 Td (Questionable) Tj\nET\nQ\n"
+    b"q\n662.0708 75.4 160.7305 36.0762 re\nW* n\nBT\n0 g\n667.0708 89.9215 Td (Injury/Illness) Tj\n"
+    b"54.7168 0 Td (-) Tj\n5.3223 0 Td (Right) Tj\n23.2959 0 Td (Knee) Tj\n22.6611 0 Td (Contusion) Tj\n"
+    b"-105.9961 14.0381 Td (/) Tj\n6.123 0 Td (Bone) Tj\n23.2031 0 Td (Bruise) Tj\nET\nQ\n"
+    b"Q\n"
+)
+# The start of the two image streams the real report has after its first page.
+REAL_IMAGES = (b"\x00" * 29 + b"\xff" * 19 + b"\xf5" + b"\x00" * 5 + b"\xff" * 6, b"\xff" * 60)
+
+
+def _real_lopez_report():
+    """25 October with its real page 4: Memphis's rows from page 3 go on over the page."""
+    title = (62.0, [(289.1, "Injury"), (355.6, "Report:"), (438.3, "10/25/26"), (539.8, "05:30"), (602.5, "PM")])
+    pdf = _pdf([title, REAL_HEADER], [title], [title, *MEMPHIS], [title, (300.0, [(420.4, "PLACE")])], [title], [title])
+    pdf = _edit(pdf, b"Td (PLACE) Tj", b"Td (Q) Tj")
+    streams = re.findall(rb"stream\n(.*?)\nendstream", pdf, re.S)
+    pages = [stream for stream in streams if stream.startswith(b"x")]
+    fourth = next(page for page in pages if b"(Q) Tj" in zlib.decompress(page))
+    pdf = pdf.replace(fourth, zlib.compress(REAL_LOPEZ_PAGE))
+    return _with_images(pdf)
+
+
+def _with_images(pdf):
+    """The report with the real image streams after its first page, where the league puts them."""
+    first = next(stream for stream in re.findall(rb"stream\n(.*?)\nendstream", pdf, re.S) if stream.startswith(b"x"))
+    images = b"".join(b"9 0 obj\nstream\n" + zlib.compress(image) + b"\nendstream\n" for image in REAL_IMAGES)
+    return pdf.replace(first + b"\nendstream\n", first + b"\nendstream\n" + images, 1)
+
+
+def test_image_streams_between_pages_are_not_pages():
+    assert _read(_injury_report._parse(_with_images(_pdf(*REAL)))) == _read(_injury_report._parse(_pdf(*REAL)))
+
+
+def test_the_real_bytes_of_a_name_with_an_accent_read_whole():
+    teams = _injury_report._parse(_real_lopez_report())
+    assert _read(teams) == [
+        (
+            "Memphis Grizzlies",
+            "MEM@SAC",
+            True,
+            [
+                ("Cedric Coward", "Questionable", "Left Wrist Sprain"),
+                ("Zach Edey", "Out", "Left Ankle Injury Management"),
+                ("Karim López", "Questionable", "Right Knee Contusion / Bone Bruise"),
+            ],
+        )
+    ]
+
+
+def test_only_pieces_drawn_one_after_the_other_make_one_word():
+    def name(*pieces):
+        line = (96.9, [*pieces, (454.4, "Karim"), (586.7, "Questionable")])
+        teams = _injury_report._parse(_october_25(MEMPHIS, [*SACRAMENTO[:1], line, *SACRAMENTO[2:]]))
+        return teams and teams[0]["players"][2]["name"]
+
+    assert name((426.0, "L"), (430.2, "ó"), (435.5, "pez,")) == "Karim López"
+    assert name((426.0, "L"), (431.1, "ó"), (436.4, "pez,")) == "Karim López"  # 0.9 pt apart
+    assert name((426.0, "L"), (431.3, "ó"), (436.6, "pez,")) == "Karim L ópez"  # 1.1 pt apart: two words
+    assert name((426.0, "L"), (430.0, "ó"), (435.3, "pez,")) == "Karim L ópez"  # "L" and "ó" drawn over each other
+
+
+def test_text_that_cannot_be_measured_makes_the_report_unreadable():
+    pdf = _october_25(MEMPHIS, SACRAMENTO)
+    assert _injury_report._parse(pdf) is not None
+    assert _injury_report._parse(pdf.replace(b"/F1 4 0 R", b"/F2 4 0 R")) is None  # a font the pages do not name
+    ascii_only = " ".join(CALIBRI.split()[:128]).encode()
+    assert _injury_report._parse(pdf.replace(CALIBRI.encode(), ascii_only)) is None  # no width for "ó"
+    assert _injury_report._parse(_edit(pdf, b"q\n", b"q\n90 Tz\n")) is None  # letters stretched to 90%
+    assert _injury_report._parse(pdf + b"9 0 obj\n<<\n/Font\n<<\n/F1 6 0 R\n>>\n>>\nendobj\n") is None  # F1 twice
+    assert _injury_report._parse(_edit(pdf, b"q\n", b"Q\nq\n")) is None  # a restore with nothing saved
+
+
+def test_widths_are_counted_from_the_fonts_first_letter():
+    pdf = _october_25(MEMPHIS, SACRAMENTO)
+    widths = CALIBRI.split()
+    later = pdf.replace(b"/FirstChar 0", b"/FirstChar 32").replace(
+        b"/Widths[%s]" % CALIBRI.encode(), b"/Widths[%s]" % " ".join(widths[32:]).encode()
+    )
+    assert later != pdf
+    assert _read(_injury_report._parse(later)) == _read(_injury_report._parse(pdf))
+
+
+def test_the_font_is_the_one_in_effect_after_the_title_restores_its_own():
+    # as real pages: the table's font set once, the title's in a saved state of its own
+    pdf = _edit(_october_25(MEMPHIS, SACRAMENTO), b"BT\n/F1 -10 Tf\n", b"BT\n")
+    assert _injury_report._parse(pdf) is None
+    title = b"q\n/F1 -10 Tf\nq\n/F9 -22 Tf\nQ\n"
+    assert _read(_injury_report._parse(_edit(pdf, b"q\n", title))) == _read(
+        _injury_report._parse(_october_25(MEMPHIS, SACRAMENTO))
+    )
+
+
+def _edit(pdf, old, new):
+    """The report with ``old`` replaced in the text of its pages."""
+
+    def page(stream):
+        try:
+            text = zlib.decompress(stream.group(1))
+        except zlib.error:
+            return stream.group(0)
+        return b"stream\n" + zlib.compress(text.replace(old, new)) + b"\nendstream"
+
+    return re.sub(rb"stream\n(.*?)\nendstream", page, pdf, flags=re.S)
+
+
+#: Memphis's last rows in the real report of 1 April 2026 at 7:15 PM. The dash after "Fracture" is drawn
+#: with a second font, two bytes a letter, whose own character map says the code 0376 is "—".
+MASHACK = [
+    (388.5, [(24.1, "04/01/2026"), (120.6, "08:00"), (145.8, r"\(ET\)"), (201.0, "NYK@MEM"), (265.2, "Memphis"),
+             (305.7, "Grizzlies"), (426.0, "Jerome,"), (460.6, "Ty"), (586.7, "Out"), (667.1, "Injury/Illness"),
+             (721.8, "-"), (727.1, "Left"), (745.0, "Ankle;"), (772.7, "Sprain")]),
+    (410.6, [(667.1, "Injury/Illness"), (721.8, "-"), (727.1, "Nasal;"), (754.3, "Fracture"), (790.7, "DASH")]),
+    (417.6, [(426.0, "Mashack,"), (466.8, "Jahmai"), (586.7, "Available")]),
+    (424.6, [(667.1, "Face"), (687.9, "Mask")]),
+]  # fmt: skip
+
+
+def _two_byte_font(widths=b"886[905]", letters=b"<0376><0376><2014>"):
+    """The report of MASHACK with its dash drawn as the real report draws it."""
+    title = (62.0, [(289.1, "Injury"), (355.6, "Report:"), (438.3, "04/01/26"), (539.8, "07:15"), (602.5, "PM")])
+    pdf = _edit(_second_page(title, MASHACK), b"(DASH) Tj", b"/F2 -10 Tf\n(\x03v) Tj\n/F1 -10 Tf")
+    cmap = zlib.compress(b"begincmap\n1 beginbfrange\n" + letters + b"\nendbfrange\nendcmap")
+    return pdf + (
+        b"5 0 obj\n<<\n/Font\n<<\n/F2 6 0 R\n>>\n>>\nendobj\n"
+        b"6 0 obj\n<<\n/Type/Font\n/Subtype/Type0\n/Encoding/Identity-H\n/ToUnicode 8 0 R\n"
+        b"/BaseFont/AAAAAA+Calibri\n/DescendantFonts[7 0 R]\n>>\nendobj\n"
+        b"7 0 obj\n<<\n/Type/Font\n/Subtype/CIDFontType2\n/W [" + widths + b"]\n>>\nendobj\n"
+        b"8 0 obj\n<<\n/Filter/FlateDecode\n/Length %d\n>>\nstream\n" % len(cmap) + cmap + b"\nendstream\nendobj\n"
+    )
+
+
+def test_a_real_letter_drawn_with_a_two_byte_font_reads_as_its_character_map_says():
+    assert _read(_injury_report._parse(_two_byte_font())) == [
+        (
+            "Memphis Grizzlies",
+            "NYK@MEM",
+            True,
+            [
+                ("Ty Jerome", "Out", "Left Ankle; Sprain"),
+                ("Jahmai Mashack", "Available", "Nasal; Fracture — Face Mask"),
+            ],
+        )
+    ]
+    assert _injury_report._parse(_two_byte_font(widths=b"885[905]")) is None  # no width for the code
+    assert _injury_report._parse(_two_byte_font(widths=b"886 886 905")) is not None
+    assert _injury_report._parse(_two_byte_font(letters=b"<0375><0375><2014>")) is None  # no letter for it
+    assert _injury_report._parse(_two_byte_font().replace(b"/Identity-H", b"/Identity-V")) is None
+    odd = _two_byte_font(widths=b"3[300] 886[905]", letters=b"<0003><0003><0041>\n<0376><0376><2014>")
+    assert _injury_report._parse(odd) is not None
+    assert _injury_report._parse(_edit(odd, b"(\x03v) Tj", b"(\x03v\x03) Tj")) is None  # half a letter
+    assert _injury_report._parse(_two_byte_font(letters=b"<0370><0377><2010>"))[0]["players"][1]["reason"] == (
+        "Nasal; Fracture \u2016 Face Mask"
+    )
+
+
+def test_a_name_drawn_in_pieces_is_found_by_the_player_status_lookup(ask):
     tor = {"id": "28", "name": "Toronto Raptors", "abbreviation": "TOR"}
     out = ask("Trayce Jackson-Davis", tor, start="2026-12-23T00:00Z", files={SLOT: _pdf(*REAL)})
     assert (out["official_report"]["status"], out["official_report"]["reason"]) == ("Out", "Left Ankle Sprain")
     assert "does not list" not in out["summary"]
+    mem = {"id": "29", "name": "Memphis Grizzlies", "abbreviation": "MEM"}
+    out = ask("Karim Lopez", mem, start="2026-10-26T01:00Z", files={SLOT: _october_25(MEMPHIS, SACRAMENTO)})
+    assert (out["official_report"]["status"], out["official_report"]["reason"]) == (
+        "Questionable",
+        "Right Knee Contusion / Bone Bruise",
+    )
 
 
 @pytest.mark.parametrize(
