@@ -14,7 +14,7 @@ Returns `events[]` with game info, scores, status, and competitors.
 Get NFL standings by conference and division.
 - `season` (int, optional): Season year
 
-Returns `groups[]` with AFC/NFC conferences, divisions, and team standings including W-L-T, PCT, PF, PA.
+Returns `groups[]` with AFC/NFC conferences, divisions, and team standings including W-L-T, PCT, PF, PA, `playoff_seed` and `clinch`. From 2020 each team has `in_playoff_position`: whether its seed is one of the seven that qualify. A team outside it can still be in contention.
 
 ### get_teams
 Get all 32 NFL teams. No parameters.
