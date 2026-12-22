@@ -410,6 +410,23 @@ class TestSearchEntityMocked:
         assert result["data"]["prophetx"] == []
         assert "warnings" in result["data"]
 
+    @pytest.mark.parametrize(
+        "written, kalshi, novig",
+        [("serie-a", "seriea", "seriea"), ("La Liga", "laliga", "laliga"), ("soccer", "football", None)],
+    )
+    def test_search_entity_reads_a_league_however_it_is_written(self, written, kalshi, novig):
+        venues = {v: MagicMock(return_value=[]) for v in ("kalshi", "polymarket", "prophetx", "novig", "gemini")}
+        with patch.multiple("sports_skills.markets._connector", **{f"_search_{v}": m for v, m in venues.items()}):
+            search_entity({"params": {"query": "Inter", "sport": written}})
+        assert venues["kalshi"].call_args.args[1] == kalshi
+        assert venues["novig"].call_args.args[1] == novig
+        # ProphetX files American football under "football".
+        assert venues["prophetx"].call_args.args[1] == ("soccer" if kalshi == "football" else kalshi)
+
+    def test_a_schedule_asked_for_soccer_names_the_commands_that_have_it(self):
+        message = get_sport_schedule({"params": {"sport": "soccer"}})["message"]
+        assert "football" in message and "get_team_schedule" in message
+
     def test_search_entity_missing_query(self):
         result = search_entity({"params": {}})
         assert result["status"] is False
@@ -1861,7 +1878,7 @@ CROSS_SPORT_GAMES = [
     ),
     pytest.param(
         "cfb",
-        "KXCFBGAME",
+        "KXNCAAFGAME",
         "OSU",
         "Ohio State Buckeyes",
         "Ohio State",
@@ -1873,7 +1890,7 @@ CROSS_SPORT_GAMES = [
     ),
     pytest.param(
         "cbb",
-        "KXCBBGAME",
+        "KXNCAAMBGAME",
         "DUKE",
         "Duke Blue Devils",
         "Duke",

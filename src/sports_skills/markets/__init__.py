@@ -109,7 +109,7 @@ def search_entity(*, query: str, sport: str | None = None) -> dict:
 
     Args:
         query: Search query (e.g. "Lakers", "Patrick Mahomes", "Super Bowl").
-        sport: Optional sport key to scope Kalshi search.
+        sport: Optional sport key or league name ("nba", "la-liga", "soccer") to scope the search.
     """
     return _search_entity(_req(query=query, sport=sport))
 

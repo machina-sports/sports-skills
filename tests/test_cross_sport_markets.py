@@ -40,7 +40,7 @@ def slate(monkeypatch):
             ],
         }
         scores[sport] = {"events": [game]}
-        ticker = f"KX{sport.upper()}GAME-26NOV251700{pair[0][1]}{pair[1][1]}"
+        ticker = f"{connector.KALSHI_SERIES[sport]}GAME-26NOV251700{pair[0][1]}{pair[1][1]}"
         events[sport] = {
             "event_ticker": ticker,
             "title": game["name"],
@@ -210,7 +210,7 @@ def test_espn_feed_integrity_reaches_public_board(monkeypatch, sport):
     comp = {"date": "2026-11-25T22:00Z", "status": {"type": state}, "competitors": sides}
     event = {"id": "522", "date": comp["date"], "competitions": [comp]}
     feed = {"events": [event]}
-    ticker = f"KX{sport.upper()}GAME-26NOV251700{pair[0][1]}{pair[1][1]}"
+    ticker = f"{connector.KALSHI_SERIES[sport]}GAME-26NOV251700{pair[0][1]}{pair[1][1]}"
     contracts = [
         {"ticker": f"{ticker}-{code}", "title": name, "status": "active", "yes_bid": cents}
         for (_, code, name), cents in zip(pair, (38, 59))

@@ -1,14 +1,20 @@
 """Unit tests for the kalshi module (no network)."""
 
 import json
+import urllib.error
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
+
+import pytest
 
 from sports_skills.kalshi import get_market
 from sports_skills.kalshi._connector import (
     KALSHI_SERIES,
+    KALSHI_TEAMS,
+    _live_http_fetch,
     _price_cents,
     _volume_units,
+    get_markets,
     get_todays_events,
     search_markets,
 )
@@ -373,3 +379,217 @@ class TestSearchQueryMatching:
         result = search_markets({"params": {"series_ticker": "KXMLBGAME", "query": "Orioles Yankees"}})
         assert result["status"] is True
         assert result["data"]["markets"] == []
+
+
+class TestSearchByTeamName:
+    """Kalshi names teams by city ("Buffalo vs Denver"); callers write nicknames and full names."""
+
+    @staticmethod
+    def _found(sport, query, *titles):
+        events = [
+            {"event_ticker": f"E{i}", "title": title, "markets": [{"ticker": f"M{i}", "title": "Winner?"}]}
+            for i, title in enumerate(titles)
+        ]
+        with patch("sports_skills.kalshi._connector._request", return_value={"events": events, "cursor": ""}):
+            data = search_markets({"params": {"sport": sport, "query": query}})["data"]
+        return [m["event_title"] for m in data["markets"]]
+
+    @pytest.mark.parametrize(
+        "sport, title, queries",
+        [
+            (
+                "nfl",
+                "Buffalo vs Denver",
+                ["Bills", "Bills Broncos", "Bills at Broncos", "Buffalo Bills", "Buffalo Bills vs. Denver Broncos"],
+            ),
+            ("nfl", "New York G vs Los Angeles R", ["Giants", "New York Giants at Los Angeles Rams", "NY Giants"]),
+            ("nba", "Dallas vs Golden State", ["Mavericks at Warriors", "Dallas Mavericks", "Mavs", "Golden State"]),
+            ("nba", "Portland vs Los Angeles L", ["Trail Blazers", "Portland Trail Blazers", "LA Lakers", "Blazers"]),
+            ("nhl", "Columbus vs Vegas", ["Blue Jackets", "Vegas Golden Knights", "Golden Knights Blue Jackets"]),
+            ("nhl", "New York R vs Los Angeles", ["Rangers", "New York Rangers", "Kings", "Los Angeles Kings"]),
+            ("mlb", "Chicago WS vs Boston", ["White Sox", "Chicago White Sox at Boston Red Sox", "Red Sox"]),
+            ("wnba", "Indiana vs Las Vegas", ["Fever", "Indiana Fever", "Las Vegas Aces", "Fever at Aces"]),
+        ],
+    )
+    def test_nicknames_and_full_names_find_the_city_title(self, sport, title, queries):
+        other = {"nfl": "New York J vs Los Angeles C", "nba": "Los Angeles C vs Denver"}.get(sport, "Utah vs Texas")
+        for query in queries:
+            assert self._found(sport, query, other, title) == [title], query
+
+    def test_a_shared_nickname_means_the_team_of_that_league(self):
+        assert self._found("mlb", "Giants", "San Francisco vs New York M", "New York Y vs Boston") == [
+            "San Francisco vs New York M"
+        ]
+        assert self._found("nhl", "Kings", "Sacramento vs Utah") == []
+
+    def test_every_team_of_the_five_leagues_is_covered(self):
+        assert {league: len(teams) for league, teams in KALSHI_TEAMS.items()} == {
+            "nba": 30,
+            "nfl": 32,
+            "nhl": 32,
+            "mlb": 30,
+            "wnba": 15,
+        }
+
+    @staticmethod
+    def _champion(sport, query, title, *teams):
+        events = [
+            {
+                "event_ticker": "FUTURE",
+                "title": title,
+                "markets": [{"ticker": t, "title": f"Will {t} win the title?"} for t in teams],
+            }
+        ]
+        with patch("sports_skills.kalshi._connector._request", return_value={"events": events, "cursor": ""}):
+            return [
+                m["ticker"] for m in search_markets({"params": {"sport": sport, "query": query}})["data"]["markets"]
+            ]
+
+    @pytest.mark.parametrize(
+        "sport, query, title",
+        [
+            ("nfl", "Super Bowl", "Pro Football Champion"),
+            ("nfl", "super bowl winner odds", "Pro Football Champion"),
+            ("mlb", "World Series", "2027 Pro Baseball Champion"),
+            ("nba", "NBA Finals winner", "2027 Pro Basketball Champion"),
+            ("nhl", "Stanley Cup", "2026-27 Stanley Cup® Final Winner"),
+            ("nfl", "Super Bowl moneyline", "Pro Football Champion"),
+        ],
+    )
+    def test_a_title_by_its_popular_name_finds_the_champion_market(self, sport, query, title):
+        assert self._champion(sport, query, title, "Buffalo", "Denver") == ["Buffalo", "Denver"]
+
+    def test_a_team_query_returns_that_teams_future_not_every_teams(self):
+        assert self._champion("nfl", "Buffalo Bills", "Pro Football Champion", "Arizona", "Buffalo", "Denver") == [
+            "Buffalo"
+        ]
+
+    def test_a_team_and_a_title_together(self):
+        events = [
+            {
+                "event_ticker": "KXMLB-27",
+                "title": "2027 Pro Baseball Champion",
+                "markets": [
+                    {"ticker": t, "title": f"Will {t} win the 2027 Pro Baseball Championship?"}
+                    for t in ("Seattle", "Los Angeles D")
+                ],
+            }
+        ]
+        with patch("sports_skills.kalshi._connector._request", return_value={"events": events, "cursor": ""}):
+            data = search_markets({"params": {"sport": "mlb", "query": "Dodgers World Series"}})["data"]
+        assert [m["ticker"] for m in data["markets"]] == ["Los Angeles D"]
+
+
+class TestAFailedSeriesIsNotAnEmptyOne:
+    """Kalshi refused one of a sport's lists and the search said "0 markets"."""
+
+    @staticmethod
+    def _search(query, refused):
+        def reply(endpoint, params=None, ttl=0):
+            if params["series_ticker"] == refused:
+                return {"error": True, "status_code": 429, "message": "HTTP 429 from kalshi"}
+            if params["series_ticker"] == "KXNBAGAME":
+                return {
+                    "events": [{"event_ticker": "G", "title": "Dallas vs Golden State", "markets": [{"ticker": "M"}]}]
+                }
+            return {"events": []}
+
+        with patch("sports_skills.kalshi._connector._request", side_effect=reply):
+            return search_markets({"params": {"sport": "nba", "query": query}})
+
+    def test_nothing_found_while_a_list_failed_is_an_error(self):
+        result = self._search("MVP", "KXNBAMVP")
+        assert result["status"] is False
+        assert "KXNBAMVP" in result["message"] and "429" in result["message"]
+
+    def test_markets_found_while_a_list_failed_name_the_missing_list(self):
+        result = self._search("Mavericks", "KXNBAMVP")
+        assert result["status"] is True and result["data"]["count"] == 1
+        assert result["data"]["failed_series"] == ["KXNBAMVP"]
+        assert "failed_series" not in self._search("Mavericks", "none")["data"]
+
+    def test_a_refused_request_is_sent_once_more(self):
+        refused = urllib.error.HTTPError("http://x", 429, "Too Many", {}, None)
+        answer = MagicMock()
+        answer.__enter__.return_value.read.return_value = b"{}"
+        with patch("sports_skills.kalshi._connector.time.sleep"):
+            with patch("urllib.request.urlopen", side_effect=[refused, answer]) as sent:
+                assert _live_http_fetch("http://x") == (b"{}", None)
+            assert sent.call_count == 2
+            with patch("urllib.request.urlopen", side_effect=[refused, refused]) as sent:
+                assert _live_http_fetch("http://x")[1]["status_code"] == 429
+            assert sent.call_count == 2
+
+
+def test_each_sport_searches_the_series_kalshi_lists_its_games_in():
+    """Checked against Kalshi's open events: KXNFL, KXCFB*, KXCBB* and KXUEFAGAME list nothing."""
+    games = {
+        "nfl": "KXNFLGAME",
+        "cfb": "KXNCAAFGAME",
+        "cbb": "KXNCAAMBGAME",
+        "ucl": "KXUCLGAME",
+        "laliga": "KXLALIGAGAME",
+        "bundesliga": "KXBUNDESLIGAGAME",
+        "seriea": "KXSERIEAGAME",
+        "ligue1": "KXLIGUE1GAME",
+    }
+    for sport, series in games.items():
+        assert series in KALSHI_SERIES[sport], sport
+    champions = {"nfl": "KXSB", "cfb": "KXNCAAF", "cbb": "KXMARMAD", "epl": "KXPREMIERLEAGUE", "mls": "KXMLSCUP"}
+    for sport, series in champions.items():
+        assert series in KALSHI_SERIES[sport], sport
+    listed = {ticker for tickers in KALSHI_SERIES.values() for ticker in tickers}
+    assert not {t for t in listed if t == "KXNFL" or t.startswith(("KXCFB", "KXCBB", "KXUEFA"))}
+
+
+class TestPartCentPrices:
+    """Kalshi quotes long shots in tenths of a cent; a 6.6 cent bid was reported as 0."""
+
+    @staticmethod
+    def _bid(dollars):
+        events = [{"event_ticker": "E", "title": "Champion", "markets": [{"ticker": "M", "yes_bid_dollars": dollars}]}]
+        with patch("sports_skills.kalshi._connector._request", return_value={"events": events, "cursor": ""}):
+            return search_markets({"params": {"sport": "cbb"}})["data"]["markets"][0]["yes_bid"]
+
+    @pytest.mark.parametrize("dollars, cents", [("0.0660", 6.6), ("0.0040", 0.4), ("0.9950", 99.5), ("0.6700", 67)])
+    def test_a_bid_keeps_its_tenths_of_a_cent(self, dollars, cents):
+        assert self._bid(dollars) == cents
+
+    @pytest.mark.parametrize("dollars", ["-0.01", "1.1", "NaN", "inf", None, ""])
+    def test_what_is_not_a_price_stays_zero(self, dollars):
+        assert self._bid(dollars) == 0
+
+
+@pytest.mark.parametrize(
+    "written, series",
+    [
+        ("serie-a", "KXSERIEAGAME"),
+        ("Serie A", "KXSERIEAGAME"),
+        ("la-liga", "KXLALIGAGAME"),
+        ("premier-league", "KXEPLGAME"),
+        ("champions-league", "KXUCLGAME"),
+        ("ligue-1", "KXLIGUE1GAME"),
+        ("soccer", "KXSERIEAGAME"),
+        ("football", "KXPREMIERLEAGUE"),
+        ("ncaab", "KXNCAAMBGAME"),
+        ("college-football", "KXNCAAFGAME"),
+    ],
+)
+def test_a_league_is_found_by_the_names_callers_write(written, series):
+    asked = []
+
+    def reply(endpoint, params=None, ttl=0):
+        asked.append(params.get("series_ticker"))
+        return {"events": []}
+
+    with patch("sports_skills.kalshi._connector._request", side_effect=reply):
+        search_markets({"params": {"sport": written, "query": "Inter"}})
+    assert series in asked and None not in asked
+
+
+def test_the_time_kalshi_edited_a_listing_is_not_passed_off_as_the_quote_time():
+    """`updated_time` is Kalshi's "last non-trading metadata update": a live price read as three weeks old."""
+    body = json.dumps({"markets": [{"ticker": "M", "updated_time": "2026-11-30T23:32:36Z"}]}).encode()
+    with patch("sports_skills.kalshi._connector._http_fetch", return_value=(body, None)):
+        market = get_markets({"params": {"series_ticker": "KXMARMAD-EDIT-TIME"}})["data"]["markets"][0]
+    assert market == {"ticker": "M", "metadata_updated_time": "2026-11-30T23:32:36Z"}

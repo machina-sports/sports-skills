@@ -96,8 +96,8 @@
 | MLB | `mlb` | KXMLB | `mlb` |
 | NHL | `nhl` | KXNHL | `nhl` |
 | WNBA | `wnba` | KXWNBA | `wnba` |
-| College Football | `cfb` | KXCFB | `cfb` |
-| College Basketball | `cbb` | KXCBB | `cbb` |
+| College Football | `cfb` | KXNCAAF | `cfb` |
+| College Basketball | `cbb` | KXNCAAMB | `cbb` |
 
 ### Football (prediction markets only — no ESPN schedule)
 

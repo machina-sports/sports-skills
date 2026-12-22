@@ -111,7 +111,9 @@ def _request(endpoint, params=None, ttl=120):
         _shared_cache.release(f"kalshi:{cache_key}")
         return err
     try:
-        data = json.loads(raw.decode())
+        # Kalshi's `updated_time` is its "last non-trading metadata update", weeks
+        # old on a market that trades now: say so, or it reads as the quote's time.
+        data = json.loads(raw.decode().replace('"updated_time":', '"metadata_updated_time":'))
     except Exception as e:
         _shared_cache.release(f"kalshi:{cache_key}")
         return {"error": True, "message": str(e)}
@@ -128,7 +130,7 @@ def _http_fetch(url):
     return _replay.fetch(url, lambda: _live_http_fetch(url))
 
 
-def _live_http_fetch(url):
+def _live_http_fetch(url, retry=True):
     _rate_limiter.acquire()
     req = urllib.request.Request(url)
     req.add_header("User-Agent", _USER_AGENT)
@@ -138,6 +140,10 @@ def _live_http_fetch(url):
         with urllib.request.urlopen(req, timeout=30) as resp:
             return resp.read(), None
     except urllib.error.HTTPError as e:
+        if e.code == 429 and retry:
+            # A sport is read as up to 13 lists in a row; Kalshi asks for a pause, not a refusal.
+            time.sleep(1)
+            return _live_http_fetch(url, retry=False)
         body = e.read().decode() if e.fp else ""
         return None, {
             "error": True,
@@ -588,7 +594,6 @@ def get_sports_filters(request_data):
 KALSHI_SERIES = {
     # US sports — single series per sport
     "nfl": [
-        "KXNFL",
         "KXNFLGAME",
         "KXNFLSPREAD",
         "KXNFLTOTAL",
@@ -596,6 +601,10 @@ KALSHI_SERIES = {
         "KXNFLANYTD",
         "KXNFL1HWINNER",
         "KXNFL2HWINNER",
+        "KXSB",  # Super Bowl winner
+        "KXNFLAFCCHAMP",
+        "KXNFLNFCCHAMP",
+        "KXNFLMVP",
     ],
     "nba": [
         "KXNBA",
@@ -608,20 +617,23 @@ KALSHI_SERIES = {
         "KXNBAREB",
         "KXNBAAST",
         "KXNBA3PT",
+        "KXNBAEAST",
+        "KXNBAWEST",
+        "KXNBAMVP",
     ],
     "mlb": ["KXMLB", "KXMLBGAME", "KXMLBSPREAD", "KXMLBTOTAL", "KXMLBTEAMTOTAL", "KXMLBHR", "KXMLB1H"],
     "nhl": ["KXNHL", "KXNHLGAME", "KXNHLSPREAD", "KXNHLTOTAL", "KXNHLTEAMTOTAL", "KXNHLPTS", "KXNHLGOAL"],
     "wnba": ["KXWNBA", "KXWNBAGAME", "KXWNBASPREAD", "KXWNBATOTAL", "KXWNBAPTS"],
-    "cfb": ["KXCFB", "KXCFBGAME", "KXCFBSPREAD", "KXCFBTOTAL"],
-    "cbb": ["KXCBB", "KXCBBSPREAD", "KXCBBCGAME", "KXCBBTOTAL"],
+    "cfb": ["KXNCAAFGAME", "KXNCAAFSPREAD", "KXNCAAFTOTAL", "KXNCAAF"],
+    "cbb": ["KXNCAAMBGAME", "KXNCAAMBSPREAD", "KXNCAAMBTOTAL", "KXMARMAD"],
     # Football — multiple series per league (game, total, btts, spread, goal)
-    "epl": ["KXEPLGAME", "KXEPLTOTAL", "KXEPLBTTS", "KXEPLSPREAD", "KXEPLGOAL"],
-    "ucl": ["KXUCL", "KXUEFAGAME"],
-    "laliga": ["KXLALIGA"],
-    "bundesliga": ["KXBUNDESLIGA"],
-    "seriea": ["KXSERIEA"],
-    "ligue1": ["KXLIGUE1"],
-    "mls": ["KXMLSGAME"],
+    "epl": ["KXEPLGAME", "KXEPLTOTAL", "KXEPLBTTS", "KXEPLSPREAD", "KXEPLGOAL", "KXPREMIERLEAGUE"],
+    "ucl": ["KXUCLGAME", "KXUCLTOTAL", "KXUCLBTTS", "KXUCL"],
+    "laliga": ["KXLALIGAGAME", "KXLALIGATOTAL", "KXLALIGABTTS", "KXLALIGA"],
+    "bundesliga": ["KXBUNDESLIGAGAME", "KXBUNDESLIGATOTAL", "KXBUNDESLIGABTTS", "KXBUNDESLIGA"],
+    "seriea": ["KXSERIEAGAME", "KXSERIEATOTAL", "KXSERIEABTTS", "KXSERIEA"],
+    "ligue1": ["KXLIGUE1GAME", "KXLIGUE1TOTAL", "KXLIGUE1BTTS", "KXLIGUE1"],
+    "mls": ["KXMLSGAME", "KXMLSCUP"],
     # Esports (prediction markets — implied probabilities, NOT bookmaker odds)
     "cs2": ["KXCS2GAME"],
     "lol": ["KXLOLGAME"],
@@ -658,6 +670,30 @@ KALSHI_SERIES = {
         "KXWCEVERYTEAMGOAL",  # every team to score a goal
     ],
 }
+
+
+# "Football" without a league: each league's games and its champion.
+_FOOTBALL = ("epl", "ucl", "laliga", "bundesliga", "seriea", "ligue1", "mls")
+KALSHI_SERIES["football"] = [KALSHI_SERIES[code][i] for i in (0, -1) for code in _FOOTBALL]
+
+_SPORT_NAMES = {
+    "premierleague": "epl",
+    "championsleague": "ucl",
+    "soccer": "football",
+    "collegefootball": "cfb",
+    "ncaaf": "cfb",
+    "collegebasketball": "cbb",
+    "ncaab": "cbb",
+    "fifaworldcup": "worldcup",
+}
+
+
+def _sport_code(name):
+    """The KALSHI_SERIES key for a league however it is written ("serie-a", "La Liga"), else the name itself."""
+    name = str(name or "").strip().lower()
+    code = re.sub(r"[\s_-]+", "", name)
+    code = _SPORT_NAMES.get(code, code)
+    return code if code in KALSHI_SERIES else name
 
 
 # cs2/lol live-verified 2026-07-01; dota2 verified via research. valorant/r6
@@ -759,12 +795,12 @@ def _price_cents(market, key, *, exact=False):
     objects on /events now carry only the dollar form. Prefer the legacy
     cent field when present and non-zero, fall back to converting the
     dollar string back to cents so the compact record keeps its
-    documented 0-100 unit. For winner discovery, exact=True refuses bids
-    that cannot be represented in whole cents rather than rounding them.
+    documented 0-100 unit. exact=True keeps the tenths of a cent Kalshi quotes
+    near 0 and 100 (``"0.0660"`` is 6.6) instead of rounding them away.
     """
     value = market.get(key)
     if value not in (None, "", 0, "0"):
-        if exact and (type(value) not in (int, float) or not 0 <= value <= 100 or int(value) != value):
+        if exact and (type(value) not in (int, float) or not 0 <= value <= 100):
             return 0
         return value
     raw = market.get(f"{key}_dollars")
@@ -774,8 +810,8 @@ def _price_cents(market, key, *, exact=False):
                 dollars = Decimal(str(raw))
                 if not dollars.is_finite() or not 0 <= dollars <= 1:
                     return 0
-                cents = round(dollars * 100)
-                return cents if Decimal(cents) / 100 == dollars else 0
+                cents = dollars * 100
+                return int(cents) if cents == int(cents) else float(cents)
             return round(float(raw) * 100)
         except (InvalidOperation, TypeError, ValueError, OverflowError):
             pass
@@ -796,6 +832,195 @@ def _volume_units(market):
     return 0
 
 
+#: Kalshi titles games by city ("Buffalo vs Denver", "New York G vs Los Angeles R").
+#: League -> Kalshi's name for each team -> the names people use, longest first.
+KALSHI_TEAMS = {
+    "nba": {
+        "atlanta": ("hawks",),
+        "boston": ("celtics",),
+        "brooklyn": ("nets",),
+        "charlotte": ("hornets",),
+        "chicago": ("bulls",),
+        "cleveland": ("cavaliers", "cavs"),
+        "dallas": ("mavericks", "mavs"),
+        "denver": ("nuggets",),
+        "detroit": ("pistons",),
+        "golden state": ("warriors",),
+        "houston": ("rockets",),
+        "indiana": ("pacers",),
+        "los angeles c": ("clippers",),
+        "los angeles l": ("lakers",),
+        "memphis": ("grizzlies",),
+        "miami": ("heat",),
+        "milwaukee": ("bucks",),
+        "minnesota": ("timberwolves", "wolves"),
+        "new orleans": ("pelicans",),
+        "new york": ("knicks",),
+        "oklahoma city": ("thunder", "okc"),
+        "orlando": ("magic",),
+        "philadelphia": ("76ers", "sixers"),
+        "phoenix": ("suns",),
+        "portland": ("trail blazers", "blazers"),
+        "sacramento": ("kings",),
+        "san antonio": ("spurs",),
+        "toronto": ("raptors",),
+        "utah": ("jazz",),
+        "washington": ("wizards",),
+    },
+    "nfl": {
+        "arizona": ("cardinals",),
+        "atlanta": ("falcons",),
+        "baltimore": ("ravens",),
+        "buffalo": ("bills",),
+        "carolina": ("panthers",),
+        "chicago": ("bears",),
+        "cincinnati": ("bengals",),
+        "cleveland": ("browns",),
+        "dallas": ("cowboys",),
+        "denver": ("broncos",),
+        "detroit": ("lions",),
+        "green bay": ("packers",),
+        "houston": ("texans",),
+        "indianapolis": ("colts",),
+        "jacksonville": ("jaguars", "jags"),
+        "kansas city": ("chiefs",),
+        "las vegas": ("raiders",),
+        "los angeles c": ("chargers",),
+        "los angeles r": ("rams",),
+        "miami": ("dolphins",),
+        "minnesota": ("vikings",),
+        "new england": ("patriots", "pats"),
+        "new orleans": ("saints",),
+        "new york g": ("giants",),
+        "new york j": ("jets",),
+        "philadelphia": ("eagles",),
+        "pittsburgh": ("steelers",),
+        "san francisco": ("49ers", "niners"),
+        "seattle": ("seahawks",),
+        "tampa bay": ("buccaneers", "bucs"),
+        "tennessee": ("titans",),
+        "washington": ("commanders",),
+    },
+    "nhl": {
+        "anaheim": ("ducks",),
+        "boston": ("bruins",),
+        "buffalo": ("sabres",),
+        "calgary": ("flames",),
+        "carolina": ("hurricanes", "canes"),
+        "chicago": ("blackhawks",),
+        "colorado": ("avalanche", "avs"),
+        "columbus": ("blue jackets",),
+        "dallas": ("stars",),
+        "detroit": ("red wings",),
+        "edmonton": ("oilers",),
+        "florida": ("panthers",),
+        "los angeles": ("kings",),
+        "minnesota": ("wild",),
+        "montreal": ("canadiens", "habs"),
+        "nashville": ("predators", "preds"),
+        "new jersey": ("devils",),
+        "new york i": ("islanders",),
+        "new york r": ("rangers",),
+        "ottawa": ("senators",),
+        "philadelphia": ("flyers",),
+        "pittsburgh": ("penguins", "pens"),
+        "san jose": ("sharks",),
+        "seattle": ("kraken",),
+        "st. louis": ("blues",),
+        "tampa bay": ("lightning",),
+        "toronto": ("maple leafs", "leafs"),
+        "utah": ("mammoth",),
+        "vancouver": ("canucks",),
+        "vegas": ("golden knights", "knights"),
+        "washington": ("capitals", "caps"),
+        "winnipeg": ("jets",),
+    },
+    "mlb": {
+        "a's": ("athletics",),
+        "arizona": ("diamondbacks", "d-backs"),
+        "atlanta": ("braves",),
+        "baltimore": ("orioles",),
+        "boston": ("red sox",),
+        "chicago c": ("cubs",),
+        "chicago ws": ("white sox",),
+        "cincinnati": ("reds",),
+        "cleveland": ("guardians",),
+        "colorado": ("rockies",),
+        "detroit": ("tigers",),
+        "houston": ("astros",),
+        "kansas city": ("royals",),
+        "los angeles a": ("angels",),
+        "los angeles d": ("dodgers",),
+        "miami": ("marlins",),
+        "milwaukee": ("brewers",),
+        "minnesota": ("twins",),
+        "new york m": ("mets",),
+        "new york y": ("yankees",),
+        "philadelphia": ("phillies",),
+        "pittsburgh": ("pirates",),
+        "san diego": ("padres",),
+        "san francisco": ("giants",),
+        "seattle": ("mariners",),
+        "st. louis": ("cardinals",),
+        "tampa bay": ("rays",),
+        "texas": ("rangers",),
+        "toronto": ("blue jays", "jays"),
+        "washington": ("nationals", "nats"),
+    },
+    "wnba": {
+        "atlanta": ("dream",),
+        "chicago": ("sky",),
+        "dallas": ("wings",),
+        "golden state": ("valkyries",),
+        "houston": ("comets",),
+        "indiana": ("fever",),
+        "las vegas": ("aces",),
+        "los angeles": ("sparks",),
+        "minnesota": ("lynx",),
+        "new york": ("liberty",),
+        "phoenix": ("mercury",),
+        "portland": ("fire",),
+        "seattle": ("storm",),
+        "toronto": ("tempo",),
+        "washington": ("mystics",),
+    },
+}
+
+
+#: What people call each league's title -> the words of Kalshi's title for it.
+_TITLE_NAMES = {
+    "nfl": ("super bowl", ["pro football champion", "pro football championship"]),
+    "nba": ("finals", ["pro basketball champion", "pro basketball finals"]),
+    "mlb": ("world series", ["pro baseball champion", "pro baseball championship"]),
+    "nhl": ("stanley cup", ["stanley cup"]),
+    "wnba": ("finals", ["pro basketball champion"]),
+}
+
+
+def _teams_in(query, sport):
+    """(the accepted titles of each team or championship a query names, the rest of the query).
+
+    A full name counts as the team, never as two words: Kalshi's "Buffalo vs Denver"
+    has no "Bills" to match.
+    """
+    groups = []
+    for name, nicknames in KALSHI_TEAMS.get(sport, {}).items():
+        place = re.sub(r" (?:[a-z]|ws)$", "", name)
+        for nickname in nicknames:
+            pattern = rf"(?<!\w)(?:(?:{re.escape(place)}|la|ny)\s+)?{re.escape(nickname)}(?!\w)"
+            query, named = re.subn(pattern, " ", query)
+            if named:
+                groups.append([name, *nicknames])
+    if sport in KALSHI_TEAMS:
+        query = re.sub(r"(?<!\w)(?:at|vs|v|the|odds|prices?|moneyline)(?!\w)", " ", query)
+        popular, listed = _TITLE_NAMES[sport]
+        if popular in query:
+            # The champion market answers "who wins it": those words add nothing.
+            query = re.sub(rf"{popular}|(?<!\w)(?:champions?|winner|win|{sport})(?!\w)", " ", query)
+            groups.append(listed)
+    return groups, query
+
+
 def search_markets(request_data):
     """Search Kalshi markets by sport and/or keyword.
 
@@ -814,7 +1039,7 @@ def search_markets(request_data):
     """
     try:
         params = request_data.get("params", {})
-        sport = str(params.get("sport") or "").lower()
+        sport = _sport_code(params.get("sport"))
         query = str(params.get("query") or "").lower()
         status = params.get("status", "open")
         limit = min(int(params.get("limit", 50)), 1000)
@@ -832,6 +1057,7 @@ def search_markets(request_data):
         # a series with more events than one page is collected in full).
         all_events = []
         seen_event_tickers = set()
+        failed_series = []
 
         if series_tickers:
             last_err = None
@@ -844,6 +1070,7 @@ def search_markets(request_data):
                 events, err = _fetch_events_paged(event_query, max_events=limit, ttl=60)
                 if err:
                     last_err = err
+                    failed_series.append(series_ticker)
                 for event in events:
                     et = event.get("event_ticker", "")
                     if et not in seen_event_tickers:
@@ -871,36 +1098,7 @@ def search_markets(request_data):
             # Normalization for Kalshi's strict team names
             normalized_query = str(query or "").lower()
             norm_map = {
-                "lakers": ["los angeles l", "lakers"],
-                "clippers": ["los angeles c", "clippers"],
-                "warriors": ["golden state", "warriors"],
-                "knicks": ["new york", "knicks"],
-                "nets": ["brooklyn", "nets"],
-                "timberwolves": ["minnesota", "timberwolves"],
-                "spurs": ["san antonio", "spurs"],
-                "thunder": ["oklahoma city", "okc", "thunder"],
-                "cavaliers": ["cleveland", "cavs", "cavaliers"],
-                "mavericks": ["dallas", "mavs", "mavericks"],
-                "76ers": ["philadelphia", "sixers", "76ers"],
-                "celtics": ["boston", "celtics"],
-                "heat": ["miami", "heat"],
-                "bucks": ["milwaukee", "bucks"],
-                "nuggets": ["denver", "nuggets"],
-                "suns": ["phoenix", "suns"],
-                "pelicans": ["new orleans", "pelicans"],
-                "grizzlies": ["memphis", "grizzlies"],
-                "bulls": ["chicago", "bulls"],
-                "kings": ["sacramento", "kings"],
-                "pacers": ["indiana", "pacers"],
-                "magic": ["orlando", "magic"],
-                "hawks": ["atlanta", "hawks"],
-                "pistons": ["detroit", "pistons"],
-                "hornets": ["charlotte", "hornets"],
-                "jazz": ["utah", "jazz"],
-                "raptors": ["toronto", "raptors"],
-                "blazers": ["portland", "trail blazers", "blazers"],
-                "rockets": ["houston", "rockets"],
-                "wizards": ["washington", "wizards"],
+                **{n: [name, *names] for name, names in KALSHI_TEAMS["nba"].items() for n in names},
                 # Kalshi names a season's winner "<year> Pro Basketball Champion".
                 "championship": ["championship", "champion"],
                 "champions": ["champions", "champion"],
@@ -914,12 +1112,12 @@ def search_markets(request_data):
                 # "Orioles vs Rays Winner?". Every original token remains
                 # mandatory. Mascot aliases may supplement a token only when
                 # they do not collapse into another token already in the query.
+                token_groups, normalized_query = _teams_in(normalized_query, sport)
                 query_tokens = re.findall(r"\w+", normalized_query)
                 # The sport already picks the series, and Kalshi titles rarely
                 # name the league ("Pro Basketball", not "NBA"): drop it.
                 query_tokens = [t for t in query_tokens if t != sport] if sport else query_tokens
                 query_token_set = set(query_tokens)
-                token_groups = []
                 for token in query_tokens:
                     alternatives = norm_map.get(token, [token])
                     other_tokens = query_token_set - {token}
@@ -943,20 +1141,16 @@ def search_markets(request_data):
 
                 # Also check each market field independently. Joining title and
                 # subtitle can fabricate a match from unrelated text surfaces.
-                event_match = False
+                # A championship lists every team: keep the ones asked about.
                 markets = event.get("markets", [])
                 if not title_match:
-                    for m in markets:
-                        if _matches(str(m.get("title") or "").lower()) or _matches(
-                            str(m.get("subtitle") or "").lower()
-                        ):
-                            event_match = True
-                            break
-
-                if not (title_match or event_match):
-                    continue
-
-            markets = event.get("markets", [])
+                    markets = [
+                        m
+                        for m in markets
+                        if _matches(str(m.get("title") or "").lower()) or _matches(str(m.get("subtitle") or "").lower())
+                    ]
+            else:
+                markets = event.get("markets", [])
             for m in markets:
                 all_markets.append(
                     {
@@ -973,12 +1167,19 @@ def search_markets(request_data):
                     }
                 )
 
+        # "0 markets" would say they do not exist; a list that failed cannot.
+        if failed_series and not all_markets:
+            return _error(
+                f"No match in the lists that answered; {', '.join(failed_series)} failed: {last_err['message']}"
+            )
+
         return _success(
             {
                 "markets": all_markets[:limit],
                 "count": len(all_markets[:limit]),
                 "query": query or None,
                 "sport": sport or None,
+                **({"failed_series": failed_series} if failed_series else {}),
             },
             f"Found {len(all_markets[:limit])} markets",
         )

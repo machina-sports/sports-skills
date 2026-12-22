@@ -32,25 +32,26 @@
 
 | Sport | Code | Series Ticker |
 |---|---|---|
-| NBA | `nba` | KXNBA |
-| NFL | `nfl` | KXNFL |
-| MLB | `mlb` | KXMLB |
-| NHL | `nhl` | KXNHL |
-| WNBA | `wnba` | KXWNBA |
-| College Football | `cfb` | KXCFB |
-| College Basketball | `cbb` | KXCBB |
+| NBA | `nba` | KXNBA, KXNBAGAME, KXNBASPREAD, KXNBATOTAL, KXNBATEAMTOTAL, KXNBAPTS, KXNBAPRA, KXNBAREB, KXNBAAST, KXNBA3PT, KXNBAEAST, KXNBAWEST, KXNBAMVP |
+| NFL | `nfl` | KXNFLGAME, KXNFLSPREAD, KXNFLTOTAL, KXNFLTEAMTOTAL, KXNFLANYTD, KXNFL1HWINNER, KXNFL2HWINNER, KXSB, KXNFLAFCCHAMP, KXNFLNFCCHAMP, KXNFLMVP |
+| MLB | `mlb` | KXMLB, KXMLBGAME, KXMLBSPREAD, KXMLBTOTAL, KXMLBTEAMTOTAL, KXMLBHR, KXMLB1H |
+| NHL | `nhl` | KXNHL, KXNHLGAME, KXNHLSPREAD, KXNHLTOTAL, KXNHLTEAMTOTAL, KXNHLPTS, KXNHLGOAL |
+| WNBA | `wnba` | KXWNBA, KXWNBAGAME, KXWNBASPREAD, KXWNBATOTAL, KXWNBAPTS |
+| College Football | `cfb` | KXNCAAFGAME, KXNCAAFSPREAD, KXNCAAFTOTAL, KXNCAAF |
+| College Basketball | `cbb` | KXNCAAMBGAME, KXNCAAMBSPREAD, KXNCAAMBTOTAL, KXMARMAD |
 
 ### Football (Soccer)
 
 | League | Code | Series Tickers |
 |---|---|---|
-| English Premier League | `epl` | KXEPLGAME, KXEPLTOTAL, KXEPLBTTS, KXEPLSPREAD, KXEPLGOAL |
-| Champions League | `ucl` | KXUCL, KXUEFAGAME |
-| La Liga | `laliga` | KXLALIGA |
-| Bundesliga | `bundesliga` | KXBUNDESLIGA |
-| Serie A | `seriea` | KXSERIEA |
-| Ligue 1 | `ligue1` | KXLIGUE1 |
-| MLS | `mls` | KXMLSGAME |
+| English Premier League | `epl` | KXEPLGAME, KXEPLTOTAL, KXEPLBTTS, KXEPLSPREAD, KXEPLGOAL, KXPREMIERLEAGUE |
+| Champions League | `ucl` | KXUCLGAME, KXUCLTOTAL, KXUCLBTTS, KXUCL |
+| La Liga | `laliga` | KXLALIGAGAME, KXLALIGATOTAL, KXLALIGABTTS, KXLALIGA |
+| Bundesliga | `bundesliga` | KXBUNDESLIGAGAME, KXBUNDESLIGATOTAL, KXBUNDESLIGABTTS, KXBUNDESLIGA |
+| Serie A | `seriea` | KXSERIEAGAME, KXSERIEATOTAL, KXSERIEABTTS, KXSERIEA |
+| Ligue 1 | `ligue1` | KXLIGUE1GAME, KXLIGUE1TOTAL, KXLIGUE1BTTS, KXLIGUE1 |
+| MLS | `mls` | KXMLSGAME, KXMLSCUP |
+| All of the above | `football` | Each league's game series, then its champion series |
 | FIFA World Cup 2026 | `worldcup` | KXMENWORLDCUP, KXWCGAME, KXWCGROUPQUAL, KXWCGROUPORDER, KXWCSTAGE, KXWCHOSTSTAGE, KXWCBESTHOST, KXWCNOEURSA, KXWCREGIONKO, KXWCEVERYTEAMGOAL |
 
 ### Motorsport
@@ -63,7 +64,8 @@ See `references/series-tickers.md` for the full series ticker list and `referenc
 
 ## Price Scale
 
-Kalshi prices are on a 0-100 integer scale:
+Kalshi prices are in cents, 0-100. `yes_bid` from `search_markets` keeps tenths of a cent near the ends (`6.6`):
 - `last_price` of `20` = 20% implied probability
 - `yes_bid` / `no_bid` = current bid prices for Yes and No sides
+- `metadata_updated_time` = when Kalshi last edited the listing, not when the price moved
 - Always use `status="open"` to exclude settled/closed markets

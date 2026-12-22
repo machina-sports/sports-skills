@@ -977,6 +977,17 @@ class TestKalshiReferenceLegs:
         assert _quotes(result, "home") == [("kalshi", pytest.approx(0.73))]
         assert _quotes(result, "away") == [("kalshi", pytest.approx(0.26))]
 
+    def test_a_bid_of_part_of_a_cent_is_not_a_probability_of_that_size(self):
+        """0.6 cents is 0.6%, not 60%: a record that says its unit is cents is read in cents."""
+        long_shot = _kalshi_event(
+            markets=[
+                {"ticker": "KXNFLGAME-26SEP21NYGLAR-LAR", "yes_price": 99},
+                {"ticker": "KXNFLGAME-26SEP21NYGLAR-NYG", "yes_price": 0.6},
+            ],
+        ) | {"price_unit": "cents"}
+        result = _compare(dict(NFL_SUMMARY, odds=None), kalshi=[long_shot])
+        assert _quotes(result, "away") == []
+
     def test_kalshi_only_is_a_usable_complete_comparison(self):
         result = _compare(dict(NFL_SUMMARY, odds=None), kalshi=[_kalshi_event()])
         assert result["status"] is True
