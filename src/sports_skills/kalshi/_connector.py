@@ -62,6 +62,14 @@ def _cache_set(key, value, ttl=300):
     _shared_cache.put(f"kalshi:{key}", value, ttl)
 
 
+def _forget_page(endpoint, params=None):
+    """Drop a cached reply its reader could not use, so the next call asks Kalshi again."""
+    key = _cache_key(endpoint, params)
+    with _cache_lock:
+        _cache.pop(key, None)
+    _shared_cache.forget(f"kalshi:{key}")
+
+
 # ============================================================
 # Rate Limiter (Token Bucket)
 # ============================================================

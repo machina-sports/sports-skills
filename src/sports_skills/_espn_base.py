@@ -1253,7 +1253,7 @@ def normalize_score(score):
         value = score.get("value")
         if isinstance(value, (int, float)) and not isinstance(value, bool) and value == value:
             return str(value) if isinstance(value, int) or not value.is_integer() else str(int(value))
-        return "0" if not score else None  # a score object without a value is no score
+        return None  # a score object without a value is no score, not 0
     return score
 
 

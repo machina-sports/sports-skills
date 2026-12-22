@@ -1445,23 +1445,39 @@ def _school_names(team: dict) -> set[tuple[str, ...]]:
 def _names_school(label: str, team: dict, others: tuple = ()) -> bool:
     """Whether Kalshi's "Indiana St." is ESPN's "Indiana State Sycamores".
 
-    With ESPN's school names (location, short name), the label must be one of them, whole words,
-    and no other team on the day's slate (``others``) may have the same name: "Florida" is not
-    "Florida Atlantic", "Miami" is not "Miami (OH)". Without them, the team name must start with
-    the label and the next word may not make it another school.
+    With ESPN's school names (location, short name), the label must be the abbreviation or one of
+    them, whole words, and no other team on the day's slate (``others``, the opponent included)
+    may answer to the same label: "Florida" is not "Florida Atlantic", "Miami" is not
+    "Miami (OH)". Without them, the team name must start with the label and the next word may
+    not make it another school.
     """
+    if _names_another(label, others):
+        return False
     said = _school_words(label)
     if label.strip().upper() == team["abbreviation"]:
         return True
     names = _school_names(team)
     if names:
-        return said in names and not any(said in _school_names(other) for other in others)
+        return said in names
     name = _school_words(team["name"])
     if "(" in team["name"] and "(" not in label:  # "Miami (OH)": the bracket is part of the school
         return False
     if said == name[: len(said)]:
         return not _OTHER_SCHOOL.intersection(name[len(said) : len(said) + 1])
     return False
+
+
+def _names_another(label: str, others) -> bool:
+    """Whether the label is another team's abbreviation, location or short name."""
+    said = _school_words(label)
+    return any(
+        label.strip().upper() == other.get("abbreviation") or said in _school_names(other) for other in others
+    )
+
+
+def _slate_others(identity: dict, team: dict) -> list[dict]:
+    """The day's other teams, the opponent included, as ``_names_school`` checks them."""
+    return [t for t in identity.get("slate_teams", ()) if t.get("abbreviation") != team["abbreviation"]]
 
 
 def _learn_kalshi_codes(events: list[dict], identity: dict) -> None:
@@ -1474,11 +1490,13 @@ def _learn_kalshi_codes(events: list[dict], identity: dict) -> None:
         date, _ = _kalshi_event_date_pair(event["event_ticker"].partition("-")[2])
         labels = str(event.get("title") or "").split(" vs ")
         teams = (identity["away"], identity["home"])
-        others = identity.get("slate_teams", ())
-        named = all(_names_school(label, team, [t for t in others if t is not team]) for label, team in zip(labels, teams))
+        named = all(_names_school(label, team, _slate_others(identity, team)) for label, team in zip(labels, teams))
         if date == identity["venue_date"] and len(labels) == 2 and named:
             codes = [
-                m["ticker"].rsplit("-", 1)[1] for label in labels for m in event["markets"] if m.get("title") == f"{label} wins"
+                m["ticker"].rsplit("-", 1)[1]
+                for label in labels
+                for m in event["markets"]
+                if m.get("title") == f"{label} wins"
             ]
             if len(codes) == 2:
                 found.append(codes)
@@ -2297,8 +2315,11 @@ _KALSHI_CANDLE_TICKERS = 100
 
 
 def _upsets_date(value):
-    """('YYYY-MM-DD', None) for a calendar date, an omitted one meaning yesterday, or (None, error)."""
-    if value is None or value is False or value == "":
+    """('YYYY-MM-DD', None) for a calendar date, an omitted one meaning yesterday, or (None, error).
+
+    Only None or "" is omitted: False or any other value that is not text is refused.
+    """
+    if value is None or value == "":
         return _yesterday(), None
     text = value.strip() if isinstance(value, str) else None
     if text and re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
@@ -2376,6 +2397,8 @@ def _settled_game_listings(series: str, day_start: int):
         err = kalshi._check_error(response)
         listed = response.get("markets") if isinstance(response, dict) and not err else None
         if not isinstance(listed, list) or not all(isinstance(market, dict) for market in listed):
+            if not err:
+                kalshi._forget_page("/markets", page)  # a page sent but unusable is not kept
             why = (err or {}).get("message") or "Kalshi sent a page without a list of markets"
             gap = f"{name} failed: {why}"
             gaps.add(failed=[gap])
@@ -2417,37 +2440,71 @@ def _own_listing(events: list[dict], row: dict):
     """(winner's market, None) from the one listing that is this game, or (None, why there is none).
 
     At a neutral site Kalshi may list the two teams the other way round. That order is read
-    only when ESPN marks the game neutral, no other game that day has the same two teams, and
-    the listing in ESPN's order is not there.
+    only when ESPN marks the game neutral, no other game of the two teams is on the schedule,
+    and there is no listing in ESPN's order at all: one there without the winner's market is
+    a refusal, not a reason to look the other way.
     """
     sport = row["game"]["sport"]
+    college = sport in ("cbb", "cfb")
     other = {"home": "away", "away": "home"}
 
-    def fits(identity, won):
+    def listed(identity):
+        """The day's events that are this pairing in this order, with a market for either side."""
         return [
             event
             for event in _on_the_venue_day(events, identity)
-            if any(not _kalshi_ticker_identity(m.get("ticker"), sport, identity, won) for m in event["markets"])
+            if any(
+                not _kalshi_ticker_identity(m.get("ticker"), sport, identity, side)
+                for side in ("away", "home")
+                for m in event["markets"]
+            )
         ]
 
-    def look(identity, won):
-        found = fits(identity, won)
-        if not found and sport in ("cbb", "cfb"):
+    def look(identity):
+        found = listed(identity)
+        if not found and college:
             _learn_kalshi_codes(events, identity)
-            found = fits(identity, won)
-        return found, identity, won
+            found = listed(identity)
+        return found
 
-    found, identity, won = look(row["identity"], row["won"])
+    identity, won = row["identity"], row["won"]
+    found = look(identity)
     if not found and row["reversible"]:
-        found, identity, won = look(_reversed_identity(row["identity"]), other[row["won"]])
+        identity, won = _reversed_identity(row["identity"]), other[row["won"]]
+        found = look(identity)
     if not found:
         return None, f"no settled Kalshi listing is this game ({row['identity']['venue_date']})"
-    mine = [m for event in found for m in event["markets"] if not _kalshi_ticker_identity(m.get("ticker"), sport, identity, won)]
-    if len(found) > 1 or len(mine) != 1:
+    if len(found) > 1:
         return None, "more than one Kalshi listing fits this game"
+    if college and _names_other_schools(found[0], identity, sport):
+        return None, "Kalshi's listing labels a team with the name of another school playing that day"
+    mine = [m for m in found[0]["markets"] if not _kalshi_ticker_identity(m.get("ticker"), sport, identity, won)]
+    if len(mine) != 1:
+        return None, "Kalshi's listing for this game has no market for the winner" if not mine else (
+            "more than one Kalshi listing fits this game"
+        )
     if mine[0].get("result") != "yes":
         return None, f"Kalshi settled this game's winner market as {mine[0].get('result')!r}, not yes"
     return mine[0], None
+
+
+def _names_other_schools(event: dict, identity: dict, sport: str) -> bool:
+    """Whether a market's own label is not its team but another one on the day's slate.
+
+    A code can match ESPN's abbreviation while the label says a different school ("UMass Boston"
+    on the MASS market): the label is the listing's word for whom it prices.
+    """
+    for market in event["markets"]:
+        code = str(market.get("ticker") or "").rsplit("-", 1)[-1]
+        for side in ("away", "home"):
+            team = identity[side]
+            if code != _kalshi_team_code(sport, team):
+                continue
+            label = str(market.get("yes_sub_title") or "")
+            others = _slate_others(identity, team)
+            if label and not _names_school(label, team, others) and _names_another(label, others):
+                return True
+    return False
 
 
 def _candle_batches(rows: list[dict], period: int, window) -> list[list[dict]]:
@@ -2456,7 +2513,8 @@ def _candle_batches(rows: list[dict], period: int, window) -> list[list[dict]]:
     for row in sorted(rows, key=lambda r: (window(r)[0], r["ticker"])):
         batch = batches[-1] if batches else None
         if batch is not None and len(batch) < _KALSHI_CANDLE_TICKERS:
-            span = window(row)[1] - window(batch[0])[0] + period
+            # The request runs from the batch's first start to its latest end, which need not be this row's.
+            span = max(window(r)[1] for r in (*batch, row)) - window(batch[0])[0] + period
             if (len(batch) + 1) * (span // period + 1) <= _KALSHI_CANDLE_CAP:
                 batch.append(row)
                 continue
@@ -2491,6 +2549,8 @@ def _candle_series(reply, tickers: set[str]):
             if traded and close is None:
                 return None
             points.append((end, close))
+        if len({end for end, _ in points}) != len(set(points)):  # one period with two different closes
+            return None
         series[ticker] = points
     return series if set(series) == tickers else None
 
@@ -2525,6 +2585,7 @@ def _last_trades(rows: list[dict], period: int, window, failed: dict) -> None:
             if series is None:
                 why = "price history failed: Kalshi sent price history that cannot be read"
                 gaps.add(failed=[why])
+                kalshi._forget_page("/markets/candlesticks", params)  # never served again as if read
         for row in batch:
             if why:
                 failed[row["ticker"]] = why
@@ -2545,22 +2606,27 @@ def _percent(price: float):
 
 
 def _price_before_start(listed: list[dict], failed: dict) -> None:
-    """Each row's last trade less than 24 hours before its start, never one in a candle ending after it.
+    """Each row's last trade in a Kalshi candle lying wholly inside the 24 hours before its start.
 
-    The final hour minute by minute; before that, Kalshi's hours wholly inside the 24 hours; and
-    when the start is not on the hour, the part-hour that begins the 24 hours minute by minute.
+    A candle ending at E holds the trades after E - period up to E, so it is read only when
+    start - 24 h <= E - period and E <= start. Minute candles cover everything after the whole
+    hour at or before start - 1 h; hourly ones the whole hours before that; and when the start is
+    not on the hour, minute candles cover the part-hour that begins the 24 hours. price_time is
+    the end of the candle the trade is in: its minute within the final hour or so, else its hour.
     """
     age = _UPSET_PRICE_AGE
 
     def todo():
         return [row for row in listed if "price" not in row and row["ticker"] not in failed]
 
-    _last_trades(listed, 60, lambda r: (r["start"] - 3600 + 60, r["start"]), failed)
-    _last_trades(todo(), 3600, lambda r: (r["start"] - age + 3600, r["start"]), failed)
+    def minutes_from(row):  # the whole hour at or before start - 1 h
+        return row["start"] - 3600 - (row["start"] - 3600) % 3600
 
-    def first_hour_end(row):
+    def first_hour_end(row):  # the first whole hour after start - 24 h
         return row["start"] - age + (-(row["start"] - age)) % 3600
 
+    _last_trades(listed, 60, lambda r: (minutes_from(r) + 60, r["start"]), failed)
+    _last_trades(todo(), 3600, lambda r: (r["start"] - age + 3600, minutes_from(r)), failed)
     _last_trades(
         [row for row in todo() if row["start"] % 3600],
         60,
@@ -2581,20 +2647,25 @@ def _upsets_request(request_data: dict) -> dict:
 def get_upsets(request_data: dict) -> dict:
     """A day's finished games won by the underdog, by Kalshi's last trade before the scheduled start.
 
-    The price is the winner's last Kalshi trade less than 24 hours before ESPN's scheduled
-    start, from one-minute candles over the final hour and hourly ones before that (a start off
-    the hour reads its first part-hour by the minute); a game without one has no price. Each game
-    is priced only from the one settled listing that is that game (its day, its teams, and for
-    doubleheaders and repeat meetings its start). A neutral-site game may be listed with its teams
-    the other way round; that order is read only when ESPN marks the game neutral and no other
-    game that day has the same two teams. A college listing names a school by ESPN's location or
-    short name, whole words, and never by a name another school on that day's slate also has.
-    Price history that fails, is cut or cannot be read is named in ``incomplete`` and is never
-    read as "no trade".
+    The price is the winner's last trade in a Kalshi candle lying wholly within the 24 hours
+    before ESPN's scheduled start, never one ending after it: one-minute candles after the whole
+    hour at or before start - 1 h (and over the part-hour that opens the 24 hours when the start
+    is off the hour), hourly ones in between; price_time is the end of the candle the trade is in.
+    A game without one has no price. Each game is priced only from the one settled listing that
+    is that game (its day, its teams, and for doubleheaders and repeat meetings its start). A
+    neutral-site game may be listed with its teams the other way round; that order is read only
+    when ESPN's neutralSite is the JSON true, the two teams have no other game on the schedule
+    (one without a start included) and no listing in ESPN's order exists. A college listing names
+    a school by ESPN's abbreviation, location or short name, whole words, never by a name another
+    school that day (its opponent included) also has, and a label naming another school that day
+    is refused whatever the listing's code. A score ESPN sends empty is no result. Price history
+    or a listing page that fails, is cut or cannot be read is named in ``incomplete``, is never
+    read as "no trade", and is not kept in the cache.
 
     Params:
         sport (str): One of SCOREBOARD_SPORTS, or "all" (default).
-        date (str): YYYY-MM-DD, the day the games were played in US Eastern time. Defaults to yesterday.
+        date (str): YYYY-MM-DD, the day the games were played in US Eastern time. Omitted, None
+            or "" is yesterday; anything else that is not such a date is refused.
         limit (int): How many upsets to show, biggest first. Defaults to 10.
     """
     return _get_upsets(_upsets_request(request_data))
@@ -2628,10 +2699,15 @@ def _get_upsets(request_data: dict) -> dict:
     incomplete = {s: "ESPN's schedule could not be read" if s in failed_sports else "ESPN's schedule is incomplete" for s in unread}
 
     # Every game on the schedule, finished or not, counts when telling repeat meetings apart.
-    meetings, starts, fixtures, slates = Counter(), Counter(), Counter(), {}
+    # A row without a start or a day still counts: it is a meeting of those two teams.
+    meetings, starts, fixtures, slates, undated = Counter(), Counter(), Counter(), {}, Counter()
     identities = {}
     for index, game in enumerate(games):
+        pair = tuple((game.get(side) or {}).get("abbreviation") for side in ("away", "home"))
+        fixtures[(game["sport"], frozenset(pair))] += 1
         identity = _scheduled_game_identity(game)
+        if not identity or not identity.get("venue_date"):
+            undated[(game["sport"], *pair)] += 1
         if not identity:
             continue
         identity["sport"] = game["sport"]
@@ -2640,7 +2716,6 @@ def _get_upsets(request_data: dict) -> dict:
         pair = (identity["away"]["abbreviation"], identity["home"]["abbreviation"])
         meetings[(*day, *pair)] += 1
         starts[(*day, *pair), identity["start_utc"]] += 1
-        fixtures[(*day, frozenset(pair))] += 1
         slates.setdefault(day, []).append(index)
 
     finished, ties, unpriced = [], [], []
@@ -2656,12 +2731,10 @@ def _get_upsets(request_data: dict) -> dict:
             continue
         day = (game["sport"], identity["venue_date"])
         pair = (identity["away"]["abbreviation"], identity["home"]["abbreviation"])
-        identity["repeat_matchup"] = meetings[(*day, *pair)] > 1
+        identity["repeat_matchup"] = meetings[(*day, *pair)] > 1 or undated[(game["sport"], *pair)] > 0
         identity["ambiguous_start"] = starts[(*day, *pair), identity["start_utc"]] > 1
-        # The other schools on the day's slate: a name that is also one of theirs names neither.
-        identity["slate_teams"] = [
-            games[other][side] for other in slates[day] if other != index for side in ("away", "home")
-        ]
+        # The day's schools, this game's included: a name that is also another's names neither.
+        identity["slate_teams"] = [games[other][side] for other in slates[day] for side in ("away", "home")]
         lost = "away" if result == "home" else "home"
         finished.append(
             {
@@ -2670,7 +2743,7 @@ def _get_upsets(request_data: dict) -> dict:
                 "won": result,
                 "lost": lost,
                 "start": int(identity["start_utc"].timestamp()),
-                "reversible": game.get("neutral_site") is True and fixtures[(*day, frozenset(pair))] == 1,
+                "reversible": game.get("neutral_site") is True and fixtures[(game["sport"], frozenset(pair))] == 1,
             }
         )
 

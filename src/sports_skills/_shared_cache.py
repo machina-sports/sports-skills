@@ -115,6 +115,16 @@ def put(key: str, value, ttl: float) -> None:
         release(key)
 
 
+def forget(key: str) -> None:
+    """Drop ``key``'s stored value, if any: a reply its reader found unusable is not served again."""
+    if not enabled():
+        return
+    try:
+        os.unlink(_path(key))
+    except OSError:
+        pass
+
+
 def _put(key: str, value, ttl: float) -> None:
     if ttl <= 0 or not math.isfinite(ttl) or not enabled():
         return

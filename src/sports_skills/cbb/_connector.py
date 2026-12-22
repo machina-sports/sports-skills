@@ -113,7 +113,7 @@ def _normalize_event(espn_event):
             "state": comp.get("venue", {}).get("address", {}).get("state", ""),
         },
         "competitors": competitors,
-        "neutral_site": bool(comp.get("neutralSite")),
+        "neutral_site": comp.get("neutralSite") is True,
         "odds": odds,
         "broadcasts": broadcasts,
         "conference": groups.get("name", "") if groups else "",
