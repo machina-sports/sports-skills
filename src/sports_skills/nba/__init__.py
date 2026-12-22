@@ -677,17 +677,17 @@ def get_hot_players(
     """Rank NBA players by their averages over the last 7, 15 or 30 days: who is hot right now, in one call.
 
     Use it for "who's hot?", "best scorer this week" or "who is heating up?", and with
-    ``max_rostered`` for fantasy waiver pickups. ``players`` ranks
-    everyone with two or more games in the window, each with the season average (``points_season``)
-    and the difference (``points_change``). ``biggest_rises`` has the players furthest above their
-    own season average. ``rostered_percent`` is the share of ESPN fantasy leagues that roster the
-    player. ``injury_status`` is on a row only when the player is listed as hurt.
+    ``max_rostered`` for fantasy waiver pickups. ``players`` ranks everyone with two or more games in
+    the window, each with the season average (``points_season``) and the difference
+    (``points_change``). ``biggest_rises`` has the players furthest above their own season average.
+    ``rostered_percent`` is the share of ESPN fantasy leagues that roster the player.
+    ``injury_status`` is on a row only when the player is listed as hurt.
 
     Args:
         days: 7 (default), 15 or 30.
         stat: "points" (default), "rebounds", "assists" or "threes".
         limit: Players to return. Defaults to 10.
-        max_rostered: Only players rostered in at most this percent of ESPN fantasy leagues:
+        max_rostered: Only players rostered in at most this percent of ESPN fantasy leagues.
             50 finds pickups that are still free in most leagues.
     """
     return wrap(_get_hot_players(_params(days=days, stat=stat, limit=limit, max_rostered=max_rostered)))
