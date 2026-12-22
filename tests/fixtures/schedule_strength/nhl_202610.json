@@ -1,0 +1,6 @@
+{
+  "leagues": [{"season":{"year":2027,"endDate":"2027-07-01T06:59Z"},"calendar":["2026-09-19T07:00Z","2027-04-10T07:00Z"]}],
+  "events": [
+    {"id":"401891781","date":"2026-10-01T23:00Z","season":{"type":2,"year":2027},"status":{"type":{"state":"post","name":"STATUS_FINAL","completed":true}},"competitions":[{"date":"2026-10-01T23:00Z","neutralSite":false,"timeValid":true,"type":{"id":"1","abbreviation":"STD"},"status":{"type":{"state":"post","name":"STATUS_FINAL","completed":true}},"competitors":[{"homeAway":"home","team":{"id":"29"}},{"homeAway":"away","team":{"id":"2"}}]}]}
+  ]
+}

@@ -125,6 +125,8 @@ def get_schedule_strength(*, conference: str | None = None) -> dict:
     instead of reading team schedules one by one. ``hardest`` and ``easiest`` say the answer in
     words, with every team in a tie. ``teams`` ranks everyone by the combined record of the
     opponents still to play.
+    Teams with no games left are omitted. Check ``complete`` and ``warnings`` before using the ranking.
+    No ranking is returned when only last season's standings are available.
 
     Args:
         conference: "AFC", "NFC" or a division such as "NFC East". Defaults to the whole league.
