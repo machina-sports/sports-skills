@@ -1000,8 +1000,11 @@ def _order_book(token_id, response):
     }
 
 
-def market_orderbooks(token_ids):
-    """{token id: order book}, up to 100 per request. A token whose request failed, or without a book, is absent."""
+def market_orderbooks(token_ids, read_at=None):
+    """{token id: order book}, up to 100 per request. A token whose request failed, or without a book, is absent.
+
+    ``read_at``, if given, gets each token's epoch time its batch was answered.
+    """
     books = {}
     for start in range(0, len(token_ids), 100):
         response = _clob("/books", body=[{"token_id": token_id} for token_id in token_ids[start : start + 100]])
@@ -1009,6 +1012,8 @@ def market_orderbooks(token_ids):
             continue
         for entry in response:
             books[entry.get("asset_id")] = _order_book(entry.get("asset_id"), entry)
+            if read_at is not None:
+                read_at[entry.get("asset_id")] = time.time()
     return books
 
 

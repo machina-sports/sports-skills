@@ -4,6 +4,7 @@ import contextlib
 import json
 import time as _time
 import urllib.parse
+from decimal import Decimal
 
 import pytest
 
@@ -71,7 +72,7 @@ def _rows(result):
 
 
 MVP = [
-    ("Longshot Guy", "0.0000", "0.9900"),
+    ("Longshot Guy", "0.0000", "0.0000"),
     ("Luka Doncic", "0.2500", "0.7500"),
     ("Victor Wembanyama", "0.6800", "0.3200"),
 ]
@@ -140,10 +141,11 @@ def test_the_favorite_is_the_name_the_market_rates_highest_not_the_dearest_to_bu
     assert "Colorado leads at 21 cents" in result["message"] and "what a buyer pays" in result["message"]
 
 
-def test_a_name_with_bids_on_one_side_only_keeps_that_bid(wire):
+def test_a_name_bid_on_yes_only_stays_listed_after_the_priced_names(wire):
+    """Bid YES at 99 with no NO bid: nobody sells YES, so it has no YES price; it is listed after the priced names."""
     rows = [("Leader", "0.9900", "0.0000"), ("Other", "0.0300", "0.9600")]
     wire["KXSB"] = _listed(_event("KXSB", "27", "Champion", rows))
-    assert _rows(markets.get_season_odds(sport="nfl")) == [[("Leader", 99), ("Other", 4)]]
+    assert _rows(markets.get_season_odds(sport="nfl")) == [[("Other", 4), ("Leader", None)]]
 
 
 def test_only_the_leading_ten_of_each_season_are_shown_and_the_rest_are_counted(wire):
@@ -156,7 +158,7 @@ def test_only_the_leading_ten_of_each_season_are_shown_and_the_rest_are_counted(
 
 
 def test_the_favourite_past_the_thousandth_name_is_found(wire):
-    rows = [(f"Player {i}", "0.0000", "0.9900") for i in range(1000)] + [("Real Favourite", "0.9900", "0.0100")]
+    rows = [(f"Player {i}", "0.0000", "0.0000") for i in range(1000)] + [("Real Favourite", "0.9900", "0.0100")]
     event = _event("KXNBAMVP", "27", "Pro Basketball MVP Winner", rows)
     for i, row in enumerate(event["markets"]):
         row["ticker"] = f"KXNBAMVP-27-P{i}"
@@ -292,9 +294,9 @@ class TestNotOpenIsSaidOnlyOfAWholeCleanRead:
 
     def test_a_listed_market_without_bids_says_so_and_shows_the_asks(self, wire):
         rows = [
-            ("Ben Johnson", "0.0000", "0.9500", {"yes_ask_dollars": "0.0500"}),
-            ("Dan Campbell", "0.0000", "0.9100", {"yes_ask_dollars": "0.0900"}),
-            ("Nobody Sells", "0.0000", "0.9900", {"yes_ask_dollars": "1.0000"}),
+            ("Ben Johnson", "0.0000", "0.0000", {"yes_ask_dollars": "0.0500"}),
+            ("Dan Campbell", "0.0000", "0.0000", {"yes_ask_dollars": "0.0900"}),
+            ("Nobody Sells", "0.0000", "0.0000", {"yes_ask_dollars": "1.0000"}),
         ]
         wire["KXNFLCOTY"] = _listed(_event("KXNFLCOTY", "27", "Coach of the Year Winner?", rows))
         result = markets.get_season_odds(sport="nfl", market="coach")
@@ -595,7 +597,8 @@ class TestTheMessageStaysShort:
             _mvp(WEMBY, ("Luka Doncic", "0.6800", "0.3200"), ("Nikola Jokic", "0.1000", "0.9000"))
         )
         message = markets.get_season_odds(sport="nba", market="mvp")["message"]
-        assert "Victor Wembanyama and Luka Doncic tied for the lead; top 3 of 3" in message
+        # Names tied on the middle and the spread are said in title order.
+        assert "Luka Doncic and Victor Wembanyama tied for the lead; top 3 of 3" in message
         assert "leads" not in message
 
     def test_many_open_seasons_name_three_and_count_the_rest(self, wire):
@@ -619,7 +622,7 @@ def test_an_answer_stored_before_this_shape_is_not_served(wire, monkeypatch):
 
     def get(key, *args, **kwargs):
         keys.append(key)
-        return stored if key.startswith("markets:v3:") else None
+        return stored if key.startswith(("markets:v3:", "markets:v4:", "markets:v5:")) else None
 
     monkeypatch.setenv("SPORTS_SKILLS_ODDS_CACHE_SECONDS", "60")
     monkeypatch.setattr(connector._shared_cache, "get_or_wait", get)
@@ -628,7 +631,7 @@ def test_an_answer_stored_before_this_shape_is_not_served(wire, monkeypatch):
     result = markets.get_season_odds(sport="nfl", market="Super Bowl")
     assert result["message"] == "Kalshi's nfl champion market is not open now."
     asked = [key for key in keys if key.startswith("markets:")]
-    assert asked and all(key.startswith("markets:v5:get_season_odds:") for key in asked)
+    assert asked and all(key.startswith("markets:v6:get_season_odds:") for key in asked)
 
 
 def test_the_reference_lists_every_sports_markets():
@@ -1047,15 +1050,18 @@ class TestARowIsReadOnlyAsKalshiWritesIt:
 )
 def test_a_price_is_read_exactly_as_written(wire, dollars, cents):
     """Kalshi writes dollars as text, four places: every one of its price fields read live is."""
-    wire["KXNBAMVP"] = _listed(_mvp(("Victor Wembanyama", dollars, "0.0000"), LUKA))
+    # The matching NO bid, so the book is two-sided and YES costs the YES bid written.
+    no = f"{1 - Decimal(dollars):.4f}" if cents else "0.0000"
+    wire["KXNBAMVP"] = _listed(_mvp(("Victor Wembanyama", dollars, no), LUKA))
     (event,) = markets_call()["data"]["kalshi"]
     assert {m["name"]: m["yes_price"] for m in event["markets"]}.get("Victor Wembanyama", 0) == cents
 
 
 @pytest.mark.parametrize("cents", [0, 7, 99])
 def test_the_old_cent_field_is_read_when_whole(wire, cents):
-    event = _mvp(("Victor Wembanyama", None, "0.0000"), LUKA)
+    event = _mvp(("Victor Wembanyama", None, None), LUKA)
     event["markets"][0]["yes_bid"] = cents
+    event["markets"][0]["no_bid"] = 100 - cents if cents else 0  # the matching NO bid
     wire["KXNBAMVP"] = _listed(event)
     (season,) = markets_call()["data"]["kalshi"]
     assert {m["name"]: m["yes_price"] for m in season["markets"]}.get("Victor Wembanyama", 0) == cents

@@ -147,6 +147,155 @@ def test_a_short_or_shared_name_takes_the_team_that_clearly_fits_and_says_so(esp
     assert all(f"({other}, " in result["name_note"] for other, _, _ in items[1:])
 
 
+@pytest.mark.parametrize("name, competition, nearest", [
+    ("Arsenal Women", "premier-league", "Arsenal (359, premier-league)"),
+    ("Arsenal Ladies", "premier-league", "Arsenal (359, premier-league)"),
+    ("Chelsea Women", "premier-league", "Chelsea (363, premier-league)"),
+    ("Manchester City WFC", "premier-league", "Manchester City (382, premier-league)"),
+    ("Arsenal W.F.C.", "premier-league", "Arsenal (359, premier-league)"),
+    ("England Women", "world-cup", "England (448, world-cup)"),
+    ("United States Women", "world-cup", "United States (660, world-cup)"),
+    ("Barcelona Femenino", "la-liga", "Barcelona (83, la-liga)"),
+    ("Ajax Vrouwen", "eredivisie", None),
+    ("Real Sociedad B", "la-liga", "Real Sociedad (89, la-liga)"),
+    ("Barcelona B.", "la-liga", "Barcelona (83, la-liga)"),
+    ("Real Madrid Reserves", "la-liga", "Real Madrid (86, la-liga)"),
+    ("Liverpool U-21", "premier-league", "Liverpool (364, premier-league)"),
+    ("Liverpool U21", "premier-league", "Liverpool (364, premier-league)"),
+    ("Liverpool Youth", "premier-league", "Liverpool (364, premier-league)"),
+    ("Jong Ajax", "eredivisie", None),
+    ("Barcelona II", "la-liga", "Barcelona (83, la-liga)"),
+    ("Paris Saint-Germain Feminines", "ligue-1", "Paris FC (6851, ligue-1); Paris Saint-Germain (160, ligue-1)"),
+])
+def test_a_name_that_says_a_side_is_not_the_senior_side(espn, name, competition, nearest):
+    """The near match finds the senior men's side, which these names are not."""
+    result = _schedule(name, competition_id=competition)
+    assert result["error"] is True and _team_asked(espn) == []
+    if nearest:
+        assert result["message"] == f"No team is named exactly '{name}' in {competition}: {nearest}. Pass one's id as team_id."
+
+
+@pytest.mark.parametrize("name, competition, tid", [
+    ("Tottenham", "premier-league", "367"),
+    ("Brighton and Hove Albion", "premier-league", "331"),  # "and" is the list's "&"
+    ("Brighton & Hove Albion", "premier-league", "331"),
+    ("United", "world-cup", "660"),  # no other team there carries "United"
+    ("Arsenal Women", "wsl", "19973"),  # ESPN's women's list says "Arsenal"
+    ("Arsenal Ladies", "wsl", "19973"),  # the gender word is not counted in a women's competition
+    ("Chelsea Women", "wsl", "19970"),
+    ("Birmingham FC Women", "wsl", "19968"),  # near on "Birmingham FC", once "Women" is set aside
+    ("Man United Women", "wsl", "20061"),
+    ("Spurs Women", "wsl", "20062"),  # read as "Spurs" there
+    ("PSG Women", "womens-champions-league", "19258"),  # read as "PSG" there, not Paris FC
+])
+def test_a_near_name_in_a_competition_is_the_team_the_near_match_finds(espn, name, competition, tid):
+    _schedule(name, competition_id=competition)
+    assert _team_asked(espn) == [tid] and _searches(espn) == []
+
+
+@pytest.mark.parametrize("name, competition, tid", [
+    ("Olympique de Marseille", "ligue-1", "176"),  # ESPN: "Marseille"
+    ("Olympique Lyonnais", "ligue-1", "167"),  # ESPN: "Lyon"
+    ("Stade Brestois", "ligue-1", "6997"),
+    ("Atlético de Madrid", "la-liga", "1068"),
+    ("Paris SG", "champions-league", "160"),
+    ("United States of America", "world-cup", "660"),
+    ("The Netherlands", "world-cup", "449"),
+    ("IR Iran", "world-cup", "469"),
+    ("Bosnia and Herzegovina", "world-cup", "452"),  # ESPN: "Bosnia-Herzegovina"
+    ("BSC Young Boys", "europa-league", "2722"),  # "BSC" is no "B" side
+    ("BFC Bologna", "serie-a", "107"),
+    ("BFC Brentford", "premier-league", "337"),
+    ("BSC Barcelona", "copa-libertadores", "2686"),
+    ("Willem II", "eredivisie", "156"),  # an exact name is its team, side word or not
+    ("B. Dortmund", "bundesliga", "124"),  # a leading "B." is the club's initial, not a B side
+    ("B. Leverkusen", "bundesliga", "131"),
+    ("B Monchengladbach", "bundesliga", "268"),
+])
+def test_a_fuller_name_no_team_carries_is_the_near_match(espn, name, competition, tid):
+    _schedule(name, competition_id=competition)
+    assert _team_asked(espn) == [tid] and _searches(espn) == []
+
+
+@pytest.mark.parametrize("name, competition, code", [
+    ("Kansas City Current", "mls", "usa.1"),  # not Sporting Kansas City
+    ("Houston Dash", "mls", "usa.1"),  # not Houston Dynamo FC
+    ("Orlando Pride", "mls", "usa.1"),  # not Orlando City SC
+    ("LA FC", "mls", "usa.1"),  # not LA Galaxy: "FC" is a word of the name too
+    ("LA FC", "nwsl", "usa.nwsl"),  # not Angel City FC, whose code is "LA"
+    ("Ajax Cape Town", "eredivisie", "ned.1"),  # not Ajax Amsterdam
+    ("Sparta Prague", "eredivisie", "ned.1"),  # not Sparta Rotterdam
+    ("Paris SG", "ligue-1", "fra.1"),  # Paris FC or Paris Saint-Germain
+    ("Atletico Nacional", "la-liga", "esp.1"),  # not Atlético Madrid
+    ("Paris Saint Germain", "ligue-1", "fra.1"),
+    ("PSG FC", "ligue-1", "fra.1"),  # not Paris FC
+    ("Milan", "champions-league", "uefa.champions"),  # not Internazionale
+    ("Milan Women", "womens-champions-league", "uefa.wchampions"),
+])
+def test_a_near_name_no_one_team_fits_is_not_taken(espn, name, competition, code):
+    result = _schedule(name, competition_id=competition)
+    assert any(f"/soccer/{code}/teams" in u for u in espn["sent"])
+    assert result["error"] is True and _team_asked(espn) == [] and _searches(espn) == []
+
+
+def test_a_gender_word_in_a_women_s_competition_is_set_aside_and_said(espn):
+    assert fc._schedule_team("Arsenal Women", "wsl", None) == ("19973", "'Arsenal Women' is read as Arsenal (19973, wsl).")
+
+
+def test_an_exact_name_with_a_side_word_is_its_team_with_no_note(espn):
+    assert fc._schedule_team("Willem II", "eredivisie", None) == ("156", None)
+
+
+def test_a_name_that_is_only_a_gender_word_in_a_women_s_competition_is_no_team(espn):
+    result = _schedule("Women", competition_id="womens-champions-league")
+    assert result["error"] is True and espn["sent"] == []
+    assert result["message"] == "No soccer team found for 'Women' in womens-champions-league."
+
+
+def test_a_near_name_several_teams_in_a_competition_carry_is_none_of_them(espn):
+    result = _schedule("United", competition_id="premier-league")
+    assert result["error"] is True and _team_asked(espn) == []
+    assert result["message"].startswith("No team is named exactly 'United' in premier-league: ")
+    for tid in ("357", "360", "361"):
+        assert f"({tid}, premier-league)" in result["message"]
+
+
+def test_a_name_two_covered_competitions_share_is_not_settled(espn, monkeypatch):
+    """ESPN lists Brazil's Santos first; Mexico's Santos is as exact and as covered."""
+    items = [("2674", "Santos", "bra.1"), ("225", "Santos", "mex.1"), ("913", "Santos", "crc.1"),
+             ("133985", "Santos", "mex.w.1"), ("18481", "Santos U20", "bra.brasileiro_u20")]
+    monkeypatch.setitem(NAMES["search"], "Santos", [_item(*item) for item in items])
+    result = _schedule("Santos")
+    assert result["error"] is True and _team_asked(espn) == []
+    assert result["message"].startswith("Several teams are named 'Santos': Santos (2674, serie-a-brazil); "
+                                        "Santos (225, liga-mx); ")
+
+
+@pytest.mark.parametrize("name, items", [
+    ("Köln", [("17492", "Viktoria Köln", "ger.dfb_pokal")]),
+    ("London", [("21053", "London City Lionesses", "eng.w.1"), ("21235", "London Seaward", "eng.w.fa"),
+                ("21047", "London Bees", "eng.w.fa"), ("22462", "South London", "eng.w.fa"),
+                ("132078", "London Lions", "eng.fa_qual")]),
+])
+def test_a_near_name_is_not_taken_outside_a_covered_competition(espn, monkeypatch, name, items):
+    """"Köln" was Viktoria Köln of the cup, "London" the London Lions of a qualifying round."""
+    monkeypatch.setitem(NAMES["search"], name, [_item(*item) for item in items])
+    result = _schedule(name)
+    assert result["error"] is True and _team_asked(espn) == []
+    assert result["message"].startswith(f"No team is named exactly '{name}': {items[0][1]} ({items[0][0]}, ")
+    assert all(f"({tid}, " in result["message"] for tid, _, _ in items)
+
+
+def test_a_near_name_with_one_fit_in_a_covered_competition_is_taken(espn, monkeypatch):
+    items = [("129", "Hertha Berlin", "ger.2"), ("598", "1. FC Union Berlin", "ger.1"),
+             ("6396", "BFC Dynamo Berlin", "ger.dfb_pokal"), ("132563", "SV Tasmania Berlin", "club.friendly")]
+    monkeypatch.setitem(NAMES["search"], "Berlin", [_item(*item) for item in items])
+    result = _schedule("Berlin")
+    assert _team_asked(espn) == ["598"]
+    assert result["name_note"].startswith("'Berlin' is read as 1. FC Union Berlin (598, bundesliga). Others it can mean: ")
+    assert "Hertha Berlin (129, " in result["name_note"]
+
+
 def test_the_competition_is_named_only_when_the_lookup_was_in_it(espn):
     assert _schedule("Nowhere FC")["message"] == "No soccer team found for 'Nowhere FC'."
     assert _schedule("Nowhere FC", competition_id="ucl")["message"] == "No soccer team found for 'Nowhere FC'."

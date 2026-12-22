@@ -53,8 +53,8 @@ def _listing(away, home, series="KXNCAAMBGAME"):
         "event_ticker": ticker,
         "title": f"{away[0]} vs {home[0]}",
         "markets": [
-            {"ticker": f"{ticker}-{code}", "title": f"{label} wins", "yes_bid_dollars": price, "status": "active"}
-            for (label, code), price in ((away, "0.40"), (home, "0.58"))
+            {"ticker": f"{ticker}-{code}", "title": f"{label} wins", "yes_bid_dollars": yes, "no_bid_dollars": no, "status": "active"}
+            for (label, code), (yes, no) in ((away, ("0.40", "0.60")), (home, ("0.58", "0.42")))
         ],
     }
 
@@ -125,7 +125,7 @@ def venues(monkeypatch):
     monkeypatch.setenv("SPORTS_SKILLS_ODDS_CACHE_SECONDS", "0")
     monkeypatch.setattr(_espn_base, "_cache", {})
     monkeypatch.setattr(kalshi, "_cache", {})
-    monkeypatch.setattr(kalshi, "market_orderbooks", lambda tickers: {t: {"no_dollars": [["0.60", "50"]]} for t in tickers})
+    monkeypatch.setattr(kalshi, "market_orderbooks", lambda tickers, read_at=None: {t: {"no_dollars": [["0.60", "50"]]} for t in tickers})
     state = {"games": [], "scoreboard": None, "listings": [], "partial": False, "series_down": False, "reads": []}
 
     def fetch(url, live_fetch, recordable=None):
