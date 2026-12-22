@@ -80,6 +80,7 @@ Derive the current year from the system prompt's date (e.g., `currentDate: 2026-
 | `get_teams` | All 32 NFL teams |
 | `get_team_roster` | Full roster for a team |
 | `get_team_schedule` | Schedule for a specific team; reports coverage limits |
+| `get_schedule_strength` | Every team's remaining schedule ranked by its opponents' records: hardest, easiest, ties. One call; `conference` narrows it to a conference or division |
 | `get_game_summary` | Detailed box score and scoring plays |
 | `get_leaders` | NFL statistical leaders |
 | `get_news` | NFL news articles |
