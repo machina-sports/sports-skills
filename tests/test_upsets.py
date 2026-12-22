@@ -83,6 +83,8 @@ class Feeds:
         self.trades = {}  # ticker -> [(ts, price)]
         self.sent = []
         self.espn_down = set()
+        self.by_day = None  # "YYYYMMDD" -> ESPN events, when the days differ
+        self.days_down = set()
         self.listing = lambda series, query: None  # an override: (bytes, err) or None
         self.candles_down = False
 
@@ -92,7 +94,11 @@ class Feeds:
         self.sent.append(("espn", sport))
         if sport in self.espn_down:
             return None, {"error": True, "message": "HTTP 503 from ESPN"}
-        events = [dict(event, id=f"{sport}{i}") for i, event in enumerate(self.games.get(sport, []))]
+        day = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(url).query)).get("dates")
+        if day in self.days_down:
+            return None, {"error": True, "message": "HTTP 503 from ESPN"}
+        games = self.games.get(sport, []) if self.by_day is None else self.by_day.get(day, [])
+        events = [dict(event, id=f"{sport}{i}") for i, event in enumerate(games)]
         return json.dumps({"events": events}).encode(), None
 
     def kalshi(self, url):
@@ -610,6 +616,86 @@ def test_a_date_is_a_calendar_day(feeds, date):
     assert result["status"] is False and result["message"] == f"Invalid date {date!r}. Use YYYY-MM-DD."
 
 
+def two_days(feeds):
+    """Sunday December 20: Buffalo won at 30c, Miami as the favorite. Monday: Denver won at 15c."""
+    sunday, monday = "2026-12-20T18:00Z", "2026-12-22T01:00Z"
+    feeds.by_day = {
+        "20261220": [
+            game(("BUF", "Buffalo Bills", "24"), ("KC", "Kansas City Chiefs", "20"), start=sunday),
+            game(("NYJ", "New York Jets", "3"), ("MIA", "Miami Dolphins", "30"), start=sunday, winner="home"),
+        ],
+        "20261221": [game(("DEN", "Denver Broncos", "17"), ("LAC", "Los Angeles Chargers", "16"), start=monday)],
+    }
+    feeds.markets["KXNFLGAME"] = [
+        *listing("KXNFLGAME-26DEC20BUFKC", ("BUF", "KC"), "BUF", closed="2026-12-20T21:30Z"),
+        *listing("KXNFLGAME-26DEC20NYJMIA", ("NYJ", "MIA"), "MIA", closed="2026-12-20T21:30Z"),
+        *listing("KXNFLGAME-26DEC21DENLAC", ("DEN", "LAC"), "DEN"),
+    ]
+    feeds.trades["KXNFLGAME-26DEC20BUFKC-BUF"] = [(ts(sunday) - 300, 0.30)]
+    feeds.trades["KXNFLGAME-26DEC20NYJMIA-MIA"] = [(ts(sunday) - 300, 0.85)]
+    feeds.trades["KXNFLGAME-26DEC21DENLAC-DEN"] = [(ts(monday) - 300, 0.15)]
+    return feeds
+
+
+def test_a_week_is_one_ranking_of_all_its_days(feeds):
+    two_days(feeds)
+    result = markets.get_upsets(sport="nfl", date=DAY, days=7)
+    assert result["status"] is True
+    assert upsets(result) == [("Denver Broncos", 15), ("Buffalo Bills", 30)]
+    data = result["data"]
+    assert (data["from_date"], data["date"], data["days"]) == ("2026-12-15", DAY, 7)
+    assert (data["finished_games"], data["games_with_a_price"], data["total_upsets"]) == (3, 3, 2)
+    assert "2 of 3 finished games with a price from 2026-12-15 to 2026-12-21" in result["message"]
+    assert "incomplete" not in data and "warnings" not in data
+
+
+def test_a_week_shows_its_biggest_and_counts_them_all(feeds):
+    two_days(feeds)
+    result = markets.get_upsets(sport="nfl", date=DAY, days="2", limit=1)
+    assert upsets(result) == [("Denver Broncos", 15)]
+    assert result["data"]["total_upsets"] == 2 and "showing 1 of 2" in result["message"]
+
+
+def test_a_day_of_the_week_that_could_not_be_read_is_named(feeds):
+    two_days(feeds)
+    feeds.days_down = {"20261220"}
+    result = markets.get_upsets(sport="nfl", date=DAY, days=2)
+    assert result["status"] is True and upsets(result) == [("Denver Broncos", 15)]
+    ((gap),) = result["data"]["incomplete"]
+    assert (gap["sport"], gap["date"]) == ("nfl", "2026-12-20") and "could not be read" in gap["reason"]
+    assert "Incomplete for nfl on 2026-12-20" in result["message"]
+
+
+def test_a_week_with_no_day_read_is_a_failure(feeds):
+    two_days(feeds)
+    feeds.espn_down = {"nfl"}
+    assert markets.get_upsets(sport="nfl", date=DAY, days=2)["status"] is False
+
+
+def test_a_game_without_a_price_names_its_day(feeds):
+    two_days(feeds)
+    del feeds.trades["KXNFLGAME-26DEC20BUFKC-BUF"]
+    ((row),) = markets.get_upsets(sport="nfl", date=DAY, days=2)["data"]["without_a_price"]
+    assert (row["game"], row["date"]) == ("Buffalo Bills at Kansas City Chiefs", "2026-12-20")
+
+
+@pytest.mark.parametrize("days", [0, 8, -1, 2.5, "week", True])
+def test_days_is_one_to_seven(feeds, days):
+    result = markets.get_upsets(sport="nfl", date=DAY, days=days)
+    assert result["status"] is False and "days must be" in result["message"] and feeds.sent == []
+
+
+def test_more_than_one_day_is_of_one_league(feeds):
+    result = markets.get_upsets(date=DAY, days=7)
+    assert result["status"] is False and "one sport" in result["message"] and feeds.sent == []
+
+
+@pytest.mark.parametrize("days", [None, "", 1, "1"])
+def test_one_day_is_the_answer_it_always_was(feeds, days):
+    night(feeds)
+    assert markets.get_upsets(sport="nba", date=DAY, days=days) == markets.get_upsets(sport="nba", date=DAY)
+
+
 def test_a_sport_is_read_as_typed(feeds):
     night(feeds)
     assert upsets(markets.get_upsets(sport=" NBA ", date=DAY))[0] == ("Charlotte Hornets", 20)
@@ -625,7 +711,7 @@ def test_a_complete_answer_is_kept_and_reused(feeds, monkeypatch):
 
 
 def test_the_command_line_and_the_first_line_name_it():
-    assert _REGISTRY["markets"]["get_upsets"] == {"optional": ["sport", "date", "limit"]}
+    assert _REGISTRY["markets"]["get_upsets"] == {"optional": ["sport", "date", "limit", "days"]}
     assert "Biggest upsets" in markets.get_upsets.__doc__.splitlines()[0]
 
 
