@@ -1,6 +1,7 @@
 """Unit tests for the kalshi module (no network)."""
 
 import json
+import threading
 import urllib.error
 import urllib.parse
 from pathlib import Path
@@ -28,6 +29,22 @@ def test_market_card_wire_fixture():
     with patch("sports_skills.kalshi._connector._request", return_value={"market": expected["data"].copy()}) as fetch:
         assert get_market(ticker=ticker) == expected
     fetch.assert_called_once_with(f"/markets/{ticker}", ttl=60)
+
+
+def _scheduled_game(sport, away_abbr, away_name, home_abbr, home_name, start_time):
+    """A row in the shape `_extract_games` hands `get_todays_markets` (as in test_markets)."""
+    return {
+        "sport": sport,
+        "event_id": "401900000",
+        "name": f"{away_name} at {home_name}",
+        "short_name": f"{away_abbr} @ {home_abbr}",
+        "start_time": start_time,
+        "status": "scheduled",
+        "status_detail": "",
+        "home": {"name": home_name, "abbreviation": home_abbr, "id": "1"},
+        "away": {"name": away_name, "abbreviation": away_abbr, "id": "2"},
+        "espn_odds": {},
+    }
 
 
 class TestPriceCents:
@@ -1562,8 +1579,6 @@ class TestASlateOfGamesReadsEachPageOnce:
     def _slate(monkeypatch, sport, size, pages=1, cursor_loops=False, listed_from=0, fails=False):
         import string
 
-        from test_markets import _scheduled_game
-
         from sports_skills import polymarket
         from sports_skills.kalshi import _connector as k
         from sports_skills.markets import _connector as m
@@ -1760,6 +1775,7 @@ class TestEveryAnswerSaysWhatKalshiLeftUnread:
 
     READERS = {
         "get_todays_markets": lambda mk: mk.get_todays_markets(sport="nba", date="2026-12-22", view="board"),
+        "search_entity": lambda mk: mk.search_entity(sport="nba", query="Denver"),
         "get_game_lines": lambda mk: mk.get_game_lines(sport="nba", line="total"),
         "get_player_props": lambda mk: mk.get_player_props(sport="nba", stat="points"),
         "compare_odds": lambda mk: mk.compare_odds(sport="nba", event_id="401810001"),
@@ -1781,7 +1797,6 @@ class TestEveryAnswerSaysWhatKalshiLeftUnread:
     NOT_LISTED = {
         "get_upsets": "reads settled game lists; its gap handling is being reworked on its own",
         "get_season_odds": "reads one futures list per call; its gap handling is being reworked on its own",
-        "search_entity": "its matching is being reworked on its own; each list it reads is in its own warnings",
         "normalize_price": "converts a price; reads nothing",
         "evaluate_market": "evaluates the prices it is given; reads nothing",
         "get_market_price": "reads one market by its ticker, never a listing",
@@ -1940,12 +1955,201 @@ class TestTheBudgetCountsRequestsSent:
         assert len(sent) == k._SEARCH_PAGE_BUDGET
 
 
+class TestOneReadOfAPageIsShared:
+    """Callers that wanted a page another was reading waited for it, then each sent it
+    again when it had failed: 12 waiters on a 503 sent 12 requests one after another."""
+
+    PAGE = {"series_ticker": "KXNBAGAME", "status": "open", "with_nested_markets": "true", "limit": 200}
+
+    @pytest.fixture
+    def wire(self, monkeypatch):
+        """The real transport, with ``urlopen`` answering from ``wire.reply(n)`` (n = 1, 2, ...)."""
+        import io
+        import time
+        import urllib.error
+
+        from sports_skills.kalshi import _connector as k
+
+        pause = time.sleep
+
+        class Wire:
+            sent = []
+            delay = 0.2
+            lock = threading.Lock()
+
+            @staticmethod
+            def reply(n):
+                return {"events": [], "cursor": ""}
+
+            @classmethod
+            def urlopen(cls, request, *args, **kwargs):
+                with cls.lock:
+                    cls.sent.append(request.full_url)
+                    n = len(cls.sent)
+                pause(cls.delay)
+                reply = cls.reply(n)
+                if isinstance(reply, int):
+                    raise urllib.error.HTTPError(request.full_url, reply, "err", {}, io.BytesIO(b""))
+                if isinstance(reply, Exception):
+                    raise reply
+                return io.BytesIO(json.dumps(reply).encode())
+
+        Wire.sent = []
+        monkeypatch.setenv("SPORTS_SKILLS_SHARED_CACHE", "off")
+        monkeypatch.setattr(k, "_cache", {})
+        monkeypatch.setattr(k, "_http_fetch", k._live_http_fetch)
+        monkeypatch.setattr(k._rate_limiter, "acquire", lambda: None)
+        monkeypatch.setattr(k.time, "sleep", lambda seconds: None)  # the 429 pauses
+        monkeypatch.setattr(k.urllib.request, "urlopen", Wire.urlopen)
+        yield Wire
+        assert k._flights == {}  # no record outlives its read
+
+    @staticmethod
+    def _at_once(n, fn):
+        import time
+        from concurrent.futures import ThreadPoolExecutor
+
+        start = threading.Barrier(n)
+
+        def run(i):
+            start.wait()
+            return fn(i)
+
+        began = time.monotonic()
+        with ThreadPoolExecutor(n) as pool:
+            out = list(pool.map(run, range(n)))
+        return out, time.monotonic() - began
+
+    @staticmethod
+    def _search(i):
+        from sports_skills.kalshi import _connector as k
+
+        with k.one_page_budget():
+            budget = k._page_budget()
+            result = k.search_markets({"params": {"series_ticker": "KXNBAGAME", "query": "Denver"}})
+            return result, k._SEARCH_PAGE_BUDGET - budget.pages
+
+    def test_a_success_is_sent_once_and_shared_free(self, wire):
+        out, elapsed = self._at_once(12, self._search)
+        assert len(wire.sent) == 1 and elapsed < 1.2
+        assert all(result["status"] for result, _ in out)
+        assert sorted(spent for _, spent in out) == [0] * 11 + [1]
+
+    @pytest.mark.parametrize("failure", [503, TimeoutError("timed out")], ids=["503", "timeout"])
+    def test_a_failure_is_sent_once_and_shared(self, wire, failure):
+        wire.reply = staticmethod(lambda n: failure)
+        out, elapsed = self._at_once(12, self._search)
+        assert len(wire.sent) == 1
+        assert elapsed < 1.2  # one request (0.2 s), not 12 in a row (2.4 s)
+        assert [result["status"] for result, _ in out] == [False] * 12
+        assert len({result["message"] for result, _ in out}) == 1
+        assert sorted(spent for _, spent in out) == [0] * 11 + [1]
+
+    def test_a_page_that_recovers_is_sent_again_by_later_callers(self, wire):
+        wire.reply = staticmethod(lambda n: 503 if n == 1 else {"events": [], "cursor": ""})
+        first, _ = self._at_once(6, self._search)
+        later, _ = self._at_once(6, self._search)
+        assert len(wire.sent) == 2
+        assert [r["status"] for r, _ in first] == [False] * 6 and [r["status"] for r, _ in later] == [True] * 6
+
+    def test_a_reader_out_of_budget_hands_the_page_to_a_funded_waiter(self, wire):
+        from concurrent.futures import ThreadPoolExecutor
+
+        from sports_skills.kalshi import _connector as k
+
+        # The first reader can pay one send: Kalshi answers 429 and it cannot pay the retry.
+        wire.reply = staticmethod(lambda n: 429 if n == 1 else {"events": [], "cursor": ""})
+        poor, funded = k._PageBudget(1), [k._PageBudget(5) for _ in range(11)]
+        with ThreadPoolExecutor(12) as pool:
+            leader = pool.submit(k._request_page, "/events", self.PAGE, 60, poor)
+            while not wire.sent:
+                pass
+            waiters = [pool.submit(k._request_page, "/events", self.PAGE, 60, b) for b in funded]
+            replies = [w.result(timeout=10) for w in waiters]
+        assert leader.result()["status_code"] == 429
+        assert replies == [{"events": [], "cursor": ""}] * 11
+        assert len(wire.sent) == 2  # the 429, then one read by a waiter for all of them
+        assert sorted(b.pages for b in funded) == [4] + [5] * 10
+
+    def test_a_waiter_waits_no_longer_than_a_read_may_take(self, wire, monkeypatch):
+        from concurrent.futures import ThreadPoolExecutor
+
+        from sports_skills.kalshi import _connector as k
+
+        monkeypatch.setattr(k, "_FLIGHT_WAIT", 0.05)
+        with ThreadPoolExecutor(2) as pool:
+            leader = pool.submit(k._request_page, "/events", self.PAGE, 60, k._PageBudget(5))
+            while not wire.sent:
+                pass
+            waiter = k._request_page("/events", self.PAGE, 60, k._PageBudget(5))
+            assert "no reply within" in waiter["message"] and waiter["error"]
+            assert leader.result() == {"events": [], "cursor": ""}
+        assert len(wire.sent) == 1
+
+    def test_an_exception_reaches_every_waiter_and_leaves_no_record(self, wire, monkeypatch):
+        from sports_skills.kalshi import _connector as k
+
+        def broken(url):
+            wire.sent.append(url)
+            threading.Event().wait(0.2)
+            raise RuntimeError("fixture")
+
+        monkeypatch.setattr(k, "_http_fetch", broken)
+        out, _ = self._at_once(6, self._search)
+        assert len(wire.sent) == 1
+        assert all(not r["status"] and "fixture" in r["message"] for r, _ in out)
+
+    def test_a_read_of_the_page_from_inside_its_own_read_does_not_wait_on_itself(self, wire, monkeypatch):
+        from concurrent.futures import ThreadPoolExecutor
+
+        from sports_skills.kalshi import _connector as k
+
+        real, inside = k._http_fetch, []
+
+        def nested(url):
+            if not inside:
+                inside.append(url)
+                k._request_page("/events", self.PAGE, 60, None)  # the same page, on this thread
+            return real(url)
+
+        monkeypatch.setattr(k, "_http_fetch", nested)
+        with ThreadPoolExecutor(1) as pool:
+            reply = pool.submit(k._request_page, "/events", self.PAGE, 60, None).result(timeout=5)
+        assert reply == {"events": [], "cursor": ""} and len(wire.sent) == 2
+
+    def test_a_429_storm_on_one_list_of_a_board_is_one_retry_chain(self, wire, monkeypatch):
+        import urllib.parse
+        from collections import Counter
+
+        from sports_skills import markets
+
+        TestASlateOfGamesReadsEachPageOnce._slate(monkeypatch, "cbb", 12)
+        from sports_skills.kalshi import _connector as k
+
+        monkeypatch.setattr(k, "_http_fetch", k._live_http_fetch)
+        wire.delay = 0.01
+
+        def reply_for(url):
+            return 429 if "series_ticker=KXNCAAMBGAME" in url else {"events": [], "cursor": ""}
+
+        opened = wire.urlopen
+
+        def urlopen(request, *args, **kwargs):
+            wire.reply = staticmethod(lambda n: reply_for(request.full_url))
+            return opened(request)
+
+        monkeypatch.setattr(k.urllib.request, "urlopen", urlopen)
+        result = markets.get_todays_markets(sport="cbb", date="2026-12-22", view="board")
+        sent = Counter(urllib.parse.parse_qs(urllib.parse.urlsplit(u).query)["series_ticker"][0] for u in wire.sent)
+        # One request and its two retries for the failing list; each other list read once.
+        assert sent == {"KXNCAAMBGAME": 3, "KXNCAAMBSPREAD": 1, "KXNCAAMBTOTAL": 1, "KXMARMAD": 1}
+        assert "KXNCAAMBGAME failed: HTTP 429" in result["message"]
+
+
 class TestAGapIsCarriedAsData:
     """A gap was found again by reading messages: a team named Hawai'i lost it, two games said it twice."""
 
     def _board(self, monkeypatch, names, http=None):
-        from test_markets import _scheduled_game
-
         from sports_skills import markets
         from sports_skills.kalshi import _connector as k
         from sports_skills.markets import _connector as m
@@ -2080,8 +2284,50 @@ def test_a_read_of_no_markets_sends_no_request(monkeypatch):
     assert sent == []
 
 
-@pytest.mark.parametrize("reply", [{"cursor": ""}, {"events": None}, {"events": {}}, [], "events"])
-def test_a_page_with_no_events_list_is_a_failed_page(reply, monkeypatch):
+@pytest.mark.parametrize("limit", [0, -1])
+@pytest.mark.parametrize(
+    ("command", "kwargs", "message"),
+    [
+        ("get_events", {}, "Retrieved 0 events"),
+        ("get_markets", {}, "Retrieved 0 markets"),
+        ("get_trades", {}, "Retrieved 0 trades"),
+        ("get_todays_events", {"sport": "nba"}, "Retrieved 0 NBA events"),
+        ("search_markets", {"sport": "nba", "query": "Denver"}, "Found 0 markets"),
+        ("get_esports_odds", {}, "Retrieved 0 esports markets"),
+    ],
+)
+def test_every_command_asked_for_no_rows_sends_nothing(command, kwargs, message, limit, monkeypatch):
+    from sports_skills import kalshi
+    from sports_skills.kalshi import _connector as k
+
+    sent = []
+    monkeypatch.setenv("SPORTS_SKILLS_SHARED_CACHE", "off")
+    monkeypatch.setattr(k, "_cache", {})
+    monkeypatch.setattr(k, "_http_fetch", lambda url: sent.append(url) or (b'{"events": [], "markets": []}', None))
+    result = getattr(kalshi, command)(limit=limit, **kwargs)
+    assert sent == [] and result["status"] is True and result["message"] == message
+    assert result["data"]["count" if command != "get_esports_odds" else "markets"] in (0, [])
+
+
+_NO_LIST = "no events list"
+
+
+@pytest.mark.parametrize(
+    ("reply", "why"),
+    [
+        ({"cursor": ""}, _NO_LIST),
+        ({"events": None}, _NO_LIST),
+        ({"events": {}}, _NO_LIST),
+        ([], _NO_LIST),
+        ("events", _NO_LIST),
+        (None, "empty reply (null)"),  # a reply of null, never "out of budget"
+        ({"events": [None]}, "an entry that is not an event"),
+        ({"events": [{"event_ticker": "KXNBAGAME-X"}, "x"]}, "an entry that is not an event"),
+        ({"events": [], "cursor": ["3"]}, "cursor is not text"),
+        ({"events": [], "cursor": 3}, "cursor is not text"),
+    ],
+)
+def test_a_page_with_no_events_list_is_a_failed_page(reply, why, monkeypatch):
     from sports_skills import kalshi
     from sports_skills.kalshi import _connector as k
 
@@ -2096,6 +2342,6 @@ def test_a_page_with_no_events_list_is_a_failed_page(reply, monkeypatch):
     monkeypatch.setattr(k, "_cache", {})
     monkeypatch.setattr(k, "_http_fetch", http)
     events, err = k._fetch_events_paged({"series_ticker": "KXNBAGAME"}, None)
-    assert events == [] and "no events list" in err["message"]
+    assert events == [] and why in err["message"]
     result = kalshi.search_markets(sport="nba", query="AAA")
-    assert any(why.startswith("KXNBAGAME") and "no events list" in why for why in result["data"]["failed_reasons"])
+    assert any(r.startswith("KXNBAGAME") and why in r for r in result["data"]["failed_reasons"]), result
