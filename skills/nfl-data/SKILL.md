@@ -130,7 +130,8 @@ sports-skills nfl get_fantasy_projections --position=DST --max_rostered=50
 ```
 
 - `projected_points` is ESPN's estimate for this week, not a result: say so. `projected_points: null` means ESPN gives none.
-- `players` names are matched, not guessed: see `not_found` and `ambiguous`.
+- `players` names are matched, not guessed: see `not_found` and `ambiguous`. A suffix given must be the player's: "Marvin Harrison Sr." is not Marvin Harrison Jr.
+- `game: "bye week"` only when ESPN lists the bye and the week's schedule accounts for every team; otherwise a missing game is `"could not be read"`, never a bye.
 - `injured=true` lists players questionable, doubtful or out at fantasy positions only. It has no linemen or defenders and no one on injured reserve: use `get_injuries` for a team's full report.
 
 ## Fantasy Trending (Sleeper)
