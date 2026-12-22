@@ -70,7 +70,7 @@ Derive the current year from the system prompt's date (e.g., `currentDate: 2026-
 | `get_transactions` | Recent transactions |
 | `get_futures` | Futures/odds markets |
 | `get_team_stats` | Team statistical profile |
-| `get_player_status` | One player now: current team, injury listing, latest game with stat line, next game. Use it first for any question about one player |
+| `get_player_status` | One player now: current team, season and career stats, injury listing, latest game with stat line, next game. Use it first for any question about one player |
 | `get_player_stats` | Player statistical profile |
 | `get_player_game_log` | One player's games in a season (opponent, home/away, result, stat line) |
 | `get_wnbastats_player_stats` | Every player's stats over a date window via the NBA Stats API: per game or totals, home/road, last N games, double-doubles, true shooting, advanced ratings |
