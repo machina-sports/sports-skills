@@ -182,9 +182,9 @@ def _no_other_venue_listings(monkeypatch):
 
 class TestMatchMarkets:
     @patch("sports_skills.polymarket")
-    @patch("sports_skills.kalshi")
+    @patch("sports_skills.markets._connector._kalshi_game_listing")
     def test_code_and_title_matching(self, mock_kalshi, mock_poly):
-        mock_kalshi.get_todays_events.return_value = _KALSHI_EVENTS
+        mock_kalshi.return_value = _KALSHI_EVENTS["data"]["events"]
         mock_poly.get_sports_events.return_value = _POLY_EVENTS
 
         result = match_markets({"params": {"sport": "mlb"}})
@@ -210,9 +210,9 @@ class TestMatchMarkets:
         assert data["unmatched"]["polymarket"] == ["mlb-atl-cws-2026-06-06"]
 
     @patch("sports_skills.polymarket")
-    @patch("sports_skills.kalshi")
+    @patch("sports_skills.markets._connector._kalshi_game_listing")
     def test_date_filter(self, mock_kalshi, mock_poly):
-        mock_kalshi.get_todays_events.return_value = _KALSHI_EVENTS
+        mock_kalshi.return_value = _KALSHI_EVENTS["data"]["events"]
         mock_poly.get_sports_events.return_value = _POLY_EVENTS
 
         result = match_markets({"params": {"sport": "mlb", "date": "2030-01-01"}})
@@ -221,22 +221,17 @@ class TestMatchMarkets:
         assert result["data"]["match_count"] == 0
 
     @patch("sports_skills.polymarket")
-    @patch("sports_skills.kalshi")
+    @patch("sports_skills.markets._connector._kalshi_game_listing")
     def test_canonical_event_upgrade(self, mock_kalshi, mock_poly):
         # The listed poly event is a props variant without moneylines;
         # match_markets must fetch the canonical slug for token ids.
-        mock_kalshi.get_todays_events.return_value = {
-            "status": True,
-            "data": {
-                "events": [
-                    {
-                        "event_ticker": "KXWCGAME-26JUN27JORARG",
-                        "title": "Jordan vs Argentina",
-                        "markets": [{"ticker": "KXWCGAME-26JUN27JORARG-JOR"}],
-                    }
-                ]
-            },
-        }
+        mock_kalshi.return_value = [
+            {
+                "event_ticker": "KXWCGAME-26JUN27JORARG",
+                "title": "Jordan vs Argentina",
+                "markets": [{"ticker": "KXWCGAME-26JUN27JORARG-JOR"}],
+            }
+        ]
         mock_poly.get_sports_events.return_value = {
             "status": True,
             "data": {
@@ -280,9 +275,9 @@ class TestMatchMarkets:
         )
 
     @patch("sports_skills.polymarket")
-    @patch("sports_skills.kalshi")
+    @patch("sports_skills.markets._connector._kalshi_game_listing")
     def test_other_venues_attached(self, mock_kalshi, mock_poly, monkeypatch):
-        mock_kalshi.get_todays_events.return_value = _KALSHI_EVENTS
+        mock_kalshi.return_value = _KALSHI_EVENTS["data"]["events"]
         mock_poly.get_sports_events.return_value = _POLY_EVENTS
         mod = "sports_skills.markets._connector"
         # 22:10 ET on Jun 6 is 02:10 UTC on Jun 7.
@@ -310,9 +305,9 @@ class TestMatchMarkets:
         assert mil["novig"] is None
 
     @patch("sports_skills.polymarket")
-    @patch("sports_skills.kalshi")
+    @patch("sports_skills.markets._connector._kalshi_game_listing")
     def test_consecutive_days_pick_the_venue_day(self, mock_kalshi, mock_poly, monkeypatch):
-        mock_kalshi.get_todays_events.return_value = _KALSHI_EVENTS
+        mock_kalshi.return_value = _KALSHI_EVENTS["data"]["events"]
         mock_poly.get_sports_events.return_value = _POLY_EVENTS
         # Both fit Jun 6 (one by UTC day, one by venue day); only one is played on it.
         games = [
@@ -335,8 +330,9 @@ class TestMatchMarkets:
         ],
     )
     def test_lone_listing_must_be_this_game(self, monkeypatch, title, start):
-        with patch("sports_skills.kalshi") as kalshi, patch("sports_skills.polymarket") as poly:
-            kalshi.get_todays_events.return_value = _KALSHI_EVENTS
+        listing = patch("sports_skills.markets._connector._kalshi_game_listing")
+        with listing as kalshi, patch("sports_skills.polymarket") as poly:
+            kalshi.return_value = _KALSHI_EVENTS["data"]["events"]
             poly.get_sports_events.return_value = _POLY_EVENTS
             game = {"event_id": 1, "title": title, "start_time": start}
             monkeypatch.setattr("sports_skills.markets._connector._list_novig_games", lambda _s: [game])
@@ -345,12 +341,9 @@ class TestMatchMarkets:
         assert all(m["novig"] is None for m in data["matches"])
 
     @patch("sports_skills.polymarket")
-    @patch("sports_skills.kalshi")
+    @patch("sports_skills.markets._connector._kalshi_game_listing")
     def test_untimed_ticker_uses_venue_day_and_refuses_ambiguity(self, kalshi, poly, monkeypatch):
-        kalshi.get_todays_events.return_value = {
-            "status": True,
-            "data": {"events": [{"event_ticker": "KXNBAGAME-26DEC12MILMEM", "title": "Milwaukee vs Memphis"}]},
-        }
+        kalshi.return_value = [{"event_ticker": "KXNBAGAME-26DEC12MILMEM", "title": "Milwaukee vs Memphis"}]
         poly.get_sports_events.return_value = {
             "status": True,
             "data": {"events": [{"slug": "nba-mil-mem-2026-12-12", "title": "Bucks vs. Grizzlies"}]},
@@ -389,9 +382,9 @@ class TestMatchMarkets:
             _list_prophetx_games("mlb")
 
     @patch("sports_skills.polymarket")
-    @patch("sports_skills.kalshi")
+    @patch("sports_skills.markets._connector._kalshi_game_listing")
     def test_other_venue_failure_is_a_warning(self, mock_kalshi, mock_poly, monkeypatch):
-        mock_kalshi.get_todays_events.return_value = _KALSHI_EVENTS
+        mock_kalshi.return_value = _KALSHI_EVENTS["data"]["events"]
         mock_poly.get_sports_events.return_value = _POLY_EVENTS
 
         def boom(_sport):
@@ -1059,10 +1052,10 @@ class TestGetEventDetailsSlug:
 
 
 @patch("sports_skills.polymarket")
-@patch("sports_skills.kalshi")
+@patch("sports_skills.markets._connector._kalshi_game_listing")
 def test_five_venue_identity_does_not_claim_price_or_settlement(kalshi, poly, monkeypatch):
     """The free matching path must not convert a listing into a paid price claim."""
-    kalshi.get_todays_events.return_value = _KALSHI_EVENTS
+    kalshi.return_value = _KALSHI_EVENTS["data"]["events"]
     poly.get_sports_events.return_value = _POLY_EVENTS
     for venue in ("novig", "prophetx", "gemini"):
         listing = {"event_id": venue + "-1", "title": "Mets vs Padres", "start_time": "2026-06-07T02:10:00Z"}
