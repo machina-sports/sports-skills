@@ -273,7 +273,7 @@ _REGISTRY = {
             "optional": ["token_id", "kalshi_ticker", "outcome", "fee_per_contract"],
         },
         "match_markets": {"required": ["sport"], "optional": ["date"]},
-        "scan_ev": {"required": ["sport"], "optional": ["date", "fee_per_contract", "min_edge"]},
+        "scan_ev": {"required": ["sport"], "optional": ["date", "query", "fee_per_contract", "min_edge"]},
         "scan_arbitrage": {"required": ["sport"], "optional": ["date", "fee_per_contract"]},
         "smart_money": {"required": ["sport"], "optional": ["date", "ticker", "min_usd"]},
         "get_market_price": {

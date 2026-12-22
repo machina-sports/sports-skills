@@ -108,6 +108,92 @@ class TestScanEv:
         assert result["data"]["min_edge"] == 0.01
         assert result["data"]["opportunities"] == []  # Polymarket IND nets 0.00435
 
+    def test_names_the_side_closest_to_a_fair_price_when_no_side_clears(self):
+        """An empty list sent the reader through seven more lookups to find a pick."""
+        data = _run(scan_ev, {"sport": "nba"})["data"]
+        assert data["opportunities"] == [] and len(data["closest"]) == 1  # one side per game
+        row = data["closest"][0]
+        assert row["team"] == "Indiana Pacers" and row["venue"] == "polymarket"
+        assert (row["fair_prob"], row["edge"], row["ev_per_dollar"]) == (0.487, 0.004, 0.009)
+        assert row["quote_age_seconds"] >= 0
+        dearer = _run(scan_ev, {"sport": "nba", "fee_per_contract": 0.02})["data"]["closest"][0]
+        assert dearer["edge"] < 0 and dearer["ev_per_dollar"] < 0
+
+    def test_a_scan_with_a_value_side_or_no_priced_game_has_no_closest(self):
+        assert _run(scan_ev, {"sport": "nba", "min_edge": 0})["data"]["closest"] == []
+        fx = copy.deepcopy(FIXTURE)
+        fx["game"]["status"] = "live"
+        assert _run(scan_ev, {"sport": "nba"}, fx)["data"]["closest"] == []
+
+    def test_a_named_team_gets_both_sides_of_its_game_at_the_best_price(self):
+        """ "Is there value on the Bills?" got the league's closest side and no word on Buffalo."""
+        for query in ("Pacers", "indiana pacers", "IND", "Indy Pacers"):
+            data = _run(scan_ev, {"sport": "nba", "query": query})["data"]
+            assert [row["team"] for row in data["closest"]] == ["Indiana Pacers", "Detroit Pistons"], query
+        assert len(_run(scan_ev, {"sport": "nba", "query": "Pistons"})["data"]["closest"]) == 2
+        value = _run(scan_ev, {"sport": "nba", "query": "Pacers", "min_edge": 0})["data"]
+        assert value["opportunities"] and len(value["closest"]) == 2
+
+    def test_a_longshot_is_not_listed_as_value(self):
+        """Every 1 to 4 cent team of a college night was "value": removing the margin in proportion overstates them."""
+        fx = copy.deepcopy(FIXTURE)
+        fx["game"]["espn_odds"]["moneyline"] = {"home": "+1400", "away": "-2500"}  # 6.5% fair
+        fx["books"][POLY_HOME]["asks"][0]["price"] = 0.03
+        slate = _run(scan_ev, {"sport": "nba"}, fx)["data"]
+        assert slate["longshots_left_out"] == 2  # one per venue
+        assert "Indiana Pacers" not in {row["team"] for row in slate["opportunities"] + slate["closest"]}
+        asked = _run(scan_ev, {"sport": "nba", "query": "Pacers"}, fx)["data"]
+        assert "Indiana Pacers" in {row["team"] for row in asked["closest"]}
+
+    def test_all_sports_are_scanned_in_one_call(self):
+        """ "Give me one good bet for tonight" ran seven scans, which slowed each other down to 18 seconds."""
+        result = _run(scan_ev, {"sport": "all", "min_edge": 0})
+        data = result["data"]
+        assert {call.args[0] for call in _run.schedule.call_args_list} == {
+            "nba",
+            "nfl",
+            "mlb",
+            "nhl",
+            "wnba",
+            "cfb",
+            "cbb",
+        }
+        assert data["games_priced"] == 7 and "7 pregame game(s)" in result["message"]  # every sport gets this game
+        assert data["count"] == 1 and data["closest"] == []
+        assert (data["opportunities"][0]["sport"], data["opportunities"][0]["team"]) == ("nba", "Indiana Pacers")
+        none = _run(scan_ev, {"sport": "all"})["data"]
+        assert none["opportunities"] == [] and none["closest"][0]["sport"] == "nba"
+
+    def test_a_teams_name_is_matched_by_whole_words(self):
+        from sports_skills.markets._connector import _games_of
+
+        def game(home, away):
+            return {
+                "home": {"name": home, "abbreviation": home[:3].upper()},
+                "away": {"name": away, "abbreviation": away[:3].upper()},
+            }
+
+        hornets, red, white = (
+            game("Charlotte Hornets", "Utah Jazz"),
+            game("Boston Red Sox", "New York Yankees"),
+            game("Chicago White Sox", "Detroit Tigers"),
+        )
+        assert _games_of("Nets", [hornets]) == []
+        assert _games_of("Red Sox", [red, white]) == [red] and _games_of("the ChiSox White Sox", [red, white]) == [
+            red,
+            white,
+        ]
+        assert _games_of("Utah", [hornets, {"home": {}, "away": {}}]) == [hornets]
+
+    def test_a_named_team_without_a_game_or_a_bookmakers_line_is_said_so(self):
+        none = _run(scan_ev, {"sport": "nba", "query": "Nets"})
+        assert none["data"]["closest"] == [] and none["data"]["games_priced"] == 0
+        assert none["message"] == "No game of Nets on this date. Look up the date of its next game and scan that date."
+        fx = copy.deepcopy(FIXTURE)
+        fx["game"]["espn_odds"] = None
+        early = _run(scan_ev, {"sport": "nba", "query": "Pacers"}, fx)["data"]
+        assert "no bookmaker's moneyline yet" in early["skipped"][0]["reason"]
+
     def test_fee_removes_an_edge_it_exceeds(self):
         result = _run(scan_ev, {"sport": "nba", "fee_per_contract": 0.02})
         assert result["data"]["opportunities"] == []
