@@ -267,6 +267,7 @@ def _neutral(game, neutral=True):
     return game
 
 
+UT_MARTIN, DAVIDSON = ("UT Martin", "Skyhawks", "UTM"), ("Davidson", "Wildcats", "DAV")
 TTU, DUKE_TTU = ("Texas Tech", "Red Raiders", "TTU"), _live(("Texas Tech", "TTU"), ("Duke", "DUKE"))
 
 # (row, games: (away, home) or ESPN events, listings, outcome per shape (see `_outcome`), ESPN's day incomplete)
@@ -289,7 +290,11 @@ ROWS = [
     ("codes alone", [(FLORIDA, MIAMI)], [_generic(FLORIDA_MIAMI)], "P0 P0 P0", False),
     ("codes alone, part of the day", [(FLORIDA, MIAMI)], [_generic(FLORIDA_MIAMI)], "-1 -1 -1", True),
     ("names, part of the day", [(FLORIDA, MIAMI)], [_variant(title="FLA vs MIA", labels=["FLA", "MIA"])], "P0 P0 P0", True),
-    ("ticker in the other order", [(FLORIDA, MIAMI)], [_retick(FLORIDA_MIAMI, "FLAMIA", "MIAFLA")], "-1 -1 -1", False),
+    # Both sides named, the day checked whole and the two schools meeting once on it: Kalshi's order is not the venue.
+    ("ticker in the other order", [(FLORIDA, MIAMI)], [_retick(FLORIDA_MIAMI, "FLAMIA", "MIAFLA")], "P0 P0 -1", False),
+    ("ticker in the other order, part of the day", [(FLORIDA, MIAMI)], [_retick(FLORIDA_MIAMI, "FLAMIA", "MIAFLA")], "-1 -1 -1", True),
+    ("ticker in the other order, a second meeting", [(FLORIDA, MIAMI), _game(2, FLORIDA, MIAMI, start="2026-12-22T17:00Z")], [_retick(FLORIDA_MIAMI, "FLAMIA", "MIAFLA")], "-1 -1 -1", False),
+    ("ticker in the other order, codes alone", [(FLORIDA, MIAMI)], [_generic(_retick(FLORIDA_MIAMI, "FLAMIA", "MIAFLA"))], "-1 -1 -1", False),
     ("side title", [(FLORIDA, MIAMI)], [_variant(title="Florida")], "-1 -1 -1", False),
     ("reversed labels", [(FLORIDA, MIAMI)], [_variant(labels=["Miami wins", "Florida wins"])], "-1 -1 -1", False),
     ("one label", [(FLORIDA, MIAMI)], [_variant(title=SILENT, labels=["Florida", SILENT])], "-1 -1 -1", False),
@@ -378,7 +383,17 @@ ROWS = [
     ("FAU is not Florida", [(FAU, DUKE)], [_listing(("Florida", "FLA"), ("Duke", "DUKE"))], "-1 -1 -1", False),
     # -- the ticker's pair: at a neutral site Kalshi lists the two teams either way round
     ("neutral site, Kalshi's other order", [_neutral(_game(1, DUKE, TTU))], [DUKE_TTU], "P0 P0 -1", False),
-    ("home site, Kalshi's other order", [_neutral(_game(1, DUKE, TTU), False)], [DUKE_TTU], "-1 -1 -1", False),
+    ("home site, Kalshi's other order", [_neutral(_game(1, DUKE, TTU), False)], [DUKE_TTU], "P0 P0 -1", False),
+    ("home site, Kalshi's other order, part of the day", [_neutral(_game(1, DUKE, TTU), False)], [DUKE_TTU], "-1 -1 -1", True),
+    # -- a label ESPN does not spell, read by the school's own ESPN code when the other side is named
+    ("Tennessee-Martin is ESPN's UT Martin by its code", [(UT_MARTIN, DAVIDSON)], [_live(("Tennessee-Martin", "UTM"), ("Davidson", "DAV"))], "P0 P0 -1", False),
+    ("an unknown label, its code another team's too", [(UT_MARTIN, DAVIDSON), (("Utah Tech", "Trailblazers", "UTM"), ("Baylor", "Bears", "BAY"))], [_live(("Tennessee-Martin", "UTM"), ("Davidson", "DAV"))], "-1 -1 -1", False),
+    ("an unknown label, the other side not named", [(UT_MARTIN, DAVIDSON)], [_live(("Tennessee-Martin", "UTM"), ("Davidson College", "DAV"))], "-1 -1 -1", False),
+    ("an unknown label, part of the day", [(UT_MARTIN, DAVIDSON)], [_live(("Tennessee-Martin", "UTM"), ("Davidson", "DAV"))], "-1 -1 -1", True),
+    ("an unknown label, ticker in the other order", [(UT_MARTIN, DAVIDSON)], [_retick(_live(("Tennessee-Martin", "UTM"), ("Davidson", "DAV")), "UTMDAV", "DAVUTM")], "-1 -1 -1", False),
+    ("an unknown label that is part of the school's name", [(UT_MARTIN, DAVIDSON)], [_live(("Martin", "UTM"), ("Davidson", "DAV"))], "-1 -1 -1", False),
+    ("an unknown label on both sides", [(UT_MARTIN, DAVIDSON)], [_live(("Tennessee-Martin", "UTM"), ("Davidson NC", "DAV"))], "-1 -1 -1", False),
+    ("an unknown label of another school of the day", [(UT_MARTIN, DAVIDSON), (("Martin Methodist", "RedHawks", "MMU"), ("Baylor", "Bears", "BAY"))], [_live(("Martin", "UTM"), ("Davidson", "DAV"))], "-1 -1 -1", False),
     ("neutral site, a third order", [_neutral(_game(1, DUKE, TTU))], [_retick(DUKE_TTU, "TTUDUKE", "TTDUKE")], "-1 -1 -1", False),
     ("ESPN's short name", [_with_short(_game(1, KANSAS_STATE, ("Michigan State", "Spartans", "MSU")), "Kansas St", "Michigan St")], [_listing(("Kansas St", "KST"), ("Michigan St", "MIST"))], "P0 P0 P0", False),
     ("words joined across sides", [NCCU_MICHIGAN], [_boundary()], "-1 -1 -1", False),
@@ -484,7 +499,6 @@ def test_each_refusal_says_why(venues):
         (_listing(("Florida", "FLA"), ("Miami (OH)", "MOH")), "names 'Miami (OH)', which is a name ESPN gives a team of 'Florida Gators @ Miami Hurricanes' only with a qualifier dropped, and that team's contract does not both say it and carry ESPN's code"),
         (_variant(stamp="9999"), "cannot be read as the start of"),
         (_duplicate(False), "does not carry exactly two contracts of its own"),
-        (_retick(FLORIDA_MIAMI, "FLAMIA", "MIAFLA"), "lists MIAFLA in its ticker, not 'Florida Gators @ Miami Hurricanes' away then home"),
         (_variant(labels=["Miami wins", "Florida wins"]), "its codes and labels do not place both teams"),
     ]
     for listing, said in cases:
@@ -500,6 +514,11 @@ def test_each_refusal_says_why(venues):
     kalshi._cache.clear()
     (warning,) = [w for w in _priced("compare_odds", "cbb")[1] if w.startswith("Kalshi listing K")]
     assert "matches 'Florida Gators @ Miami Hurricanes' by its codes alone, and the day's other games could not all be checked" in warning
+    venues.update(listings=[_retick(FLORIDA_MIAMI, "FLAMIA", "MIAFLA")])
+    _espn_base._cache.clear()
+    kalshi._cache.clear()
+    (warning,) = [w for w in _priced("compare_odds", "cbb")[1] if w.startswith("Kalshi listing K")]
+    assert "lists MIAFLA in its ticker, not 'Florida Gators @ Miami Hurricanes' away then home" in warning
 
 
 def test_a_listing_two_games_take_prices_neither_and_is_named_once(venues):
@@ -521,23 +540,24 @@ def test_the_live_tick_and_the_resolver_carry_the_warnings_of_a_priced_game(venu
         assert warning.startswith("Kalshi listing KXNCAAMBGAME-26DEC22FSUMIA (Florida State vs Miami)")
 
 
-def test_a_pair_kalshi_orders_against_espn_is_read_only_at_a_neutral_site(venues):
+def test_a_pair_kalshi_orders_against_espn_is_read_at_a_neutral_site_or_when_the_two_meet_once(venues):
     """Kalshi lists "Eastern Washington vs Washington St." as EWUWSU; ESPN has Washington State at Eastern Washington.
 
-    ESPN marks that game neutral, so its home team is nominal and Kalshi's order is not wrong; at a home site it is.
+    At a neutral site ESPN's home team is nominal; at a home site the order is read the other way round only
+    on a day checked whole on which the two schools meet once.
     """
     ewu, wsu = ("Eastern Washington", "Eagles", "EWU"), ("Washington State", "Cougars", "WSU")
     listing = _live(("Eastern Washington", "EWU"), ("Washington St.", "WSU"))
-    for neutral in (True, False):
+    for neutral, partial in ((True, False), (True, True), (False, False), (False, True)):
         game = _neutral(_game(1, wsu, ewu, start="2026-12-23T03:00Z"), neutral)
-        venues.update(games=[game], listings=[listing])
+        venues.update(games=[game], listings=[listing], partial=partial)
         _espn_base._cache.clear()
         kalshi._cache.clear()
         for entry in ENTRY_POINTS:
             priced, warnings = _priced(entry, "cbb")
             said = [w for w in warnings if "EWUWSU" in w]
-            if neutral:
-                assert priced == {"KXNCAAMBGAME-26DEC22EWUWSU"} and not said, entry
+            if neutral or not partial:
+                assert priced == {"KXNCAAMBGAME-26DEC22EWUWSU"} and not said, (entry, neutral, partial)
                 continue
             assert not priced
             (warning,) = said
