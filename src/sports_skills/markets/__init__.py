@@ -140,7 +140,7 @@ def get_game_lines(
         query: Optional team name (e.g. "Lakers").
             For cfb and cbb, "Arizona State" is read as Kalshi's "Arizona St.", a side of the game
             ("Arizona State vs Washington" is that game's two schools), and "Arizona" gives Arizona's
-            games, not Arizona St.'s.
+            games, not Arizona St.'s. A mascot is fine too ("Washington Huskies").
         line: Optional, "total" (over/under) or "spread". Both when omitted.
         date: Optional US Eastern game date in YYYY-MM-DD. Omit for every game with open lines.
 

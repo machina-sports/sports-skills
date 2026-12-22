@@ -13,7 +13,7 @@ from urllib.parse import parse_qs, urlparse
 
 import pytest
 
-from sports_skills import markets
+from sports_skills import _espn_base, markets
 from sports_skills.kalshi import _connector as kalshi
 from sports_skills.markets import _connector as markets_connector
 
@@ -21,8 +21,34 @@ REPLIES = json.loads((Path(__file__).parent / "fixtures" / "kalshi_college_line_
 NOT_OPEN = "Kalshi's line for this request is not open yet, and no other lookup has it: say so."
 
 
+#: ESPN's display name, location and nickname, as its team lists gave them on Dec 22, 2026.
+ESPN_TEAMS = [
+    ("Washington Huskies", "Washington", "Washington"),
+    ("Washington State Cougars", "Washington State", "Washington St"),
+    ("Arizona Wildcats", "Arizona", "Arizona"),
+    ("Arizona State Sun Devils", "Arizona State", "Arizona St"),
+    ("Michigan Wolverines", "Michigan", "Michigan"),
+    ("Central Michigan Chippewas", "Central Michigan", "C Michigan"),
+    ("San Diego State Aztecs", "San Diego State", "San Diego St"),
+    ("San José State Spartans", "San José State", "San José St"),
+    ("USC Trojans", "USC", "USC"),
+    ("Long Island University Sharks", "Long Island University", "Long Island"),
+    ("Miami Hurricanes", "Miami", "Miami"),
+    ("Miami (OH) RedHawks", "Miami (OH)", "Miami OH"),
+    ("Pennsylvania Quakers", "Pennsylvania", "Penn"),
+]
+
+
 class Page(io.BytesIO):
     headers = {}
+
+
+def espn_teams():
+    teams = [
+        {"team": {"id": str(i), "displayName": name, "location": school, "nickname": short}}
+        for i, (name, school, short) in enumerate(ESPN_TEAMS)
+    ]
+    return {"sports": [{"leagues": [{"teams": teams}]}]}
 
 
 @pytest.fixture
@@ -33,6 +59,10 @@ def board(monkeypatch):
 
     def urlopen(request, timeout=None, context=None):
         assert request.get_method() == "GET"
+        if urlparse(request.full_url).hostname == "site.api.espn.com":
+            if "espn" in replies:
+                raise urllib.error.URLError(replies["espn"])
+            return Page(json.dumps(espn_teams()).encode())
         series = parse_qs(urlparse(request.full_url).query)["series_ticker"][0]
         asked.append(series)
         return Page(json.dumps(replies.get(series, {"cursor": "", "events": []})).encode())
@@ -42,6 +72,9 @@ def board(monkeypatch):
     monkeypatch.delenv("SPORTS_SKILLS_REPLAY", raising=False)
     monkeypatch.setenv("SPORTS_SKILLS_SHARED_CACHE", "off")
     monkeypatch.setenv("SPORTS_SKILLS_ODDS_CACHE_SECONDS", "0")
+    monkeypatch.setattr(_espn_base, "_cache", {})
+    monkeypatch.setattr(_espn_base._espn_rate_limiter, "acquire", lambda: None)
+    monkeypatch.setattr(_espn_base.time, "sleep", lambda _seconds: None)
     kalshi._cache.clear()
     yield replies, asked
     kalshi._cache.clear()
@@ -273,3 +306,51 @@ def test_a_pair_names_two_schools(board):
             event["title"] = "Washington St. vs Washington St.: Point Total"
     assert games("cbb", "Washington State vs Washington State")[0] == []
     assert games("cbb", "Washington State vs Eastern Washington")[0] == []
+
+
+@pytest.mark.parametrize(
+    "sport, query, expected",
+    [
+        # A school asked with its mascot found no line, and the reply said none was open.
+        ("cfb", "Washington Huskies", ["26DEC22ASUWASH"]),
+        ("cfb", "washington huskies", ["26DEC22ASUWASH"]),
+        ("cfb", "Arizona State Sun Devils", ["26DEC22ASUWASH"]),
+        ("cfb", "Arizona Wildcats", ["26DEC28DUKEARIZ"]),
+        ("cbb", "San Diego State Aztecs", ["26DEC22LIUSDSU"]),
+        ("cbb", "San Jose State Spartans", ["26DEC22UCSDSJSU"]),
+        ("cbb", "USC Trojans", ["26DEC22WMUUSC"]),
+        # Kalshi's "LIU" is ESPN's "Long Island University".
+        ("cbb", "Long Island University Sharks", ["26DEC22LIUSDSU"]),
+        ("cfb", "Arizona State Sun Devils vs Washington Huskies", ["26DEC22ASUWASH"]),
+        ("cfb", "Washington Huskies vs Arizona State", ["26DEC22ASUWASH"]),
+        ("cfb", "Arizona State at Washington Huskies", ["26DEC22ASUWASH"]),
+        # Not another school's game: Kalshi lists Central and Western Michigan, Washington St. and Duke vs Arizona.
+        ("cbb", "Michigan Wolverines", []),
+        ("cbb", "Washington Huskies", []),
+        ("cbb", "Pennsylvania Quakers", []),
+        ("cfb", "Washington Huskies vs Arizona Wildcats", []),
+    ],
+)
+def test_a_school_asked_with_its_mascot_is_that_school(board, sport, query, expected):
+    found, result = games(sport, query)
+    assert found == expected
+    assert result["message"].startswith(NOT_OPEN) is (expected == [])
+
+
+def test_miami_is_miami_florida(board):
+    replies, _ = board
+    event = replies["KXNCAAFTOTAL"]["events"][0]
+    event["title"] = "Miami (FL) vs Utah: Total Points"
+    assert games("cfb", "Miami Hurricanes")[0] == [event["event_ticker"].partition("-")[2]]
+    assert games("cfb", "Miami (OH) RedHawks")[0] == []
+
+
+def test_a_date_still_applies_to_a_school_asked_with_its_mascot(board):
+    found, result = games("cfb", "Washington Huskies", date="2026-12-23")
+    assert found == [] and result["data"]["dates_listed"] == ["2026-12-22"]
+
+
+def test_without_espns_team_list_the_reply_is_as_before(board):
+    board[0]["espn"] = "timed out"
+    found, result = games("cfb", "Washington Huskies")
+    assert found == [] and result["message"].startswith(NOT_OPEN)
