@@ -60,6 +60,10 @@ _MAX_TOURNAMENTS_SCANNED = 12
 # past the first 200 of ~480 tournaments.
 _MAX_LEAGUE_TOURNAMENT_PAGES = 20
 _MAX_MARKET_EVENTS = 5
+# Which tournaments exist changes a few times a season; the list is nine pages.
+_TOURNAMENTS_TTL = 3600
+# Which futures and prop events a league has. Their prices are read separately, and kept 30 seconds.
+_SIDE_EVENTS_TTL = 600
 
 # Sport ids observed on /v1/tournaments (sport is a nested object per tournament).
 SPORT_CODES = {
@@ -551,7 +555,7 @@ def _normalize_market(market, event_id=None, api_version="v1"):
 # ============================================================
 
 
-def _fetch_tournaments_paged(max_items, ttl=600, max_pages=_MAX_TOURNAMENT_PAGES):
+def _fetch_tournaments_paged(max_items, ttl=_TOURNAMENTS_TTL, max_pages=_MAX_TOURNAMENT_PAGES):
     """Collect /v1/tournaments pages following the integer `next` cursor.
 
     Returns (tournaments, next_cursor, error): error only when the FIRST page
@@ -687,6 +691,12 @@ def _scan_tournaments(sport):
     return sorted(league, key=lambda t: t["name"].lower() != hint), None
 
 
+def _names_both_sides(event, tokens):
+    """Whether a query names both teams of an event, as in "Bengals Eagles"."""
+    home, away = event["home"].lower(), event["away"].lower()
+    return any(t in home for t in tokens) and any(t in away for t in tokens)
+
+
 def _parse_scheduled(value):
     try:
         return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
@@ -724,7 +734,7 @@ def get_tournaments(request_data):
             response = _request(
                 "/v1/tournaments",
                 params={"limit": limit, "next": params["next"]},
-                ttl=600,
+                ttl=_TOURNAMENTS_TTL,
             )
             err = _check_error(response)
             if err:
@@ -915,8 +925,12 @@ def search_markets(request_data):
 
         candidate_events = []
         first_error = None
+        league = _league_hint(sport)
         for tournament in tournaments:
-            events, err = _fetch_events_paged(tournament["id"], _PAGE_LIMIT)
+            in_league = league is None or tournament["name"].lower() == league
+            events, err = _fetch_events_paged(
+                tournament["id"], _PAGE_LIMIT, ttl=60 if in_league else _SIDE_EVENTS_TTL
+            )
             if _is_replay_failure(err):
                 return err
             if err:
@@ -935,6 +949,12 @@ def search_markets(request_data):
                 if query_tokens and not all(tok in haystack for tok in query_tokens):
                     continue
                 candidate_events.append(normalized)
+            # A game is listed by its league alone. Its side tournaments (props, futures, parlays)
+            # are eleven more requests at the throttle's four a second.
+            if league and in_league and any(
+                _names_both_sides(e, query_tokens) for e in candidate_events
+            ):
+                break
 
         if not candidate_events:
             if first_error and not query:

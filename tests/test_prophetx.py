@@ -730,6 +730,51 @@ class TestSearchAndToday:
         assert err is None
         assert [t["name"] for t in tournaments] == ["NBA", "NBA Props"]
 
+    def _league_with_props(self, endpoint, params=None, ttl=60):
+        if endpoint == "/v1/tournaments":
+            return _tournaments_page(
+                [_tournament(i, name, 16, "American Football") for i, name in ((27, "NFL"), (28, "NFL Props"), (29, "NFL Futures"))],
+                None,
+            )
+        if endpoint == "/v1/tournaments/27/events":
+            return {"next": None, "data": [_event(19742)]}
+        if endpoint.startswith("/v1/tournaments/"):
+            return {"next": None, "data": []}
+        return {"data": {"markets": [_market_v1(19742)]}}
+
+    @pytest.mark.parametrize(
+        ("query", "tournaments_read"),
+        [
+            ("bengals eagles", ["27"]),  # the league lists the game: nothing else to read
+            ("eagles", ["27", "28", "29"]),  # one team can also be in props and futures
+            ("bengals cowboys", ["27", "28", "29"]),  # not listed by the league
+        ],
+    )
+    @patch("sports_skills.prophetx._connector._request")
+    def test_a_game_the_league_lists_is_not_looked_for_in_its_side_tournaments(self, mock_request, query, tournaments_read):
+        mock_request.side_effect = self._league_with_props
+        result = search_markets({"params": {"sport": "nfl", "query": query}})
+        assert result["status"] is True
+        assert result["data"]["count"] == (0 if "cowboys" in query else 1)
+        read = [c.args[0].split("/")[3] for c in mock_request.call_args_list if c.args[0].endswith("/events")]
+        assert read == tournaments_read
+
+    @patch("sports_skills.prophetx._connector._request")
+    def test_side_tournaments_are_reread_less_often_than_the_league(self, mock_request):
+        mock_request.side_effect = self._league_with_props
+        search_markets({"params": {"sport": "nfl", "query": "bengals cowboys"}})
+        kept = {c.args[0].split("/")[3]: c.kwargs["ttl"] for c in mock_request.call_args_list if c.args[0].endswith("/events")}
+        assert kept == {"27": 60, "28": 600, "29": 600}
+        mock_request.reset_mock()
+        search_markets({"params": {"sport": "american-football", "query": "bengals cowboys"}})  # a whole sport has no side tournaments
+        assert {c.kwargs["ttl"] for c in mock_request.call_args_list if c.args[0].endswith("/events")} == {60}
+
+    @patch("sports_skills.prophetx._connector._request")
+    def test_the_tournament_list_is_kept_for_an_hour(self, mock_request):
+        mock_request.side_effect = self._league_with_props
+        search_markets({"params": {"sport": "nfl", "query": "eagles"}})
+        assert mock_request.call_args_list[0].kwargs["ttl"] == 3600
+
     @pytest.mark.parametrize(
         ("alias", "kept"),
         [
