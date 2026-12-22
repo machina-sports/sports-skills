@@ -6274,7 +6274,9 @@ def _games_of(query: str, games: list[dict], sport: str = "") -> list[dict]:
     When the last word is all that matched but every word asked names one club of the
     league ("the Red Sox", "Chicago White Sox"), only that club's games are kept: Boston
     is not the White Sox because both are "Sox". Every club asked by its nickname must be
-    a side ("Thunder vs Lakers" is no game unless they play each other).
+    a side ("Thunder vs Lakers" is no game unless they play each other). A side of "vs",
+    "v", "at" or "@" that names a team rules out the games that team is not in ("Boston vs
+    Lakers"), and two sides cannot name the same team ("Boston vs Celtics").
     """
     from sports_skills.kalshi._connector import KALSHI_TEAMS
 
@@ -6295,9 +6297,53 @@ def _games_of(query: str, games: list[dict], sport: str = "") -> list[dict]:
     def club_of(team, nicknames):
         return any(f" {_normalize_name(nick)} " in f" {_normalize_name(team.get('name') or '')} " for nick in nicknames)
 
+    table = KALSHI_TEAMS.get(sport, {})
+    # Read the "vs" before punctuation goes: "A&T" is not "at".
+    pair = query.lower().replace("@", " at ").split()
+    cut = [n for n, word in enumerate(pair) if word.rstrip(".") in ("vs", "v", "at")]
+    if len(cut) == 1:
+        halves = [_normalize_name(" ".join(half)).split() for half in (pair[: cut[0]], pair[cut[0] + 1 :])]
+        halves = [half[1:] if half[:1] == ["the"] else half for half in halves]
+        teams = [game.get(key) or {} for game in games for key in ("home", "away")]
+
+        def clubs_in(half):
+            asked = f" {' '.join(half)} "
+            return [
+                ns
+                for city, ns in table.items()
+                if set(half) <= set(_normalize_name(" ".join((city, *ns))).split())
+                or any(f" {_normalize_name(n)} " in asked for n in ns)
+            ]
+
+        def sure(team, half):
+            # A half names a team only as a whole ("Boston", "BOS", "Celtics"); "Philly" or "LA" names none.
+            name = _normalize_name(team.get("name") or "").split()
+            codes = [team.get("abbreviation") or "", _kalshi_team_code(sport, {"abbreviation": "", **team})]
+            return half in [name] + [[_normalize_name(c)] for c in codes] or any(club_of(team, ns) for ns in clubs_in(half))
+
+        def strict(team, half):
+            # A school is also named by some of its words ("Miami" of "Miami (OH) RedHawks"), and
+            # by ESPN's short name ("UMass" of Massachusetts, not of UMass Lowell).
+            return (
+                sure(team, half)
+                or half == _normalize_name(team.get("short_name") or "").split()
+                or (not table and set(half) <= set(_normalize_name(team.get("name") or "").split()))
+            )
+
+        def keep(game):
+            ends = [game.get(key) or {} for key in ("home", "away")]
+            for half in filter(None, halves):
+                # A half that names a team not in this game rules the game out ("Boston vs Lakers").
+                if (clubs_in(half) or any(strict(team, half) for team in teams)) and not any(strict(t, half) for t in ends):
+                    return False
+            hit = [{n for n, t in enumerate(ends) if sure(t, half)} for half in halves]
+            # Two halves naming teams must name both sides ("Boston vs Celtics" is no game).
+            # A side of every game left is named by the last word asked.
+            return not (hit[0] and hit[1] and len(hit[0] | hit[1]) == 1)
+
+        found = [game for game in found if keep(game)]
     # The clubs asked by nickname ("CHW White Sox", "Thunder vs Lakers"); else the one
     # club every word asked belongs to ("the Red Sox", "BOS Red Sox").
-    table = KALSHI_TEAMS.get(sport, {})
     asked = f" {' '.join(words)} "
     clubs = [nicknames for nicknames in table.values() if any(f" {_normalize_name(n)} " in asked for n in nicknames)]
     if not clubs:

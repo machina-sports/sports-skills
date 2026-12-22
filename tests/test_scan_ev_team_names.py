@@ -3,7 +3,10 @@
 The scan keeps the base rule: the teams with every word asked, or else the teams with
 its last word ("Indy Pacers" is the Pacers). The last word alone may name two clubs
 ("Sox"), so the clubs a query names by nickname ("CHW White Sox", "Thunder vs Lakers")
-must each be a side of a game kept. The result is never more than the base rule.
+must each be a side of a game kept. Around one "vs", "v", "at" or "@", a side that names a
+team as a whole rules out every game that team is not in ("Boston vs Lakers" is no game
+unless they meet), and two sides naming teams must name both of a game's; a side that names
+no team ("Philly", "LA") rules nothing out. The result is never more than the base rule.
 """
 
 import pytest
@@ -239,6 +242,40 @@ def _base(query, games, last=True):
     return of(words) or (of(words[-1:]) if last else [])
 
 
+def _halves(query):
+    """The two sides of one "vs", "v", "at" or "@" (a leading "the" dropped), or None."""
+    tokens = query.lower().replace("@", " at ").split()
+    cuts = [n for n, token in enumerate(tokens) if token in ("vs", "vs.", "v", "at")]
+    if len(cuts) != 1:
+        return None
+    halves = [_normalize_name(" ".join(half)).split() for half in (tokens[: cuts[0]], tokens[cuts[0] + 1 :])]
+    return [half[1:] if half[:1] == ["the"] else half for half in halves]
+
+
+def _named(half, teams, nicknames):
+    """The league's teams a half names as a whole: name, code, city and nickname words, or a nickname.
+
+    "Philly" or "LA" names none (Kalshi's table writes the Clippers' city "Los Angeles").
+    """
+    asked = f" {' '.join(half)} "
+    found = {club for nickname, club in nicknames if f" {nickname} " in asked}
+    for name, abbreviation, location, nickname in teams:
+        words = _normalize_name(f"{'Los Angeles' if location == 'LA' else location} {nickname}").split()
+        if half and (half in (_normalize_name(name).split(), [_normalize_name(abbreviation)]) or set(half) <= set(words)):
+            found.add(name)
+    return found
+
+
+def _pair_keeps(game, halves, teams, nicknames):
+    """A half naming teams vetoes a game none of them plays in; two halves need two sides."""
+    sides = {game["home"]["name"], game["away"]["name"]}
+    named = [_named(half, teams, nicknames) for half in halves]
+    if any(teams_named and not teams_named & sides for teams_named in named):
+        return False
+    hit = [teams_named & sides for teams_named in named]
+    return not (hit[0] and hit[1] and len(hit[0] | hit[1]) == 1)
+
+
 def _queries(sport):
     """Every form of every team, and both teams of each game (and of two games that do not meet)."""
     teams, games = _league(sport)
@@ -250,8 +287,14 @@ def _queries(sport):
         rival = forms[games[(n + 1) % len(games)]["home"]["name"]]
         for first, second in ((away, home), (home, away), (home, rival)):
             for kind in range(4):
-                for between in (" ", " vs ", " at ", " @ "):
+                for between in (" ", " vs ", " at ", " @ ", " v ", " vs. "):
                     yield f"{first[kind]}{between}{second[kind]}"
+        # A city on one side, a nickname on the other ("Boston vs Lakers"), in both orders.
+        city = {team[0]: team[2] for team in teams}
+        for first, second in ((city[game["home"]["name"]], rival[2]), (city[game["away"]["name"]], home[2])):
+            for between in (" vs ", " at ", " @ ", " v ", " vs. "):
+                yield f"{first}{between}{second}"
+                yield f"{second}{between}{first}"
 
 
 @pytest.mark.parametrize("sport", ["nba", "nfl", "nhl", "mlb", "wnba"])
@@ -271,6 +314,9 @@ def test_a_query_drops_from_the_base_rule_only_games_a_club_it_names_is_not_in(s
         expected = base
         if clubs and not _base(query, games, last=False):
             expected = [g for g in base if all(team in (g["home"]["name"], g["away"]["name"]) for team in clubs)]
+        halves = _halves(query)
+        if halves and not _base(query, games, last=False):
+            expected = [g for g in expected if _pair_keeps(g, halves, teams, nicknames)]
         got = _games_of(query, games, sport)
         if got != expected:
             wrong.append((query, [g["event_id"] for g in base], [g["event_id"] for g in got]))
@@ -379,3 +425,95 @@ def test_the_games_a_query_names(sport, query, pairs, named):
 def test_two_clubs_that_meet_name_their_game(first, second, between):
     games = _slate(THUNDER, LAKERS, CLIPPERS)
     assert [game["event_id"] for game in _games_of(f"{first}{between}{second}", games, "nba")] == ["1"]
+
+
+CELTICS = (("Miami Heat", "MIA"), ("Boston Celtics", "BOS"))
+
+
+@pytest.mark.parametrize("between", [" vs ", " vs. ", " v ", " at ", " @ "])
+@pytest.mark.parametrize(
+    "first, second, named",
+    [
+        # A city on one side, a nickname on the other: no game unless the two meet.
+        ("Boston", "Lakers", []),
+        ("Lakers", "Boston", []),
+        ("Philadelphia", "Celtics", []),
+        ("Boston", "Heat", ["1"]),
+        ("Miami", "Boston", ["1"]),
+        ("Philadelphia", "Lakers", ["2"]),
+        ("Los Angeles", "76ers", ["2"]),
+        # Kalshi's code for a club is one of its names.
+        ("WAS", "Raptors", ["3"]),
+    ],
+)
+def test_each_side_of_a_vs_names_a_team_of_the_game(between, first, second, named):
+    games = _slate(CELTICS, LAKERS, (("Toronto Raptors", "TOR"), ("Washington Wizards", "WSH")))
+    assert [game["event_id"] for game in _games_of(f"{first}{between}{second}", games, "nba")] == named
+
+
+GSW = (("Golden State Warriors", "GS"), ("Denver Nuggets", "DEN"))
+
+
+@pytest.mark.parametrize(
+    "sport, query, pairs, named",
+    [
+        # A side the scan does not know as a team rules nothing out, as before.
+        ("nba", "Philly vs Lakers", [CELTICS, LAKERS], ["2"]),
+        ("nba", "LA vs 76ers", [CELTICS, LAKERS], ["2"]),
+        ("nba", "L.A. vs 76ers", [CELTICS, LAKERS], ["2"]),
+        ("nfl", "LA vs Seahawks", [RAMS], ["1"]),
+        ("nba", "the GSW vs Nuggets", [GSW], ["1"]),
+        # Kalshi's code names its club, which then rules out a game it is not in.
+        ("nba", "GSW vs Celtics", [CELTICS, GSW], []),
+        # A side names a club of the league even when it does not play that day.
+        ("nba", "Boston vs Lakers", [LAKERS], []),
+        ("nba", "the Boston vs Lakers", [LAKERS], []),
+        ("nba", "BOS Celtics vs Lakers", [LAKERS], []),
+        # A club's ESPN name is not a word of a city: "LA" is not the Clippers.
+        ("nba", "LA vs 76ers", [CELTICS, LAKERS, (("Denver Nuggets", "DEN"), ("LA Clippers", "LAC"))], ["2"]),
+        # A school is named by some of its words; "A&T" is not "at".
+        ("cfb", "Ohio vs Toledo", [(("Ohio Bobcats", "OHIO"), ("Kent State Golden Flashes", "KENT")), (("Miami (OH) RedHawks", "M-OH"), ("Toledo Rockets", "TOL"))], []),
+        (
+            "cbb",
+            "North Carolina A&T vs Howard",
+            [(("Howard Bison", "HOW"), ("Morgan State Bears", "MORG")), (("North Carolina A&T Aggies", "NCAT"), ("Elon Phoenix", "ELON"))],
+            [],
+        ),
+        ("cfb", "WSU vs Washington State Cougars", [(("Washington Huskies", "WASH"), ("Washington State Cougars", "WSU"))], []),
+        ("cbb", "Murray St vs Mountaineers", [(("Murray State Racers", "MUR"), ("Mount St. Mary's Mountaineers", "MSM"))], ["1"]),
+        ("cfb", "Washington St vs Bears", [(("Washington St. Louis Bears", "WUSL"), ("Washington State Cougars", "WSU"))], ["1"]),
+        # Two sides naming teams name both teams of the game.
+        ("nba", "Los Angeles vs Lakers", [CLIPPERS], ["1"]),
+        ("nba", "Boston vs Celtics", [CELTICS], []),
+        ("nba", "BOS Celtics vs Boston", [CELTICS], []),
+        # Two separators: the rules before stand.
+        ("nba", "Boston at Philadelphia vs Lakers", [CELTICS, LAKERS], ["2"]),
+    ],
+)
+def test_a_side_rules_out_only_the_games_its_team_is_not_in(sport, query, pairs, named):
+    assert [game["event_id"] for game in _games_of(query, _slate(*pairs), sport)] == named
+
+
+@pytest.mark.parametrize(
+    "sport, query, pairs, named",
+    [
+        # "A&T", "(OH)" and "&" inside a name are not a "vs".
+        ("cbb", "North Carolina A&T vs Howard", [(("Howard Bison", "HOW"), ("North Carolina A&T Aggies", "NCAT"))], ["1"]),
+        ("cbb", "NC A&T Aggies vs Howard", [(("Howard Bison", "HOW"), ("North Carolina A&T Aggies", "NCAT"))], ["1"]),
+        (
+            "cbb",
+            "NC A&T Aggies",
+            [
+                (("Howard Bison", "HOW"), ("North Carolina A&T Aggies", "NCAT")),
+                (("Alabama Crimson Tide", "ALA"), ("Texas A&M Aggies", "TA&M")),
+            ],
+            ["1", "2"],
+        ),
+        ("cbb", "Miami (OH) at Toledo", [(("Miami (OH) RedHawks", "M-OH"), ("Toledo Rockets", "TOL"))], ["1"]),
+        ("cfb", "Texas A&M v LSU", [(("LSU Tigers", "LSU"), ("Texas A&M Aggies", "TA&M"))], ["1"]),
+        ("epl", "Brighton & Hove Albion vs Arsenal", [(("Arsenal", "ARS"), ("Brighton & Hove Albion", "BHA"))], ["1"]),
+        ("epl", "Brighton & Hove Albion v Chelsea", [(("Arsenal", "ARS"), ("Brighton & Hove Albion", "BHA"))], []),
+    ],
+)
+def test_a_name_with_a_and_or_brackets_is_not_split(sport, query, pairs, named):
+    assert [game["event_id"] for game in _games_of(query, _slate(*pairs), sport)] == named
