@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "sports-skills"
-version = "0.45.12"
+version = "0.45.13"
 description = "Lightweight Python SDK for sports data — football, F1, NFL, NBA, WNBA, NHL, MLB, tennis, CFB, CBB, golf, volleyball, prediction markets, betting analysis, and news"
 readme = "README_PYPI.md"
 requires-python = ">=3.9.10"
@@ -34,7 +34,7 @@ dependencies = [
 ]
 
 [project.urls]
-"Reviewed source" = "https://github.com/machina-sports/sports-skills/tree/4c2ddb7de4c6254f98e9f07b824ff0f7afcbe826"
+"Reviewed source" = "https://github.com/machina-sports/sports-skills/tree/8bf0d0806bf4d4361cc8c6df777497b5398f5d9d"
 
 [project.optional-dependencies]
 f1 = ["fastf1>=3.1", "pandas>=2.0"]

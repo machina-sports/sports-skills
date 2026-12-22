@@ -18,7 +18,7 @@ import unicodedata
 import urllib.parse
 from pathlib import Path
 
-VERSION = "0.45.12"
+VERSION = "0.45.13"
 SCOREBOARD_SPORTS = ("nba", "nfl", "mlb", "nhl", "wnba", "cfb", "cbb")
 POLYMARKET_TODAYS_PARAMS = ("offset", "date", "timezone", "sports_market_types", "compact")
 GLEAGUE_SOURCES = ("__init__.py", "_cdn.py", "_connector.py", "_stats.py")
@@ -329,6 +329,26 @@ if _book_prices != [0.35, 0.405, None, None, None, None] or _book_quotes != [
     raise SystemExit(f"polymarket book price drift: {_book_prices!r} {_book_quotes!r}")
 if [outcome["price"] for outcome in _book_listing["outcomes"]] != [0.265, 0.735]:
     raise SystemExit(f"polymarket listing price overwritten: {_book_listing!r}")
+
+# 0.45.13: college bowls and the playoff are asked for by name, and leaders name their season.
+cfb_package = types.ModuleType("sports_skills.cfb")
+cfb_package.__path__ = [str(root / "sports_skills/cfb")]
+cfb_package.__package__ = "sports_skills.cfb"
+sys.modules["sports_skills.cfb"] = cfb_package
+cfb_connector = importlib.import_module("sports_skills.cfb._connector")
+_asked = []
+cfb_connector.espn_request = lambda path, resource, params=None: _asked.append(params) or {"events": []}
+cfb_connector.get_schedule({"params": {"season_type": "playoff"}})
+_postseason_errors = [
+    cfb_connector.get_schedule({"params": params}).get("message", "")
+    for params in ({"season_type": "finals"}, {"season": 2026, "week": 19})
+]
+if _asked[0] != {"seasontype": 3, "week": 999} or not all("'playoff'" in message for message in _postseason_errors):
+    raise SystemExit(f"college postseason drift: {_asked!r} {_postseason_errors!r}")
+if [importlib.import_module("sports_skills._espn_base").season_span(year) for year in (2026, 2000)] != ["2025-26", "1999-00"]:
+    raise SystemExit("season name drift")
+for name in [name for name in sys.modules if name == "sports_skills.cfb" or name.startswith("sports_skills.cfb.")]:
+    del sys.modules[name]
 
 for name in [name for name in sys.modules if name == "sports_skills.nba" or name.startswith("sports_skills.nba.")]:
     del sys.modules[name]

@@ -1,3 +1,22 @@
+## [0.45.13]
+
+0.45.10, 0.45.11 and 0.45.12 were tagged but not published. Their changes, listed below, are first published in 0.45.13.
+
+### Added
+- **nba, wnba, nfl, nhl, mlb: `get_player_status`.** One player by name: current team, the latest game with the stat line, the next game with its local start, and the injury report entry.
+- **f1: the next race.** For the running season `get_race_schedule` returns `next_race`, which is next season's first race once the season is over. Every race has `race_start`, its start in UTC. A season FastF1 does not have yet comes from ESPN's calendar, and a year without a calendar is an error instead of an empty list.
+- **cfb: bowls and the College Football Playoff.** `get_schedule` takes `season_type`: `postseason` for every bowl and playoff game, `playoff` for the playoff only. `event_note` names each game's bowl and round. A week without games is an error that says so.
+- Game summaries give the UTC time of each scoring play (`wallclock` in `scoring_plays`).
+- NBA and NHL `get_leaders` name their season (`season_name`, such as "2025-26").
+
+### Fixed
+- **kalshi, markets: markets reported as missing.** `search_markets` and `search_entity` find a team by its city, nickname or short name, and accept league names such as "La Liga" or "soccer". The list of game and champion series is corrected, a rate-limited request is retried, and series that could not be read are listed in `failed_series`.
+- **markets: long shots keep their price.** A Kalshi price of 6.6 cents is no longer rounded.
+- **nhl: `season` is the year the season ends.** The docs said "season year", so 2026 was used for 2026-27 and returned 2025-26.
+
+### Changed
+- **kalshi: `updated_time` is now `metadata_updated_time`.** It is when Kalshi last changed a market's description, not its price.
+
 ## [0.45.12]
 
 0.45.10 and 0.45.11 were tagged but not published. Their changes, listed below, are first published in 0.45.12.
