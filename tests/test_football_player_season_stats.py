@@ -4,6 +4,7 @@ Fixtures are ESPN's athlete overview and core statistics for a Corinthians
 forward's 2026 season, trimmed to the fields read.
 """
 
+import json
 from pathlib import Path
 
 import pytest
@@ -108,3 +109,35 @@ def test_invalid_json_overview_is_a_text_error(espn, monkeypatch):
     monkeypatch.setattr(_connector, "_http_fetch", lambda url, **kw: (b"not json", None))
     result = football.get_player_season_stats(player_id="347456", league_slug="bra.1")
     assert result["status"] is False and "invalid JSON" in result["message"]
+
+
+def test_without_a_league_the_player_s_own_league_is_read(espn):
+    """A forward in Brazil has no Premier League season: his own league's totals are the ones asked for."""
+    routes, calls = espn
+    url = OVERVIEW.replace("bra.1", "eng.1")
+    routes[url] = "overview_bra.1_347456.json"
+    routes[CORE] = "core_bra.1_2026_347456.json"
+    data = football.get_player_season_stats(player_id="347456")["data"]
+
+    assert calls == [url, CORE]
+    assert data["league"] == "bra.1" and data["league_totals"]["stats"]["totalGoals"] == 9
+    assert "warnings" not in data
+
+
+def test_the_missing_league_warning_names_the_leagues_the_player_is_in(espn):
+    routes, _ = espn
+    routes[OVERVIEW.replace("bra.1", "eng.1")] = "overview_bra.1_347456.json"
+    data = football.get_player_season_stats(player_id="347456", league_slug="premier-league")["data"]
+    assert "2026 Futebol Brasileiro" in data["warnings"][0]
+
+
+def test_the_profile_s_league_is_the_player_s_not_the_page_s(monkeypatch):
+    """ESPN serves any player under any league's address and names the player's own league."""
+    page = {
+        "athlete": {"id": "173896", "displayName": "Mohamed Salah", "team": {"id": "997", "displayName": "Trabzonspor"}},
+        "league": {"slug": "tur.1", "name": "Turkish Super Lig"},
+    }
+    monkeypatch.setattr(_connector, "_get_fpl_bootstrap", lambda: None)
+    monkeypatch.setattr(_connector, "_http_fetch", lambda url, **kwargs: (json.dumps(page).encode(), None))
+    player = football.get_player_profile(player_id="173896")["data"]["player"]
+    assert (player["team"], player["league"], player["league_name"]) == ("Trabzonspor", "tur.1", "Turkish Super Lig")
