@@ -29,7 +29,7 @@ Returns `athletes[]` with name, position, jersey number, height, weight, experie
 
 ### get_team_schedule
 Get schedule for a specific team.
-- `team_id` (str, required): ESPN team ID
+- `team_id` (str, required): ESPN team ID, abbreviation or name
 - `season` (int, optional): Season year
 
 Returns `events[]` with opponent, date, score (if played), and venue, plus a
@@ -119,13 +119,19 @@ Get depth chart for a specific team.
 
 Returns `charts[]` with offense/defense/special teams positions and player depth order.
 
+### get_team_rankings
+Every NFL team ranked by one stat, from the teams' own figures. Current regular season only.
+- `stat` (str, required): `points`, `points_allowed`, `yards`, `yards_allowed`, `passing`, `passing_allowed`, `rushing`, `rushing_allowed`, `third_down`, `third_down_allowed`, `sacks`, `sacks_allowed`, `takeaways`, `giveaways`, `turnover_differential`
+
+Returns `stat`, `order` (`highest first` or `lowest first`), `season` (such as `2026-27`), `season_type` and `teams[]` with `rank`, `team` and `value`. Teams that are level share a rank.
+
 ### get_team_stats
 Get full team statistical profile for a season.
-- `team_id` (str, required): ESPN team ID
+- `team_id` (str, required): ESPN team ID, abbreviation or name
 - `season_year` (int, optional): Season year. Defaults to current.
 - `season_type` (int, optional): 1=preseason, 2=regular (default), 3=postseason.
 
-Returns `categories[]` (Passing, Rushing, Receiving, etc.) with detailed stats including value, rank, and per-game averages.
+Returns `key_stats` (the main numbers, with a league rank where ESPN's ranks the league) and `categories[]` (Passing, Rushing, Receiving, etc.) with detailed stats including value, rank, and per-game averages.
 
 ### get_player_status
 Find one player's current team, latest game, next game and injury listing in one call. Use it first for "is he playing tonight?", "how did he do?" or "what team is he on?": players change teams, so never assume the team.
