@@ -1780,6 +1780,7 @@ def get_todays_markets(request_data: dict) -> dict:
                     "sport": game["sport"],
                     "event_id": game.get("event_id"),
                     "name": game.get("name") or f"{identity['away']['name']} @ {identity['home']['name']}",
+                    "start_time": game.get("start_time"),
                     "status": game.get("status"),
                     "status_detail": game.get("status_detail"),
                     "home": moneyline["home"]["team"],

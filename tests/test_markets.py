@@ -2641,6 +2641,8 @@ class TestTodaysMarketsMoneylineBoard:
         ]
         assert board[0]["home_probability"] == 0.52 and board[0]["away_probability"] == 0.49
         assert board[0]["gap"] == 0.03 and board[1]["gap"] == 0.41
+        # "Tonight's best pick" keeps the evening's rows without matching them against the games list.
+        assert [row["start_time"] for row in board] == ["2026-11-25T23:00Z", "2026-11-25T22:00Z"]
         # A caller can go from a ranked price to its market without another lookup.
         assert board[1]["home_ticker"] == "KXNBAGAME-26NOV25MIAPHI-PHI"
         assert board[1]["away_ticker"] == "KXNBAGAME-26NOV25MIAPHI-MIA"
