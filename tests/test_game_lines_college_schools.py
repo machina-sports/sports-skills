@@ -182,7 +182,7 @@ def test_state_alone_is_read_as_written(board):
     """No school is named: the games with "State" in them, Kalshi's Cal State ones, not every "St." school."""
     found, result = games("cbb", "State")
     assert found == ["26DEC22CSBUSD", "26DEC22GRAUNCSF", "26DEC22NDSUCSN"]
-    assert result["data"]["lines_listed"] == 49 and result["data"]["dates_listed"] == ["2026-12-22"]
+    assert result["data"]["lines_listed"] == 48 and result["data"]["dates_listed"] == ["2026-12-22"]
     assert len(board[1]) == 1
 
 

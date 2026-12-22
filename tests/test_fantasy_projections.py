@@ -1,14 +1,16 @@
 """nfl.get_fantasy_projections: who to start, flex or pick up this week, and which injuries matter."""
 
+import contextlib
 import io
 import json
+import sys
 import urllib.error
 import urllib.request
 from pathlib import Path
 
 import pytest
 
-from sports_skills import _espn_base, nfl
+from sports_skills import _espn_base, cli, nfl
 from sports_skills.cli import _REGISTRY, _param_type, _parse_cli_kwargs
 from sports_skills.nfl import _projections
 
@@ -347,8 +349,34 @@ def test_injured_takes_the_usual_false_forms(served, value):
 
 def test_injured_is_a_flag_on_the_command_line():
     assert _parse_cli_kwargs(["--injured"]) == {"injured": True}
-    assert _parse_cli_kwargs(["--injured=false"]) == {"injured": False}
+    assert _parse_cli_kwargs(["--injured=false"]) == {"injured": "false"}  # read, or refused, by the command
     assert _param_type("injured") == "boolean"
+
+
+def _command_line(capsys, monkeypatch, *args):
+    monkeypatch.setattr(sys, "argv", ["sports-skills", "nfl", "get_fantasy_projections", *args])
+    with pytest.raises(SystemExit) if "--injured=" in args else contextlib.nullcontext():
+        cli.main()
+    return json.loads(capsys.readouterr().out)
+
+
+@pytest.mark.parametrize("args", [["--injured"], ["--injured=true"], ["--injured=1"], ["--injured=yes"], ["--injured", " true "]])
+def test_the_injured_flag_on_the_command_line(served, capsys, monkeypatch, args):
+    served(*ROSTER)
+    assert names(_command_line(capsys, monkeypatch, *args)) == ["Drake London", "Kyren Williams"]
+
+
+@pytest.mark.parametrize("args", [["--injured=false"], ["--injured=0"], ["--injured", "no"]])
+def test_injured_off_on_the_command_line(served, capsys, monkeypatch, args):
+    served(*ROSTER)
+    assert names(_command_line(capsys, monkeypatch, *args)) == names(nfl.get_fantasy_projections())
+
+
+@pytest.mark.parametrize("args", [["--injured=maybe"], ["--injured=2"], ["--injured", "oops"], ["--injured="]])
+def test_an_injured_value_that_is_no_boolean_is_refused_on_the_command_line(served, capsys, monkeypatch, args):
+    sent = served(*ROSTER)
+    result = _command_line(capsys, monkeypatch, *args)
+    assert result["status"] is False and "true or false" in result["message"] and sent == []
 
 
 def test_no_projection_is_below_a_negative_one(served):
@@ -433,6 +461,7 @@ def _short(board, drop):
         {**REAL["scoreboard10"], "events": [{}]},
         {"events": REAL["scoreboard10"]["events"]},  # no bye list
         {**REAL["scoreboard10"], "events": REAL["scoreboard10"]["events"] + REAL["scoreboard10"]["events"][:1]},
+        {**REAL["scoreboard10"], "partial": True},  # every team there, but ESPN says the page is not all
     ],
 )
 def test_no_bye_from_a_schedule_short_of_the_week(espn, board):

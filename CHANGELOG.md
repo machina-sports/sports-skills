@@ -1,3 +1,18 @@
+## [0.45.23]
+
+0.45.10 to 0.45.22 were tagged but not published. Their changes, listed below, are first published in 0.45.23.
+
+### Added
+- **markets: Polymarket rows of `scan_ev` name their market,** with `market_id`, `slug` and what the other side costs (`other_ask`).
+
+### Changed
+- **markets: a bookmaker's line that is behind the news is no value.** A game that both venues sell 4 or more points under the line is left out of `scan_ev`, with the reason in `skipped`, or in `line_behind` when asked for by name.
+- **nfl: `get_fantasy_projections` ranks on ESPN's own numbers,** refuses replies it can't read, and says "bye week" only for a team ESPN lists on a bye.
+
+### Fixed
+- **College prices** also match a game listed home team first, or a school under another spelling whose code is its own that day.
+- **`get_game_part`: the last minutes of a game won in overtime.**
+
 ## [0.45.22]
 
 0.45.10 to 0.45.21 were tagged but not published. Their changes, listed below, are first published in 0.45.22.

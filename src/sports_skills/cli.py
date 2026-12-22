@@ -986,6 +986,11 @@ def _parse_value(key, value):
     if key in _BOOL_PARAMS:
         if isinstance(value, bool):
             return value
+        if key == "injured":
+            # The command reads its own true/false forms and refuses any other; empty is no value.
+            if not value:
+                raise ValueError(value)
+            return value
         return value.lower() in ("true", "1", "yes", "")
     if key in _INT_PARAMS:
         # `season` and `season_type` are integers for the ESPN-backed commands
@@ -1041,6 +1046,7 @@ def _parse_cli_kwargs(args):
             kwargs[key] = _parse_value(key, value)
         except (TypeError, ValueError):
             expected = "an integer" if key in _INT_PARAMS else "a number" if key in _FLOAT_PARAMS else "a valid value"
+            expected = "true or false" if key in _BOOL_PARAMS else expected
             _cli_error(f"Invalid value for --{key}: '{value}' (expected {expected}).")
         i += 1
     return kwargs

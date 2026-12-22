@@ -45,7 +45,7 @@ def _run(fn, params, fx=FIXTURE, batch=True):
         _run.single_books.append(token_id)
         return {"status": True, "data": fx["books"][token_id]}
 
-    def poly_books(token_ids):
+    def poly_books(token_ids, read_at=None):
         return {t: fx["books"][t] for t in token_ids} if batch else {}
 
     def kalshi_series(series_ticker):
@@ -265,6 +265,10 @@ class TestScanEv:
             red,
             white,
         ]
+        # A last word two clubs share ("Sox") keeps only the club every word asked names.
+        assert _games_of("the White Sox", [red, white], "mlb") == [white]
+        assert _games_of("the Red Sox", [red, white], "mlb") == [red]
+        assert _games_of("Chicago White Sox", [red], "mlb") == []
         assert _games_of("Utah", [hornets, {"home": {}, "away": {}}]) == [hornets]
 
     def test_a_named_team_without_a_game_or_a_bookmakers_line_is_said_so(self):
