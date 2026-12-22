@@ -106,13 +106,28 @@ def _json_copy(value):
     return value
 
 
+def _cache_key(endpoint, params):
+    return f"kalshi:{endpoint}:{json.dumps(params or {}, sort_keys=True)}"
+
+
+def _request_page(endpoint, params, ttl, budget):
+    """``_request`` for one page of a listing, or None when ``budget`` has no request left.
+
+    The budget counts requests sent, never replies read from the cache: a page
+    this call, or another, already read is free.
+    """
+    if budget is not None and _cache_get(_cache_key(endpoint, params)) is None and not budget.take():
+        return None
+    return _request(endpoint, params=params, ttl=ttl)
+
+
 def _request(endpoint, params=None, ttl=120):
     """Make a GET request to the Kalshi API. Cached.
 
     Every caller gets its own copy: the cached reply (in memory, or the shared
     cache's one decoded object) is what the next caller reads.
     """
-    cache_key = f"kalshi:{endpoint}:{json.dumps(params or {}, sort_keys=True)}"
+    cache_key = _cache_key(endpoint, params)
     cached = _cache_get(cache_key, wait=True)
     if cached is not None:
         return _json_copy(cached)
@@ -265,10 +280,11 @@ def _add_event(events, index, event):
         events.append(event)
         return
     kept = events[index[ticker]]
-    known = {m.get("ticker") for m in kept.get("markets") or []}
-    new = [m for m in event.get("markets") or [] if m.get("ticker") not in known]
-    if new:  # a new object: the kept one is a cached page another search reads too
-        events[index[ticker]] = {**kept, "markets": [*(kept.get("markets") or []), *new]}
+    # A market on both copies keeps the later one: the later page is the fresher read of its price.
+    later = {m.get("ticker"): m for m in event.get("markets") or []}
+    merged = [later.pop(m.get("ticker"), m) for m in kept.get("markets") or []]
+    # A new object: the kept one is a page another search of this call reads too.
+    events[index[ticker]] = {**kept, "markets": [*merged, *later.values()]}
 
 
 def _fetch_events_paged(base_query, max_events, ttl=60, report=None, budget=None):
@@ -292,14 +308,14 @@ def _fetch_events_paged(base_query, max_events, ttl=60, report=None, budget=None
     for _ in range(_MAX_LISTING_PAGES):
         if max_events is not None and len(events) >= max_events:
             break
-        if budget is not None and not budget.take():
-            _cut(report, f"not read past this call's budget of {_SEARCH_PAGE_BUDGET} pages ({len(events)} events)")
-            break
         query = dict(base_query)
         query["limit"] = 200 if max_events is None else min(200, max_events - len(events))
         if cursor:
             query["cursor"] = cursor
-        response = _request("/events", params=query, ttl=ttl)
+        response = _request_page("/events", query, ttl, budget)
+        if response is None:
+            _cut(report, f"not read past this call's budget of {_SEARCH_PAGE_BUDGET} requests ({len(events)} events)")
+            break
         err = _check_error(response)
         if err:
             return events[:max_events], err
@@ -1345,7 +1361,17 @@ def _find_markets(request_data, cap=True, listing=None):
         # not read to the end, cannot.
         missing = _gap_note(failed_series, partial_series, errors, cut)
         if missing and not all_markets:
-            return _error(f"No match in the lists that answered; {missing}")
+            # Still an error; its data names the gap, so a caller can tell a cut from an outage.
+            return _error(
+                f"No match in the lists that answered; {missing}",
+                {
+                    "markets": [],
+                    "count": 0,
+                    **({"failed_series": failed_series} if failed_series else {}),
+                    **({"partial_series": partial_series} if partial_series else {}),
+                    **_cut_fields(cut),
+                },
+            )
 
         shown = all_markets[:limit] if cap else all_markets
         message = f"Found {len(shown)} markets"
@@ -1407,13 +1433,13 @@ def _fetch_markets_paged(base_query, limit, report=None, budget=None):
     ``report["cut"]``."""
     markets, cursor, seen = [], "", set()
     for _ in range(_MAX_LISTING_PAGES):
-        if budget is not None and not budget.take():
-            _cut(report, f"not read past this call's budget of {_SEARCH_PAGE_BUDGET} pages ({len(markets)} markets)")
-            break
         query = {**base_query, "limit": limit - len(markets)}
         if cursor:
             query["cursor"] = cursor
-        response = _request("/markets", params=query, ttl=60)
+        response = _request_page("/markets", query, 60, budget)
+        if response is None:
+            _cut(report, f"not read past this call's budget of {_SEARCH_PAGE_BUDGET} requests ({len(markets)} markets)")
+            break
         err = _check_error(response)
         if err:
             return markets, err
@@ -1457,7 +1483,7 @@ def get_esports_odds(request_data):
         series_tickers = [ESPORTS_SERIES[game]] if game else list(ESPORTS_SERIES.values())
 
         out = []
-        failed_series, errors, cut = [], {}, {}
+        failed_series, partial_series, errors, cut = [], [], {}, {}
         budget = _page_budget()
         for st in series_tickers:
             read = {}
@@ -1465,10 +1491,10 @@ def get_esports_odds(request_data):
             if read.get("cut"):
                 cut[st] = read["cut"]
             if err:
-                # A list that failed is not a list with no markets: name it, as search_markets does.
-                failed_series.append(st)
+                # A list that failed is not a list with no markets: name it, as search_markets
+                # does. One that failed after its first page keeps the pages read.
+                (partial_series if listed else failed_series).append(st)
                 errors[st] = err["message"]
-                continue
             for m in listed:
                 # Cents (0-100), migration-tolerant — consistent with search_markets.
                 yes_bid = _price_cents(m, "yes_bid")
@@ -1499,13 +1525,14 @@ def get_esports_odds(request_data):
                 )
         if len(failed_series) == len(series_tickers):
             return _error(f"Kalshi esports markets could not be read; {_missing_lists(failed_series, [], errors)}")
-        missing = _gap_note(failed_series, [], errors, cut)
+        missing = _gap_note(failed_series, partial_series, errors, cut)
         return _success(
             {
                 "markets": out,
                 "count": len(out),
                 "game": game or "all",
                 **({"failed_series": failed_series} if failed_series else {}),
+                **({"partial_series": partial_series} if partial_series else {}),
                 **_cut_fields(cut),
             },
             f"Retrieved {len(out)} esports markets" + (f"; the listing is incomplete, {missing}" if missing else ""),

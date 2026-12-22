@@ -460,15 +460,35 @@ def _unique_dashboard_rows(rows: list[dict]) -> list[dict]:
     return [row for ticker, row in selected.items() if ticker not in conflicts]
 
 
+#: A note that a Kalshi listing was read only in part, or not at all, and what is missing.
+_KALSHI_CUT_NOTE = re.compile(
+    r"^Kalshi (?:search(?: for '[^']*')? read a listing only in part|listing is incomplete): (.+)$"
+)
+_KALSHI_FAILED_NOTE = re.compile(r"^Kalshi (?:search|fetch) failed(?: for '[^']*')?: (.+)$")
+
+
 def _with_listing_gaps(message: str, notes) -> str:
-    """``message`` plus every note of a listing read only in part, in the notes' own words:
-    an answer built on a cut listing says so where it is read first, not only in data."""
-    gaps = _listing_gaps(notes)
-    return f"{message} {'; '.join(gaps)}." if gaps else message
+    """``message`` plus, once each, what the notes say Kalshi left unread: an answer built
+    on a cut or failed listing says so where it is read first, not only in data. A cut
+    counts whether or not anything matched."""
+    cut, failed = _listing_gaps(notes)
+    if cut:
+        message += f" Kalshi listing read only in part: {'; '.join(cut)}."
+    if failed:
+        message += f" Kalshi could not be read: {'; '.join(failed)}."
+    return message
 
 
-def _listing_gaps(notes) -> list[str]:
-    return list(dict.fromkeys(n for n in notes if "read a listing only in part" in n or "listing is incomplete" in n))
+def _listing_gaps(notes) -> tuple[list[str], list[str]]:
+    """(what was cut, why a read failed), each once, from notes in any of their forms."""
+    cut: dict[str, None] = {}
+    failed: dict[str, None] = {}
+    for note in notes:
+        if found := _KALSHI_CUT_NOTE.match(note):
+            cut[found.group(1)] = None
+        elif found := _KALSHI_FAILED_NOTE.match(note):
+            failed[found.group(1)] = None
+    return list(cut), list(failed)
 
 
 def _game_notes(games) -> list[str]:
@@ -476,10 +496,20 @@ def _game_notes(games) -> list[str]:
 
 
 def _kalshi_gap(result: dict) -> str:
-    """The message of a Kalshi reply that read some of its lists only in part, else ''."""
+    """What a Kalshi reply that read some of its lists only in part left out, else ''.
+
+    The lists and why ("KXNBAGAME Kalshi repeated a page cursor"), not the whole
+    message: a note built on it would say "the listing is incomplete" twice.
+    """
     data = result.get("data") or {}
     gap = data.get("failed_series") or data.get("partial_series") or data.get("truncated_series") or data.get("matched")
-    return result.get("message", "") if gap else ""
+    if not gap:
+        return ""
+    message = result.get("message", "")
+    for lead in ("the listing is incomplete, ", "No match in the lists that answered; "):
+        if lead in message:
+            return message.split(lead, 1)[1]
+    return message
 
 
 def _search_kalshi(
@@ -518,12 +548,13 @@ def _search_kalshi(
         _note(report, "error", str(exc))
         return []
 
-    if not result.get("status"):
+    if not result.get("status") and not _kalshi_gap(result):
         _note(report, "error", result.get("message", "Kalshi search returned an error"))
         return []
+    # No match in a listing read only in part is a gap, not an outage: it is said as one.
     _note(report, "ok")
 
-    data = result.get("data", {})
+    data = result.get("data") or {}
     # Some lists failed or were not read to the end: what was found is returned, and the gap is said.
     if report is not None and _kalshi_gap(result):
         report["incomplete"] = _kalshi_gap(result)
@@ -1385,10 +1416,9 @@ def _on_the_venue_day(events: list[dict], identity: dict) -> list[dict]:
     Preserve unrelated text-search listings, which cannot rank as winners.
     """
     sport = identity["sport"]
-    mapped = KALSHI_SERIES.get(sport)
-    if not mapped:
+    series = _kalshi_game_series(sport)
+    if not series:
         return events
-    series = f"{mapped}GAME"
     away, home = (_kalshi_team_code(sport, identity[side]) for side in ("away", "home"))
     matched = []
     for event in events:
@@ -1421,9 +1451,9 @@ def _search_kalshi_game(identity: dict, sport: str, report: dict | None = None) 
     finds nothing outside the NBA. Falls back to the text search when the
     series has no event for this game.
     """
-    series = KALSHI_SERIES.get(sport)
+    series = _kalshi_game_series(sport)
     if series and identity.get("dates"):
-        events = _search_kalshi("", sport, report=report, series_ticker=f"{series}GAME", limit=1000)
+        events = _search_kalshi("", sport, report=report, series_ticker=series, limit=1000)
 
         def this_game(event):
             return any(
@@ -1452,15 +1482,15 @@ def _kalshi_ticker_identity(ticker: str, sport: str, identity: dict, side: str) 
     ticker = str(ticker or "").strip().upper()
     if not identity["dates"]:
         return _NO_DATE_REASON
-    series = KALSHI_SERIES.get(sport)
+    series = _kalshi_game_series(sport)
     if not series:
         return f"No Kalshi game series is mapped for sport '{sport}'"
 
     parts = ticker.split("-")
-    if len(parts) != 3 or parts[0] != f"{series}GAME":
+    if len(parts) != 3 or parts[0] != series:
         return (
-            f"Kalshi ticker '{ticker}' is not a {series}GAME full-game winner market "
-            f"(expected {series}GAME-<date><teams>-<team>)"
+            f"Kalshi ticker '{ticker}' is not a {series} full-game winner market "
+            f"(expected {series}-<date><teams>-<team>)"
         )
 
     date, pair = _kalshi_event_date_pair(parts[1])
@@ -3167,8 +3197,8 @@ def _parse_market_url(url) -> tuple[dict | None, str]:
     series, ticker = segments[1].upper(), segments[3].upper()
     if "-" not in ticker or ticker.split("-", 1)[0] != series:
         return None, f"Kalshi event ticker '{ticker}' does not belong to series '{series}'"
-    sport = next((s for s in sorted(SCOREBOARD_SPORTS) if f"{KALSHI_SERIES[s]}GAME" == series), None)
-    if series == f"{KALSHI_SERIES[_UCL]}GAME":
+    sport = next((s for s in sorted(SCOREBOARD_SPORTS) if _kalshi_game_series(s) == series), None)
+    if series == _kalshi_game_series(_UCL):
         sport = _UCL
     date, _pair = _kalshi_event_date_pair(ticker.split("-", 1)[1])
     if sport is None or not date:
@@ -4178,7 +4208,7 @@ def _kalshi_fee_multiplier(sport: str) -> tuple[float | None, str]:
     """The live fee multiplier of the sport's Kalshi game series, or (None, why not)."""
     from sports_skills import kalshi
 
-    series = f"{KALSHI_SERIES.get(sport, '')}GAME"
+    series = _kalshi_game_series(sport) or ""
     try:
         result = kalshi.get_series(series_ticker=series)
     except Exception as exc:
@@ -4274,7 +4304,11 @@ def _scan_ev_all(params: dict) -> dict:
     if not params.get("query"):
         closest = [] if opportunities else closest[:3]
     games = sum(data["games_priced"] for data in done)
-    gaps = _listing_gaps([*warnings, *(gap for data in done for gap in data.get("listing_gaps") or [])])
+    gaps = [
+        note
+        for note in dict.fromkeys([*warnings, *(gap for data in done for gap in data.get("listing_gaps") or [])])
+        if any(_listing_gaps([note]))
+    ]
     return _success_partial(
         {
             **done[0],
@@ -4414,8 +4448,8 @@ def _scan_ev(request_data: dict) -> dict:
         warnings,
         _with_listing_gaps(message, [*warnings, *_game_notes(games)]),
     )
-    # The notes of a listing read only in part, for the all-sport scan to say too.
-    gaps = _listing_gaps([*warnings, *_game_notes(games)])
+    # The notes of a listing read only in part or not at all, for the all-sport scan to say too.
+    gaps = [note for note in [*warnings, *_game_notes(games)] if any(_listing_gaps([note]))]
     if gaps:
         result["data"]["listing_gaps"] = gaps
     return result
@@ -5856,10 +5890,9 @@ def _resolve_kalshi_game_market(
     this game's start resolves; ``report["reason"]`` says why another did not.
     """
     report = {} if report is None else report
-    series = KALSHI_SERIES.get(sport)
-    if not series:
+    game_series = _kalshi_game_series(sport)
+    if not game_series:
         return None
-    game_series = f"{series}GAME"
 
     home_abbr = str(home.get("abbrev", "")).upper()
     away_abbr = str(away.get("abbrev", "")).upper()
@@ -6049,7 +6082,7 @@ def resolve_game_market(request_data: dict) -> dict:
         away = frame["teams"]["away"]
         return _error(
             f"No Kalshi game-winner market resolved for {away['name']} @ {home['name']} "
-            f"(searched {KALSHI_SERIES.get(sport, '?')}GAME, statuses {', '.join(statuses)})"
+            f"(searched {_kalshi_game_series(sport) or '?'}, statuses {', '.join(statuses)})"
             + (f": {found['reason']}." if found.get("reason") else ".")
         )
 
@@ -6115,7 +6148,7 @@ def get_live_tick(request_data: dict) -> dict:
     if market is None:
         return _error(
             f"No Kalshi game-winner market resolved for {away['name']} @ {home['name']} "
-            f"(searched {KALSHI_SERIES.get(sport, '?')}GAME, status open)"
+            f"(searched {_kalshi_game_series(sport) or '?'}, status open)"
             + (f": {found['reason']}." if found.get("reason") else ".")
         )
 
