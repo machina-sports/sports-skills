@@ -201,10 +201,7 @@ def test_a_slate_read_only_in_part_says_so(monkeypatch):
     _kalshi_answers(monkeypatch, [_hundred_lines("DALDEN")], cursor=lambda start: str(start + 1))
     data = markets.get_player_props(sport="nba", stat="points", date="2026-12-22")["data"]
     assert len(data["kalshi"]) == 1
-    assert data["warnings"] == [
-        "points lines were read only in part: Found 100 markets; the listing is incomplete, "
-        "KXNBAPTS stopped after 25 pages (25 events)"
-    ]
+    assert data["warnings"] == ["points lines were read only in part: KXNBAPTS stopped after 25 pages (25 events)"]
 
 
 def test_a_team_is_matched_by_its_game_never_by_a_players_name(venue):

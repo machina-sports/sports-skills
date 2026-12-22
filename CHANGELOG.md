@@ -1,3 +1,18 @@
+## [0.45.18]
+
+0.45.10 to 0.45.17 were tagged but not published. Their changes, listed below, are first published in 0.45.18.
+
+### Added
+- **nfl, nba, nhl: `get_schedule_strength`.** Every team's remaining schedule ranked by its opponents' records, for the league, a conference or a division. The NBA and NHL ones also count each team's back-to-backs left.
+- **markets: `get_season_odds`.** Kalshi's prices for a title, a conference or a season award, favorite first, from one request.
+
+### Changed
+- **markets: `get_sport_schedule` takes `sport="all"`,** as `get_todays_markets` does.
+- **football: `get_daily_schedule` names the competitions without a match that day,** so an idle competition is not read as one that failed.
+
+### Fixed
+- **kalshi: rows that share a title.** Every row of the NHL MVP market was "Who will win Hart Memorial Trophy?". Such rows now end with the name they are for.
+
 ## [0.45.17]
 
 0.45.10 to 0.45.16 were tagged but not published. Their changes, listed below, are first published in 0.45.17.
