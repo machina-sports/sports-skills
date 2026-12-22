@@ -1,3 +1,19 @@
+## [0.45.16]
+
+0.45.10 to 0.45.15 were tagged but not published. Their changes, listed below, are first published in 0.45.16.
+
+### Added
+- **nba: the official injury report.** `get_injuries` has the league's own report as `official_report`, and `get_player_status` says how it lists the player. The report comes out every 15 minutes and often has a status before ESPN does.
+- **nba, wnba, nfl, nhl, mlb, football, cfb, cbb: `days_off` in a team's schedule.** It says in words which days between the last game and the next one have no game.
+- **markets: `scan_ev` for one team or every sport.** `query` checks one team's price, and `sport="all"` scans every sport in one call. `closest` names the sides nearest to a fair price when none is good value.
+- **markets: `get_todays_markets` takes `sport="all"`.**
+
+### Changed
+- **nba, wnba, nfl, nhl, mlb: `get_player_status` says when a player is on track to play.** It does so when no injury is listed and the player was in the last game. A "Rest" listing for the last game no longer counts as an injury.
+- **markets: `scan_ev` leaves out sides under a 10% fair probability**, and counts them in `longshots_left_out`. Removing the bookmaker's margin in proportion overstates longshots.
+- **markets: faster value scans.** Polymarket's order books are read together. On a one-processor server, 87 college games take 2.8 seconds instead of 12.1.
+- **espn, kalshi, polymarket: one TLS context for every request.** Python 3.11 and older loaded the system's certificates again for each one.
+
 ## [0.45.15]
 
 0.45.10 to 0.45.14 were tagged but not published. Their changes, listed below, are first published in 0.45.15.

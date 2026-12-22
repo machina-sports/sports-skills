@@ -1,4 +1,4 @@
-"""Release gates for the sports-skills 0.45.15 distribution candidate."""
+"""Release gates for the sports-skills 0.45.16 distribution candidate."""
 
 import ast
 import email
@@ -17,11 +17,11 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "0.45.15"
+VERSION = "0.45.16"
 TAG = f"v{VERSION}"
-REVIEWED_SOURCE_COMMIT = "8c5872d683e663a77a5baa7b63df30053608fca7"
-REVIEWED_SOURCE_TREE = "86561b125784faa1961cf058fd93cf2a784411ac"
-SOURCE_DATE_EPOCH = 1797938746
+REVIEWED_SOURCE_COMMIT = "12b6fcb8db9e39e144c6b512d6b6f1b6c0838f20"
+REVIEWED_SOURCE_TREE = "76b725282ac436198e1b53e76a058c9c69b3414d"
+SOURCE_DATE_EPOCH = 1797942949
 AUTHORITY = ROOT / "release" / VERSION / "SHA256SUMS"
 REVIEW_RECEIPT = ROOT / "release" / VERSION / "review-receipt.json"
 WHEEL_NAME = f"sports_skills-{VERSION}-py3-none-any.whl"
@@ -124,18 +124,21 @@ def release_builds(tmp_path_factory):
     return _build(first), _build(second)
 
 
-def test_every_active_version_surface_is_04515():
+def test_every_active_version_surface_is_04516():
     pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     package = (ROOT / "src/sports_skills/__init__.py").read_text(encoding="utf-8")
     phase1 = (ROOT / "src/sports_skills/canonical/_phase1.py").read_text(encoding="utf-8")
     lock = (ROOT / "uv.lock").read_text(encoding="utf-8")
     changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
 
-    assert re.search(r'^version = "0\.45\.15"$', pyproject, re.MULTILINE)
-    assert re.search(r'^__version__ = "0\.45\.15"$', package, re.MULTILINE)
-    assert '"package_version": "0.45.15"' in phase1
-    assert re.search(r'(?ms)^name = "sports-skills"\nversion = "0\.45\.15"$', lock)
-    assert changelog.startswith("## [0.45.15]\n")
+    assert re.search(r'^version = "0\.45\.16"$', pyproject, re.MULTILINE)
+    assert re.search(r'^__version__ = "0\.45\.16"$', package, re.MULTILINE)
+    assert '"package_version": "0.45.16"' in phase1
+    assert re.search(r'(?ms)^name = "sports-skills"\nversion = "0\.45\.16"$', lock)
+    assert changelog.startswith("## [0.45.16]\n")
+    current, changelog = changelog.split("\n## [0.45.15]\n", 1)
+    assert "0.45.10 to 0.45.15 were tagged but not published" in current
+    assert "`official_report`" in current and "`days_off`" in current and "`longshots_left_out`" in current
     current, changelog = changelog.split("\n## [0.45.14]\n", 1)
     assert "0.45.10 to 0.45.14 were tagged but not published" in current
     assert "`get_player_props`" in current and "`get_game_lines`" in current and "`season_stats`" in current and "Dončić" in current
@@ -722,7 +725,7 @@ def test_installed_wheel_imports_resources_wrappers_and_owner_inventory(release_
 def test_installed_probe_checks_polymarket_surface_without_importing_it():
     probe = (ROOT / "packaging/probe_installed.py").read_text(encoding="utf-8")
     tree = ast.parse(probe)
-    assert 'VERSION = "0.45.15"' in probe
+    assert 'VERSION = "0.45.16"' in probe
     assert 'POLYMARKET_TODAYS_PARAMS = ("offset", "date", "timezone", "sports_market_types", "compact")' in probe
     assert '"sports_skills/polymarket/__init__.py"' in probe
     imported = {
@@ -1081,6 +1084,16 @@ def test_artifacts_ship_player_lines_season_numbers_and_the_faster_slate(release
     assert "kalshi accent drift" in (ROOT / "packaging/probe_installed.py").read_text(encoding="utf-8")
 
 
+def test_artifacts_ship_the_official_injury_report_and_the_wider_value_scan(release_builds):
+    """0.45.16 (#427 to #429)."""
+    assert "def official_injury_report(" in _shipped_source(release_builds, "sports_skills/nba/_injury_report.py")
+    assert "def _days_off(" in _shipped_source(release_builds, "sports_skills/_espn_base.py")
+    assert "def _scan_ev_all(" in _shipped_source(release_builds, "sports_skills/markets/_connector.py")
+    assert '"/books"' in _shipped_source(release_builds, "sports_skills/polymarket/_connector.py")
+    assert "def shared_context(" in _shipped_source(release_builds, "sports_skills/_tls.py")
+    assert "schedule days off drift" in (ROOT / "packaging/probe_installed.py").read_text(encoding="utf-8")
+
+
 def test_artifacts_ship_dashboard_winners_and_nba_team_scoring(release_builds):
     markets = _shipped_source(release_builds, MARKETS_CONNECTOR)
     assert 'game_entry["kalshi_markets"].append' in markets
@@ -1213,7 +1226,7 @@ def test_artifacts_ship_the_all_competitions_team_schedule_and_one_search(releas
     assert _team_schedule_ids(football.replace(season, 'mixed_seasons=not season_year or espn_slug == "all")'))[1]
     unfiltered = football.replace(league, "    for wanted in (competition_id,):\n        if wanted:\n")
     assert _team_schedule_ids(unfiltered)[0] == ["1", "2"]
-    assert "schedule_bookends(events)" in football and "def _espn_shootout(home, away):" in football
+    assert "schedule_bookends([] if partial else events)" in football and "def _espn_shootout(home, away):" in football
     assert "def _espn_search_teams(query):" in football and "def well_formed(item):" in football
     espn = _shipped_source(release_builds, ESPN_BASE)
     assert '{"shootoutScore": row["score"]["shootoutScore"]}' in espn

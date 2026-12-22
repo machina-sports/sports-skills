@@ -18,7 +18,7 @@ import unicodedata
 import urllib.parse
 from pathlib import Path
 
-VERSION = "0.45.15"
+VERSION = "0.45.16"
 SCOREBOARD_SPORTS = ("nba", "nfl", "mlb", "nhl", "wnba", "cfb", "cbb")
 POLYMARKET_TODAYS_PARAMS = ("offset", "date", "timezone", "sports_market_types", "compact")
 GLEAGUE_SOURCES = ("__init__.py", "_cdn.py", "_connector.py", "_stats.py")
@@ -719,6 +719,17 @@ for _query in ("NBA champion", "NBA championship", "NBA title", "2027 winner"):
 # 0.45.15: a player is found with or without the accents in the name.
 if kalshi._plain("Luka Dončić") != "luka doncic":
     raise SystemExit("kalshi accent drift")
+# 0.45.16: a schedule names the days between a team's last and next game.
+if (
+    espn_base.schedule_bookends(
+        [
+            {"start_time": "2026-12-21T01:00Z", "status": "closed"},
+            {"start_time": "2026-12-24T00:30Z", "status": "not_started"},
+        ]
+    )["days_off"]
+    != "No game on Mon, Dec 21 or Tue, Dec 22. Last game: Sun, Dec 20. Next game: Wed, Dec 23."
+):
+    raise SystemExit("schedule days off drift")
 
 # 0.45.10: football season schedules are read by calendar year, and only a
 # complete, non-empty read of both years replaces the per-team path. The
