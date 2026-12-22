@@ -1601,7 +1601,7 @@ def _odds_cached(name: str, fields: tuple[str, ...]):
             key = f"markets:v2:{name}:{json.dumps(parts, sort_keys=True)}"
             hit = _shared_cache.get_or_wait(key)
             if _cacheable_odds(hit):
-                return hit
+                return copy.deepcopy(hit)
             try:
                 result = fn(request_data)
             except BaseException:
@@ -3871,7 +3871,16 @@ def _slate_asks(games: list[dict]) -> dict[str, list[dict]]:
         for venue, ids in game["contracts"].items()
         for side in ("home", "away")
     ]
-    results = _run_parallel([functools.partial(_executable_ask, venue, ident) for _g, venue, _s, ident in plan])
+    from sports_skills.kalshi._connector import market_orderbooks
+
+    books = market_orderbooks([ident for _g, venue, _s, ident in plan if venue == "kalshi"])
+
+    def top_ask(venue, ident):
+        if venue == "kalshi" and ident in books:
+            return _kalshi_yes_ask(books[ident])
+        return _executable_ask(venue, ident)
+
+    results = _run_parallel([functools.partial(top_ask, venue, ident) for _g, venue, _s, ident in plan])
     quotes: dict[str, list[dict]] = {}
     for (game, venue, side, ident), (outcome, exc) in zip(plan, results):
         top, reason = outcome if exc is None else (None, f"{venue} order book fetch failed: {exc}")

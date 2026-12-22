@@ -159,3 +159,18 @@ def test_sweep_preserves_active_claims(tmp_path, monkeypatch):
 def test_invalid_wait_cannot_make_a_waiter_block_forever(monkeypatch):
     monkeypatch.setenv("SPORTS_SKILLS_SHARED_CACHE_WAIT", "inf")
     assert _shared_cache.wait_seconds() == _shared_cache._DEFAULT_WAIT_SECONDS
+
+
+def test_a_stored_response_is_decoded_once_per_process(monkeypatch):
+    """A slate of 87 games asked for the same venue listing 87 times and decoded it from disk each time: 2.5 s."""
+    decoded = []
+    load = json.load
+    monkeypatch.setattr(_shared_cache.json, "load", lambda fh: decoded.append(1) or load(fh))
+    _shared_cache.put("listing", {"events": [1]}, ttl=60)
+    assert [_shared_cache.get("listing") for _ in range(5)] == [{"events": [1]}] * 5
+    assert len(decoded) == 1
+    _shared_cache.put("listing", {"events": [2]}, ttl=60)
+    assert _shared_cache.get("listing") == {"events": [2]}, "another write is read"
+    now = time.time()
+    monkeypatch.setattr(_shared_cache.time, "time", lambda: now + 61)
+    assert _shared_cache.get("listing") is None, "it still expires"

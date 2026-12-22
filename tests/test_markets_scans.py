@@ -25,8 +25,15 @@ POLY_HOME, POLY_AWAY = (
 )
 
 
-def _run(fn, params, fx=FIXTURE):
+def _run(fn, params, fx=FIXTURE, batch=True):
+    def kalshi_request(endpoint, params=None, ttl=120):
+        assert endpoint == "/markets/orderbooks"
+        if not batch:
+            return {"error": True, "status_code": 503, "message": "HTTP 503 from kalshi"}
+        return {"orderbooks": [{"ticker": t, "orderbook_fp": fx["books"][t]} for t in params["tickers"]]}
+
     def kalshi_book(ticker, depth=None):
+        _run.single_books.append(ticker)
         return {"status": True, "data": {"ticker": ticker, "orderbook": fx["books"][ticker]}}
 
     def kalshi_trades(ticker=None, limit=100, cursor=None, **_):
@@ -41,11 +48,13 @@ def _run(fn, params, fx=FIXTURE):
         series = fx.get("kalshi_series")
         return {"status": True, "data": series} if series else {"status": False, "message": "HTTP 503"}
 
+    _run.single_books = []
     with ExitStack() as stack:
         target = "sports_skills.markets._connector."
         _run.schedule = stack.enter_context(patch(target + "_fetch_schedule", return_value=[copy.deepcopy(fx["game"])]))
         stack.enter_context(patch(target + "_search_kalshi_game", return_value=fx["kalshi_events"]))
         stack.enter_context(patch(target + "_search_polymarket", return_value=fx["polymarket_markets"]))
+        stack.enter_context(patch("sports_skills.kalshi._connector._request", side_effect=kalshi_request))
         stack.enter_context(patch("sports_skills.kalshi.get_market_orderbook", side_effect=kalshi_book))
         stack.enter_context(patch("sports_skills.kalshi.get_trades", side_effect=kalshi_trades))
         stack.enter_context(patch("sports_skills.kalshi.get_series", side_effect=kalshi_series))
@@ -60,6 +69,17 @@ def _run(fn, params, fx=FIXTURE):
 
 
 class TestScanEv:
+    def test_the_slates_kalshi_books_are_read_together(self):
+        """89 books of a college basketball night, at ten requests a second, took 8 of the scan's 12 seconds."""
+        free = {"sport": "nba", "min_edge": 0, "fee_per_contract": 0}  # Kalshi's fee erases its edge in this game
+        together = _run(scan_ev, free)["data"]["opportunities"]
+        assert _run.single_books == []
+        one_by_one = _run(scan_ev, free, batch=False)["data"]["opportunities"]
+        assert sorted(_run.single_books) == sorted([HOME, AWAY])
+        keep = ("venue", "side", "identifier", "ask", "depth", "edge")
+        assert [[row[k] for k in keep] for row in together] == [[row[k] for k in keep] for row in one_by_one]
+        assert "kalshi" in {row["venue"] for row in together}
+
     def test_without_a_fee_each_venue_is_charged_its_published_taker_fee(self):
         result = _run(scan_ev, {"sport": "nba", "min_edge": 0})
         assert result["status"] is True

@@ -477,6 +477,18 @@ def get_market_orderbook(request_data):
         return _error(f"Error fetching order book: {str(e)}")
 
 
+def market_orderbooks(tickers):
+    """{ticker: order book}, up to 100 per request. A ticker whose request failed is absent."""
+    books = {}
+    for start in range(0, len(tickers), 100):
+        response = _request("/markets/orderbooks", params={"tickers": tickers[start : start + 100]}, ttl=15)
+        if _check_error(response):
+            continue
+        for entry in response.get("orderbooks") or []:
+            books[entry.get("ticker")] = entry.get("orderbook_fp") or {}
+    return books
+
+
 def get_trades(request_data):
     """Get recent trades with optional filtering.
 
@@ -1024,7 +1036,10 @@ def _teams_in(query, sport):
 
 def _plain(text):
     """Lower case without accents: people type "Luka Doncic", Kalshi lists "Luka Dončić"."""
-    decomposed = unicodedata.normalize("NFKD", str(text or "").lower())
+    text = str(text or "").lower()
+    if text.isascii():  # nearly every title, and a slate compares hundreds of thousands
+        return text
+    decomposed = unicodedata.normalize("NFKD", text)
     return "".join(c for c in decomposed if not unicodedata.combining(c))
 
 
