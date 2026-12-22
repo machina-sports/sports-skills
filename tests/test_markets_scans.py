@@ -45,7 +45,7 @@ def _run(fn, params, fx=FIXTURE, batch=True):
         _run.single_books.append(token_id)
         return {"status": True, "data": fx["books"][token_id]}
 
-    def poly_books(token_ids):
+    def poly_books(token_ids, read_at=None):
         return {t: fx["books"][t] for t in token_ids} if batch else {}
 
     def kalshi_series(series_ticker):
@@ -194,10 +194,10 @@ class TestScanEv:
             game("Chicago White Sox", "Detroit Tigers"),
         )
         assert _games_of("Nets", [hornets]) == []
-        assert _games_of("Red Sox", [red, white]) == [red] and _games_of("the ChiSox White Sox", [red, white]) == [
-            red,
-            white,
-        ]
+        assert _games_of("Red Sox", [red, white]) == [red]
+        # "White" names the Chicago club, so it must match too; "the" and "ChiSox" name no club.
+        assert _games_of("the ChiSox White Sox", [red, white]) == [white]
+        assert _games_of("Chicago White Sox", [red], "mlb") == []
         assert _games_of("Utah", [hornets, {"home": {}, "away": {}}]) == [hornets]
 
     def test_a_named_team_without_a_game_or_a_bookmakers_line_is_said_so(self):
