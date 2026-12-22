@@ -1,4 +1,4 @@
-"""Release gates for the sports-skills 0.45.12 distribution candidate."""
+"""Release gates for the sports-skills 0.45.13 distribution candidate."""
 
 import ast
 import email
@@ -17,11 +17,11 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "0.45.12"
+VERSION = "0.45.13"
 TAG = f"v{VERSION}"
-REVIEWED_SOURCE_COMMIT = "4c2ddb7de4c6254f98e9f07b824ff0f7afcbe826"
-REVIEWED_SOURCE_TREE = "b95fdda5b4227e20173dd2423475c59b7923d163"
-SOURCE_DATE_EPOCH = 1797911698
+REVIEWED_SOURCE_COMMIT = "8bf0d0806bf4d4361cc8c6df777497b5398f5d9d"
+REVIEWED_SOURCE_TREE = "e7abe382532dfd996c73f04b888c9bf119911173"
+SOURCE_DATE_EPOCH = 1797923501
 AUTHORITY = ROOT / "release" / VERSION / "SHA256SUMS"
 REVIEW_RECEIPT = ROOT / "release" / VERSION / "review-receipt.json"
 WHEEL_NAME = f"sports_skills-{VERSION}-py3-none-any.whl"
@@ -124,18 +124,21 @@ def release_builds(tmp_path_factory):
     return _build(first), _build(second)
 
 
-def test_every_active_version_surface_is_04512():
+def test_every_active_version_surface_is_04513():
     pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     package = (ROOT / "src/sports_skills/__init__.py").read_text(encoding="utf-8")
     phase1 = (ROOT / "src/sports_skills/canonical/_phase1.py").read_text(encoding="utf-8")
     lock = (ROOT / "uv.lock").read_text(encoding="utf-8")
     changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
 
-    assert re.search(r'^version = "0\.45\.12"$', pyproject, re.MULTILINE)
-    assert re.search(r'^__version__ = "0\.45\.12"$', package, re.MULTILINE)
-    assert '"package_version": "0.45.12"' in phase1
-    assert re.search(r'(?ms)^name = "sports-skills"\nversion = "0\.45\.12"$', lock)
-    assert changelog.startswith("## [0.45.12]\n")
+    assert re.search(r'^version = "0\.45\.13"$', pyproject, re.MULTILINE)
+    assert re.search(r'^__version__ = "0\.45\.13"$', package, re.MULTILINE)
+    assert '"package_version": "0.45.13"' in phase1
+    assert re.search(r'(?ms)^name = "sports-skills"\nversion = "0\.45\.13"$', lock)
+    assert changelog.startswith("## [0.45.13]\n")
+    current, changelog = changelog.split("\n## [0.45.12]\n", 1)
+    assert "0.45.10, 0.45.11 and 0.45.12 were tagged but not published" in current
+    assert "`get_player_status`" in current and "`season_type`" in current and "`next_race`" in current
     newest, changelog = changelog.split("\n## [0.45.11]\n", 1)
     assert "0.45.10 and 0.45.11 were tagged but not published" in newest
     assert "exactly 10 cents" in newest and "0.35 and 0.65" in newest
@@ -713,7 +716,7 @@ def test_installed_wheel_imports_resources_wrappers_and_owner_inventory(release_
 def test_installed_probe_checks_polymarket_surface_without_importing_it():
     probe = (ROOT / "packaging/probe_installed.py").read_text(encoding="utf-8")
     tree = ast.parse(probe)
-    assert 'VERSION = "0.45.12"' in probe
+    assert 'VERSION = "0.45.13"' in probe
     assert 'POLYMARKET_TODAYS_PARAMS = ("offset", "date", "timezone", "sports_market_types", "compact")' in probe
     assert '"sports_skills/polymarket/__init__.py"' in probe
     imported = {
@@ -1041,6 +1044,18 @@ def test_artifacts_ship_the_bounded_polymarket_book_price(release_builds):
     assert "(0.30, 0.40), (0.40, 0.41), (0.99, 1.08)" in probe
     assert '[(0.35, "book_mid"), (0.65, "book_mid")]' in probe
     assert probe.index("polymarket book price drift") < probe.index("for operation, fixture_id, mode in successes:")
+
+
+def test_artifacts_ship_the_player_lookup_and_the_next_games(release_builds):
+    """0.45.13 (#405-#408): player status, Kalshi names, the next F1 race and the college postseason."""
+    assert "def get_player_status(" in _shipped_source(release_builds, "sports_skills/nba/__init__.py")
+    assert '"next_race"' in _shipped_source(release_builds, F1_CONNECTOR)
+    assert '_POSTSEASON_WEEKS = {"postseason": 1, "playoff": 999}' in _shipped_source(
+        release_builds, "sports_skills/cfb/_connector.py"
+    )
+    assert "metadata_updated_time" in _shipped_source(release_builds, "sports_skills/kalshi/_connector.py")
+    probe = (ROOT / "packaging/probe_installed.py").read_text(encoding="utf-8")
+    assert "college postseason drift" in probe and "season name drift" in probe
 
 
 def test_artifacts_ship_dashboard_winners_and_nba_team_scoring(release_builds):
