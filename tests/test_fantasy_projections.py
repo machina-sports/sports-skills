@@ -1,11 +1,15 @@
 """nfl.get_fantasy_projections: who to start, flex or pick up this week, and which injuries matter."""
 
+import io
 import json
+import urllib.error
+import urllib.request
+from pathlib import Path
 
 import pytest
 
-from sports_skills import nfl
-from sports_skills.cli import _REGISTRY
+from sports_skills import _espn_base, nfl
+from sports_skills.cli import _REGISTRY, _param_type, _parse_cli_kwargs
 from sports_skills.nfl import _projections
 
 TEAMS = {"8": "Detroit Lions", "12": "Kansas City Chiefs", "14": "Los Angeles Rams", "26": "Seattle Seahawks"}
@@ -29,9 +33,10 @@ def _player(name, position, team, projected=None, average=10.0, rostered=90.0, s
     }
 
 
-def _event(away, home, start="2026-12-27T18:00Z", status="not_started"):
-    sides = [{"team": {"id": side, "name": TEAMS[side]}, "home_away": where} for side, where in ((home, "home"), (away, "away"))]
-    return {"start_time": start, "status": status, "competitors": sides}
+def _event(away, home, start="2026-12-27T18:00Z", status="STATUS_SCHEDULED"):
+    """A game as ESPN's scoreboard sends it."""
+    sides = [{"team": {"id": side, "displayName": TEAMS[side]}, "homeAway": where} for side, where in ((home, "home"), (away, "away"))]
+    return {"date": start, "status": {"type": {"name": status}}, "competitions": [{"date": start, "competitors": sides}]}
 
 
 ROSTER = [
@@ -46,29 +51,53 @@ ROSTER = [
 
 
 @pytest.fixture
-def served(monkeypatch):
-    sent = []
+def transport(monkeypatch):
+    """ESPN's replies served at urlopen, nothing else stubbed: ``replies[kind]`` is JSON, bytes, or an HTTP error."""
+    sent, replies = [], {}
 
-    def serve(*players, week=16, events=None, state=None, error=None, schedule_error=None):
-        def fetch(url, headers=None, **_):
-            sent.append((url, json.loads(headers["x-fantasy-filter"]) if "x-fantasy-filter" in headers else None))
-            if error and error in url:
-                return None, {"error": True, "message": "HTTP 503 from ESPN"}
-            body = {"players": list(players)} if "kona_player_info" in url else state or {"currentScoringPeriod": {"id": week}}
-            return json.dumps(body).encode(), None
+    def urlopen(request, **_):
+        url = request.full_url
+        kind = "state" if "kona_game_state" in url else "players" if "kona_player_info" in url else "scoreboard"
+        assert kind != "scoreboard" or "/sports/football/nfl/scoreboard?" in url
+        wanted = request.get_header("X-fantasy-filter")
+        sent.append((kind, url, json.loads(wanted) if wanted else None))
+        body = replies[kind]
+        if isinstance(body, Exception):
+            raise body
+        response = io.BytesIO(body if isinstance(body, bytes) else json.dumps(body).encode())
+        response.status, response.headers = 200, {}
+        return response
 
-        def schedule(request):
-            sent.append(("schedule", request["params"]))
-            return schedule_error or {"events": [_event("14", "8"), _event("12", "26")] if events is None else events}
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(type(_espn_base._espn_rate_limiter), "acquire", lambda _self: None)
+    monkeypatch.setattr(_espn_base.time, "sleep", lambda _seconds: None)
+    monkeypatch.setattr(_projections, "_season", lambda: 2026)
+    monkeypatch.setattr(_espn_base, "_cache", {})
+    return replies, sent
 
-        monkeypatch.setattr(_projections, "_http_fetch", fetch)
-        monkeypatch.setattr(_projections, "_get_schedule", schedule)
-        monkeypatch.setattr(_projections, "_season", lambda: 2026)
-        monkeypatch.setattr(_projections, "_cache_get", lambda _key: None)
-        monkeypatch.setattr(_projections, "_cache_set", lambda *_args, **_kwargs: None)
+
+def _unavailable(url="https://espn"):
+    return urllib.error.HTTPError(url, 503, "Service Unavailable", {}, None)
+
+
+@pytest.fixture
+def served(transport):
+    replies, sent = transport
+
+    def serve(*players, week=16, events=None, state=None, error=None, byes=()):
+        replies["state"] = {"currentScoringPeriod": {"id": week}} if state is None else state
+        replies["players"] = {"players": list(players)}
+        games = [_event("14", "8"), _event("12", "26")] if events is None else events
+        replies["scoreboard"] = {"week": {"teamsOnBye": [{"displayName": t} for t in byes]}, "events": games}
+        if error:
+            replies[error] = _unavailable()
         return sent
 
     return serve
+
+
+def kinds(sent):
+    return [kind for kind, _url, _wanted in sent]
 
 
 def names(result):
@@ -91,8 +120,9 @@ def test_the_week_s_best_come_first_with_their_game(served):
     }
     assert names(result) == ["Jahmyr Gibbs", "Jared Goff", "Samaje Perine", "Kyren Williams", "Mack Hollins", "Drake London"]
     assert (result["data"]["season"], result["data"]["week"], result["data"]["scoring"]) == (2026, 16, "PPR")
-    assert ("schedule", {"season": 2026, "week": 16}) in sent
-    url, wanted = next(s for s in sent if "kona_player_info" in s[0])
+    board = next(url for kind, url, _ in sent if kind == "scoreboard")
+    assert "dates=2026" in board and "seasontype=2" in board and "week=16" in board
+    url, wanted = next((url, wanted) for kind, url, wanted in sent if kind == "players")
     assert "/ffl/seasons/2026/" in url and "scoringPeriodId=16" in url
     assert "11202616" in wanted["players"]["filterStatsForTopScoringPeriodIds"]["additionalValue"]
 
@@ -179,34 +209,39 @@ def test_those_who_will_miss_the_game_come_before_those_who_may(served):
     assert "not expected to play first" in result["message"]
 
 
-def test_a_team_without_a_game_is_on_its_bye(served):
-    served(*ROSTER, events=[_event("14", "8")])
-    row = next(r for r in nfl.get_fantasy_projections()["data"]["players"] if r["name"] == "Samaje Perine")
-    assert row["game"] == "bye week" and "start_time" not in row
+def test_a_schedule_short_of_games_shows_no_bye(served):
+    """One game read is not the week: Kansas City is not on a bye because its game is missing."""
+    served(*ROSTER, events=[_event("14", "8")], byes=["Kansas City Chiefs"])
+    result = nfl.get_fantasy_projections()
+    row = next(r for r in result["data"]["players"] if r["name"] == "Samaje Perine")
+    assert row["game"] == "could not be read" and "start_time" not in row
+    assert "games of Kansas City Chiefs, Seattle Seahawks could not be read" in result["message"]
 
 
 def test_a_game_under_way_or_over_says_so(served):
-    served(*ROSTER, events=[_event("14", "8", status="closed"), _event("12", "26")])
+    served(*ROSTER, events=[_event("14", "8", status="STATUS_FINAL"), _event("12", "26")])
     first, *_ = nfl.get_fantasy_projections()["data"]["players"]
     assert first["game_status"] == "closed"
 
 
 def test_the_ranking_stands_when_the_games_could_not_be_read(served):
-    served(*ROSTER, schedule_error={"error": True, "message": "HTTP 503"})
+    served(*ROSTER, error="scoreboard")
     result = nfl.get_fantasy_projections()
-    assert result["status"] is True and "game" not in result["data"]["players"][0]
+    assert result["status"] is True and result["data"]["players"][0]["game"] == "could not be read"
     assert "games could not be read" in result["message"]
 
 
-@pytest.mark.parametrize("error", ["kona_game_state", "kona_player_info"])
+@pytest.mark.parametrize("error", ["state", "players"])
 def test_a_source_that_fails_is_a_failure(served, error):
     served(*ROSTER, error=error)
     assert nfl.get_fantasy_projections()["status"] is False
 
 
-@pytest.mark.parametrize("state", [{"currentScoringPeriod": {"id": 0}}, {"currentScoringPeriod": None}, {}, []])
+@pytest.mark.parametrize(
+    "state", [{"currentScoringPeriod": {"id": 0}}, {"currentScoringPeriod": {"id": 19}}, {"currentScoringPeriod": None}]
+)
 def test_no_week_under_way_is_said(served, state):
-    served(*ROSTER, state=state or {"x": 1})
+    served(*ROSTER, state=state)
     result = nfl.get_fantasy_projections()
     assert result["status"] is False and "week" in result["message"]
 
@@ -217,7 +252,18 @@ def test_a_projection_that_is_no_number_is_none(served):
 
 
 @pytest.mark.parametrize(
-    "bad", [{"limit": 0}, {"limit": "x"}, {"max_rostered": 101}, {"max_rostered": "half"}, {"position": "goalie"}]
+    "bad",
+    [
+        {"limit": 0},
+        {"limit": 101},
+        {"limit": "x"},
+        {"max_rostered": 101},
+        {"max_rostered": "half"},
+        {"position": "goalie"},
+        {"injured": "invalid"},
+        {"injured": "maybe"},
+        {"injured": 2},
+    ],
 )
 def test_a_bad_option_is_refused_before_any_read(served, bad):
     sent = served(*ROSTER)
@@ -251,3 +297,209 @@ def test_the_command_line_and_the_first_line_name_it():
     first = nfl.get_fantasy_projections.__doc__.splitlines()[0]
     for word in ("start", "flex", "waivers", "max_rostered=50", "injured=true"):
         assert word in first
+
+
+# Replies ESPN sent for weeks 16 and 10 of 2026, trimmed to the fields read, served at the transport.
+REAL = json.loads((Path(__file__).parent / "fixtures" / "espn_fantasy_2026.json").read_text())
+
+
+@pytest.fixture
+def espn(transport):
+    """ESPN's own replies for a week, any of them replaced: ``espn(week=10, scoreboard=b"[]")``."""
+    replies, sent = transport
+
+    def serve(week=16, **given):
+        replies.update(state=REAL[f"state{week}"], players=REAL[f"players{week}"], scoreboard=REAL[f"scoreboard{week}"])
+        replies.update(given)
+        return sent
+
+    return serve
+
+
+@pytest.mark.parametrize("week", [1, 18])
+def test_the_first_and_last_weeks_are_projected(served, week):
+    served(_player("Fine", "RB", "8", 3.0, week=week), week=week)
+    result = nfl.get_fantasy_projections()
+    assert result["status"] is True and result["data"]["week"] == week and names(result) == ["Fine"]
+
+
+def test_a_limit_of_100_is_taken(served):
+    served(*[_player(f"Back {n}", "RB", "8", 200.0 - n) for n in range(101)])
+    assert len(names(nfl.get_fantasy_projections(limit=100))) == 100
+
+
+def test_a_share_at_the_cap_is_under_it(served):
+    served(_player("At", "RB", "8", 5.0, rostered=50.0), _player("Over", "RB", "8", 6.0, rostered=50.01))
+    assert names(nfl.get_fantasy_projections(max_rostered=50)) == ["At"]
+
+
+@pytest.mark.parametrize("value", [True, "true", "TRUE", "1", 1, "yes"])
+def test_injured_takes_the_usual_true_forms(served, value):
+    served(*ROSTER)
+    assert names(nfl.get_fantasy_projections(injured=value)) == ["Drake London", "Kyren Williams"]
+
+
+@pytest.mark.parametrize("value", [False, "false", "0", 0, "no"])
+def test_injured_takes_the_usual_false_forms(served, value):
+    served(*ROSTER)
+    assert names(nfl.get_fantasy_projections(injured=value)) == names(nfl.get_fantasy_projections())
+
+
+def test_injured_is_a_flag_on_the_command_line():
+    assert _parse_cli_kwargs(["--injured"]) == {"injured": True}
+    assert _parse_cli_kwargs(["--injured=false"]) == {"injured": False}
+    assert _param_type("injured") == "boolean"
+
+
+def test_no_projection_is_below_a_negative_one(served):
+    served(_player("Puka Nacua", "WR", "14", None, rostered=61.5), _player("Seahawks D/ST", "D/ST", "26", -2.0))
+    result = nfl.get_fantasy_projections(players="Puka Nacua, Seahawks D/ST")
+    assert names(result) == ["Seahawks D/ST", "Puka Nacua"]
+
+
+def test_a_questionable_player_without_a_projection_is_not_expected_to_play(served):
+    served(
+        _player("Questionable Plays", "WR", "26", 10.0, rostered=99.0, status="QUESTIONABLE"),
+        _player("Questionable Unprojected", "RB", "8", None, rostered=50.0, status="QUESTIONABLE"),
+        _player("Out", "QB", "8", 0.0, rostered=10.0, status="OUT"),
+    )
+    result = nfl.get_fantasy_projections(injured=True)
+    assert names(result) == ["Questionable Unprojected", "Out", "Questionable Plays"]
+
+
+def test_a_second_ask_is_answered_from_what_was_read(espn):
+    sent = espn()
+    first = nfl.get_fantasy_projections()
+    assert kinds(sent) == ["state", "players", "scoreboard"]
+    assert "could not be read" not in first["message"]  # week 16 has no bye, and ESPN sends no bye list
+    assert nfl.get_fantasy_projections() == first and len(sent) == 3
+
+
+def test_cut_offs_use_espn_s_own_share_not_the_rounded_one(espn):
+    espn()
+    assert "Reggie Virgil" not in names(nfl.get_fantasy_projections(max_rostered=1))  # 1.04%, shown 1.0
+    assert "Colby Parkinson" not in names(nfl.get_fantasy_projections(max_rostered=7, position="TE"))  # 7.03%
+    rbs = nfl.get_fantasy_projections(max_rostered=99, position="RB")
+    assert "Chuba Hubbard" not in names(rbs)  # 99.03%
+    assert all(row["rostered_percent"] <= 99 for row in rbs["data"]["players"])
+
+
+def test_the_order_uses_espn_s_own_projection_not_the_rounded_one(espn):
+    espn()
+    best = nfl.get_fantasy_projections(limit=4)
+    assert names(best) == ["Jahmyr Gibbs", "Tony Pollard", "Fernando Mendoza", "Cam Ward"]  # 20.843 over 20.821
+    assert best["data"]["players"][3]["projected_points"] == 20.8
+    ranked = names(nfl.get_fantasy_projections(limit=100))
+    for higher, lower in [("Cam Ward", "Josh Allen"), ("Caleb Williams", "Justin Jefferson"), ("Ashton Jeanty", "Chuba Hubbard")]:
+        assert ranked.index(higher) < ranked.index(lower)
+
+
+@pytest.mark.parametrize("reply", [b"[]", b"null", b"{}", b'{"events": []}', b'{"events": {}}', _unavailable()])
+def test_a_schedule_that_cannot_be_read_leaves_the_games_unknown_and_is_read_again(espn, reply):
+    sent = espn(scoreboard=reply)
+    result = nfl.get_fantasy_projections(limit=1)
+    assert result["status"] is True and result["data"]["players"][0]["game"] == "could not be read"
+    assert "games could not be read" in result["message"]
+    espn()
+    assert nfl.get_fantasy_projections(limit=1)["data"]["players"][0]["game"] == "vs New York Giants"
+    assert kinds(sent).count("scoreboard") == 2 + 2 * isinstance(reply, Exception)  # a 503 is tried three times
+
+
+WEEK10 = "D'Andre Swift, Jonah Coleman, Jahmyr Gibbs, Jaxon Smith-Njigba"
+
+
+def test_a_bye_is_what_espn_lists_when_every_team_is_accounted_for(espn):
+    espn(week=10)  # 14 games and Chicago, Denver, Philadelphia and Tampa Bay on a bye
+    result = nfl.get_fantasy_projections(players=WEEK10)
+    games = {row["name"]: row["game"] for row in result["data"]["players"]}
+    assert games == {
+        "D'Andre Swift": "bye week",
+        "Jonah Coleman": "bye week",
+        "Jahmyr Gibbs": "vs New England Patriots",
+        "Jaxon Smith-Njigba": "at Las Vegas Raiders",
+    }
+    assert "could not be read" not in result["message"]
+
+
+def _short(board, drop):
+    return {**board, "events": [e for e in board["events"] if drop not in json.dumps(e)]}
+
+
+@pytest.mark.parametrize(
+    "board",
+    [
+        _short(REAL["scoreboard10"], "Seattle Seahawks"),  # a game missing
+        {**REAL["scoreboard10"], "events": REAL["scoreboard10"]["events"][:-1] + [{}]},  # a game unreadable
+        {**REAL["scoreboard10"], "events": [{}]},
+        {"events": REAL["scoreboard10"]["events"]},  # no bye list
+        {**REAL["scoreboard10"], "events": REAL["scoreboard10"]["events"] + REAL["scoreboard10"]["events"][:1]},
+    ],
+)
+def test_no_bye_from_a_schedule_short_of_the_week(espn, board):
+    sent = espn(week=10, scoreboard=board)
+    for _ in range(2):  # kept like any schedule read, and still no bye
+        result = nfl.get_fantasy_projections(players=WEEK10)
+        games = {row["name"]: row["game"] for row in result["data"]["players"]}
+        assert games["D'Andre Swift"] == games["Jonah Coleman"] == "could not be read"
+        assert "bye week" not in games.values()
+        assert "does not account for every team" in result["message"]
+    assert kinds(sent).count("scoreboard") == 1
+
+
+UNREADABLE = "ESPN fantasy's reply could not be read"
+
+
+@pytest.mark.parametrize(
+    "kind, reply",
+    [
+        ("state", {}),
+        ("state", []),
+        ("state", b"null"),
+        ("state", {"other": 1}),
+        ("state", {"currentScoringPeriod": [16]}),
+        ("players", {}),
+        ("players", {"other": 1}),
+        ("players", {"players": []}),
+        ("players", {"players": None}),
+        ("players", {"players": 3}),
+    ],
+)
+def test_a_reply_without_its_data_is_an_error_and_is_read_again(espn, kind, reply):
+    sent = espn(**{kind: reply})
+    assert nfl.get_fantasy_projections() == {"status": False, "data": None, "message": UNREADABLE}
+    espn()
+    assert names(nfl.get_fantasy_projections(limit=1)) == ["Jahmyr Gibbs"]
+    assert kinds(sent).count(kind) == 2
+
+
+def test_a_malformed_player_field_is_left_out_not_a_crash(espn):
+    first, *others = REAL["players16"]["players"]
+    odd = {"player": {**first["player"], "ownership": "lots", "stats": 3}}
+    espn(players={"players": [odd, *others]})
+    result = nfl.get_fantasy_projections(players="Jahmyr Gibbs")
+    assert result["data"]["players"][0]["rostered_percent"] is None
+    assert result["data"]["players"][0]["projected_points"] is None
+
+
+@pytest.mark.parametrize(
+    "asked, found",
+    [
+        ("Marvin Harrison Sr.", []),
+        ("Joe Milton II", []),
+        ("marvin harrison jr", ["Marvin Harrison Jr."]),
+        ("Joe Milton III.", ["Joe Milton III"]),
+        ("Kenneth Walker", ["Kenneth Walker III"]),
+    ],
+)
+def test_a_suffix_given_must_be_the_player_s(espn, asked, found):
+    espn()
+    result = nfl.get_fantasy_projections(players=asked)
+    assert names(result) == found
+    assert result["data"].get("not_found", []) == ([] if found else [asked])
+
+
+def test_a_player_espn_lists_twice_is_shown_once(espn):
+    players = REAL["players16"]["players"]
+    espn(players={"players": [players[0], *players, players[0]]})
+    shown = names(nfl.get_fantasy_projections(limit=100))
+    assert len(shown) == len(set(shown)) and shown.count("Jahmyr Gibbs") == 1

@@ -1,0 +1,2248 @@
+{
+ "source": "ESPN fantasy (lm-api-reads.fantasy.espn.com) and ESPN scoreboard replies for the 2026 NFL season, weeks 16 and 10, trimmed to the fields read",
+ "state16": {
+  "currentScoringPeriod": {
+   "id": 16
+  }
+ },
+ "players16": {
+  "players": [
+   {
+    "player": {
+     "id": 4429795,
+     "fullName": "Jahmyr Gibbs",
+     "defaultPositionId": 2,
+     "proTeamId": 8,
+     "injuryStatus": "ACTIVE",
+     "ownership": {
+      "percentOwned": 99.82
+     },
+     "stats": [
+      {
+       "id": "11202616",
+       "appliedTotal": 26.48804624
+      },
+      {
+       "id": "002026",
+       "appliedTotal": 383.1,
+       "appliedAverage": 29.46923076923077
+      }
+     ]
+    }
+   },
+   {
+    "player": {
+     "id": 4362628,
+     "fullName": "Ja'Marr Chase",
+     "defaultPositionId": 3,
+     "proTeamId": 4,
+     "injuryStatus": "ACTIVE",
+     "ownership": {
+      "percentOwned": 99.81
+     },
+     "stats": [
+      {
+       "id": "11202616",
+       "appliedTotal": 20.17374519
+      },
+      {
+       "id": "002026",
+       "appliedTotal": 275.7,
+       "appliedAverage": 19.692857142857147
+      }
+     ]
+    }
+   },
+   {
+    "player": {
+     "id": 3918298,
+     "fullName": "Josh Allen",
+     "defaultPositionId": 1,
+     "proTeamId": 2,
+     "injuryStatus": "ACTIVE",
+     "ownership": {
+      "percentOwned": 99.76
+     },
+     "stats": [
+      {
+       "id": "11202616",
+       "appliedTotal": 20.82112615
+      },
+      {
+       "id": "002026",
+       "appliedTotal": 328.08,
+       "appliedAverage": 23.434285714285718
+      }
+     ]
+    }
+   },
+   {
+    "player": {
+     "id": 4567048,
+     "fullName": "Kenneth Walker III",
+     "defaultPositionId": 2,
+     "proTeamId": 12,
+     "injuryStatus": "ACTIVE",
+     "ownership": {
+      "percentOwned": 99.73
+     },
+     "stats": [
+      {
+       "id": "11202616",
+       "appliedTotal": 19.523991
+      },
+      {
+       "id": "002026",
+       "appliedTotal": 250.7,
+       "appliedAverage": 22.790909090909093
+      }
+     ]
+    }
+   },
+   {
+    "player": {
+     "id": 4430878,
+     "fullName": "Jaxon Smith-Njigba",
+     "defaultPositionId": 3,
+     "proTeamId": 26,
+     "injuryStatus": "ACTIVE",
+     "ownership": {
+      "percentOwned": 99.72
+     },
+     "stats": [
+      {
+       "id": "11202616",
+       "appliedTotal": 20.00772102
+      },
+      {
+       "id": "002026",
+       "appliedTotal": 354.76,
+       "appliedAverage": 25.34
+      }
+     ]
+    }
+   },
+   {
+    "player": {
+     "id": 4262921,
+     "fullName": "Justin Jefferson",
+     "defaultPositionId": 3,
+     "proTeamId": 16,
+     "injuryStatus": "ACTIVE",
+     "ownership": {
+      "percentOwned": 99.66
+     },
+     "stats": [
+      {
+       "id": "11202616",
+       "appliedTotal": 19.65094385
+      },
+      {
+       "id": "002026",
+       "appliedTotal": 216.3,
+       "appliedAverage": 16.638461538461538
+      }
+     ]
+    }
+   },
+   {
+    "player": {
+     "id": 4241416,
+     "fullName": "Chuba Hubbard",
+     "defaultPositionId": 2,
+     "proTeamId": 29,
+     "injuryStatus": "ACTIVE",
+     "ownership": {
+      "percentOwned": 99.03
+     },
+     "stats": [
+      {
+       "id": "11202616",
+       "appliedTotal": 18.88399266
+      },
+      {
+       "id": "002026",
+       "appliedTotal": 329.5,
+       "appliedAverage": 23.535714285714285
+      }
+     ]
+    }
+   },
+   {
+    "player": {
+     "id": 4361579,
+     "fullName": "Javonte Williams",
+     "defaultPositionId": 2,
+     "proTeamId": 6,
+     "injuryStatus": "ACTIVE",
+     "ownership": {
+      "percentOwned": 98.63
+     },
+     "stats": [
+      {
+       "id": "11202616",
+       "appliedTotal": 16.25505345
+      },
+      {
+       "id": "002026",
+       "appliedTotal": 242.1,
+       "appliedAverage": 17.292857142857144
+      }
+     ]
+    }
+   },
+   {
+    "player": {
+     "id": 4890973,
+     "fullName": "Ashton Jeanty",
+     "defaultPositionId": 2,
+     "proTeamId": 13,
+     "injuryStatus": "ACTIVE",
+     "ownership": {
+      "percentOwned": 98.14
+     },
+     "stats": [
+      {
+       "id": "11202616",
+       "appliedTotal": 18.94070956
+      },
+      {
+       "id": "002026",
+       "appliedTotal": 226.4,
+       "appliedAverage": 16.17142857142857
+      }
+     ]
+    }
+   },
+   {
+    "player": {
+     "id": 4259545,
+     "fullName": "D'Andre Swift",
+     "defaultPositionId": 2,
+     "proTeamId": 3,
+     "injuryStatus": "ACTIVE",
+     "ownership": {
+      "percentOwned": 96.72
+     },
+     "stats": [
+      {
+       "id": "11202616",
+       "appliedTotal": 15.94829312
+      },
+      {
+       "id": "002026",
+       "appliedTotal": 214.9,
+       "appliedAverage": 16.53076923076923
+      }
+     ]
+    }
+   },
+   {
+    "player": {
+     "id": 3916148,
+     "fullName": "Tony Pollard",
+     "defaultPositionId": 2,
+     "proTeamId": 10,
+     "injuryStatus": "ACTIVE",
+     "ownership": {
+      "percentOwned": 95.64
+     },
+     "stats": [
+      {
+       "id": "11202616",
+       "appliedTotal": 22.07766971
+      },
+      {
+       "id": "002026",
+       "appliedTotal": 219.9,
+       "appliedAverage": 15.707142857142857
+      }
+     ]
+    }
+   },
+   {
+    "player": {
+     "id": 4882093,
+     "fullName": "Bhayshul Tuten",
+     "defaultPositionId": 2,
+     "proTeamId": 30,
+     "injuryStatus": "ACTIVE",
+     "ownership": {
+      "percentOwned": 93.93
+     },
+     "stats": [
+      {
+       "id": "11202616",
+       "appliedTotal": 18.24310532
+      },
+      {
+       "id": "002026",
+       "appliedTotal": 183.6,
+       "appliedAverage": 15.300000000000002
+      }
+     ]
+    }
+   },
+   {
+    "player": {
+     "id": 4429096,
+     "fullName": "Blake Corum",
+     "defaultPositionId": 2,
+     "proTeamId": 14,
+     "injuryStatus": "ACTIVE",
+     "ownership": {
+      "percentOwned": 93.48
+     },
+     "stats": [
+      {
+       "id": "11202616",
+       "appliedTotal": 15.87252979
+      },
+      {
+       "id": "002026",
+       "appliedTotal": 192.5,
+       "appliedAverage": 13.75
+      }
+     ]
+    }
+   },
+   {
+    "player": {
+     "id": 4047365,
+     "fullName": "Josh Jacobs",
+     "defaultPositionId": 2,
+     "proTeamId": 9,
+     "injuryStatus": "QUESTIONABLE",
+     "ownership": {
+      "percentOwned": 93.26
+     },
+     "stats": [
+      {
+       "id": "11202616",
+       "appliedTotal": 15.86135901
+      },
+      {
+       "id": "002026",
+       "appliedTotal": 90.1,
+       "appliedAverage": 15.016666666666666
+      }
+     ]
+    }
+   },
+   {
+    "player": {
+     "id": 4426385,
+     "fullName": "Zach Charbonnet",
+     "defaultPositionId": 2,
+     "proTeamId": 26,
+     "injuryStatus": "QUESTIONABLE",
+     "ownership": {
+      "percentOwned": 92.67
+     },
+     "stats": [
+      {
+       "id": "11202616",
+       "appliedTotal": 15.66374512
+      },
+      {
+       "id": "002026",
+       "appliedTotal": 86.0,
+       "appliedAverage": 12.285714285714286
+      }
+     ]
+    }
+   },
+   {
+    "player": {
+     "id": 4431611,
+     "fullName": "Caleb Williams",
+     "defaultPositionId": 1,
+     "proTeamId": 3,
+     "injuryStatus": "ACTIVE",
+     "ownership": {
+      "percentOwned": 92.1
+     },
+     "stats": [
+      {
+       "id": "11202616",
+       "appliedTotal": 19.65270517
+      },
+      {
+       "id": "002026",
+       "appliedTotal": 220.56,
+       "appliedAverage": 20.05090909090909
+      }
+     ]
+    }
+   },
+   {
+    "player": {
+     "id": 4569173,
+     "fullName": "Rhamondre Stevenson",
+     "defaultPositionId": 2,
+     "proTeamId": 17,
+     "injuryStatus": "ACTIVE",
+     "ownership": {
+      "percentOwned": 91.1
+     },
+     "stats": [
+      {
+       "id": "11202616",
+       "appliedTotal": 15.76453506
+      },
+      {
+       "id": "002026",
+       "appliedTotal": 196.7,
+       "appliedAverage": 14.05
+      }
+     ]
+    }
+   },
+   {
+    "player": {
+     "id": 4430871,
+     "fullName": "Sean Tucker",
+     "defaultPositionId": 2,
+     "proTeamId": 27,
+     "injuryStatus": "ACTIVE",
+     "ownership": {
+      "percentOwned": 71.47
+     },
+     "stats": [
+      {
+       "id": "11202616",
+       "appliedTotal": 17.9488611
+      },
+      {
+       "id": "002026",
+       "appliedTotal": 45.6,
+       "appliedAverage": 3.8000000000000003
+      }
+     ]
+    }
+   },
+   {
+    "player": {
+     "id": 4688380,
+     "fullName": "Cam Ward",
+     "defaultPositionId": 1,
+     "proTeamId": 10,
+     "injuryStatus": "ACTIVE",
+     "ownership": {
+      "percentOwned": 61.77
+     },
+     "stats": [
+      {
+       "id": "11202616",
+       "appliedTotal": 20.84323033
+      },
+      {
+       "id": "002026",
+       "appliedTotal": 232.7,
+       "appliedAverage": 16.62142857142857
+      }
+     ]
+    }
+   },
+   {
+    "player": {
+     "id": 4432708,
+     "fullName": "Marvin Harrison Jr.",
+     "defaultPositionId": 3,
+     "proTeamId": 34,
+     "injuryStatus": "ACTIVE",
+     "ownership": {
+      "percentOwned": 52.87
+     },
+     "stats": [
+      {
+       "id": "11202616",
+       "appliedTotal": 9.20574262
+      },
+      {
+       "id": "002026",
+       "appliedTotal": 87.2,
+       "appliedAverage": 7.927272727272728
+      }
+     ]
+    }
+   },
+   {
+    "player": {
+     "id": 4837248,
+     "fullName": "Fernando Mendoza",
+     "defaultPositionId": 1,
+     "proTeamId": 13,
+     "injuryStatus": "ACTIVE",
+     "ownership": {
+      "percentOwned": 36.8
+     },
+     "stats": [
+      {
+       "id": "11202616",
+       "appliedTotal": 21.19914842
+      },
+      {
+       "id": "002026",
+       "appliedTotal": 89.28,
+       "appliedAverage": 11.16
+      }
+     ]
+    }
+   },
+   {
+    "player": {
+     "id": 4360698,
+     "fullName": "Joe Milton III",
+     "defaultPositionId": 1,
+     "proTeamId": 21,
+     "injuryStatus": "DOUBTFUL",
+     "ownership": {
+      "percentOwned": 27.84
+     },
+     "stats": [
+      {
+       "id": "11202616",
+       "appliedTotal": 0.0
+      },
+      {
+       "id": "002026",
+       "appliedTotal": 84.8,
+       "appliedAverage": 14.133333333333333
+      }
+     ]
+    }
+   },
+   {
+    "player": {
+     "id": 4242557,
+     "fullName": "Colby Parkinson",
+     "defaultPositionId": 4,
+     "proTeamId": 14,
+     "injuryStatus": "ACTIVE",
+     "ownership": {
+      "percentOwned": 7.03
+     },
+     "stats": [
+      {
+       "id": "11202616",
+       "appliedTotal": 7.99115607
+      },
+      {
+       "id": "002026",
+       "appliedTotal": 70.9,
+       "appliedAverage": 5.908333333333334
+      }
+     ]
+    }
+   },
+   {
+    "player": {
+     "id": 4367209,
+     "fullName": "Greg Dulcich",
+     "defaultPositionId": 4,
+     "proTeamId": 15,
+     "injuryStatus": "ACTIVE",
+     "ownership": {
+      "percentOwned": 5.03
+     },
+     "stats": [
+      {
+       "id": "11202616",
+       "appliedTotal": 7.68467109
+      },
+      {
+       "id": "002026",
+       "appliedTotal": 90.6,
+       "appliedAverage": 6.471428571428571
+      }
+     ]
+    }
+   },
+   {
+    "player": {
+     "id": 4831959,
+     "fullName": "Eli Raridon",
+     "defaultPositionId": 4,
+     "proTeamId": 17,
+     "injuryStatus": "ACTIVE",
+     "ownership": {
+      "percentOwned": 4.64
+     },
+     "stats": [
+      {
+       "id": "11202616",
+       "appliedTotal": 7.31859093
+      },
+      {
+       "id": "002026",
+       "appliedTotal": 92.6,
+       "appliedAverage": 7.123076923076923
+      }
+     ]
+    }
+   },
+   {
+    "player": {
+     "id": 4808766,
+     "fullName": "Mason Taylor",
+     "defaultPositionId": 4,
+     "proTeamId": 20,
+     "injuryStatus": "ACTIVE",
+     "ownership": {
+      "percentOwned": 3.61
+     },
+     "stats": [
+      {
+       "id": "11202616",
+       "appliedTotal": 7.18136719
+      },
+      {
+       "id": "002026",
+       "appliedTotal": 88.3,
+       "appliedAverage": 7.358333333333334
+      }
+     ]
+    }
+   },
+   {
+    "player": {
+     "id": 4685504,
+     "fullName": "Sam Roush",
+     "defaultPositionId": 4,
+     "proTeamId": 3,
+     "injuryStatus": "ACTIVE",
+     "ownership": {
+      "percentOwned": 3.47
+     },
+     "stats": [
+      {
+       "id": "11202616",
+       "appliedTotal": 5.62839432
+      },
+      {
+       "id": "002026",
+       "appliedTotal": 30.6,
+       "appliedAverage": 2.185714285714286
+      }
+     ]
+    }
+   },
+   {
+    "player": {
+     "id": 3051876,
+     "fullName": "Evan Engram",
+     "defaultPositionId": 4,
+     "proTeamId": 7,
+     "injuryStatus": "ACTIVE",
+     "ownership": {
+      "percentOwned": 2.25
+     },
+     "stats": [
+      {
+       "id": "11202616",
+       "appliedTotal": 4.09884765
+      },
+      {
+       "id": "002026",
+       "appliedTotal": 68.1,
+       "appliedAverage": 4.864285714285714
+      }
+     ]
+    }
+   },
+   {
+    "player": {
+     "id": 4686728,
+     "fullName": "Gunnar Helm",
+     "defaultPositionId": 4,
+     "proTeamId": 10,
+     "injuryStatus": "ACTIVE",
+     "ownership": {
+      "percentOwned": 2.19
+     },
+     "stats": [
+      {
+       "id": "11202616",
+       "appliedTotal": 9.94561538
+      },
+      {
+       "id": "002026",
+       "appliedTotal": 82.1,
+       "appliedAverage": 5.864285714285714
+      }
+     ]
+    }
+   },
+   {
+    "player": {
+     "id": 4869132,
+     "fullName": "Reggie Virgil",
+     "defaultPositionId": 3,
+     "proTeamId": 22,
+     "injuryStatus": "ACTIVE",
+     "ownership": {
+      "percentOwned": 1.04
+     },
+     "stats": [
+      {
+       "id": "11202616",
+       "appliedTotal": 9.22055822
+      },
+      {
+       "id": "002026",
+       "appliedTotal": 52.7,
+       "appliedAverage": 5.2700000000000005
+      }
+     ]
+    }
+   },
+   {
+    "player": {
+     "id": 3123076,
+     "fullName": "David Njoku",
+     "defaultPositionId": 4,
+     "proTeamId": 24,
+     "injuryStatus": "ACTIVE",
+     "ownership": {
+      "percentOwned": 0.99
+     },
+     "stats": [
+      {
+       "id": "11202616",
+       "appliedTotal": 6.3825523
+      },
+      {
+       "id": "002026",
+       "appliedTotal": 40.8,
+       "appliedAverage": 5.1
+      }
+     ]
+    }
+   },
+   {
+    "player": {
+     "id": 3054212,
+     "fullName": "Jonnu Smith",
+     "defaultPositionId": 4,
+     "proTeamId": 9,
+     "injuryStatus": "ACTIVE",
+     "ownership": {
+      "percentOwned": 0.96
+     },
+     "stats": [
+      {
+       "id": "11202616",
+       "appliedTotal": 5.50146872
+      },
+      {
+       "id": "002026",
+       "appliedTotal": 18.7,
+       "appliedAverage": 1.4384615384615387
+      }
+     ]
+    }
+   },
+   {
+    "player": {
+     "id": 4431353,
+     "fullName": "Xavier Restrepo",
+     "defaultPositionId": 3,
+     "proTeamId": 10,
+     "injuryStatus": "ACTIVE",
+     "ownership": {
+      "percentOwned": 0.88
+     },
+     "stats": [
+      {
+       "id": "11202616",
+       "appliedTotal": 11.08950758
+      },
+      {
+       "id": "002026",
+       "appliedTotal": 41.7,
+       "appliedAverage": 5.957142857142857
+      }
+     ]
+    }
+   },
+   {
+    "player": {
+     "id": 4685201,
+     "fullName": "Tanner McKee",
+     "defaultPositionId": 1,
+     "proTeamId": 21,
+     "injuryStatus": "ACTIVE",
+     "ownership": {
+      "percentOwned": 0.7
+     },
+     "stats": [
+      {
+       "id": "11202616",
+       "appliedTotal": 11.64636197
+      },
+      {
+       "id": "002026",
+       "appliedTotal": 32.76,
+       "appliedAverage": 6.552000000000001
+      }
+     ]
+    }
+   },
+   {
+    "player": {
+     "id": 4431487,
+     "fullName": "Savion Williams",
+     "defaultPositionId": 3,
+     "proTeamId": 9,
+     "injuryStatus": "ACTIVE",
+     "ownership": {
+      "percentOwned": 0.68
+     },
+     "stats": [
+      {
+       "id": "11202616",
+       "appliedTotal": 9.41932667
+      },
+      {
+       "id": "002026",
+       "appliedTotal": 63.6,
+       "appliedAverage": 7.066666666666666
+      }
+     ]
+    }
+   },
+   {
+    "player": {
+     "id": 4429684,
+     "fullName": "Anthony Gould",
+     "defaultPositionId": 3,
+     "proTeamId": 11,
+     "injuryStatus": "ACTIVE",
+     "ownership": {
+      "percentOwned": 0.67
+     },
+     "stats": [
+      {
+       "id": "11202616",
+       "appliedTotal": 7.8076913
+      },
+      {
+       "id": "002026",
+       "appliedTotal": 37.7,
+       "appliedAverage": 3.4272727272727277
+      }
+     ]
+    }
+   },
+   {
+    "player": {
+     "id": 4430841,
+     "fullName": "Carson Beck",
+     "defaultPositionId": 1,
+     "proTeamId": 22,
+     "injuryStatus": "ACTIVE",
+     "ownership": {
+      "percentOwned": 0.58
+     },
+     "stats": [
+      {
+       "id": "11202616",
+       "appliedTotal": 13.8044039
+      },
+      {
+       "id": "002026",
+       "appliedTotal": 12.96,
+       "appliedAverage": 6.4799999999999995
+      }
+     ]
+    }
+   },
+   {
+    "player": {
+     "id": 5208518,
+     "fullName": "Charlie Smyth",
+     "defaultPositionId": 5,
+     "proTeamId": 18,
+     "injuryStatus": "ACTIVE",
+     "ownership": {
+      "percentOwned": 0.54
+     },
+     "stats": [
+      {
+       "id": "11202616",
+       "appliedTotal": 8.60888445
+      },
+      {
+       "id": "002026",
+       "appliedTotal": 51.0,
+       "appliedAverage": 7.285714285714286
+      }
+     ]
+    }
+   },
+   {
+    "player": {
+     "id": 4243371,
+     "fullName": "Riley Patterson",
+     "defaultPositionId": 5,
+     "proTeamId": 28,
+     "injuryStatus": "ACTIVE",
+     "ownership": {
+      "percentOwned": 0.35
+     },
+     "stats": [
+      {
+       "id": "11202616",
+       "appliedTotal": 8.26167515
+      },
+      {
+       "id": "002026",
+       "appliedTotal": 56.0,
+       "appliedAverage": 6.222222222222222
+      }
+     ]
+    }
+   },
+   {
+    "player": {
+     "id": 4566158,
+     "fullName": "Ben Sauls",
+     "defaultPositionId": 5,
+     "proTeamId": 19,
+     "injuryStatus": "ACTIVE",
+     "ownership": {
+      "percentOwned": 0.34
+     },
+     "stats": [
+      {
+       "id": "11202616",
+       "appliedTotal": 8.48020301
+      },
+      {
+       "id": "002026",
+       "appliedTotal": 2.0,
+       "appliedAverage": 2.0
+      }
+     ]
+    }
+   },
+   {
+    "player": {
+     "id": 4240472,
+     "fullName": "Noah Gray",
+     "defaultPositionId": 4,
+     "proTeamId": 12,
+     "injuryStatus": "ACTIVE",
+     "ownership": {
+      "percentOwned": 0.28
+     },
+     "stats": [
+      {
+       "id": "11202616",
+       "appliedTotal": 4.83673747
+      },
+      {
+       "id": "002026",
+       "appliedTotal": 63.9,
+       "appliedAverage": 4.564285714285715
+      }
+     ]
+    }
+   },
+   {
+    "player": {
+     "id": 4036131,
+     "fullName": "Noah Fant",
+     "defaultPositionId": 4,
+     "proTeamId": 18,
+     "injuryStatus": "ACTIVE",
+     "ownership": {
+      "percentOwned": 0.19
+     },
+     "stats": [
+      {
+       "id": "11202616",
+       "appliedTotal": 4.05762051
+      },
+      {
+       "id": "002026",
+       "appliedTotal": 59.1,
+       "appliedAverage": 4.546153846153846
+      }
+     ]
+    }
+   },
+   {
+    "player": {
+     "id": 4429955,
+     "fullName": "Will Howard",
+     "defaultPositionId": 1,
+     "proTeamId": 23,
+     "injuryStatus": "ACTIVE",
+     "ownership": {
+      "percentOwned": 0.08
+     },
+     "stats": [
+      {
+       "id": "11202616",
+       "appliedTotal": 13.95458063
+      },
+      {
+       "id": "002026",
+       "appliedTotal": 0.0,
+       "appliedAverage": 0.0
+      }
+     ]
+    }
+   }
+  ]
+ },
+ "scoreboard16": {
+  "week": {
+   "number": 16
+  },
+  "events": [
+   {
+    "id": "401873140",
+    "date": "2026-12-25T01:15Z",
+    "status": {
+     "type": {
+      "name": "STATUS_SCHEDULED"
+     }
+    },
+    "competitions": [
+     {
+      "date": "2026-12-25T01:15Z",
+      "status": {
+       "type": {
+        "name": "STATUS_SCHEDULED"
+       }
+      },
+      "competitors": [
+       {
+        "homeAway": "home",
+        "team": {
+         "id": "21",
+         "displayName": "Philadelphia Eagles",
+         "abbreviation": "PHI"
+        }
+       },
+       {
+        "homeAway": "away",
+        "team": {
+         "id": "34",
+         "displayName": "Houston Texans",
+         "abbreviation": "HOU"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "401873141",
+    "date": "2026-12-25T18:00Z",
+    "status": {
+     "type": {
+      "name": "STATUS_SCHEDULED"
+     }
+    },
+    "competitions": [
+     {
+      "date": "2026-12-25T18:00Z",
+      "status": {
+       "type": {
+        "name": "STATUS_SCHEDULED"
+       }
+      },
+      "competitors": [
+       {
+        "homeAway": "home",
+        "team": {
+         "id": "3",
+         "displayName": "Chicago Bears",
+         "abbreviation": "CHI"
+        }
+       },
+       {
+        "homeAway": "away",
+        "team": {
+         "id": "9",
+         "displayName": "Green Bay Packers",
+         "abbreviation": "GB"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "401873142",
+    "date": "2026-12-25T21:30Z",
+    "status": {
+     "type": {
+      "name": "STATUS_SCHEDULED"
+     }
+    },
+    "competitions": [
+     {
+      "date": "2026-12-25T21:30Z",
+      "status": {
+       "type": {
+        "name": "STATUS_SCHEDULED"
+       }
+      },
+      "competitors": [
+       {
+        "homeAway": "home",
+        "team": {
+         "id": "7",
+         "displayName": "Denver Broncos",
+         "abbreviation": "DEN"
+        }
+       },
+       {
+        "homeAway": "away",
+        "team": {
+         "id": "2",
+         "displayName": "Buffalo Bills",
+         "abbreviation": "BUF"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "401873143",
+    "date": "2026-12-26T01:15Z",
+    "status": {
+     "type": {
+      "name": "STATUS_SCHEDULED"
+     }
+    },
+    "competitions": [
+     {
+      "date": "2026-12-26T01:15Z",
+      "status": {
+       "type": {
+        "name": "STATUS_SCHEDULED"
+       }
+      },
+      "competitors": [
+       {
+        "homeAway": "home",
+        "team": {
+         "id": "26",
+         "displayName": "Seattle Seahawks",
+         "abbreviation": "SEA"
+        }
+       },
+       {
+        "homeAway": "away",
+        "team": {
+         "id": "14",
+         "displayName": "Los Angeles Rams",
+         "abbreviation": "LAR"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "401873145",
+    "date": "2026-12-26T21:30Z",
+    "status": {
+     "type": {
+      "name": "STATUS_SCHEDULED"
+     }
+    },
+    "competitions": [
+     {
+      "date": "2026-12-26T21:30Z",
+      "status": {
+       "type": {
+        "name": "STATUS_SCHEDULED"
+       }
+      },
+      "competitors": [
+       {
+        "homeAway": "home",
+        "team": {
+         "id": "11",
+         "displayName": "Indianapolis Colts",
+         "abbreviation": "IND"
+        }
+       },
+       {
+        "homeAway": "away",
+        "team": {
+         "id": "4",
+         "displayName": "Cincinnati Bengals",
+         "abbreviation": "CIN"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "401873147",
+    "date": "2026-12-27T01:00Z",
+    "status": {
+     "type": {
+      "name": "STATUS_SCHEDULED"
+     }
+    },
+    "competitions": [
+     {
+      "date": "2026-12-27T01:00Z",
+      "status": {
+       "type": {
+        "name": "STATUS_SCHEDULED"
+       }
+      },
+      "competitors": [
+       {
+        "homeAway": "home",
+        "team": {
+         "id": "16",
+         "displayName": "Minnesota Vikings",
+         "abbreviation": "MIN"
+        }
+       },
+       {
+        "homeAway": "away",
+        "team": {
+         "id": "28",
+         "displayName": "Washington Commanders",
+         "abbreviation": "WSH"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "401873146",
+    "date": "2026-12-27T18:00Z",
+    "status": {
+     "type": {
+      "name": "STATUS_SCHEDULED"
+     }
+    },
+    "competitions": [
+     {
+      "date": "2026-12-27T18:00Z",
+      "status": {
+       "type": {
+        "name": "STATUS_SCHEDULED"
+       }
+      },
+      "competitors": [
+       {
+        "homeAway": "home",
+        "team": {
+         "id": "1",
+         "displayName": "Atlanta Falcons",
+         "abbreviation": "ATL"
+        }
+       },
+       {
+        "homeAway": "away",
+        "team": {
+         "id": "27",
+         "displayName": "Tampa Bay Buccaneers",
+         "abbreviation": "TB"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "401873150",
+    "date": "2026-12-27T18:00Z",
+    "status": {
+     "type": {
+      "name": "STATUS_SCHEDULED"
+     }
+    },
+    "competitions": [
+     {
+      "date": "2026-12-27T18:00Z",
+      "status": {
+       "type": {
+        "name": "STATUS_SCHEDULED"
+       }
+      },
+      "competitors": [
+       {
+        "homeAway": "home",
+        "team": {
+         "id": "15",
+         "displayName": "Miami Dolphins",
+         "abbreviation": "MIA"
+        }
+       },
+       {
+        "homeAway": "away",
+        "team": {
+         "id": "24",
+         "displayName": "Los Angeles Chargers",
+         "abbreviation": "LAC"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "401873148",
+    "date": "2026-12-27T18:00Z",
+    "status": {
+     "type": {
+      "name": "STATUS_SCHEDULED"
+     }
+    },
+    "competitions": [
+     {
+      "date": "2026-12-27T18:00Z",
+      "status": {
+       "type": {
+        "name": "STATUS_SCHEDULED"
+       }
+      },
+      "competitors": [
+       {
+        "homeAway": "home",
+        "team": {
+         "id": "18",
+         "displayName": "New Orleans Saints",
+         "abbreviation": "NO"
+        }
+       },
+       {
+        "homeAway": "away",
+        "team": {
+         "id": "22",
+         "displayName": "Arizona Cardinals",
+         "abbreviation": "ARI"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "401873151",
+    "date": "2026-12-27T18:00Z",
+    "status": {
+     "type": {
+      "name": "STATUS_SCHEDULED"
+     }
+    },
+    "competitions": [
+     {
+      "date": "2026-12-27T18:00Z",
+      "status": {
+       "type": {
+        "name": "STATUS_SCHEDULED"
+       }
+      },
+      "competitors": [
+       {
+        "homeAway": "home",
+        "team": {
+         "id": "20",
+         "displayName": "New York Jets",
+         "abbreviation": "NYJ"
+        }
+       },
+       {
+        "homeAway": "away",
+        "team": {
+         "id": "17",
+         "displayName": "New England Patriots",
+         "abbreviation": "NE"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "401873144",
+    "date": "2026-12-27T18:00Z",
+    "status": {
+     "type": {
+      "name": "STATUS_SCHEDULED"
+     }
+    },
+    "competitions": [
+     {
+      "date": "2026-12-27T18:00Z",
+      "status": {
+       "type": {
+        "name": "STATUS_SCHEDULED"
+       }
+      },
+      "competitors": [
+       {
+        "homeAway": "home",
+        "team": {
+         "id": "23",
+         "displayName": "Pittsburgh Steelers",
+         "abbreviation": "PIT"
+        }
+       },
+       {
+        "homeAway": "away",
+        "team": {
+         "id": "29",
+         "displayName": "Carolina Panthers",
+         "abbreviation": "CAR"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "401873149",
+    "date": "2026-12-27T18:00Z",
+    "status": {
+     "type": {
+      "name": "STATUS_SCHEDULED"
+     }
+    },
+    "competitions": [
+     {
+      "date": "2026-12-27T18:00Z",
+      "status": {
+       "type": {
+        "name": "STATUS_SCHEDULED"
+       }
+      },
+      "competitors": [
+       {
+        "homeAway": "home",
+        "team": {
+         "id": "33",
+         "displayName": "Baltimore Ravens",
+         "abbreviation": "BAL"
+        }
+       },
+       {
+        "homeAway": "away",
+        "team": {
+         "id": "5",
+         "displayName": "Cleveland Browns",
+         "abbreviation": "CLE"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "401873152",
+    "date": "2026-12-27T21:05Z",
+    "status": {
+     "type": {
+      "name": "STATUS_SCHEDULED"
+     }
+    },
+    "competitions": [
+     {
+      "date": "2026-12-27T21:05Z",
+      "status": {
+       "type": {
+        "name": "STATUS_SCHEDULED"
+       }
+      },
+      "competitors": [
+       {
+        "homeAway": "home",
+        "team": {
+         "id": "13",
+         "displayName": "Las Vegas Raiders",
+         "abbreviation": "LV"
+        }
+       },
+       {
+        "homeAway": "away",
+        "team": {
+         "id": "10",
+         "displayName": "Tennessee Titans",
+         "abbreviation": "TEN"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "401873153",
+    "date": "2026-12-27T21:25Z",
+    "status": {
+     "type": {
+      "name": "STATUS_SCHEDULED"
+     }
+    },
+    "competitions": [
+     {
+      "date": "2026-12-27T21:25Z",
+      "status": {
+       "type": {
+        "name": "STATUS_SCHEDULED"
+       }
+      },
+      "competitors": [
+       {
+        "homeAway": "home",
+        "team": {
+         "id": "12",
+         "displayName": "Kansas City Chiefs",
+         "abbreviation": "KC"
+        }
+       },
+       {
+        "homeAway": "away",
+        "team": {
+         "id": "25",
+         "displayName": "San Francisco 49ers",
+         "abbreviation": "SF"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "401873154",
+    "date": "2026-12-28T01:20Z",
+    "status": {
+     "type": {
+      "name": "STATUS_SCHEDULED"
+     }
+    },
+    "competitions": [
+     {
+      "date": "2026-12-28T01:20Z",
+      "status": {
+       "type": {
+        "name": "STATUS_SCHEDULED"
+       }
+      },
+      "competitors": [
+       {
+        "homeAway": "home",
+        "team": {
+         "id": "6",
+         "displayName": "Dallas Cowboys",
+         "abbreviation": "DAL"
+        }
+       },
+       {
+        "homeAway": "away",
+        "team": {
+         "id": "30",
+         "displayName": "Jacksonville Jaguars",
+         "abbreviation": "JAX"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "401873155",
+    "date": "2026-12-29T01:15Z",
+    "status": {
+     "type": {
+      "name": "STATUS_SCHEDULED"
+     }
+    },
+    "competitions": [
+     {
+      "date": "2026-12-29T01:15Z",
+      "status": {
+       "type": {
+        "name": "STATUS_SCHEDULED"
+       }
+      },
+      "competitors": [
+       {
+        "homeAway": "home",
+        "team": {
+         "id": "8",
+         "displayName": "Detroit Lions",
+         "abbreviation": "DET"
+        }
+       },
+       {
+        "homeAway": "away",
+        "team": {
+         "id": "19",
+         "displayName": "New York Giants",
+         "abbreviation": "NYG"
+        }
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ "state10": {
+  "currentScoringPeriod": {
+   "id": 10
+  }
+ },
+ "players10": {
+  "players": [
+   {
+    "player": {
+     "id": 4429795,
+     "fullName": "Jahmyr Gibbs",
+     "defaultPositionId": 2,
+     "proTeamId": 8,
+     "injuryStatus": "ACTIVE",
+     "ownership": {
+      "percentOwned": 99.82
+     },
+     "stats": [
+      {
+       "id": "11202610",
+       "appliedTotal": 23.85850731
+      },
+      {
+       "id": "002026",
+       "appliedTotal": 383.1,
+       "appliedAverage": 29.46923076923077
+      }
+     ]
+    }
+   },
+   {
+    "player": {
+     "id": 4430878,
+     "fullName": "Jaxon Smith-Njigba",
+     "defaultPositionId": 3,
+     "proTeamId": 26,
+     "injuryStatus": "ACTIVE",
+     "ownership": {
+      "percentOwned": 99.72
+     },
+     "stats": [
+      {
+       "id": "11202610",
+       "appliedTotal": 22.2919081
+      },
+      {
+       "id": "002026",
+       "appliedTotal": 354.76,
+       "appliedAverage": 25.34
+      }
+     ]
+    }
+   },
+   {
+    "player": {
+     "id": 4259545,
+     "fullName": "D'Andre Swift",
+     "defaultPositionId": 2,
+     "proTeamId": 3,
+     "injuryStatus": "ACTIVE",
+     "ownership": {
+      "percentOwned": 96.72
+     },
+     "stats": [
+      {
+       "id": "11202610",
+       "appliedTotal": 0.0
+      },
+      {
+       "id": "002026",
+       "appliedTotal": 214.9,
+       "appliedAverage": 16.53076923076923
+      }
+     ]
+    }
+   },
+   {
+    "player": {
+     "id": 4702555,
+     "fullName": "Jonah Coleman",
+     "defaultPositionId": 2,
+     "proTeamId": 7,
+     "injuryStatus": "ACTIVE",
+     "ownership": {
+      "percentOwned": 94.3
+     },
+     "stats": [
+      {
+       "id": "11202610",
+       "appliedTotal": 0.0
+      },
+      {
+       "id": "002026",
+       "appliedTotal": 158.4,
+       "appliedAverage": 15.84
+      }
+     ]
+    }
+   }
+  ]
+ },
+ "scoreboard10": {
+  "week": {
+   "number": 10,
+   "teamsOnBye": [
+    {
+     "id": "3",
+     "abbreviation": "CHI",
+     "displayName": "Chicago Bears"
+    },
+    {
+     "id": "7",
+     "abbreviation": "DEN",
+     "displayName": "Denver Broncos"
+    },
+    {
+     "id": "21",
+     "abbreviation": "PHI",
+     "displayName": "Philadelphia Eagles"
+    },
+    {
+     "id": "27",
+     "abbreviation": "TB",
+     "displayName": "Tampa Bay Buccaneers"
+    }
+   ]
+  },
+  "events": [
+   {
+    "id": "401873052",
+    "date": "2026-11-13T01:15Z",
+    "status": {
+     "type": {
+      "name": "STATUS_FINAL"
+     }
+    },
+    "competitions": [
+     {
+      "date": "2026-11-13T01:15Z",
+      "status": {
+       "type": {
+        "name": "STATUS_FINAL"
+       }
+      },
+      "competitors": [
+       {
+        "homeAway": "home",
+        "team": {
+         "id": "19",
+         "displayName": "New York Giants",
+         "abbreviation": "NYG"
+        }
+       },
+       {
+        "homeAway": "away",
+        "team": {
+         "id": "28",
+         "displayName": "Washington Commanders",
+         "abbreviation": "WSH"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "401873053",
+    "date": "2026-11-15T14:30Z",
+    "status": {
+     "type": {
+      "name": "STATUS_FINAL"
+     }
+    },
+    "competitions": [
+     {
+      "date": "2026-11-15T14:30Z",
+      "status": {
+       "type": {
+        "name": "STATUS_FINAL"
+       }
+      },
+      "competitors": [
+       {
+        "homeAway": "home",
+        "team": {
+         "id": "8",
+         "displayName": "Detroit Lions",
+         "abbreviation": "DET"
+        }
+       },
+       {
+        "homeAway": "away",
+        "team": {
+         "id": "17",
+         "displayName": "New England Patriots",
+         "abbreviation": "NE"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "401873058",
+    "date": "2026-11-15T18:00Z",
+    "status": {
+     "type": {
+      "name": "STATUS_FINAL"
+     }
+    },
+    "competitions": [
+     {
+      "date": "2026-11-15T18:00Z",
+      "status": {
+       "type": {
+        "name": "STATUS_FINAL"
+       }
+      },
+      "competitors": [
+       {
+        "homeAway": "home",
+        "team": {
+         "id": "1",
+         "displayName": "Atlanta Falcons",
+         "abbreviation": "ATL"
+        }
+       },
+       {
+        "homeAway": "away",
+        "team": {
+         "id": "12",
+         "displayName": "Kansas City Chiefs",
+         "abbreviation": "KC"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "401873056",
+    "date": "2026-11-15T18:00Z",
+    "status": {
+     "type": {
+      "name": "STATUS_FINAL"
+     }
+    },
+    "competitions": [
+     {
+      "date": "2026-11-15T18:00Z",
+      "status": {
+       "type": {
+        "name": "STATUS_FINAL"
+       }
+      },
+      "competitors": [
+       {
+        "homeAway": "home",
+        "team": {
+         "id": "5",
+         "displayName": "Cleveland Browns",
+         "abbreviation": "CLE"
+        }
+       },
+       {
+        "homeAway": "away",
+        "team": {
+         "id": "34",
+         "displayName": "Houston Texans",
+         "abbreviation": "HOU"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "401873060",
+    "date": "2026-11-15T18:00Z",
+    "status": {
+     "type": {
+      "name": "STATUS_FINAL"
+     }
+    },
+    "competitions": [
+     {
+      "date": "2026-11-15T18:00Z",
+      "status": {
+       "type": {
+        "name": "STATUS_FINAL"
+       }
+      },
+      "competitors": [
+       {
+        "homeAway": "home",
+        "team": {
+         "id": "9",
+         "displayName": "Green Bay Packers",
+         "abbreviation": "GB"
+        }
+       },
+       {
+        "homeAway": "away",
+        "team": {
+         "id": "16",
+         "displayName": "Minnesota Vikings",
+         "abbreviation": "MIN"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "401873057",
+    "date": "2026-11-15T18:00Z",
+    "status": {
+     "type": {
+      "name": "STATUS_FINAL"
+     }
+    },
+    "competitions": [
+     {
+      "date": "2026-11-15T18:00Z",
+      "status": {
+       "type": {
+        "name": "STATUS_FINAL"
+       }
+      },
+      "competitors": [
+       {
+        "homeAway": "home",
+        "team": {
+         "id": "10",
+         "displayName": "Tennessee Titans",
+         "abbreviation": "TEN"
+        }
+       },
+       {
+        "homeAway": "away",
+        "team": {
+         "id": "30",
+         "displayName": "Jacksonville Jaguars",
+         "abbreviation": "JAX"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "401873059",
+    "date": "2026-11-15T18:00Z",
+    "status": {
+     "type": {
+      "name": "STATUS_FINAL"
+     }
+    },
+    "competitions": [
+     {
+      "date": "2026-11-15T18:00Z",
+      "status": {
+       "type": {
+        "name": "STATUS_FINAL"
+       }
+      },
+      "competitors": [
+       {
+        "homeAway": "home",
+        "team": {
+         "id": "11",
+         "displayName": "Indianapolis Colts",
+         "abbreviation": "IND"
+        }
+       },
+       {
+        "homeAway": "away",
+        "team": {
+         "id": "15",
+         "displayName": "Miami Dolphins",
+         "abbreviation": "MIA"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "401873055",
+    "date": "2026-11-15T18:00Z",
+    "status": {
+     "type": {
+      "name": "STATUS_FINAL"
+     }
+    },
+    "competitions": [
+     {
+      "date": "2026-11-15T18:00Z",
+      "status": {
+       "type": {
+        "name": "STATUS_FINAL"
+       }
+      },
+      "competitors": [
+       {
+        "homeAway": "home",
+        "team": {
+         "id": "18",
+         "displayName": "New Orleans Saints",
+         "abbreviation": "NO"
+        }
+       },
+       {
+        "homeAway": "away",
+        "team": {
+         "id": "29",
+         "displayName": "Carolina Panthers",
+         "abbreviation": "CAR"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "401873054",
+    "date": "2026-11-15T18:00Z",
+    "status": {
+     "type": {
+      "name": "STATUS_FINAL"
+     }
+    },
+    "competitions": [
+     {
+      "date": "2026-11-15T18:00Z",
+      "status": {
+       "type": {
+        "name": "STATUS_FINAL"
+       }
+      },
+      "competitors": [
+       {
+        "homeAway": "home",
+        "team": {
+         "id": "20",
+         "displayName": "New York Jets",
+         "abbreviation": "NYJ"
+        }
+       },
+       {
+        "homeAway": "away",
+        "team": {
+         "id": "2",
+         "displayName": "Buffalo Bills",
+         "abbreviation": "BUF"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "401873062",
+    "date": "2026-11-15T21:05Z",
+    "status": {
+     "type": {
+      "name": "STATUS_FINAL"
+     }
+    },
+    "competitions": [
+     {
+      "date": "2026-11-15T21:05Z",
+      "status": {
+       "type": {
+        "name": "STATUS_FINAL"
+       }
+      },
+      "competitors": [
+       {
+        "homeAway": "home",
+        "team": {
+         "id": "13",
+         "displayName": "Las Vegas Raiders",
+         "abbreviation": "LV"
+        }
+       },
+       {
+        "homeAway": "away",
+        "team": {
+         "id": "26",
+         "displayName": "Seattle Seahawks",
+         "abbreviation": "SEA"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "401873061",
+    "date": "2026-11-15T21:05Z",
+    "status": {
+     "type": {
+      "name": "STATUS_FINAL"
+     }
+    },
+    "competitions": [
+     {
+      "date": "2026-11-15T21:05Z",
+      "status": {
+       "type": {
+        "name": "STATUS_FINAL"
+       }
+      },
+      "competitors": [
+       {
+        "homeAway": "home",
+        "team": {
+         "id": "22",
+         "displayName": "Arizona Cardinals",
+         "abbreviation": "ARI"
+        }
+       },
+       {
+        "homeAway": "away",
+        "team": {
+         "id": "14",
+         "displayName": "Los Angeles Rams",
+         "abbreviation": "LAR"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "401873063",
+    "date": "2026-11-15T21:25Z",
+    "status": {
+     "type": {
+      "name": "STATUS_FINAL"
+     }
+    },
+    "competitions": [
+     {
+      "date": "2026-11-15T21:25Z",
+      "status": {
+       "type": {
+        "name": "STATUS_FINAL"
+       }
+      },
+      "competitors": [
+       {
+        "homeAway": "home",
+        "team": {
+         "id": "6",
+         "displayName": "Dallas Cowboys",
+         "abbreviation": "DAL"
+        }
+       },
+       {
+        "homeAway": "away",
+        "team": {
+         "id": "25",
+         "displayName": "San Francisco 49ers",
+         "abbreviation": "SF"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "401873064",
+    "date": "2026-11-16T01:20Z",
+    "status": {
+     "type": {
+      "name": "STATUS_FINAL"
+     }
+    },
+    "competitions": [
+     {
+      "date": "2026-11-16T01:20Z",
+      "status": {
+       "type": {
+        "name": "STATUS_FINAL"
+       }
+      },
+      "competitors": [
+       {
+        "homeAway": "home",
+        "team": {
+         "id": "4",
+         "displayName": "Cincinnati Bengals",
+         "abbreviation": "CIN"
+        }
+       },
+       {
+        "homeAway": "away",
+        "team": {
+         "id": "23",
+         "displayName": "Pittsburgh Steelers",
+         "abbreviation": "PIT"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "401873065",
+    "date": "2026-11-17T01:15Z",
+    "status": {
+     "type": {
+      "name": "STATUS_FINAL"
+     }
+    },
+    "competitions": [
+     {
+      "date": "2026-11-17T01:15Z",
+      "status": {
+       "type": {
+        "name": "STATUS_FINAL"
+       }
+      },
+      "competitors": [
+       {
+        "homeAway": "home",
+        "team": {
+         "id": "33",
+         "displayName": "Baltimore Ravens",
+         "abbreviation": "BAL"
+        }
+       },
+       {
+        "homeAway": "away",
+        "team": {
+         "id": "24",
+         "displayName": "Los Angeles Chargers",
+         "abbreviation": "LAC"
+        }
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ }
+}
