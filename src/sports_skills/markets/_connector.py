@@ -430,7 +430,11 @@ def _unique_dashboard_rows(rows: list[dict]) -> list[dict]:
 
 
 def _search_kalshi(
-    entity: str, sport: str | None, report: dict | None = None, series_ticker: str | None = None
+    entity: str,
+    sport: str | None,
+    report: dict | None = None,
+    series_ticker: str | None = None,
+    limit: int = 200,
 ) -> list[dict]:
     """Use kalshi.search_markets for sport-filtered search with fuzzy matching.
 
@@ -448,7 +452,9 @@ def _search_kalshi(
         if series_ticker:
             from sports_skills.kalshi._connector import search_markets as _kalshi_search
 
-            result = _kalshi_search({"params": {"series_ticker": series_ticker, "query": entity, "limit": 200}})
+            result = _kalshi_search(
+                {"params": {"series_ticker": series_ticker, "sport": sport, "query": entity, "limit": limit}}
+            )
         else:
             result = kalshi.search_markets(sport=sport, query=entity)
     except Exception as exc:
@@ -1807,6 +1813,114 @@ def get_todays_markets(request_data: dict) -> dict:
         },
         warnings,
         f"Found {len(dashboard)} game(s) with market data.",
+    )
+
+
+#: Kalshi's per-game player lines: what is counted -> its series.
+PLAYER_PROP_SERIES = {
+    "nba": {
+        "points": "KXNBAPTS",
+        "rebounds": "KXNBAREB",
+        "assists": "KXNBAAST",
+        "threes": "KXNBA3PT",
+        "points_rebounds_assists": "KXNBAPRA",
+    },
+    "nfl": {
+        "touchdowns": "KXNFLTD",
+        "passing_yards": "KXNFLPASSYDS",
+        "passing_touchdowns": "KXNFLPASSTDS",
+        "rushing_yards": "KXNFLRSHYDS",
+        "receiving_yards": "KXNFLRECYDS",
+        "receptions": "KXNFLREC",
+    },
+}
+#: A night's list stays short enough to read whole; a player's own list is never cut.
+_PROP_LINES_SHOWN = 60
+_PROP_PLAYERS_PER_GAME = 3
+
+
+def _main_player_lines(lines: list[dict], players_shown: int) -> list[dict]:
+    """Each player's line nearest an even price, highest line first."""
+    by_player: dict[str, list[dict]] = {}
+    for line in lines:
+        by_player.setdefault(line["title"].split(":")[0], []).append(line)
+    main = [min(own, key=lambda line: abs(line["yes_price"] - 50)) for own in by_player.values()]
+
+    def height(line):
+        number = re.search(r"(\d+(?:\.\d+)?)\+", line["title"])
+        return (float(number[1]) if number else 0, line["yes_price"])
+
+    return sorted(main, key=height, reverse=True)[:players_shown]
+
+
+@_odds_cached("get_player_props", ("sport", "query", "stat", "date"))
+def get_player_props(request_data: dict) -> dict:
+    """Kalshi's player lines for a night's games, or every line for one player.
+
+    Params:
+        sport (str): "nba" or "nfl".
+        query (str): Optional player or team name.
+        stat (str): Optional, one key of PLAYER_PROP_SERIES[sport].
+        date (str): Optional US Eastern game date, YYYY-MM-DD.
+    """
+    params = request_data.get("params", {})
+    sport = str(params.get("sport") or "").strip().lower()
+    query = str(params.get("query") or "").strip()
+    stat = str(params.get("stat") or "").strip().lower()
+    date = str(params.get("date") or "").strip()
+    series = PLAYER_PROP_SERIES.get(sport)
+    if not series:
+        return _error(f"Player lines are read for: {', '.join(PLAYER_PROP_SERIES)}. Got sport {params.get('sport')!r}.")
+    if stat and stat not in series:
+        return _error(f"Unknown stat {params.get('stat')!r} for {sport}. Use one of: {', '.join(series)}.")
+    if date and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date):
+        return _error(f"Invalid date {params.get('date')!r}. Use YYYY-MM-DD.")
+
+    stats = [stat] if stat else list(series)
+    reports: list[dict] = [{} for _ in stats]
+    reads = _run_parallel(
+        [
+            functools.partial(_search_kalshi, query, sport, report=report, series_ticker=series[name], limit=1000)
+            for name, report in zip(stats, reports)
+        ]
+    )
+    events, dates, warnings = [], set(), []
+    for name, report, (found, exc) in zip(stats, reports, reads):
+        if exc is not None or report.get("transport") == "error":
+            warnings.append(f"{name} lines could not be read: {exc or report.get('detail')}")
+            continue
+        for event in found or []:
+            game_date, _ = _kalshi_event_date_pair(event["event_ticker"].partition("-")[2])
+            lines = [m for m in event["markets"] if _market_open(m) and 0 < m["yes_price"] < 100]
+            if not lines:
+                continue
+            dates.add(game_date)
+            if not date or game_date == date:
+                events.append({**event, "stat": name, "game_date": game_date, "markets": lines})
+    if len(warnings) == len(stats):
+        return _error("; ".join(warnings))
+
+    events.sort(key=lambda event: (event["game_date"] or "", stats.index(event["stat"]), event["title"]))
+    listed = sum(len(event["markets"]) for event in events)
+    players_shown = max(1, min(_PROP_PLAYERS_PER_GAME, _PROP_LINES_SHOWN // max(1, len(events))))
+    for event in events:
+        # A player's name leaves one player: give the whole ladder. A team's leaves the roster.
+        if not query or len({line["title"].split(":")[0] for line in event["markets"]}) > 1:
+            event["markets"] = _main_player_lines(event["markets"], players_shown)
+    shown = sum(len(event["markets"]) for event in events)
+    return _success_partial(
+        {
+            "sport": sport,
+            "kalshi": events,
+            "lines_shown": shown,
+            "lines_listed": listed,
+            "dates_listed": sorted(day for day in dates if day),
+        },
+        warnings,
+        f"{shown} of {listed} open Kalshi player lines. A player's line shown for a night is the one nearest an"
+        " even price; pass query with a player's name for all of that player's lines."
+        if listed
+        else "Kalshi lists no open player line for this request. dates_listed has the game dates that have lines.",
     )
 
 

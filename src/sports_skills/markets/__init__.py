@@ -28,6 +28,9 @@ from sports_skills.markets._connector import (
     get_mock_tick as _get_mock_tick,
 )
 from sports_skills.markets._connector import (
+    get_player_props as _get_player_props,
+)
+from sports_skills.markets._connector import (
     get_plays_near_timestamp as _get_plays_near_timestamp,
 )
 from sports_skills.markets._connector import (
@@ -112,6 +115,29 @@ def search_entity(*, query: str, sport: str | None = None) -> dict:
         sport: Optional sport key or league name ("nba", "la-liga", "soccer") to scope the search.
     """
     return _search_entity(_req(query=query, sport=sport))
+
+
+def get_player_props(
+    *, sport: str, query: str | None = None, stat: str | None = None, date: str | None = None
+) -> dict:
+    """Player lines with prices for a night's NBA or NFL games: points, rebounds, assists, threes, touchdowns, yards.
+
+    Use it for "any player props tonight?", "Curry's line for threes" or "will he score 30?".
+    Without ``query`` each game gives its top players' line nearest an even price; with a
+    player's name it gives every line of that player.
+
+    Args:
+        sport: "nba" or "nfl".
+        query: Optional player or team name (e.g. "Stephen Curry", "Warriors").
+        stat: Optional. nba: points, rebounds, assists, threes, points_rebounds_assists.
+            nfl: touchdowns, passing_yards, passing_touchdowns, rushing_yards, receiving_yards, receptions.
+        date: Optional US Eastern game date in YYYY-MM-DD. Omit for every game with open lines.
+
+    Returns ``kalshi``: one entry per game and stat, whose ``markets`` hold ``title``
+    ("Stephen Curry: 4+ threes") and ``yes_price`` in cents, the market's chance in percent.
+    ``dates_listed`` has the game dates with open lines; Kalshi opens them a few days ahead at most.
+    """
+    return _get_player_props(_req(sport=sport, query=query, stat=stat, date=date))
 
 
 def compare_odds(*, sport: str, event_id: str) -> dict:

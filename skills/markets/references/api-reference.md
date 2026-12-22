@@ -5,6 +5,7 @@
 | Command | Required | Optional | Description |
 |---|---|---|---|
 | `get_todays_markets` | | sport, date | Fetch ESPN schedule → search supported Kalshi, Polymarket, ProphetX, Novig and Gemini listings → unified dashboard |
+| `get_player_props` | sport | query, stat, date | Kalshi player lines (`nba`, `nfl`): each game's top players at the line nearest an even price, or every line for one player |
 | `search_entity` | query | sport | Search Kalshi, Polymarket, ProphetX, Novig and Gemini for a team/player/event name; each venue retains its supported sport coverage |
 | `compare_odds` | sport, event_id | | ESPN odds + prediction market prices → normalized side-by-side reference quotes (listed, not ranked) |
 | `get_sport_markets` | sport | status, limit | Sport-filtered market listing on both platforms (uses sport code, not text query) |

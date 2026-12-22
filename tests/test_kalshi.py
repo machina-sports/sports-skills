@@ -508,7 +508,7 @@ class TestAFailedSeriesIsNotAnEmptyOne:
         assert result["data"]["failed_series"] == ["KXNBAMVP"]
         assert "failed_series" not in self._search("Mavericks", "none")["data"]
 
-    def test_a_refused_request_is_sent_once_more(self):
+    def test_a_refused_request_is_sent_again(self):
         refused = urllib.error.HTTPError("http://x", 429, "Too Many", {}, None)
         answer = MagicMock()
         answer.__enter__.return_value.read.return_value = b"{}"
@@ -516,9 +516,9 @@ class TestAFailedSeriesIsNotAnEmptyOne:
             with patch("urllib.request.urlopen", side_effect=[refused, answer]) as sent:
                 assert _live_http_fetch("http://x") == (b"{}", None)
             assert sent.call_count == 2
-            with patch("urllib.request.urlopen", side_effect=[refused, refused]) as sent:
+            with patch("urllib.request.urlopen", side_effect=[refused] * 3) as sent:
                 assert _live_http_fetch("http://x")[1]["status_code"] == 429
-            assert sent.call_count == 2
+            assert sent.call_count == 3
 
 
 def test_each_sport_searches_the_series_kalshi_lists_its_games_in():
