@@ -2807,6 +2807,9 @@ def _espn_scoreboard_all(espn_slug, dates):
     events = data["events"]
     if len(events) >= _ESPN_SCOREBOARD_LIMIT:
         return None
+    if not events and not data.get("leagues"):
+        # ESPN's page for a day with no games still names its league; a page without one says nothing.
+        return None
     return events
 
 
@@ -3259,12 +3262,13 @@ def get_daily_schedule(request_data):
     failed = []
     last_message = ""
     combined = {}
-    for e in _espn_scoreboard_all("all", date_key) or []:
+    everything = _espn_scoreboard_all("all", date_key)
+    for e in everything or []:
         uid = e.get("uid") if isinstance(e, dict) else None
         league_id = re.search(r"~l:(\d+)", uid) if isinstance(uid, str) else None
         if not league_id:
             # A row that cannot be filed under a league would be lost: read each league instead.
-            combined = {}
+            everything = None
             break
         # Leagues this package does not cover are ignored below.
         combined.setdefault(league_id.group(1), []).append(e)
@@ -3273,7 +3277,7 @@ def get_daily_schedule(request_data):
         if not espn_slug:
             continue
         attempted += 1
-        if combined:
+        if everything is not None:
             data = {"events": combined.get(league["espn_id"], [])}
         else:
             data = _espn_request(espn_slug, "scoreboard", {"dates": date_key})

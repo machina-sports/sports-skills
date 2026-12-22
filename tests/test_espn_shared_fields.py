@@ -92,6 +92,29 @@ def test_leader_rank_is_the_list_position():
     assert [row["rank"] for row in category["leaders"]] == [1, 2]
 
 
+@pytest.mark.parametrize(
+    "name, raw, written",
+    [
+        ("Points Per Game", 36.39130401611328, "36.4"),
+        ("Blocks Per Game", 1.926829218864441, "1.9"),
+        ("Field Goal Percentage", 68.48500061035156, "68.5"),
+        ("Sacks", 13.5, "13.5"),
+        ("Goals", 32.0, "32"),
+        ("Batting Average", 0.3156965970993042, "0.316"),
+        ("On-Base-Plus-Slugging", 1.033491849899292, "1.033"),
+        ("Save Percentage", 0.928, "0.928"),
+        ("Earned Run Average", 1.8034000396728516, "1.80"),
+        ("Goals Against Average", 2.131, "2.13"),
+        ("Walks Plus Hits Per Inning Pitched", 0.8015000224113464, "0.80"),
+    ],
+)
+def test_leader_values_are_written_the_way_the_sport_writes_them(name, raw, written):
+    # ESPN's own text cannot be used: baseball sends a whole stat line, and 13.5 sacks reads "14".
+    leader = {"athlete": {"id": "1", "displayName": "First"}, "value": raw, "displayValue": "other"}
+    (category,) = _espn_base._resolve_leaders([{"displayName": name, "leaders": [leader]}])
+    assert category["leaders"][0]["value"] == written
+
+
 @pytest.mark.parametrize("connector", [cfb, cbb])
 def test_current_rankings_report_season_and_week(monkeypatch, connector):
     """Without arguments ESPN sends latestSeason/latestWeek, not season/week."""

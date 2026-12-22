@@ -175,6 +175,15 @@ def test_cricket_status_and_note_without_status_name():
     assert (row["status"], row["note"]) == ("live", "Mymensingh lead by 142 runs")
 
 
+def test_injury_return_dates_say_whose_estimate_they_are():
+    # Four 49ers, one of them on injured reserve after surgery, all carried the date of the next game.
+    entry = {"status": "Out", "athlete": {"id": "1", "displayName": "A"}, "details": {"returnDate": "2026-12-27"}}
+    report = _espn_base.normalize_injuries({"injuries": [{"id": "25", "displayName": "SF", "injuries": [entry]}]})
+    assert report["teams"][0]["injuries"][0]["return_date"] == "2026-12-27"
+    assert "estimate" in report["return_date_note"] and "next game" in report["return_date_note"]
+    assert list(report)[0] == "return_date_note"  # read before a long report is cut
+
+
 def test_injuries_leave_out_players_cleared_as_active():
     data = {
         "injuries": [
