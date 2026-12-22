@@ -31,8 +31,9 @@ from sports_skills._espn_base import (
     merge_schedule_pages,
     normalize_odds,
     normalize_team_schedule,
+    plain_score,
+    play_began,
     schedule_bookends,
-    score_sent,
 )
 from sports_skills._espn_base import _USER_AGENT as _SHARED_USER_AGENT
 from sports_skills._premium import UPGRADE_MARKER
@@ -3308,11 +3309,10 @@ def _espn_match_note(espn_event):
     comp = espn_event["competitions"][0]
     status = _as_dict(comp.get("status") or espn_event.get("status"))
     sides = {row.get("homeAway"): row for row in comp["competitors"] if isinstance(row.get("homeAway"), str)}
-    period = status.get("period")
     return {
         "source": "espn",
-        "score_sent": {side: score_sent(_as_dict(sides.get(side)).get("score")) for side in ("home", "away")},
-        "started": isinstance(period, (int, float)) and not isinstance(period, bool) and period > 0,
+        "scores": {side: plain_score(_as_dict(sides.get(side)).get("score")) for side in ("home", "away")},
+        "started": play_began(espn_event),
         "espn_status": _as_dict(status.get("type")).get("name") or "",
         "espn_state": _as_dict(status.get("type")).get("state") or "",
     }
@@ -3357,6 +3357,11 @@ def get_daily_schedule(request_data):
             data = {"events": combined.get(league["espn_id"], [])}
         else:
             data = _espn_request(espn_slug, "scoreboard", {"dates": date_key})
+        if not isinstance(data, dict):
+            # Valid JSON that is not a page, such as [].
+            failed.append(slug)
+            last_message = "ESPN sent a page that is not a scoreboard"
+            continue
         if data.get("error"):
             failed.append(slug)
             last_message = data.get("message", "") or last_message
@@ -3435,10 +3440,12 @@ def get_daily_schedule(request_data):
         # The openfootball fallback covers fewer competitions than ESPN, so a
         # caller needs to know this answer is narrower than a normal one.
         result["partial"] = True
-        result["warnings"] = [
-            f"{len(failed)} of {attempted} ESPN competitions unavailable ({last_message}); "
+        served = (
             "served from the openfootball fallback, which covers fewer competitions"
-        ]
+            if events
+            else "the openfootball fallback, which covers fewer competitions, had no match on this date either"
+        )
+        result["warnings"] = [f"{len(failed)} of {attempted} ESPN competitions unavailable ({last_message}); {served}"]
     if gaps:
         result["partial"] = True
         result["warnings"] = result.get("warnings", []) + gaps

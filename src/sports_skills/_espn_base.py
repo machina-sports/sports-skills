@@ -366,11 +366,33 @@ def _live_http_fetch(
 scoreboard_pages = ContextVar("espn_scoreboard_pages", default=None)
 
 
-def score_sent(value):
-    """Whether ESPN sent a score, rather than leaving it out or blank."""
+_PLAIN_SCORE = re.compile(r"[0-9]+")
+
+
+def plain_score(value):
+    """A score as its whole-number text, or None when ESPN sent none: left out, blank, or not a plain number.
+
+    ``{"value": 7}`` and ``{"displayValue": "7"}`` are 7; ``"N/A"``, ``"2.0"``, ``[]`` and ``False`` are none.
+    """
     if isinstance(value, dict):
-        value = value.get("value", value.get("displayValue"))
-    return value is not None and not isinstance(value, bool) and str(value).strip() != ""
+        value = value.get("displayValue") if value.get("displayValue") is not None else value.get("value")
+    if isinstance(value, int) and not isinstance(value, bool):
+        return str(value) if value >= 0 else None
+    if isinstance(value, str) and _PLAIN_SCORE.fullmatch(value.strip()):
+        return value.strip()
+    return None
+
+
+def play_began(event):
+    """Whether an ESPN scoreboard event says play began: a period under way, or a period's score on the board."""
+    comps = event.get("competitions") if isinstance(event, dict) else None
+    comp = comps[0] if isinstance(comps, list) and comps and isinstance(comps[0], dict) else {}
+    status = comp.get("status") if isinstance(comp.get("status"), dict) else (event or {}).get("status")
+    period = status.get("period") if isinstance(status, dict) else None
+    if isinstance(period, (int, float)) and not isinstance(period, bool) and period > 0:
+        return True
+    sides = comp.get("competitors") if isinstance(comp.get("competitors"), list) else []
+    return any(isinstance(side, dict) and side.get("linescores") for side in sides)
 
 
 def _keep_scoreboard(resource, data):

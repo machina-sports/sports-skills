@@ -10,6 +10,7 @@ the existing kalshi, polymarket, and sport-specific modules.
 
 from __future__ import annotations
 
+import collections
 import copy
 import difflib
 import functools
@@ -25,7 +26,7 @@ from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sports_skills import _espn_base, _shared_cache
-from sports_skills._espn_base import ESPN_STATUS_MAP, incomplete_page, score_sent
+from sports_skills._espn_base import ESPN_STATUS_MAP, incomplete_page, plain_score, play_began
 
 logger = logging.getLogger("sports_skills.markets")
 
@@ -3832,29 +3833,16 @@ def _board_start(game: dict) -> datetime | None:
         return None
 
 
-def _played(event: dict) -> bool:
-    """Whether ESPN says play began: a period under way, or a period's score on the board."""
-    comp = (event.get("competitions") or [{}])[0] if isinstance(event.get("competitions"), list) else {}
-    comp = comp if isinstance(comp, dict) else {}
-    status = comp.get("status") if isinstance(comp.get("status"), dict) else event.get("status")
-    period = status.get("period") if isinstance(status, dict) else None
-    if isinstance(period, (int, float)) and not isinstance(period, bool) and period > 0:
-        return True
-    sides = comp.get("competitors") if isinstance(comp.get("competitors"), list) else []
-    return any(isinstance(side, dict) and side.get("linescores") for side in sides)
-
-
 def _espn_note(event: dict | None) -> dict:
-    """What ESPN itself sent for one game: which scores, and whether play began."""
-    if not isinstance(event, dict):
-        return {"source": "espn", "score_sent": {"home": False, "away": False}, "started": False}
-    comp = (event.get("competitions") or [{}])[0] if isinstance(event.get("competitions"), list) else {}
-    sides = (comp.get("competitors") if isinstance(comp, dict) else None) or []
-    sent = {"home": False, "away": False}
+    """What ESPN itself sent for one game: each side's score (None when it sent none), and whether play began."""
+    scores = {"home": None, "away": None}
+    comps = event.get("competitions") if isinstance(event, dict) else None
+    comp = comps[0] if isinstance(comps, list) and comps and isinstance(comps[0], dict) else {}
+    sides = comp.get("competitors")
     for side in sides if isinstance(sides, list) else []:
         if isinstance(side, dict) and side.get("homeAway") in ("home", "away"):
-            sent[side["homeAway"]] = score_sent(side.get("score"))
-    return {"source": "espn", "score_sent": sent, "started": _played(event)}
+            scores[side["homeAway"]] = plain_score(side.get("score"))
+    return {"source": "espn", "scores": scores, "started": play_began(event)}
 
 
 def _soccer_games(date: str) -> tuple[list[dict], list[str]]:
@@ -3889,7 +3877,7 @@ def _soccer_games(date: str) -> tuple[list[dict], list[str]]:
         status = event.get("status")
         if note.get("source") == "openfootball":
             # openfootball has a score for a finished match and nothing else.
-            note = {**note, "score_sent": {"home": status == "closed", "away": status == "closed"}, "started": False}
+            note = {**note, "scores": {side: plain_score(teams[side]["score"]) for side in teams}, "started": False}
         elif status == "not_started":
             status = _BOARD_SOCCER_STOPPED.get(note.get("espn_status"), "live" if note.get("espn_state") == "in" else status)
         sport = (event.get("competition") or {}).get("name") or "Soccer"
@@ -3924,7 +3912,7 @@ def _board_row(game: dict, soccer: bool, zone: ZoneInfo, warnings: list[str]) ->
     if status not in ("not_started", "scheduled"):
         row["status"] = status or ""
         note = game.get("_board") or {}
-        sent = note.get("score_sent") or {}
+        sent = note.get("scores") or {}
         # A stopped game has a score only once play began; a score ESPN did not send is not a 0.
         if status == "closed" or status in _BOARD_IN_PLAY or (status in _BOARD_STOPPED and note.get("started")):
             names = {s: game[s].get("name", "") for s in (first, second)}
@@ -3932,7 +3920,7 @@ def _board_row(game: dict, soccer: bool, zone: ZoneInfo, warnings: list[str]) ->
                 row["score"] = "not sent"
             else:
                 row["score"] = ", ".join(
-                    f"{names[s]} {game[s].get('score')}" if sent.get(s) else f"{names[s]} (no score sent)"
+                    f"{names[s]} {sent[s]}" if sent.get(s) else f"{names[s]} (no score sent)"
                     for s in (first, second)
                 )
             if not all(sent.get(s) for s in (first, second)):
@@ -3950,6 +3938,22 @@ def _board_row(game: dict, soccer: bool, zone: ZoneInfo, warnings: list[str]) ->
     return row
 
 
+def _raw_events(pages: list[dict], games: list[dict]) -> list:
+    """For each game, the ESPN event it was read from, or None when that is not certain."""
+    ids = [str(game.get("event_id") or "").strip() for game in games]
+    events = []
+    for page in pages:
+        rows = page.get("events") if isinstance(page.get("events"), list) else []
+        if [str((row or {}).get("id") or "").strip() if isinstance(row, dict) else None for row in rows] == ids:
+            return rows  # the page the games were read from, in its order
+        events += [row for row in rows if isinstance(row, dict)]
+    # Otherwise by id, and only an id ESPN listed once: two games under one id are told apart by nothing.
+    by_id = collections.defaultdict(list)
+    for row in events:
+        by_id[str(row.get("id") or "").strip()].append(row)
+    return [by_id[key][0] if len(by_id[key]) == 1 else None for key in ids]
+
+
 def _board_read(league: str, date: str | None) -> tuple[list[dict], list[str], str]:
     """One league's games, its warnings, and "ok", "partial" or "failed"."""
     pages: list[dict] = []
@@ -3958,18 +3962,14 @@ def _board_read(league: str, date: str | None) -> tuple[list[dict], list[str], s
         games, problems = _fetch_all_schedules([league], date)
     finally:
         _espn_base.scoreboard_pages.reset(token)
-    sent: dict[str, dict] = {}
-    for page in pages:
-        for event in page.get("events") if isinstance(page.get("events"), list) else []:
-            if isinstance(event, dict):
-                sent.setdefault(str(event.get("id") or "").strip(), event)
-    for game in games:
+    raw = _raw_events(pages, games)
+    for game, event in zip(games, raw):
         if pages:
-            game["_board"] = _espn_note(sent.get(str(game.get("event_id") or "").strip()))
+            game["_board"] = _espn_note(event)
         else:
             # Not read from an ESPN scoreboard page: only the scores it gives, and no sign that play began.
-            sides = {side: score_sent((game.get(side) or {}).get("score")) for side in ("home", "away")}
-            game["_board"] = {"source": "", "score_sent": sides, "started": False}
+            sides = {side: plain_score((game.get(side) or {}).get("score")) for side in ("home", "away")}
+            game["_board"] = {"source": "", "scores": sides, "started": False}
     if not problems:
         return games, problems, "ok"
     return games, problems, "partial" if games or f"Incomplete {league} schedule" in problems else "failed"

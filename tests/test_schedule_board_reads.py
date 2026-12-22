@@ -550,9 +550,9 @@ def test_soccer_from_openfootball_left_out_by_after_is_still_not_called_espn(esp
 def test_what_espn_sent_is_read_without_raising_from_any_shape():
     event = espn_event("1", "Utah Jazz", "Miami Heat", "2026-12-23T00:00Z", "STATUS_FINAL", "Final", ("98", "101"))
     event["competitions"][0]["competitors"][1]["homeAway"] = ["away"]
-    assert connector._espn_note(event)["score_sent"] == {"home": True, "away": False}
+    assert connector._espn_note(event)["scores"] == {"home": "101", "away": None}
     for shape in (None, {}, {"competitions": None}, {"competitions": ["x"]}, {"competitions": [{"competitors": "x"}]}):
-        assert connector._espn_note(shape)["score_sent"] == {"home": False, "away": False}
+        assert connector._espn_note(shape) == {"source": "espn", "scores": {"home": None, "away": None}, "started": False}
 
 
 @pytest.mark.parametrize("matches", [None, {"x": 1}, "x"], ids=["null", "object", "text"])
@@ -574,3 +574,211 @@ def test_a_fallback_day_after_cut_off_pages_is_partial(espn):
     assert [event["competitors"][0]["team"]["name"] for event in data["events"]] == ["London"]
     assert data["partial"] is True
     assert data["warnings"][0].startswith("33 of 33 competitions sent an incomplete list (premier-league,")
+
+
+# --- Finding: a score that was not a plain whole number was "sent" on one path and shown as 0 or as raw text.
+
+
+@pytest.mark.parametrize(
+    "value, shown",
+    [("3", "3"), (" 12 ", "12"), (0, "0"), (7, "7"), ({"value": 7}, "7"), ({"displayValue": "4"}, "4"),
+     ({"value": None, "displayValue": "4"}, "4"), ({"value": 7, "displayValue": None}, "7"), (None, None), ("", None),
+     (" ", None), ("N/A", None), ("2.0", None), ("-1", None), (-1, None), ("\u0663", None), (2.0, None), ([], None),
+     (False, None), (True, None), ({}, None), ({"displayValue": "N/A", "value": 2}, None)],
+)  # fmt: skip
+def test_a_score_is_a_plain_whole_number_or_not_sent(value, shown):
+    assert _espn_base.plain_score(value) == shown
+
+
+@pytest.mark.parametrize("value", [{"value": 7}, "7"])
+def test_a_score_sent_only_as_a_number_is_shown_on_both_paths(espn, value):
+    espn["pages"]["mlb"] = {"events": [espn_event("1", "Away", "Home", "2026-12-22T20:00Z", "STATUS_IN_PROGRESS", "Top 3rd", ("1", value))]}
+    espn["soccer"]["all"] = {"events": [espn_event("9", "Away", "Home", "2026-12-22T20:00Z", "STATUS_SECOND_HALF", "77'", ("1", value))],
+                             "leagues": [{"id": "700"}]}  # fmt: skip
+    result = board(date="2026-12-22")
+    assert rows(result, "mlb")[0]["score"] == "Away 1, Home 7"
+    assert rows(result, "Premier League")[0]["score"] == "Home 7, Away 1"
+    assert "warnings" not in result["data"]
+
+
+@pytest.mark.parametrize("value", ["2.0", "N/A", [], False, True, " "], ids=["decimal", "text", "list", "false", "true", "blank"])
+def test_a_score_that_is_not_a_whole_number_is_not_sent_on_both_paths(espn, value):
+    espn["pages"]["mlb"] = {"events": [espn_event("1", "Away", "Home", "2026-12-22T20:00Z", "STATUS_IN_PROGRESS", "Top 3rd", ("1", value))]}
+    espn["soccer"]["all"] = {"events": [espn_event("9", "Away", "Home", "2026-12-22T20:00Z", "STATUS_SECOND_HALF", "77'", ("1", value))],
+                             "leagues": [{"id": "700"}]}  # fmt: skip
+    result = board(date="2026-12-22")
+    assert rows(result, "mlb")[0]["score"] == "Away 1, Home (no score sent)"
+    assert rows(result, "Premier League")[0]["score"] == "Home (no score sent), Away 1"
+    assert result["data"]["warnings"] == ["Away at Home: no score sent for Home", "Home vs Away: no score sent for Home"]
+
+
+# --- Finding: two games under one ESPN id both took the first row's scores.
+
+
+def test_two_games_under_one_id_each_show_their_own_scores(espn):
+    first = espn_event("1", "Away", "Home", "2026-12-22T20:00Z", "STATUS_IN_PROGRESS", "Top 3rd", ("1", "2"))
+    second = espn_event("1", "Away B", "Home B", "2026-12-22T23:00Z", "STATUS_IN_PROGRESS", "Top 1st")
+    espn["pages"]["mlb"] = {"events": [first, second]}
+    result = board(sport="mlb", date="2026-12-22")
+    assert [row["score"] for row in rows(result, "mlb")] == ["Away 1, Home 2", "not sent"]
+    assert result["data"]["warnings"] == ["Incomplete mlb schedule", "Away B at Home B: no score sent for Away B and Home B"]
+
+
+def test_games_under_one_id_that_cannot_be_told_apart_show_no_score(espn):
+    first = espn_event("1", "Away", "Home", "2026-12-22T20:00Z", "STATUS_IN_PROGRESS", "Top 3rd", ("1", "2"))
+    second = espn_event("1", "Away B", "Home B", "2026-12-22T23:00Z", "STATUS_IN_PROGRESS", "Top 1st")
+    page = {"events": [first, second]}
+    games = [{"event_id": "1"}, {"event_id": "1"}]
+    assert connector._raw_events([page], games) == [first, second]  # the page in the games' order
+    assert connector._raw_events([{"events": [second, first, {"id": "2"}]}], games[:1]) == [None]  # an id listed twice
+    assert connector._raw_events([{"events": [first, "x", {"id": "2"}]}], [{"event_id": "2"}, {"event_id": "1"}]) == [{"id": "2"}, first]
+    assert connector._raw_events([{"events": [{"id": "2"}, first]}], [{"event_id": "1"}, {"event_id": "2"}]) == [first, {"id": "2"}]
+
+
+# --- Finding: a delayed soccer match with a period's score but period 0 lost its 0-0.
+
+
+def test_a_delayed_soccer_match_with_a_period_score_shows_it(espn):
+    match = espn_event("9", "Away", "Home", "2026-12-22T15:00Z", "STATUS_DELAYED", "Delayed", ("0", "0"))
+    match["competitions"][0]["status"] = {**match["competitions"][0]["status"], "period": 0}
+    for side in match["competitions"][0]["competitors"]:
+        side["linescores"] = [{"value": 0}]
+    espn["soccer"]["all"] = {"events": [match], "leagues": [{"id": "700"}]}
+    row = rows(board(date="2026-12-22", after="16:00"), "Premier League")[0]
+    assert (row["status"], row["score"]) == ("delayed", "Home 0, Away 0")
+
+
+@pytest.mark.parametrize("linescores", [None, []])
+def test_a_delayed_soccer_match_before_kickoff_has_no_score(espn, linescores):
+    match = espn_event("9", "Away", "Home", "2026-12-22T15:00Z", "STATUS_DELAYED", "Delayed", ("0", "0"))
+    match["competitions"][0]["status"] = {**match["competitions"][0]["status"], "period": 0}
+    if linescores is not None:
+        for side in match["competitions"][0]["competitors"]:
+            side["linescores"] = linescores
+    espn["soccer"]["all"] = {"events": [match], "leagues": [{"id": "700"}]}
+    assert "score" not in rows(board(date="2026-12-22", after="16:00"), "Premier League")[0]
+
+
+# --- Finding: a competition page that was valid JSON but not an object raised AttributeError.
+
+
+@pytest.mark.parametrize("page", [[], "x", 3], ids=["list", "text", "number"])
+def test_a_competition_page_that_is_not_an_object_is_a_failed_competition(espn, page):
+    espn["soccer"]["all"] = DOWN  # each competition is read on its own
+    espn["soccer"]["eng.1"] = page
+    espn["soccer"]["esp.1"] = {"events": [soccer_match("10", home="Sevilla", away="Getafe")], "leagues": [{"id": "740"}]}
+    result = soccer.get_daily_schedule(date="2026-12-22")
+    data = result["data"]
+    assert result["status"] is True and [event["id"] for event in data["events"]] == ["10"]
+    assert data["warnings"] == ["1 of 33 competitions unavailable (premier-league): ESPN sent a page that is not a scoreboard"]
+    football._cache.clear()
+    assert rows(board(date="2026-12-22"), "La Liga")[0]["game"] == "Sevilla vs Getafe"
+
+
+# --- Finding: an openfootball match with a null score printed "None".
+
+
+def test_an_openfootball_score_of_null_is_not_sent(espn):
+    espn["soccer"]["openfootball"] = {"en.1": {"matches": [
+        {"date": "2026-12-22", "team1": "London", "team2": "York", "score": {"ft": [None, 1]}}]}}  # fmt: skip
+    result = board(date="2026-12-22")
+    assert rows(result, "Premier League")[0]["score"] == "London (no score sent), York 1"
+    assert result["data"]["warnings"] == ["London vs York: no score sent for London"]
+
+
+# --- Finding: ESPN down and no openfootball match still said the day was "served from" openfootball.
+
+
+def test_espn_down_and_no_fallback_match_says_what_was_served(espn):
+    espn["soccer"]["*"] = DOWN
+    data = soccer.get_daily_schedule(date="2026-12-22")["data"]
+    assert data["events"] == []
+    assert data["warnings"][0].endswith(
+        "; the openfootball fallback, which covers fewer competitions, had no match on this date either"
+    )
+    espn["soccer"]["openfootball"] = {"en.1": {"matches": [{"date": "2026-12-22", "team1": "London", "team2": "York"}]}}
+    football._cache.clear()
+    data = soccer.get_daily_schedule(date="2026-12-22")["data"]
+    assert data["warnings"][0].endswith("; served from the openfootball fallback, which covers fewer competitions")
+
+
+# --- Gaps in the tests: the scoreboard page kept on a cache hit, the reads reset when they raise,
+# --- and the date in the check of two soccer matches under one id.
+
+
+def test_a_second_board_from_the_cache_still_shows_the_scores(espn):
+    espn["pages"]["mlb"] = {"events": [espn_event("1", "Away", "Home", "2026-12-22T20:00Z", "STATUS_IN_PROGRESS", "Top 3rd", ("1", {"value": 2}))]}
+    first = board(sport="mlb", date="2026-12-22")
+    reads = len(espn["urls"])
+    second = board(sport="mlb", date="2026-12-22")
+    assert len(espn["urls"]) == reads  # served from the cache
+    assert rows(second, "mlb") == rows(first, "mlb") and rows(second, "mlb")[0]["score"] == "Away 1, Home 2"
+
+
+def test_the_reads_are_reset_when_a_source_raises(espn, monkeypatch):
+    def fail(*_args, **_kwargs):
+        raise ValueError("stop")
+
+    monkeypatch.setattr(connector, "_fetch_all_schedules", fail)
+    with pytest.raises(ValueError):
+        connector._board_read("mlb", "2026-12-22")
+    assert _espn_base.scoreboard_pages.get() is None
+    monkeypatch.setattr(soccer, "get_daily_schedule", fail)
+    with pytest.raises(ValueError):
+        connector._soccer_games("2026-12-22")
+    assert football.daily_schedule_notes.get() is None
+
+
+def test_a_soccer_match_whose_source_is_unknown_shows_no_score(espn, monkeypatch):
+    event = {"status": "delayed", "competition": {"name": "Premier League"}, "start_time": "2026-12-22T15:00Z",
+             "competitors": [{"qualifier": "home", "team": {"name": "Home"}, "score": 1},
+                             {"qualifier": "away", "team": {"name": "Away"}, "score": 0}]}  # fmt: skip
+    monkeypatch.setattr(soccer, "get_daily_schedule", lambda **_kw: {"status": True, "data": {"events": [event]}})
+    games, _warnings = connector._soccer_games("2026-12-22")
+    assert games[0]["_board"] == {"source": "espn", "scores": {"home": None, "away": None}, "started": False}
+    assert "score" not in connector._board_row(games[0], True, ZoneInfo("UTC"), [])
+
+
+def test_two_soccer_matches_under_one_id_on_different_days_are_said(espn):
+    other = soccer_match(start="2026-12-23T20:00Z")
+    espn["soccer"]["all"] = {"events": [soccer_match(), other], "leagues": [{"id": "700"}]}
+    data = soccer.get_daily_schedule(date="2026-12-22")["data"]
+    assert len(data["events"]) == 1
+    assert data["warnings"] == ["1 of 33 competitions sent an incomplete list (premier-league)"]
+
+
+# --- Asked: an undated board in Tokyo after 16:00 lists none of the night's US games.
+
+
+def test_an_undated_board_keeps_after_on_the_callers_own_day(espn, monkeypatch):
+    moment = datetime.fromisoformat("2026-12-23T17:00").replace(tzinfo=ZoneInfo("Asia/Tokyo"))  # 03:00 Eastern
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return moment.astimezone(tz) if tz else moment.replace(tzinfo=None)
+
+    monkeypatch.setattr(connector, "datetime", Clock)
+    espn["pages"]["nba"] = {"events": [espn_event("1", "Utah Jazz", "Miami Heat", "2026-12-23T00:00Z", "STATUS_FINAL", "Final", ("98", "101"))]}
+    data = board(timezone="Asia/Tokyo", after="16:00")["data"]
+    assert data["date"] == "2026-12-22" and data["count"] == 0  # it ended at about 11:30 in Tokyo, before 16:00
+    assert data["counts_cover"].startswith(
+        "every game on ESPN's schedule for 2026-12-22, which follows the US Eastern date, that start at or after "
+        "16:00 Asia/Tokyo on 2026-12-23,"
+    )
+
+
+def test_an_openfootball_score_that_is_not_a_whole_number_is_not_sent(espn):
+    espn["soccer"]["openfootball"] = {"en.1": {"matches": [
+        {"date": "2026-12-22", "team1": "London", "team2": "York", "score": {"ft": ["2", 1.5]}}]}}  # fmt: skip
+    result = board(date="2026-12-22")
+    assert rows(result, "Premier League")[0]["score"] == "London 2, York (no score sent)"
+
+
+def test_games_not_read_from_a_scoreboard_page_show_only_plain_scores(espn, monkeypatch):
+    game = {"event_id": "1", "status": "closed", "start_time": "2026-12-22T20:00Z",
+            "away": {"name": "Away", "score": "N/A"}, "home": {"name": "Home", "score": 3}}  # fmt: skip
+    monkeypatch.setattr(connector, "_fetch_all_schedules", lambda _leagues, _date: ([game], []))
+    games, _problems, state = connector._board_read("mlb", "2026-12-22")
+    assert state == "ok"
+    assert games[0]["_board"] == {"source": "", "scores": {"home": "3", "away": None}, "started": False}
