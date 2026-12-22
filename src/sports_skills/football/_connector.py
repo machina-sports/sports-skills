@@ -474,6 +474,11 @@ class _RateLimiter:
         time.sleep(max(0, (1 - self.tokens) / self.refill_rate))
         self.acquire()
 
+    def ready(self):
+        """Whether ``acquire`` would return without waiting."""
+        with self.lock:
+            return self.tokens + (time.monotonic() - self.last_refill) * self.refill_rate >= 1
+
 
 _espn_rate_limiter = _RateLimiter(max_tokens=2, refill_rate=2.0)
 _understat_rate_limiter = _RateLimiter(max_tokens=1, refill_rate=0.5)
@@ -5223,6 +5228,9 @@ def _tm_search_players(query, limit=5):
     """
     import html as html_mod
 
+    if not _tm_rate_limiter.ready():
+        # Two reads a minute are allowed. The ESPN results stand on their own, so never wait 30 seconds.
+        return []
     encoded_query = urllib.parse.quote_plus(query)
     url = (
         f"https://www.transfermarkt.com/schnellsuche/ergebnis/"
