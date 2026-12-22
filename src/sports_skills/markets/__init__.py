@@ -197,8 +197,11 @@ def get_season_odds(*, sport: str, market: str | None = None) -> dict:
 
     Returns ``kalshi``: one entry per open season (``season``, e.g. "2026-27 season"), each with
     ``names_listed``, ``names_bid`` and up to 10 ``markets``, favorite first: ``name`` (the
-    runner), ``yes_price`` and ``no_price`` (what a buyer pays in cents, exact to a tenth near 0 and 100)
-    and ``yes_ask``. A season with no bid lists its names by ask and says "listed, no bids now".
+    runner), ``yes_price`` and ``no_price`` (what a buyer pays in cents, exact to a tenth near 0 and 100,
+    null for a side nobody sells) and ``yes_ask``. A name bid on YES only (nobody sells its YES)
+    is listed after every priced name, highest YES bid first; one with only YES for sale is
+    ranked at its YES price, as it has no middle. A season with no bid lists its names by ask and
+    says "listed, no bids now".
     A listing not read whole is an error: no favourite is given from part of it. So is a row
     that could not be read: it is named in ``warnings``, the rows read are still listed, and
     ``complete`` is False. Kalshi's pages are cached for 60 s, so a page with an unreadable row

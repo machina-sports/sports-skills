@@ -11,7 +11,7 @@ from urllib.parse import parse_qs, urlparse
 
 import pytest
 
-from sports_skills import markets
+from sports_skills import _espn_base, markets
 from sports_skills.kalshi import _connector as kalshi
 from sports_skills.markets import _connector as connector
 
@@ -64,6 +64,7 @@ def game_day(sent, monkeypatch):
         return Page(b"{}")
 
     monkeypatch.setattr("urllib.request.urlopen", urlopen)
+    monkeypatch.setattr(_espn_base, "_cache", {})  # an ESPN day another test read is not this one
 
 
 def test_a_game_side_nobody_sells_is_not_priced_on_the_board_or_compared(game_day):
@@ -145,12 +146,12 @@ def shown(result):
 
 
 def test_a_season_name_only_yes_is_sold_on_is_counted_at_its_price(sent):
-    """MacKinnon: YES offered at 0.2 cents with no YES bid. It was shown 0 and left out of names_listed."""
+    """MacKinnon: YES offered at 0.2 cents with no YES bid. It was shown 0 and left out of names_bid."""
     events = connector._search_kalshi("", "nhl", series_ticker="KXNHLHART", limit=1000)
     assert rows(events)["NMACKINNON29"] == (0.2, None)
     assert rows(events)["KKAPRIZOV97"] == (4.2, 98.2)  # 100 - 95.8 is 4.200000000000003 unrounded
     result = markets.get_season_odds(sport="nhl", market="mvp")
-    assert result["data"]["names_listed"] == 40
+    assert result["data"]["kalshi"][0]["names_bid"] == 40
     assert shown(result) == HART_SHOWN
 
 
@@ -204,18 +205,18 @@ def test_players_at_the_same_height_are_ordered_by_the_middle():
 
 def test_season_names_count_the_books_with_a_yes_price(sent):
     result = markets.get_season_odds(sport="nfl")
-    assert result["data"]["names_listed"] == 18
+    assert result["data"]["kalshi"][0]["names_bid"] == 18
     assert [row["ticker"].rsplit("-", 1)[1] for row in result["data"]["kalshi"][0]["markets"]][:3] == ["SF", "BUF", "CHI"]
 
 
 def test_a_season_name_bid_at_100_with_nobody_selling_is_not_listed(sent, monkeypatch):
-    """Nobody sells either side of a name bid at 100 with no NO bid; it was not listed before either."""
+    """Nobody sells either side of a name bid at 100 with no NO bid; season odds names such a row as unreadable."""
     event = REPLIES["KXNHLHART"]["events"][0]
     pinned = {**event["markets"][0], "yes_bid_dollars": "1.0000", "no_bid_dollars": "0.0000"}
     monkeypatch.setitem(REPLIES, "KXNHLHART", {**REPLIES["KXNHLHART"], "events": [{**event, "markets": [pinned, *event["markets"][1:]]}]})
     result = markets.get_season_odds(sport="nhl", market="mvp")
     assert pinned["ticker"] not in [row["ticker"] for row in result["data"]["kalshi"][0]["markets"]]
-    assert result["data"]["names_listed"] == 39
+    assert result["data"]["kalshi"][0]["names_bid"] == 39
 
 
 @pytest.mark.parametrize(
@@ -228,11 +229,15 @@ def test_a_season_name_bid_at_100_with_nobody_selling_is_not_listed(sent, monkey
 def test_each_side_is_priced_from_the_other_sides_bid(sent, yes_bid, no_bid, prices):
     market = {**REPLIES["KXNCAAMBGAME"]["events"][0]["markets"][0], "yes_bid_dollars": yes_bid, "no_bid_dollars": no_bid}
     REPLIES["KXTEST"] = {"cursor": "", "events": [{**REPLIES["KXNCAAMBGAME"]["events"][0], "markets": [market]}]}
+    report = {}
     try:
-        (event,) = connector._search_kalshi("", "cbb", series_ticker="KXTEST", limit=1000)
+        (event,) = connector._search_kalshi("", "cbb", report=report, series_ticker="KXTEST", limit=1000)
     finally:
         del REPLIES["KXTEST"]
     assert (event["markets"][0]["yes_price"], event["markets"][0]["no_price"]) == prices
+    # Only a book with no bids, or crossed ones, is named as not showing buy prices.
+    as_sent = (yes_bid, no_bid) in {("0.0000", "0.0000"), ("0.6000", "0.5000")}
+    assert report.get("not_buy_prices", set()) == ({market["ticker"]} if as_sent else set())
 
 
 def test_a_row_without_a_yes_price_is_left_out_of_lines_and_ranked_by_its_one_price():
@@ -242,3 +247,58 @@ def test_a_row_without_a_yes_price_is_left_out_of_lines_and_ranked_by_its_one_pr
     assert connector._buy_price(True) is None and connector._buy_price("13") is None and connector._buy_price(13) == 87
     assert connector._middle({"yes_price": 13, "no_price": None}) == 13
     assert connector._middle({"yes_price": 21, "no_price": 80}) == 20.5
+
+
+def _super_bowl(monkeypatch, codes, no_bid_zeroed):
+    """The saved KXSB reply cut to ``codes``, with no NO bid on ``no_bid_zeroed``: no NO bid and YES asked at 100, as IUIN's was."""
+    (event,) = REPLIES["KXSB"]["events"]
+    rows = [m for m in event["markets"] if m["ticker"].rsplit("-", 1)[1] in codes]
+    one_sided = {"no_bid_dollars": "0.0000", "yes_ask_dollars": "1.0000"}
+    rows = [{**m, **one_sided} if m["ticker"].rsplit("-", 1)[1] in no_bid_zeroed else m for m in rows]
+    monkeypatch.setitem(REPLIES, "KXSB", {**REPLIES["KXSB"], "events": [{**event, "markets": rows}]})
+
+
+def test_a_season_name_bid_on_yes_only_is_listed_after_the_priced_names(sent, monkeypatch):
+    """Buffalo bid 16 and Chicago 8 on YES with no NO bid: nobody sells their YES, so they come last, highest bid first."""
+    _super_bowl(monkeypatch, ("BUF", "CAR", "CHI", "CIN"), ("BUF", "CHI"))
+    result = markets.get_season_odds(sport="nfl")
+    (event,) = result["data"]["kalshi"]
+    assert shown(result) == [("CIN", 5, 96), ("CAR", 2, 99), ("BUF", None, 84), ("CHI", None, 92)]
+    assert (event["names_listed"], event["names_bid"]) == (4, 4)
+    assert "leads at 5 cents; top 4 of 4 names with a bid" in result["message"]
+
+
+def test_a_season_with_yes_bids_only_says_nobody_sells_yes(sent, monkeypatch):
+    _super_bowl(monkeypatch, ("BUF", "CHI", "DEN"), ("BUF", "CHI"))
+    (event,) = REPLIES["KXSB"]["events"]
+    # A row sent with no bid fields at all has no bid on either side: not bid on YES only.
+    unbid = [{k: v for k, v in m.items() if k not in ("yes_bid_dollars", "no_bid_dollars")} for m in event["markets"]]
+    event["markets"] = [row if row["ticker"].endswith("-DEN") else m for row, m in zip(unbid, event["markets"])]
+    result = markets.get_season_odds(sport="nfl")
+    assert shown(result) == [("BUF", None, 84), ("CHI", None, 92)]
+    assert (result["data"]["kalshi"][0]["names_listed"], result["data"]["kalshi"][0]["names_bid"]) == (3, 2)
+    assert "nobody sells YES now; 2 names are bid on YES only" in result["message"]
+    assert "leads" not in result["message"] and "no bids" not in result["message"]
+
+
+@pytest.mark.parametrize(
+    "call, key",
+    [(lambda: markets.get_game_lines(sport="nba", query="76ers"), "markets:v4:get_game_lines:"),
+     (lambda: markets.get_season_odds(sport="nfl"), "markets:v6:get_season_odds:")],
+    ids=["game-lines", "season-odds"],
+)  # fmt: skip
+def test_an_answer_stored_with_bids_for_prices_is_not_served(sent, monkeypatch, call, key):
+    """Answers cached before this change showed a one-sided book's bid as its price: they are not read back."""
+    keys = []
+
+    def get(asked, *args, **kwargs):
+        keys.append(asked)
+        return None
+
+    monkeypatch.setenv("SPORTS_SKILLS_ODDS_CACHE_SECONDS", "60")
+    monkeypatch.setattr(connector._shared_cache, "get_or_wait", get)
+    monkeypatch.setattr(connector._shared_cache, "put", lambda *args: None)
+    monkeypatch.setattr(connector._shared_cache, "release", lambda *args: None)
+    call()
+    read = [k for k in keys if k.startswith("markets:")]
+    assert read and all(k.startswith(key) for k in read)
