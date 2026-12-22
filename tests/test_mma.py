@@ -104,14 +104,17 @@ LIST_WIKITEXT = """==Past events==
 @pytest.fixture
 def served(monkeypatch, tmp_path):
     calls = []
-    state = {"espn_down": False}
+    state = {"espn_down": False, "final": (), "down_year": None, "2026": False}
 
     def espn(url, headers=None, rate_limiter=None, **kwargs):
         calls.append(url)
-        if state["espn_down"]:
+        if state["espn_down"] or (state["down_year"] and f"dates={state['down_year']}" in url):
             return None, {"message": "HTTP 503"}
-        if "/scoreboard?dates=2025" in url:
+        if "/scoreboard?dates=2025" in url or (state["2026"] and "/scoreboard?dates=2026" in url):
             body = _calendar()
+            # The same reply lists each card's status; "final" is the cards marked over.
+            body["events"] = [{"id": eid, "status": {"type": {"name": "STATUS_FINAL", "state": "post", "completed": True}}}
+                              for eid in state["final"]]
         elif "/scoreboard?dates=" in url:
             body = {"leagues": [{"calendar": []}]}
         elif "/fightcenter/" in url:
@@ -166,14 +169,38 @@ class TestEvents:
     def test_the_running_year_names_the_next_card(self, served, monkeypatch, today, year, expected):
         """In December, "When is the next UFC event?" got "none listed": the calendar ends with the year."""
         monkeypatch.setattr(_connector, "_today", lambda: today)
-        found = _connector._next_event(year, _espn.events(year))
+        found, warning = _connector._next_event(year, _espn.events(year))
         assert (found and found["event_id"]) == expected
+        assert (warning is None) == (expected is not None)
+
+    def test_a_card_espn_lists_as_final_is_not_next(self, served, monkeypatch):
+        """Late on fight night (Pacific), the card that just ended was still called the next one."""
+        monkeypatch.setattr(_connector, "_today", lambda: "2025-03-08")
+        served[1]["final"] = ("200",)
+        found, warning = _connector._next_event(2025, _espn.events(2025))
+        assert found is None and warning == "ESPN lists no UFC card from 2025-03-08 through 2026."
+        assert all("/scoreboard?dates=" in url for url in served[0])  # status from the calendar's own reply
+
+    def test_next_years_calendar_failing_is_said(self, served, monkeypatch):
+        """next_event used to vanish silently when next year's calendar could not be read."""
+        monkeypatch.setattr(_connector, "_today", lambda: "2025-03-09")
+        served[1]["down_year"] = 2026
+        out = _connector.get_events({"params": {"year": 2025}})
+        assert out["next_event"] is None
+        assert out["warnings"] == ["The next UFC card is unknown: ESPN's 2026 calendar could not be read (ESPN request failed: HTTP 503)."]
+
+    def test_the_default_year_is_the_pacific_one(self, monkeypatch):
+        """At 5 pm Pacific on Dec 31 it is already next year in UTC; the year must follow the dates."""
+        monkeypatch.setattr(_connector, "_today", lambda: "2025-12-31")
+        assert _connector._year(None) == 2025
 
     def test_the_next_card_is_only_given_for_the_running_year(self, served, monkeypatch):
         monkeypatch.setattr(_connector, "_today", lambda: "2025-01-02")
         assert _connector.get_events({"params": {"year": 2025}})["next_event"]["event_id"] == "200"
         monkeypatch.setattr(_connector, "_today", lambda: "2026-01-02")
-        assert "next_event" not in _connector.get_events({"params": {"year": 2025}})
+        served[1]["2026"] = True  # 2026 lists cards: a 2026 card is not 2025's next
+        out = _connector.get_events({"params": {"year": 2025}})
+        assert "next_event" not in out and "warnings" not in out
 
     def test_wikipedia_when_espn_is_down(self, served):
         served[1]["espn_down"] = True

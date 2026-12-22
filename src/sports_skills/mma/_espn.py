@@ -157,6 +157,18 @@ def events(year: int) -> list[dict[str, Any]]:
     return rows
 
 
+def events_over(year: int) -> set[str]:
+    """Ids of ``year``'s events ESPN lists as finished, cancelled or postponed (the request ``events`` made)."""
+    data = _fetch(f"{_SCOREBOARD}?dates={year}", ttl=3600)
+    over = set()
+    for event in data.get("events") or []:
+        kind = ((event.get("status") if isinstance(event, dict) else None) or {}).get("type") or {}
+        if kind.get("state") == "post" or kind.get("completed") or kind.get("name") in (
+                "STATUS_CANCELED", "STATUS_POSTPONED"):
+            over.add(str(event.get("id", "")))
+    return over
+
+
 def event_on(day: str) -> list[dict[str, Any]]:
     """Events whose Pacific date is ``day`` (YYYY-MM-DD)."""
     return [e for e in events(int(day[:4])) if e["date"] == day]

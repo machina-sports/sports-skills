@@ -130,7 +130,7 @@ When a piece of the composition isn't covered (e.g. xG outside the top 5, H2H fo
 | `get_event_lineups` | Match lineups |
 | `get_event_statistics` | Match team statistics |
 | `get_event_timeline` | Match timeline (goals, cards, subs) |
-| `get_team_schedule` | From a team's id or name: its results and fixtures in every competition, with `last_game` and `next_game` |
+| `get_team_schedule` | From a team's id or exact name: its results and fixtures in every competition, with `last_game` and `next_game`; a name that is not exactly one team's is an error listing the candidates (name, id, league) to pick an id from |
 | `get_head_to_head` | Historical H2H results + stats (European domestic leagues, Liga MX) |
 | `get_team_strength` | Elo rating / two-team comparison (European clubs, Liga MX via local Elo); local-Elo fallback if ClubElo is down |
 | `get_match_forecast` | ClubElo win/draw/loss + scoreline forecast (~week ahead) |
@@ -181,7 +181,7 @@ Result: Market value, value history, and transfer history
 Example 5: Non-PL club
 User says: "Tell me about Corinthians"
 Actions:
-1. Call `get_team_schedule(team_id="Corinthians")` for results and fixtures in every competition
+1. Call `get_team_schedule(team_id="Corinthians")` for results and fixtures in every competition (an error listing candidates means the name is not exactly one team's: pass the right one's id)
 2. Pick a recent match and call `get_event_timeline(event_id="...")` for goals, cards, subs
 Result: Fixtures, timeline events (note: xG, FPL stats, and season leaders NOT available for Brazilian Serie A)
 
