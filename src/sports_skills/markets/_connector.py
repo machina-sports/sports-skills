@@ -2072,7 +2072,8 @@ def get_game_lines(request_data: dict) -> dict:
     else:
         message = (
             f"The main line of every game listed, the one nearest an even price: {shown} of {listed} open Kalshi"
-            " lines. The rest are the same games at other numbers, so no game is missing."
+            " lines. The rest are the same games at other numbers"
+            + ("." if warnings else ", so no game is missing.")
         )
     return _success_partial(
         {"sport": sport, "kalshi": events, "lines_shown": shown, "lines_listed": listed, "dates_listed": dates},

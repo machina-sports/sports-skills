@@ -118,3 +118,10 @@ def test_the_first_lines_send_spreads_and_totals_here():
     first = markets.get_game_lines.__doc__.splitlines()[0]
     assert "favored by how much" in first and "over bets" in first
     assert "not totals or spreads" in markets.scan_ev.__doc__.splitlines()[0]
+
+
+def test_a_slate_with_a_series_unread_does_not_say_that_no_game_is_missing(venue):
+    venue["KXNBASPREAD"] = "HTTP 503"
+    result = markets.get_game_lines(sport="nba", date="2026-12-23")
+    assert result["data"]["warnings"]
+    assert "no game is missing" not in result["message"]

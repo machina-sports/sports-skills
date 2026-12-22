@@ -12,12 +12,12 @@ LEAGUES = ("nfl", "nba", "wnba", "nhl", "mlb")
 NAMES = ["totalPointsPerGame", "sacks", "netYardsPerGame"]
 
 
-def _team(name, own, allowed):
+def _team(team_id, name, own, allowed):
     def split(split_id, values):
         return {"name": "passing", "splitId": split_id, "values": values, "totals": [str(v) for v in values],
                 "ranks": ["1"] * len(values)}  # ESPN's own ranks are never read
 
-    return {"team": {"displayName": name}, "categories": [split("0", own), split("900", allowed)]}
+    return {"team": {"id": team_id, "displayName": name}, "categories": [split("0", own), split("900", allowed)]}
 
 
 @pytest.fixture
@@ -27,9 +27,9 @@ def espn(monkeypatch):
         "requestedSeason": {"year": 2027, "displayName": "2026-27", "type": {"name": "Regular Season"}},
         "categories": [{"name": "passing", "names": NAMES}, {"name": "passing"}],
         "teams": [
-            _team("49ers", [30.5, 21, 392.2], [19.9, 35, 300.0]),
-            _team("Chiefs", [24.1, 20, 370.9], [17.1, 31, 310.0]),
-            _team("Bills", [30.5, 18, 380.0], [22.1, 40, 290.0]),
+            _team("25", "49ers", [30.5, 21, 392.2], [19.9, 35, 300.0]),
+            _team("12", "Chiefs", [24.1, 20, 370.9], [17.1, 31, 310.0]),
+            _team("2", "Bills", [30.5, 18, 380.0], [22.1, 40, 290.0]),
         ],
     }
 
