@@ -90,7 +90,7 @@ def _offline_polymarket_us(monkeypatch):
 @pytest.fixture(autouse=True)
 def _offline_polymarket_book(monkeypatch):
     """compare_odds never reads a Polymarket order book from unrelated tests."""
-    monkeypatch.setattr("sports_skills.markets._connector._poly_book_mid", lambda _token: None)
+    monkeypatch.setattr("sports_skills.markets._connector._poly_buy_prices", lambda _token: None)
 
 
 @pytest.fixture(autouse=True)
