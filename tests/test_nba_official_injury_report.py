@@ -218,6 +218,78 @@ def test_a_row_that_cannot_be_placed_makes_the_report_unreadable(league, lines):
     assert report is None and error["message"] == "The NBA's injury report is not in the known format"
 
 
+def _row(y, name="", status="", reason="", start=()):
+    """A report line: any game and team cells, then the player, status and reason cells."""
+    reason = [(667 + 14 * i, word) for i, word in enumerate(reason.split())]
+    return y, [*start, *([(426, name)] if name else []), *([(587, status)] if status else []), *reason]
+
+
+ALPHA = _row(200, "Alpha, Ann", "Out", "Hip", [*GAME, *OKC])
+CAVS = [(201, "CLE@WAS"), (265, "Cleveland"), (318, "Cavaliers")]
+BETA = _row(220, "Beta, Bob", "Questionable")
+
+
+def _players(*pages):
+    teams = _injury_report._parse(_pdf([TITLE, HEADER, *pages[0]], *([TITLE, *page] for page in pages[1:])))
+    return teams and [player for team in teams for player in team["players"]]
+
+
+@pytest.mark.parametrize(
+    "pages, players",
+    [
+        # reasons that wrap above and below their row's status, next to each other
+        (
+            [[_row(196, reason="Right"), _row(200, "Alpha, Ann", "Out", start=[*GAME, *OKC]),
+              _row(204, reason="Ankle"), _row(216, reason="Left"), BETA, _row(224, reason="Hip")]],
+            [("Ann Alpha", "Right Ankle"), ("Bob Beta", "Left Hip")],
+        ),
+        # a page that opens with the end of the previous reason, then a row whose reason wraps around it
+        (
+            [[ALPHA], [_row(89, reason="Fracture"), _row(96, reason="Right"), _row(100, "Beta, Bob", "Out"),
+                       _row(104, reason="Ankle")]],
+            [("Ann Alpha", "Hip Fracture"), ("Bob Beta", "Right Ankle")],
+        ),
+        # reason lines that read like the report's title and column header
+        ([[ALPHA, _row(207, reason="Game time decision")]], [("Ann Alpha", "Hip Game time decision")]),
+        ([[ALPHA, _row(207, reason="Injury Report: pending")]], [("Ann Alpha", "Hip Injury Report: pending")]),
+        ([[ALPHA, _row(207, reason="Game Time Decision")]], [("Ann Alpha", "Hip Game Time Decision")]),
+        ([[_row(196, reason="Game"), _row(200, "Alpha, Ann", "Out", start=[*GAME, *OKC]), _row(204, reason="Time Decision")]],
+         [("Ann Alpha", "Game Time Decision")]),
+        # a page that opens with the end of the previous reason above a team that has not filed
+        ([[ALPHA], [_row(90, reason="Fracture"), (110, [*CAVS, *NOT_FILED])]], [("Ann Alpha", "Hip Fracture")]),
+        # a line under that team is no rest of a reason, even where it could be on a page without it
+        ([[ALPHA], [(88, [*CAVS, *NOT_FILED]), _row(93, reason="Right"), _row(100, "Beta, Bob", "Out", "Ankle")]],
+         [("Ann Alpha", "Hip"), ("Bob Beta", "Right Ankle")]),
+    ],
+)  # fmt: skip
+def test_reason_lines_stay_with_the_row_they_are_centered_on(pages, players):
+    assert [(player["name"], player["reason"]) for player in _players(*pages)] == players
+
+
+@pytest.mark.parametrize(
+    "pages",
+    [
+        [[ALPHA, _row(210, "Gamma, Gus"), BETA]],  # a whole name with no status, between two rows
+        [[ALPHA, _row(208, "Gamma, Gus"), BETA]],  # ... nearer to one of them
+        [[ALPHA, _row(210, reason="Ankle"), BETA, _row(230, reason="Sprain")]],  # a reason line between two rows
+        # ... where the row above would still look centered with it
+        [[_row(196, reason="Right"), ALPHA, _row(204, reason="Hip"), _row(210, reason="Ankle"), BETA]],
+        [[ALPHA, _row(212, reason="Ankle"), BETA]],  # a reason line off the center of the row it is nearest
+        # two whole names around one status
+        [[_row(196, "Alpha, Ann", start=[*GAME, *OKC]), _row(200, status="Out"), _row(204, "Gamma, Gus")]],
+        [[_row(200, status="Out", start=[*GAME, *OKC]), _row(206, "Gamma, Gus")]],  # a name off its row's center
+        # a page that opens with a line that may end the previous reason or start the next one
+        [[ALPHA], [_row(93, reason="Right"), _row(100, "Beta, Bob", "Out", "Ankle")]],
+        [[ALPHA, _row(245, "Beta, Bob", "Out", "Foot", [(201, "BOS@CLE")])]],  # a new game without its team
+        [[_row(200, "Alpha, Ann", "Out", "Hip", [(24, "99/99/2026"), *GAME[1:], *OKC])]],  # a date that is not one
+        # a reason line below a page's only row, a team that has not filed
+        [[ALPHA], [(110, [*CAVS, *NOT_FILED]), _row(160, reason="Stray")]],
+    ],
+)
+def test_a_line_the_layout_does_not_place_makes_the_report_unreadable(pages):
+    assert _players(*pages) is None
+
+
 GSW = {"id": "9", "name": "Golden State Warriors", "abbreviation": "GS"}
 CLE = {"id": "5", "name": "Cleveland Cavaliers", "abbreviation": "CLE"}
 
@@ -297,7 +369,8 @@ def test_a_game_the_report_does_not_cover_leaves_the_answer_as_it_was(ask):
     assert out["official_report"] is None and "official" not in out["summary"]
 
 
-def test_an_unread_report_is_named(ask):
-    out = ask("Stephen Curry", GSW, files={})
+@pytest.mark.parametrize("files", [{}, {SLOT: _pdf([TITLE, HEADER, ALPHA, _row(210, "Gamma, Gus"), BETA])}])
+def test_an_unread_report_is_named_and_never_reads_as_on_track(ask, files):
+    out = ask("Stephen Curry", GSW, files=files)
     assert out["official_report"] is None and "official injury report" in out["unavailable"]
-    assert "Could not read: official injury report." in out["summary"]
+    assert "Could not read: official injury report." in out["summary"] and "on track" not in out["summary"]
