@@ -140,7 +140,6 @@ def get_game_lines(
         query: Optional team name (e.g. "Lakers").
         line: Optional, "total" (over/under) or "spread". Both when omitted.
         date: Optional US Eastern game date in YYYY-MM-DD. Omit for every game with open lines.
-            A date without a line gives the next date that has one, and the message says so.
 
     Returns ``kalshi``: one entry per game and line, whose ``markets`` hold ``title``
     ("Full Game: Over 228.5 points scored", "Denver wins by over 1.5 points") and ``yes_price``

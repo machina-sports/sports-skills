@@ -3009,12 +3009,7 @@ def get_game_lines(request_data: dict) -> dict:
         return _error(f"Invalid date {params.get('date')!r}. Use YYYY-MM-DD.")
     if line:
         series = {line: series[line]}
-    every, dates, warnings = _kalshi_lines(sport, query, "", series, "line")
-    events = [event for event in every if not date or event["game_date"] == date]
-    # "What's the Lakers over/under?" is asked with today's date: a day without a line gives the next one open.
-    later = next((day for day in dates if day > date), None) if date and not events and not warnings else None
-    if later:
-        events = [event for event in every if event["game_date"] == later]
+    events, dates, warnings = _kalshi_lines(sport, query, date, series, "line")
     # Every list failed outright. A list read in part still has its dates and lines.
     if len(warnings) == len(series) and not dates:
         return _error("; ".join(warnings))
@@ -3047,8 +3042,6 @@ def get_game_lines(request_data: dict) -> dict:
             else f"The main line of every game listed, the one nearest an even price: {counted}."
             " The rest are the same games at other numbers, so no game is missing."
         )
-    if later:
-        message = f"No line is open for {date}. The next one open is for {later}, given here: say so. {message}"
     return _success_partial(
         {"sport": sport, "kalshi": events, "lines_shown": shown, "lines_listed": listed, "dates_listed": dates},
         warnings,
