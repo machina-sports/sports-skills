@@ -82,7 +82,7 @@ def board(monkeypatch):
     monkeypatch.setenv("SPORTS_SKILLS_SHARED_CACHE", "off")
     monkeypatch.setenv("SPORTS_SKILLS_ODDS_CACHE_SECONDS", "0")
     monkeypatch.setattr(_espn_base, "_cache", {})
-    monkeypatch.setattr(_espn_base._espn_rate_limiter, "acquire", lambda: None)
+    monkeypatch.setattr(type(_espn_base._espn_rate_limiter), "acquire", lambda _self: None)
     monkeypatch.setattr(_espn_base.time, "sleep", lambda _seconds: None)
     kalshi._cache.clear()
     yield replies, asked
