@@ -270,6 +270,11 @@ def get_team_schedule(
 ) -> dict:
     """Get a team's results and fixtures, with its ``last_game`` and ``next_game``, from its id or its name ("Flamengo"); no search needed first.
 
+    ``name_note`` says how a shared or short name was read, and what else it can mean (the
+    men's side is taken over a women's side of the same name). A name that fits several
+    teams, such as "Inter", is an error that lists the candidates (name, id, league); pass
+    one's id as ``team_id``.
+
     Covers every competition, cups and friendlies included. Name a competition
     only when the question is about that competition.
 

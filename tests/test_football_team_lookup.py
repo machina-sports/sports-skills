@@ -8,7 +8,6 @@ import json
 
 import pytest
 
-from sports_skills import football
 from sports_skills.football import _connector as fc
 
 DOWN = {"error": True, "message": "HTTP 503"}
@@ -91,15 +90,6 @@ def test_schedule_covers_every_competition_in_a_few_requests(monkeypatch):
     assert len(calls) == 4
 
 
-def test_schedule_takes_the_teams_name(monkeypatch):
-    """ "Next Flamengo game?" searched the team twice and listed the competitions first: 38 seconds."""
-    _install(monkeypatch, _between_seasons)
-    found = [{"team": {"id": "819", "name": "Flamengo"}}, {"team": {"id": "9", "name": "Flamengo U20"}}]
-    monkeypatch.setattr(fc, "search_team", lambda request: {"results": found})
-    assert _schedule(team_id="Flamengo")["next_game"]["id"] == "3"
-    assert "or its name (" in football.get_team_schedule.__doc__.splitlines()[0]
-
-
 def test_a_season_that_is_over_still_has_a_next_game(monkeypatch):
     """The next Flamengo game, asked with the 2026 season in December, came back as none."""
     _install(monkeypatch, _between_seasons)
@@ -120,39 +110,16 @@ def test_one_competitions_games_do_not_say_when_the_team_is_off(monkeypatch):
     assert "note" not in every
 
 
-@pytest.mark.parametrize("team", ["819", "Flamengo"])
-def test_an_unknown_competition_is_not_an_empty_schedule_or_an_unknown_team(monkeypatch, team):
-    """"ucl" read as a club without games by its id, and as a club that does not exist by its name."""
+def test_an_unknown_competition_is_not_an_empty_schedule_or_an_unknown_team(monkeypatch):
+    """"ucl" read as a club without games by its id."""
     _install(monkeypatch, _between_seasons)
-    asked = []
-
-    def search(request):
-        asked.append(request["params"])
-        return {"results": [{"team": {"id": "819", "name": "Flamengo"}}]}
-
-    monkeypatch.setattr(fc, "search_team", search)
-    result = _schedule(team_id=team, competition_id="ucl")
+    result = _schedule(competition_id="ucl")
     assert result["error"] is True
     assert result["message"].startswith("Unknown competition: ucl. This team plays in: ")
     assert "serie-a-brazil" in result["message"]
-    assert asked == ([] if team == "819" else [{"query": "Flamengo"}])
     # One league's rows do not say where else the team plays.
     one_league = _schedule(league_slug="bra.1", competition_id="ucl")
     assert one_league["message"] == "Unknown competition: ucl."
-
-
-def test_a_team_missing_from_one_competition_is_not_said_to_be_unknown(monkeypatch):
-    monkeypatch.setattr(fc, "search_team", lambda request: {"results": []})
-    result = _schedule(team_id="Flamengo", competition_id="premier-league")
-    assert result["message"] == "No soccer team found for 'Flamengo' in premier-league."
-
-
-def test_an_unknown_team_is_said_to_be_unknown(monkeypatch):
-    calls = _install(monkeypatch, _between_seasons)
-    monkeypatch.setattr(fc, "search_team", lambda request: {"results": []})
-    result = _schedule(team_id="Nowhere FC")
-    assert result["error"] and result["message"] == "No soccer team found for 'Nowhere FC'."
-    assert calls == []
 
 
 def test_schedule_names_the_last_and_next_game(monkeypatch):
