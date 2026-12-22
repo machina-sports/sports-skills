@@ -149,17 +149,28 @@ def get_game_lines(
     return _get_game_lines(_req(sport=sport, query=query, line=line, date=date))
 
 
-def get_upsets(*, sport: str | None = None, date: str | None = None) -> dict:
-    """Biggest upsets of a day ("last night's upsets"): finished games won by the underdog, by its price before the start.
+def get_upsets(*, sport: str | None = None, date: str | None = None, limit: int | None = None) -> dict:
+    """Biggest upsets of a day ("last night's upsets"): finished games won by the underdog, by its last Kalshi trade before the start.
 
-    Covers the NBA, NFL, NHL, MLB, WNBA and college football and basketball in one call. A finished game
-    without a listed price is counted and named, not judged.
+    Covers the NBA, NFL, NHL, MLB, WNBA and college football and basketball in one call. Each game is
+    priced only from its own settled Kalshi listing, at the winner's last trade in a Kalshi candle
+    lying wholly within the 24 hours before ESPN's scheduled start (by the minute from the whole hour
+    at or before start - 1 h, by the hour before that); each upset gives that price exactly
+    (winner_price), in percent (winner_chance_before) and the end of its candle (price_time). A
+    neutral-site game (ESPN's neutralSite true) listed with its teams the other way round is still
+    its own listing when the two teams have no other game and no listing in ESPN's order exists. A
+    finished game without a provable
+    listing or a recent trade is named in without_a_price with the reason; a tie is a finished game
+    with no upset. A league whose schedule, listings or price history could not be read whole is
+    named in incomplete.
 
     Args:
         sport: "nba", "nfl", "nhl", "mlb", "wnba", "cfb" or "cbb". Omit, or "all", for all of them.
-        date: YYYY-MM-DD, the day the games were played in US Eastern time. Defaults to yesterday.
+        date: YYYY-MM-DD, the day the games were played in US Eastern time. Omitted, None or ""
+            is yesterday; anything else is refused.
+        limit: How many upsets to show, biggest first (default 10); total_upsets counts them all.
     """
-    return _get_upsets(_req(sport=sport, date=date))
+    return _get_upsets(_req(sport=sport, date=date, limit=limit))
 
 
 def get_season_odds(*, sport: str, market: str | None = None) -> dict:

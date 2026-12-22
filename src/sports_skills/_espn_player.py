@@ -185,7 +185,7 @@ def _game(event, team_id, zone):
         "opponent": _as_dict(theirs.get("team")).get("name", ""),
         "home_away": ours.get("home_away", ""),
     }
-    if event.get("status") != "not_started":
+    if event.get("status") != "not_started" and ours.get("score") is not None and theirs.get("score") is not None:
         game["score"] = f"{ours.get('score')}-{theirs.get('score')}"
     if event.get("status") == "closed":
         try:

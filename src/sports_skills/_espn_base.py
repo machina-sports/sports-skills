@@ -1330,7 +1330,12 @@ def normalize_score(score):
     ``{"value": 27.0, "displayValue": "27"}``. Both come back as ``"27"``.
     """
     if isinstance(score, dict):
-        return score.get("displayValue", "0")
+        if score.get("displayValue") not in (None, ""):
+            return score["displayValue"]
+        value = score.get("value")
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and value == value:
+            return str(value) if isinstance(value, int) or not value.is_integer() else str(int(value))
+        return None  # a score object without a value is no score, not 0
     return score
 
 

@@ -296,7 +296,7 @@ def test_a_score_espn_did_not_send_is_not_a_zero(espn, status, scores, shown, mi
     assert rows(result, "mlb")[0]["score"] == shown
     assert result["data"]["warnings"] == [f"Toronto Blue Jays at Boston Red Sox: no score sent for {missing}"]
     full = markets.get_sport_schedule(sport="mlb", date="2026-04-02")["data"]["games"][0]
-    assert full["away"]["score"] == (scores[0] if scores[0] is not None else "0")  # the full view is unchanged
+    assert full["away"]["score"] == scores[0]  # the full view passes on what ESPN sent
 
 
 def test_a_soccer_score_espn_did_not_send_is_not_a_zero(espn):
@@ -391,7 +391,7 @@ def test_the_full_view_reads_and_returns_as_before(espn):
     espn["pages"]["nba"] = {"events": [espn_event("1", "Utah Jazz", "Miami Heat", "TBD", "STATUS_POSTPONED")]}
     result = markets.get_sport_schedule(sport="nba", date="2026-12-22")
     assert (result["status"], result["data"]["count"], result["message"]) == (True, 1, "Found 1 game(s).")
-    assert result["data"]["games"][0]["home"]["score"] == "0"
+    assert result["data"]["games"][0]["home"]["score"] is None  # none sent is not 0
     assert len(espn["urls"]) == 1
 
 

@@ -1746,6 +1746,10 @@ class TestEveryAnswerSaysWhatKalshiLeftUnread:
 
     @classmethod
     def _kalshi_http(cls, url):
+        if urllib.parse.urlsplit(url).path.endswith("/markets") and "status=settled" in url:  # a day's results
+            market = {"ticker": "KXNBAGAME-26DEC15DENLAL-DEN", "event_ticker": "KXNBAGAME-26DEC15DENLAL"}
+            market.update(result="yes", status="finalized", close_time="2026-12-16T06:00:00Z")
+            return json.dumps({"markets": [market], "cursor": "loop" if cls.LOOP else ""}).encode(), None
         if "/events" not in url:
             return TestCachedRepliesAreNotChanged._kalshi_http(url)
         path = urllib.parse.urlsplit(url).path
@@ -1773,6 +1777,16 @@ class TestEveryAnswerSaysWhatKalshiLeftUnread:
 
     @staticmethod
     def _espn_http(url, *args, **kwargs):
+        if "dates=20261215" in url:  # a week before, finished
+            sides = [
+                {"homeAway": "home", "winner": False, "score": "99",
+                 "team": {"displayName": "Los Angeles Lakers", "abbreviation": "LAL", "id": "13"}},
+                {"homeAway": "away", "winner": True, "score": "104",
+                 "team": {"displayName": "Denver Nuggets", "abbreviation": "DEN", "id": "7"}},
+            ]
+            status = {"type": {"name": "STATUS_FINAL", "state": "post", "completed": True}}
+            competition = {"date": "2026-12-16T03:30Z", "competitors": sides, "status": status}
+            return json.dumps({"events": [{"id": "401810000", "competitions": [competition]}]}).encode(), None
         if "/summary" not in url:
             return TestCachedRepliesAreNotChanged._espn_http(url, *args, **kwargs)
         teams = {"home": ("Los Angeles Lakers", "Los Angeles", "LAL"), "away": ("Denver Nuggets", "Denver", "DEN")}
@@ -1801,11 +1815,11 @@ class TestEveryAnswerSaysWhatKalshiLeftUnread:
         "smart_money": lambda mk: mk.smart_money(sport="nba", date="2026-12-22"),
         "resolve_game_market": lambda mk: mk.resolve_game_market(sport="nba", event_id="401810001"),
         "get_live_tick": lambda mk: mk.get_live_tick(sport="nba", event_id="401810001"),
+        "get_upsets": lambda mk: mk.get_upsets(sport="nba", date="2026-12-15"),
     }
 
     #: Public markets commands that read no Kalshi listing, or say its gaps elsewhere, and why.
     NOT_LISTED = {
-        "get_upsets": "reads settled game lists; its gap handling is being reworked on its own",
         "get_season_odds": "reads one futures list per call; its gap handling is being reworked on its own",
         "normalize_price": "converts a price; reads nothing",
         "evaluate_market": "evaluates the prices it is given; reads nothing",
