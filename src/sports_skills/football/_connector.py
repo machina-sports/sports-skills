@@ -2175,6 +2175,16 @@ def _espn_shootout(home, away):
     return goals
 
 
+def _espn_round_name(espn_event, comp):
+    """The round a match belongs to, such as "Final" or "Group H"; "" for a league match."""
+    if week := _as_dict(espn_event.get("week")).get("text"):
+        return week
+    # "FIFA World Cup, Final" on a day's matches; team schedules have it as the season type.
+    _, _, name = (comp.get("altGameNote") or "").partition(",")
+    season_type = _as_dict(espn_event.get("seasonType")).get("name") or ""
+    return name.strip() or ("" if season_type[:4].isdigit() else season_type)
+
+
 def _normalize_espn_event(espn_event, league_slug=""):
     """Normalize ESPN scoreboard event to Machina event format."""
     comp = espn_event.get("competitions", [{}])[0]
@@ -2194,7 +2204,7 @@ def _normalize_espn_event(espn_event, league_slug=""):
         "start_time": comp.get("date", espn_event.get("date", "")),
         "matchday": None,
         "round": "",
-        "round_name": espn_event.get("week", {}).get("text", ""),
+        "round_name": _espn_round_name(espn_event, comp),
         "competition": {
             "id": league_slug,
             "name": LEAGUES.get(league_slug, {}).get("name", ""),
