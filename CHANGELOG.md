@@ -1,3 +1,20 @@
+## [0.45.24]
+
+0.45.10 to 0.45.23 were tagged but not published. Their changes, listed below, are first published in 0.45.24.
+
+### Added
+- **football: `get_team_schedule` for one competition also names a sooner game in another,** in `next_game_any_competition`.
+
+### Changed
+- **markets: `compare_odds` prices Polymarket and Polymarket US at what a buyer pays,** the book's best ask, as it does Kalshi. `price_kind` is `book_ask`; it was `book_mid`.
+- **markets: `scan_ev` asked about one game prices that game or says why it can't,** and matches both teams to it.
+- **Kalshi: a book with sellers on one side only is priced from that side,** and says when there is no price to buy at.
+
+### Fixed
+- **markets: `get_game_lines` finds college schools named with "State"** ("Arizona State" is Kalshi's "Arizona St."), and a plain name no longer returns its "St." namesake.
+- **football: `get_team_schedule` no longer guesses between clubs of one name.** "Santos", shared by teams in two competitions, lists both, and "Arsenal Women" in the men's league is an error instead of Arsenal.
+- **nfl: `get_fantasy_projections --injured` refuses anything but true or false.**
+
 ## [0.45.23]
 
 0.45.10 to 0.45.22 were tagged but not published. Their changes, listed below, are first published in 0.45.23.
