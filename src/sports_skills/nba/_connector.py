@@ -755,7 +755,11 @@ def get_leaders(request_data):
 
     year = data.get("season", {}).get("year", resolved)
     result = {
-        "categories": _resolve_leaders(data.get("categories", []), limit),
+        "categories": [
+            # ESPN's bare "Points" is the season's sum; the scoring leader is by points per game.
+            {**category, "name": "Total Points"} if category["name"] == "Points" else category
+            for category in _resolve_leaders(data.get("categories", []), limit)
+        ],
         "season": year,
         "season_name": season_span(year),
     }

@@ -208,6 +208,8 @@ def get_game_summary(*, event_id: str) -> dict:
 def get_leaders(*, season: int | None = None, limit: int | None = None) -> dict:
     """Get NBA statistical leaders (points, rebounds, assists, etc.).
 
+    Who leads the league in points means "Points Per Game"; "Total Points" is the season's sum.
+
     Args:
         season: The year the season ends: 2027 means the 2026-27 season. Omit it for the
             current season; set it only when a past season is asked for.

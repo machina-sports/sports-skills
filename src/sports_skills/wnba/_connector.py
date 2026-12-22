@@ -519,7 +519,11 @@ def get_leaders(request_data):
         return {"error": True, "message": "ESPN core API returned invalid JSON"}
 
     result = {
-        "categories": _resolve_leaders(data.get("categories", []), limit),
+        "categories": [
+            # ESPN's bare "Points" is the season's sum; the scoring leader is by points per game.
+            {**category, "name": "Total Points"} if category["name"] == "Points" else category
+            for category in _resolve_leaders(data.get("categories", []), limit)
+        ],
         "season": data.get("season", {}).get("year", season or ""),
     }
     _cache_set(cache_key, result, ttl=300)

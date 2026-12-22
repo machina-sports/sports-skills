@@ -436,7 +436,7 @@ def get_player_season_stats(*, player_id: str, league_slug: str | None = None) -
         player_id: ESPN athlete ID.
         league_slug: sports-skills league slug (e.g. "serie-a-brazil",
             "premier-league") or ESPN's own code ("bra.1", "eng.1").
-            Defaults to "eng.1".
+            Omit it for the player's own domestic league.
     """
     return wrap(_get_player_season_stats(_params(player_id=player_id, league_slug=league_slug)))
 

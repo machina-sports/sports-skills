@@ -125,6 +125,8 @@ def get_game_summary(*, event_id: str) -> dict:
 def get_leaders(*, season: int | None = None, limit: int | None = None) -> dict:
     """Get WNBA statistical leaders (points, rebounds, assists, etc.).
 
+    Who leads the league in points means "Points Per Game"; "Total Points" is the season's sum.
+
     Args:
         season: Season year. Defaults to current.
         limit: Leaders per category. Defaults to 10.

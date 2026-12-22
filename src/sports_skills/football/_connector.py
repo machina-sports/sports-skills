@@ -4927,7 +4927,9 @@ def get_player_profile(request_data):
                     "weight": ath.get("displayWeight", ""),
                     "team": team_info.get("displayName", ""),
                     "team_id": str(team_info.get("id", "")),
-                    "league": slug,
+                    # ESPN serves a player under any league's address and names their own.
+                    "league": _as_dict(data.get("league")).get("slug") or slug,
+                    "league_name": _as_dict(data.get("league")).get("name", ""),
                     "photo": ath.get("headshot", {}).get("href", "")
                     if isinstance(ath.get("headshot"), dict)
                     else "",
@@ -5056,24 +5058,23 @@ def get_player_season_stats(request_data):
     ``league_totals`` for the requested league's current season (appearances,
     starts, sub-ins, minutes, goals, assists, shots...); if that read fails the
     call still answers, with a warning. ``league_slug`` accepts the sports-skills
-    slug (``serie-a-brazil``) or ESPN's code (``bra.1``).
+    slug (``serie-a-brazil``) or ESPN's code (``bra.1``); without it the player's own
+    domestic league is read.
     """
     params = request_data.get("params", {})
     player_id = params.get("player_id") or params.get("command_attribute", {}).get(
         "player_id", ""
     )
-    league_slug = params.get("league_slug") or params.get("command_attribute", {}).get(
-        "league_slug", "eng.1"
-    )
+    asked_league = params.get("league_slug") or params.get("command_attribute", {}).get("league_slug")
 
     if not player_id:
         return {"error": True, "message": "player_id is required (ESPN athlete ID)"}
 
     # Every other command takes the sports-skills league slug (``serie-a-brazil``); the
     # ESPN overview URL needs ESPN's own code (``bra.1``). Accept both.
-    league_slug = _espn_league_code(league_slug)
+    league_slug = _espn_league_code(asked_league or "eng.1")
 
-    cache_key = f"football_player_season:{player_id}:{league_slug}"
+    cache_key = f"football_player_season:{player_id}:{league_slug if asked_league else 'own'}"
     cached = _cache_get(cache_key)
     if cached is not None:
         return cached
@@ -5093,6 +5094,10 @@ def get_player_season_stats(request_data):
         return {"error": True, "message": "ESPN returned invalid JSON"}
 
     season_totals = _season_totals(data.get("statistics"))
+    if not asked_league:
+        leagues = [c["league"] for c in season_totals["competitions"]]
+        # ESPN's code for a country's first division is "bra.1".
+        league_slug = next((code for code in leagues if re.fullmatch(r"[a-z]{3}\.1", code)), league_slug)
     warnings = []
     # The league's split is named for its season ("2026 Futebol Brasileiro",
     # "2025-26 English Premier League"); ESPN's core API files it under the first year.
@@ -5104,7 +5109,11 @@ def get_player_season_stats(request_data):
             break
     if season is None:
         league_totals = None
-        warnings.append(f"league_totals unavailable: the player has no {league_slug} season in ESPN's overview.")
+        listed = ", ".join(c["competition"] for c in season_totals["competitions"]) or "none"
+        warnings.append(
+            f"league_totals unavailable: the player has no {league_slug} season in ESPN's overview. "
+            f"Competitions listed: {listed}."
+        )
     else:
         league_totals, warning = _league_totals(player_id, league_slug, season)
         if warning:
