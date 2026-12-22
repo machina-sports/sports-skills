@@ -1,12 +1,13 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 
 import fastf1
 import fastf1.ergast
 import pandas as pd
 
 from sports_skills import _replay
+from sports_skills._espn_base import espn_request
 
 try:
     from fastf1.exceptions import DataNotLoadedError
@@ -356,6 +357,44 @@ def get_team_info(request_data):
         }
 
 
+def _espn_race_schedule(year):
+    """A season's calendar from ESPN, which has it before FastF1 does; [] when it has none."""
+    payload = espn_request("racing/f1", "scoreboard", {"dates": year, "limit": 50})
+    races = []
+    for event in payload.get("events") or []:
+        sessions = {(c.get("type") or {}).get("abbreviation"): c.get("date") for c in event.get("competitions") or []}
+        if not sessions.get("Race"):
+            continue
+        circuit = event.get("circuit") or {}
+        address = circuit.get("address") or {}
+        races.append(
+            {
+                "country": address.get("country", ""),
+                "location": address.get("city", ""),
+                "event_name": event.get("name", ""),
+                "circuit_name": circuit.get("fullName", ""),
+                "event_date": sessions["Race"],
+                "event_format": "sprint" if "SR" in sessions else "conventional",
+                "race_start": sessions["Race"],
+            }
+        )
+    races.sort(key=lambda race: race["race_start"])
+    return [{"round_number": i, **race} for i, race in enumerate(races, 1)]
+
+
+def _next_race(year, races):
+    """The first race still ahead when ``year`` is the running season; next season's once it is over."""
+    now = datetime.now(timezone.utc)
+    if year != now.year:
+        return None
+    now = now.strftime("%Y-%m-%dT%H:%MZ")
+
+    def ahead(calendar):
+        return next((race for race in calendar if race["race_start"] > now), None)
+
+    return ahead(races) or ahead(_espn_race_schedule(year + 1))
+
+
 def get_race_schedule(request_data):
     try:
         params = request_data.get("params", {})
@@ -365,7 +404,17 @@ def get_race_schedule(request_data):
         schedule = _event_schedule(year)
         events = []
 
+        if schedule.empty:
+            events = _espn_race_schedule(year)
+            if not events:
+                return {
+                    "status": False,
+                    "data": None,
+                    "message": f"No Formula 1 calendar found for {year}. It may not be published yet.",
+                }
+
         for _, row in schedule.iterrows():
+            race_start = row.get("Session5DateUtc") if row.get("Session5") == "Race" else None
             event_data = {
                 "round_number": _safe_int(row.get("RoundNumber")),
                 "country": row.get("Country", ""),
@@ -374,11 +423,14 @@ def get_race_schedule(request_data):
                 "circuit_name": row.get("CircuitName", ""),
                 "event_date": str(row.get("EventDate", "")),
                 "event_format": row.get("EventFormat", ""),
+                "race_start": race_start.strftime("%Y-%m-%dT%H:%MZ") if pd.notna(race_start) else "",
             }
             events.append(event_data)
 
+        next_race = _next_race(year, events)
         return {
             "status": True,
+            **({"next_race": next_race} if next_race else {}),
             "data": events,
             "message": f"Race schedule for {year} retrieved successfully",
         }

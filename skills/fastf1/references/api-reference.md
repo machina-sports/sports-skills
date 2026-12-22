@@ -4,7 +4,7 @@
 
 | Command | Required | Optional | Description |
 |---|---|---|---|
-| `get_race_schedule` | | year | Full season calendar with dates and circuits |
+| `get_race_schedule` | | year | Full season calendar with dates, circuits and each race's UTC start (`race_start`). A season FastF1 does not have yet comes from ESPN |
 | `get_race_results` | year, event | | Final race classification (positions, times, points) |
 | `get_session_data` | | session_year, session_name, session_type | Raw session info (Q, FP1, FP2, FP3, R) |
 | `get_driver_info` | | year, driver | Driver details from the grid |
