@@ -85,6 +85,7 @@ Derive the current year from the system prompt's date (e.g., `currentDate: 2026-
 | `get_leaders` | NFL statistical leaders |
 | `get_news` | NFL news articles |
 | `get_play_by_play` | Full play-by-play for a game |
+| `get_game_part` | One quarter or the last minutes of a game, play by play |
 | `get_win_probability` | Win probability chart data |
 | `get_schedule` | One season week or ESPN's current window; never a whole season |
 | `get_injuries` | Injury reports with provider-native or unresolved identity |

@@ -61,6 +61,16 @@ Get full play-by-play data for a game.
 
 Returns play-by-play detail including period, clock, team, play description, and scoring plays.
 
+### get_game_part
+Get one part of a game: a half, the last minutes, or the last minutes of a half. Give `period`, `last_minutes` or both.
+- `team_id` (str, optional): ESPN team ID, abbreviation or name, for the team's latest started game
+- `event_id` (str, optional): ESPN event ID, for any other game. One of `team_id` and `event_id` is required.
+- `period` (int, optional): Which half. `3` is the 1st overtime.
+- `last_minutes` (int, optional): The last minutes of the game so far, or of `period`
+- `player` (str, optional): Player name, such as "Cooper Flagg", for that player's numbers and plays only
+
+Returns `game`, `part`, `score_before`, `score_after` and `plays[]`. A part with more than 60 plays gives its scoring plays only, and `plays_shown` says so. `top_scorers[]` has the five highest scorers of the part. `player` has `in_this_part`, counted from ESPN's plays: each number is there only when the same count over the whole game equals the box score, and `not_counted` names the others. For a player who sat out, `played` is false and `note` gives ESPN's reason.
+
 ### get_win_probability
 Get win probability chart data for a game.
 - `event_id` (str, required): ESPN event ID.
