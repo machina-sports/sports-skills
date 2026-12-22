@@ -395,6 +395,7 @@ _REGISTRY = {
         "get_depth_chart": {"required": ["team_id"]},
         "get_team_stats": {"required": ["team_id"], "optional": ["season_year", "season_type"]},
         "get_player_stats": {"required": ["player_id"], "optional": ["season_year", "season_type"]},
+        "get_player_status": {"required": ["player_name"], "optional": ["timezone"]},
         "get_player_game_log": {"required": ["player_id"], "optional": ["season", "season_type", *_SHAPING]},
         "get_nflverse_schedule": {"optional": ["season", "week", *_SHAPING]},
         "get_nflverse_weekly_rosters": {"optional": ["season", "week", "team", *_SHAPING]},
@@ -433,6 +434,7 @@ _REGISTRY = {
         "get_depth_chart": {"required": ["team_id"]},
         "get_team_stats": {"required": ["team_id"], "optional": ["season_year", "season_type"]},
         "get_player_stats": {"required": ["player_id"], "optional": ["season_year", "season_type"]},
+        "get_player_status": {"required": ["player_name"], "optional": ["timezone"]},
         "get_player_game_log": {"required": ["player_id"], "optional": ["season", "season_type", *_SHAPING]},
         "get_live_scoreboard": {},
         "get_live_boxscore": {"required": ["game_id"]},
@@ -493,6 +495,7 @@ _REGISTRY = {
         "get_futures": {"optional": ["limit", "season_year"]},
         "get_team_stats": {"required": ["team_id"], "optional": ["season_year", "season_type"]},
         "get_player_stats": {"required": ["player_id"], "optional": ["season_year", "season_type"]},
+        "get_player_status": {"required": ["player_name"], "optional": ["timezone"]},
         "get_player_game_log": {"required": ["player_id"], "optional": ["season", "season_type", *_SHAPING]},
         "get_wnbastats_player_stats": {
             "optional": [
@@ -508,6 +511,7 @@ _REGISTRY = {
         },
     },
     "nhl": {
+        "get_player_status": {"required": ["player_name"], "optional": ["timezone"]},
         "get_player_game_log": {"required": ["player_id"], "optional": ["season", "season_type", *_SHAPING]},
         "get_scoreboard": {"optional": ["date"]},
         "get_standings": {"optional": ["season"]},
@@ -538,6 +542,7 @@ _REGISTRY = {
         "get_nhlstats_team_report": {"optional": ["report", "season", "season_type", "sort", "direction", "limit"]},
     },
     "mlb": {
+        "get_player_status": {"required": ["player_name"], "optional": ["timezone"]},
         "get_player_game_log": {"required": ["player_id"], "optional": ["season", "season_type", *_SHAPING]},
         "get_scoreboard": {"optional": ["date"]},
         "get_standings": {"optional": ["season"]},

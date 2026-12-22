@@ -1,0 +1,221 @@
+"""get_player_status: a player's current team, injury listing, latest game and next game.
+
+A player's team changes with every trade, so an agent that answers "how did he
+play tonight?" from memory reads the wrong box score. One call names the team.
+"""
+
+import datetime
+import json
+
+import pytest
+
+from sports_skills import _espn_player, mlb, nba, nfl, nhl, wnba
+
+NOW = datetime.datetime(2026, 12, 22, 5, 0, tzinfo=datetime.timezone.utc)  # Dec 21, 9 PM in Los Angeles
+
+KC = {"id": "12", "name": "Kansas City Chiefs", "abbreviation": "KC"}
+NE = {"id": "17", "name": "New England Patriots", "abbreviation": "NE"}
+SF = {"id": "25", "name": "San Francisco 49ers", "abbreviation": "SF"}
+
+
+def _found(pid, name, team, active=True):
+    return {
+        "id": pid,
+        "type": "player",
+        "displayName": name,
+        "isActive": active,
+        "teamRelationships": [
+            {"core": {"id": team["id"], "displayName": team["name"], "abbreviation": team["abbreviation"]}}
+        ]
+        if team
+        else [],
+    }
+
+
+def _event(eid, away, home, start, status, detail, score=("0", "0")):
+    return {
+        "id": eid,
+        "start_time": start,
+        "status": status,
+        "status_detail": detail,
+        "competitors": [
+            {"team": home, "home_away": "home", "score": score[1]},
+            {"team": away, "home_away": "away", "score": score[0]},
+        ],
+    }
+
+
+LAST = _event("401", NE, KC, "2026-12-22T01:15Z", "closed", "Final", ("23", "20"))
+NEXT = _event("402", SF, KC, "2026-12-27T21:25Z", "not_started", "12/27 - 4:25 PM EST")
+LINE = {"game_id": "401", "game_date": "2026-12-22T01:15:00.000+00:00", "stats": {"passingYards": "109"}}
+
+
+@pytest.fixture
+def ask(monkeypatch):
+    def run(
+        players, log=LINE, last=LAST, nxt=NEXT, injuries=None, name="Patrick Mahomes", timezone="America/Los_Angeles"
+    ):
+        monkeypatch.setattr(_espn_player, "_now", lambda: NOW)
+        monkeypatch.setattr(_espn_player, "_cache_get", lambda key: None)
+        monkeypatch.setattr(_espn_player, "_cache_set", lambda *a, **k: None)
+        monkeypatch.setattr(
+            _espn_player,
+            "espn_player_game_log",
+            lambda path, params: log if log and log.get("error") else {"games": [log] if log else []},
+        )
+        schedule = {"error": True, "message": "down"} if last == "down" else {"last_game": last, "next_game": nxt}
+        page = {"athlete": {"id": "3139477", "injuries": injuries}}
+
+        def fetch(url, **kwargs):
+            if "/search?" in url:
+                return json.dumps({"items": players}).encode(), None
+            assert "/sports/football/nfl/athletes/" in url
+            if injuries == "down":
+                return None, {"error": True, "message": "down"}
+            return json.dumps(page).encode(), None
+
+        monkeypatch.setattr(_espn_player, "_http_fetch", fetch)
+        return _espn_player.espn_player_status(
+            "football/nfl",
+            {"player_name": name, "timezone": timezone},
+            lambda request: schedule,
+        )
+
+    return run
+
+
+MAHOMES = _found("3139477", "Patrick Mahomes", KC)
+
+
+def test_names_the_current_team_and_both_games_in_the_callers_day(ask):
+    out = ask([MAHOMES])
+    assert out["player"] == {"player_id": "3139477", "name": "Patrick Mahomes", "active": True}
+    assert out["team"] == KC
+    last, nxt = out["last_game"], out["next_game"]
+    assert (last["event_id"], last["day"], last["local_start"]) == ("401", "today", "Mon, Dec 21, 5:15 PM PST")
+    assert (last["opponent"], last["home_away"], last["result"], last["score"]) == (NE["name"], "home", "L", "20-23")
+    assert last["played"] is True and last["stats"] == {"passingYards": "109"}
+    assert (nxt["event_id"], nxt["day"], nxt["local_start"]) == ("402", None, "Sun, Dec 27, 1:25 PM PST")
+    assert out["injury"] is None and out["unavailable"] == []
+    assert out["summary"] == (
+        "Patrick Mahomes plays for the Kansas City Chiefs. Last game: today, Mon, Dec 21, 5:15 PM PST, home against the"
+        " New England Patriots, lost 20-23; Patrick Mahomes played in it. Next game: Sun, Dec 27, 1:25 PM PST, home"
+        " against the San Francisco 49ers. ESPN lists no injury, which does not confirm that a player will play."
+    )
+
+
+def test_the_day_follows_the_callers_zone(ask):
+    last = ask([MAHOMES], timezone="America/Sao_Paulo")["last_game"]
+    assert (last["day"], last["local_start"]) == ("yesterday", "Mon, Dec 21, 10:15 PM -03")
+
+
+def test_a_team_game_without_the_player_is_not_called_the_players_game(ask):
+    earlier = {**LINE, "game_id": "390", "game_date": "2026-12-13T18:00:00.000+00:00"}
+    out = ask([MAHOMES], log=earlier)
+    assert out["last_game"]["played"] is False and out["last_game"]["stats"] is None
+    assert out["last_played"]["event_id"] == "390"
+    assert "no stat line from it" in out["summary"] and "last played Sun, Dec 13" in out["summary"]
+
+
+def test_a_game_in_progress_is_named_as_live(ask):
+    live = _event("402", SF, KC, "2026-12-22T04:25Z", "live", "3:10 - 2nd", ("7", "10"))
+    out = ask([MAHOMES], nxt=live)
+    assert out["next_game"]["status"] == "live" and out["next_game"]["score"] == "10-7"
+    assert "Playing now: home against the San Francisco 49ers, 10-7 (3:10 - 2nd)" in out["summary"]
+    assert "get_game_summary" in out["summary"]
+
+
+def test_the_injury_comes_from_the_players_own_page(ask):
+    # ESPN's league-wide injury report left out a quarterback on injured reserve; his page had it.
+    listed = {
+        "status": "Injured Reserve",
+        "date": "2026-12-16T01:44:00.000+00:00",
+        "details": {
+            "type": "Thumb",
+            "detail": "Surgery",
+            "side": "Right",
+            "returnDate": "2026-12-27T00:00:00.000+00:00",
+        },
+    }
+    out = ask([MAHOMES], injuries=[listed])
+    assert out["injury"] == {
+        "status": "Injured Reserve",
+        "type": "Thumb",
+        "detail": "Surgery",
+        "return_date": "2026-12-27",
+        "updated": "2026-12-16",
+    }
+    assert "Injury listing: Injured Reserve (Thumb), listed return 2026-12-27." in out["summary"]
+    assert ask([MAHOMES], injuries=[{**listed, "status": "Active"}])["injury"] is None
+
+
+def test_a_shared_name_lists_the_other_players(ask):
+    buf = {"id": "2", "name": "Buffalo Bills", "abbreviation": "BUF"}
+    ari = {"id": "22", "name": "Arizona Cardinals", "abbreviation": "ARI"}
+    out = ask(
+        [_found("1", "Josh Hines-Allen", KC), _found("2", "Josh Allen", buf), _found("3", "Josh Allen", ari)],
+        name="josh allen",
+    )
+    assert out["player"]["player_id"] == "2" and out["team"]["abbreviation"] == "BUF"
+    assert [(p["player_id"], p["team"]) for p in out["other_players"]] == [
+        ("3", "Arizona Cardinals"),
+        ("1", "Kansas City Chiefs"),
+    ]
+
+
+def test_accents_do_not_hide_the_exact_name(ask):
+    out = ask([_found("9", "Luka Garza", KC), _found("7", "Luka Dončić", SF)], name="Luka Doncic")
+    assert out["player"]["player_id"] == "7"
+
+
+def test_a_source_that_fails_is_named_and_never_read_as_nothing(ask):
+    out = ask([MAHOMES], last="down", injuries="down", log={"error": True, "message": "down"})
+    assert out["unavailable"] == ["team schedule", "game log", "injury listing"]
+    assert "ESPN lists no injury" not in out["summary"]
+    assert "Could not read: team schedule, game log, injury listing." in out["summary"]
+    assert out["team"] == KC
+
+
+def test_a_player_without_a_team_says_so(ask):
+    out = ask([_found("5", "Tom Brady", None, active=False)], name="Tom Brady", log=None)
+    assert out["team"] is None and out["next_game"] is None
+    assert out["summary"].startswith("ESPN lists no current team for Tom Brady.")
+
+
+def test_a_start_time_that_is_not_set_gives_only_the_day(ask):
+    tbd = _event("402", SF, KC, "2027-01-03T05:00Z", "not_started", "TBD")
+    assert ask([MAHOMES], nxt=tbd)["next_game"]["local_start"] == "Sun, Jan 3 (time not set)"
+
+
+@pytest.mark.parametrize(
+    "params, words", [({"player_name": " "}, "player_name"), ({"player_name": "x", "timezone": "Mars/One"}, "timezone")]
+)
+def test_bad_input_is_explained(params, words):
+    out = _espn_player.espn_player_status("football/nfl", params, None)
+    assert out["error"] is True and words in out["message"]
+
+
+def test_an_unknown_player_is_an_error_that_names_the_league(ask):
+    out = ask([], name="Nobody Real")
+    assert out["error"] is True and "NFL" in out["message"] and "Nobody Real" in out["message"]
+
+
+@pytest.mark.parametrize(
+    "module, path",
+    [
+        (nba, "basketball/nba"),
+        (wnba, "basketball/wnba"),
+        (nfl, "football/nfl"),
+        (nhl, "hockey/nhl"),
+        (mlb, "baseball/mlb"),
+    ],
+)
+def test_every_league_exposes_it_for_its_own_players(module, path, monkeypatch):
+    seen = {}
+    monkeypatch.setattr(
+        module,
+        "_espn_player_status",
+        lambda sport, params, schedule: seen.update(sport=sport, **params) or {"player": {}},
+    )
+    assert module.get_player_status(player_name="A B", timezone="UTC")["status"] is True
+    assert seen == {"sport": path, "player_name": "A B", "timezone": "UTC"}

@@ -6,6 +6,7 @@ Wraps ESPN public endpoints. No API keys required. Zero config.
 from __future__ import annotations
 
 from sports_skills._espn_base import espn_player_game_log
+from sports_skills._espn_player import espn_player_status as _espn_player_status
 from sports_skills._response import wrap
 from sports_skills.mlb._connector import SPORT_PATH as _SPORT_PATH
 from sports_skills.mlb._connector import (
@@ -237,6 +238,22 @@ def get_team_stats(
             _params(team_id=team_id, season_year=season_year, season_type=season_type)
         )
     )
+
+
+def get_player_status(*, player_name: str, timezone: str | None = None) -> dict:
+    """Find which team an MLB player is on now, with their latest game, next game and injury listing.
+
+    Call this first for any question about one player ("is he playing tonight?", "how did he
+    do?", "what team is he on?"): players change teams, so never assume the team. ``summary``
+    says it in words. ``last_game`` has the player's stat line when they played in it, and
+    ``next_game`` can be a game in progress.
+
+    Args:
+        player_name: Player name, full or partial (e.g. "Shohei Ohtani").
+        timezone: IANA zone for the days and times (default "America/New_York").
+    """
+    params = _params(player_name=player_name, timezone=timezone)["params"]
+    return wrap(_espn_player_status(_SPORT_PATH, params, _get_team_schedule))
 
 
 def get_player_game_log(

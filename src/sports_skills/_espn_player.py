@@ -1,0 +1,256 @@
+"""Where one player is now: current team, injury listing, latest game and next game (ESPN)."""
+
+from __future__ import annotations
+
+import datetime
+import json
+import unicodedata
+import urllib.parse
+from concurrent.futures import ThreadPoolExecutor
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from sports_skills._espn_base import (
+    _USER_AGENT,
+    _as_dict,
+    _cache_get,
+    _cache_set,
+    _espn_rate_limiter,
+    _http_fetch,
+    epoch_seconds,
+    espn_player_game_log,
+)
+
+_SEARCH = "https://site.api.espn.com/apis/common/v3/search"
+_PLAYER = "https://site.web.api.espn.com/apis/common/v3/sports"
+#: Seconds to keep a search result: a trade shows within minutes.
+_SEARCH_TTL = 600
+_INJURY_TTL = 300
+
+
+def _now():
+    return datetime.datetime.now(datetime.timezone.utc)
+
+
+def _fold(text):
+    return (
+        "".join(c for c in unicodedata.normalize("NFKD", str(text)) if not unicodedata.combining(c)).casefold().strip()
+    )
+
+
+def _read(url, ttl):
+    """(JSON, error) for one ESPN page."""
+    data = _cache_get(url)
+    if data is None:
+        raw, err = _http_fetch(url, headers={"User-Agent": _USER_AGENT}, rate_limiter=_espn_rate_limiter)
+        if err:
+            return {}, err
+        try:
+            data = _as_dict(json.loads(raw.decode()))
+        except ValueError:
+            return {}, {"error": True, "message": "ESPN returned invalid JSON"}
+        _cache_set(url, data, ttl=ttl)
+    return data, None
+
+
+def _search(sport_path, name):
+    """(players of one league that match a name, error). Exact names first, then ESPN's order."""
+    sport, league = sport_path.split("/")
+    query = {"query": name, "type": "player", "sport": sport, "league": league, "limit": 10}
+    data, err = _read(f"{_SEARCH}?{urllib.parse.urlencode(query)}", _SEARCH_TTL)
+    players = []
+    for item in data.get("items") or []:
+        if _as_dict(item).get("type") != "player" or not item.get("id") or not item.get("displayName"):
+            continue
+        teams = [_as_dict(_as_dict(rel).get("core")) for rel in item.get("teamRelationships") or []]
+        team = next((t for t in teams if t.get("id") and t.get("displayName")), None)
+        players.append(
+            {
+                "player_id": str(item["id"]),
+                "name": item["displayName"],
+                "active": item.get("isActive") is True,
+                "team": team
+                and {"id": str(team["id"]), "name": team["displayName"], "abbreviation": team.get("abbreviation", "")},
+            }
+        )
+    players.sort(key=lambda p: _fold(p["name"]) != _fold(name))
+    return players, err
+
+
+def _injury(sport_path, player_id):
+    """(the injury on the player's own page or None, error).
+
+    The league-wide report leaves out some players on injured reserve; their page has them.
+    """
+    data, err = _read(f"{_PLAYER}/{sport_path}/athletes/{player_id}", _INJURY_TTL)
+    for listed in _as_dict(data.get("athlete")).get("injuries") or []:
+        if _as_dict(listed).get("status") in (None, "", "Active"):
+            continue
+        details = _as_dict(listed.get("details"))
+        return {
+            "status": listed["status"],
+            "type": details.get("type") or "",
+            "detail": details.get("detail") or "",
+            "return_date": str(details.get("returnDate") or "")[:10],
+            "updated": str(listed.get("date") or "")[:10],
+        }, None
+    return None, err
+
+
+def _local(start, zone, dated_only=False):
+    """(relative day or None, "Mon, Dec 21, 5:15 PM PST") for one start time."""
+    stamp = epoch_seconds(start)
+    if stamp is None:
+        return None, None
+    # A start that is not set yet carries midnight Eastern as a placeholder: only its day is real.
+    moment = datetime.datetime.fromtimestamp(stamp, ZoneInfo("America/New_York") if dated_only else zone)
+    away = (moment.date() - _now().astimezone(zone).date()).days
+    day = {-1: "yesterday", 0: "today", 1: "tomorrow"}.get(away)
+    text = f"{moment:%a}, {moment:%b} {moment.day}"
+    if dated_only:
+        return day, f"{text} (time not set)"
+    return day, f"{text}, {moment.hour % 12 or 12}:{moment:%M %p} {moment.tzname()}"
+
+
+def _game(event, team_id, zone):
+    """One schedule event from the team's side, or None."""
+    sides = _as_dict(event).get("competitors") or []
+    ours = next((s for s in sides if str(_as_dict(s.get("team")).get("id")) == team_id), None)
+    theirs = next((s for s in sides if s is not ours), None)
+    if not ours or not theirs:
+        return None
+    day, local_start = _local(event.get("start_time"), zone, "TBD" in str(event.get("status_detail")))
+    game = {
+        "event_id": str(event.get("id", "")),
+        "status": event.get("status"),
+        "status_detail": event.get("status_detail"),
+        "start_time": event.get("start_time"),
+        "day": day,
+        "local_start": local_start,
+        "opponent": _as_dict(theirs.get("team")).get("name", ""),
+        "home_away": ours.get("home_away", ""),
+    }
+    if event.get("status") != "not_started":
+        game["score"] = f"{ours.get('score')}-{theirs.get('score')}"
+    if event.get("status") == "closed":
+        try:
+            margin = int(ours.get("score")) - int(theirs.get("score"))
+            game["result"] = "W" if margin > 0 else "L" if margin < 0 else "T"
+        except (TypeError, ValueError):
+            game["result"] = None
+    return game
+
+
+def _when(game):
+    return ", ".join(part for part in (game["day"], game["local_start"]) if part)
+
+
+def _summary(out):
+    name, team, last, nxt = out["player"]["name"], out["team"], out["last_game"], out["next_game"]
+    said = [f"{name} plays for the {team['name']}." if team else f"ESPN lists no current team for {name}."]
+    if last:
+        result = {"W": "won", "L": "lost", "T": "tied"}.get(last["result"], "final")
+        text = f"Last game: {_when(last)}, {last['home_away']} against the {last['opponent']}, {result} {last['score']}"
+        if last["played"]:
+            text += f"; {name} played in it"
+        elif last["played"] is False:
+            text += f"; {name} has no stat line from it (did not play, or ESPN has not posted it yet)"
+        said.append(text + ".")
+    if out["last_played"]:
+        said.append(f"{name} last played {out['last_played']['local_start']}.")
+    if nxt and nxt["status"] == "not_started":
+        said.append(f"Next game: {_when(nxt)}, {nxt['home_away']} against the {nxt['opponent']}.")
+    elif nxt:
+        said.append(
+            f"Playing now: {nxt['home_away']} against the {nxt['opponent']}, {nxt['score']} ({nxt['status_detail']})."
+            f' For {name}\'s line call get_game_summary(event_id="{nxt["event_id"]}").'
+        )
+    injury = out["injury"]
+    if injury:
+        kind = f" ({injury['type']})" if injury["type"] else ""
+        back = f", listed return {injury['return_date']}" if injury["return_date"] else ""
+        said.append(f"Injury listing: {injury['status']}{kind}{back}.")
+    elif team and "injury listing" not in out["unavailable"]:
+        said.append("ESPN lists no injury, which does not confirm that a player will play.")
+    if out["unavailable"]:
+        said.append(f"Could not read: {', '.join(out['unavailable'])}.")
+    return " ".join(said)
+
+
+def espn_player_status(sport_path, params, get_team_schedule):
+    """One player's current team, injury listing, latest team game and next game.
+
+    ``last_game`` is the team's latest finished game and ``played`` says whether the
+    player has a stat line from it; when not, ``last_played`` is the player's own
+    latest game. A source that cannot be read is named in ``unavailable``, never
+    returned as "nothing found".
+    """
+    name = str(params.get("player_name") or "").strip()
+    if not name:
+        return {"error": True, "message": "player_name is required, for example 'LeBron James'."}
+    timezone = params.get("timezone") or "America/New_York"
+    try:
+        zone = ZoneInfo(timezone)
+    except (ZoneInfoNotFoundError, ValueError, OSError, TypeError):
+        return {
+            "error": True,
+            "message": f"timezone must be an IANA zone name (e.g. 'America/New_York'), got {timezone!r}",
+        }
+    players, err = _search(sport_path, name)
+    if err:
+        return err
+    if not players:
+        league = sport_path.split("/")[1].upper()
+        return {
+            "error": True,
+            "message": f"ESPN has no {league} player named {name!r}. Check the spelling or the league; retired players may be missing.",
+        }
+    found, others = players[0], players[1:]
+    team = found["team"]
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        log_read = pool.submit(
+            espn_player_game_log,
+            sport_path,
+            {"player_id": found["player_id"], "season_type": "all", "sort_by": "game_date", "limit": 1},
+        )
+        schedule_read = pool.submit(get_team_schedule, {"params": {"team_id": team["id"]}}) if team else None
+        injury_read = pool.submit(_injury, sport_path, found["player_id"])
+        log = log_read.result()
+        schedule = schedule_read.result() if schedule_read else {}
+        injury, injury_error = injury_read.result()
+    failed = {
+        "team schedule": schedule.get("error"),
+        "game log": log.get("error"),
+        "injury listing": injury_error,
+    }
+    unavailable = [source for source, error in failed.items() if error]
+
+    last = _game(schedule.get("last_game"), team["id"], zone) if team else None
+    line = next(iter(log.get("games") or []), None)
+    last_played = None
+    if last:
+        last["played"] = None if log.get("error") else bool(line) and line["game_id"] == last["event_id"]
+        last["stats"] = line["stats"] if last["played"] else None
+    if line and not (last and last["played"]):
+        day, local_start = _local(line["game_date"], zone)
+        last_played = {
+            "event_id": line["game_id"],
+            "day": day,
+            "local_start": local_start,
+            "opponent": line.get("opponent_name", ""),
+            "result": line.get("result", ""),
+            "stats": line["stats"],
+        }
+    out = {
+        "player": {key: found[key] for key in ("player_id", "name", "active")},
+        "team": team,
+        "last_game": last,
+        "last_played": last_played,
+        "next_game": _game(schedule.get("next_game"), team["id"], zone) if team else None,
+        "injury": injury,
+        "other_players": [{**p, "team": p["team"] and p["team"]["name"]} for p in others],
+        "timezone": timezone,
+        "unavailable": unavailable,
+    }
+    out["summary"] = _summary(out)
+    return out
