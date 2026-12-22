@@ -56,7 +56,8 @@ def _date(value: Any, what: str) -> str | None:
 
 def _year(value: Any) -> int:
     if value in (None, ""):
-        return date.today().year
+        # The year on the same US Pacific clock as the dates events are listed under.
+        return int(_today()[:4])
     text = str(value).strip()
     if not re.fullmatch(r"\d{4}", text):
         raise MmaError(f"Invalid year {value!r}. Pass a calendar year, e.g. 2025.")
@@ -80,19 +81,30 @@ def _today() -> str:
     return _espn.pacific_date(datetime.now(timezone.utc).isoformat())
 
 
-def _next_event(year: int, rows: list[dict[str, Any]]) -> dict[str, Any] | None:
-    """The first UFC card from today on when ``year`` is the running one; next year's first after its last."""
+def _next_event(year: int, rows: list[dict[str, Any]]) -> tuple[dict[str, Any] | None, str | None]:
+    """(card, warning) for the running ``year``: its first UFC card from today on, else next year's first.
+
+    A card ESPN lists as final, cancelled or postponed is not next; without a status,
+    today's card stays next until Pacific midnight. No card comes with a warning
+    saying why. Another year gives (None, None).
+    """
     today = _today()
     if str(year) != today[:4]:
-        return None
+        return None, None
 
-    def ahead(events):
-        return next((e for e in events if e["ufc_card"] and e["date"] >= today), None)
+    def ahead(when, events):
+        over = _espn.events_over(when)
+        return next((e for e in events if e["ufc_card"] and e["date"] >= today and e["event_id"] not in over), None)
 
+    when = year
     try:
-        return ahead(rows) or ahead(_espn.events(year + 1))
-    except EspnError:
-        return None
+        found = ahead(when, rows)
+        if not found:
+            when = year + 1
+            found = ahead(when, _espn.events(when))
+    except EspnError as exc:
+        return None, f"The next UFC card is unknown: ESPN's {when} calendar could not be read ({exc})."
+    return found, None if found else f"ESPN lists no UFC card from {today} through {year + 1}."
 
 
 @_guard
@@ -109,8 +121,12 @@ def get_events(request_data: dict[str, Any]) -> dict[str, Any]:
               "notes": "Dates are US Pacific (ESPN) or local event dates (Wikipedia)."}
     if source == "wikipedia":
         result.update(fallback_reason=note, license=_wikipedia.LICENSE)
-    elif next_event := _next_event(year, rows):
-        result["next_event"] = next_event
+    else:
+        next_event, warning = _next_event(year, rows)
+        if next_event or warning:
+            result["next_event"] = next_event
+        if warning:
+            result["warnings"] = [warning]
     return result
 
 

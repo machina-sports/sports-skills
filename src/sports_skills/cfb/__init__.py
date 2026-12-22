@@ -5,6 +5,7 @@ Wraps ESPN public endpoints. No API keys required. Zero config.
 
 from __future__ import annotations
 
+from sports_skills._game_part import game_part as _game_part
 from sports_skills._ncaa import (
     fetch_boxscore as _fetch_ncaa_boxscore,
 )
@@ -30,6 +31,7 @@ from sports_skills._ncaa import (
     guard as _ncaa_guard,
 )
 from sports_skills._response import wrap
+from sports_skills.cfb._connector import SPORT_PATH as _SPORT_PATH
 from sports_skills.cfb._connector import (
     get_futures as _get_futures,
 )
@@ -184,6 +186,27 @@ def get_schedule(
             College Football Playoff only. No week needed.
     """
     return wrap(_get_schedule(_params(season=season, week=week, group=group, season_type=season_type)))
+
+
+def get_game_part(
+    *,
+    team_id: str | None = None,
+    event_id: str | None = None,
+    period: int | None = None,
+    last_minutes: int | None = None,
+    player: str | None = None,
+) -> dict:
+    """What happened in one part of a college football game (a quarter or the last minutes), play by play: give the team for its latest or current game.
+
+    Args:
+        team_id: ESPN team ID, abbreviation or name (e.g. "Alabama"), for the team's latest started game.
+        event_id: ESPN event ID, for any other game.
+        period: Which quarter (5 = 1st overtime).
+        last_minutes: The last minutes of the game, or of ``period`` when both are given.
+        player: Not available for football.
+    """
+    params = _params(team_id=team_id, event_id=event_id, period=period, last_minutes=last_minutes, player=player)
+    return wrap(_game_part(_SPORT_PATH, params, _get_team_schedule))
 
 
 def get_play_by_play(*, event_id: str) -> dict:

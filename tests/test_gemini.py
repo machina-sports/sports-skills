@@ -606,7 +606,9 @@ def test_search_matches_participants_and_flattens_child_markets_once(gm, upstrea
         ("Timberwolves Magic", ("timberwolves", "magic"), ["timberwolves"]),
         ("Timberwolves Magic", ("magic",), ["timberwolves", "magic"]),  # one side under another name
         ("Timberwolves Magic", (), ["timberwolves", "magic"]),  # not listed: no scan of every event
-        ("MIN ORL", (), [None]),  # too short to search for
+        ("MIN ORL", (), ["min", "orl"]),  # team codes are words too
+        ("Timberwolves ORL", ("orl",), ["timberwolves", "orl"]),
+        ("MIN at ORL", (), ["min", "orl"]),  # a joining word names no team: not asked for
         ("", (), [None]),
     ],
 )
@@ -625,6 +627,104 @@ def test_search_asks_upstream_for_a_word_instead_of_reading_every_event(gm, upst
     assert result["status"] is True
     assert asked == searched
     assert bool(result["data"]["markets"]) is bool(answers_to or searched == [None])
+
+
+@pytest.mark.parametrize("query", ["MIN at ORL", "MIN @ ORL", "min vs. orl"])
+def test_a_joining_word_is_not_required_in_the_match(gm, upstream, query):
+    asked = []
+    upstream.routes["/events"] = lambda q: asked.append(q.get("search", [None])[0]) or {
+        "data": [NBA],
+        "pagination": {"limit": 100, "offset": 0, "total": 1},
+    }
+    result = gm.search_markets(query=query, league="nba")
+    assert asked == ["min"]
+    assert len(result["data"]["markets"]) == 3
+
+
+def test_at_most_three_words_are_asked(gm, upstream):
+    asked = []
+    upstream.routes["/events"] = lambda q: asked.append(q.get("search", [None])[0]) or {
+        "data": [],
+        "pagination": {"limit": 100, "offset": 0, "total": 0},
+    }
+    gm.search_markets(query="Timberwolves Orlando Magic Minnesota NBA", league="nba")
+    assert asked == ["timberwolves", "minnesota", "orlando"]
+
+
+@pytest.mark.parametrize("query", ["@", "-", "vs", "the at"])
+def test_a_query_of_only_joining_words_matches_nothing(gm, upstream, query):
+    asked = []
+    upstream.routes["/events"] = lambda q: asked.append(q) or {"data": [NBA], "pagination": {"limit": 100, "offset": 0, "total": 1}}
+    result = gm.search_markets(query=query, league="nba")
+    assert result["status"] is True and result["data"]["count"] == 0
+    assert asked == []
+
+
+def test_a_miss_with_words_left_out_by_the_cap_is_truncated_and_says_which(gm, upstream):
+    upstream.routes["/events"] = lambda q: {"data": [], "pagination": {"limit": 100, "offset": 0, "total": 0}}
+    data = gm.search_markets(query="Timberwolves Orlando Magic Minnesota NBA", league="nba")["data"]
+    assert data["truncated"] is True
+    assert data["warnings"][-1]["message"] == "Only the 3 longest words were asked; not asked: magic, nba"
+
+
+def test_a_hit_within_the_cap_is_not_truncated(gm, upstream):
+    upstream.routes["/events"] = lambda q: {"data": [NBA], "pagination": {"limit": 100, "offset": 0, "total": 1}}
+    data = gm.search_markets(query="Timberwolves Orlando Magic Minnesota", league="nba")["data"]
+    assert data["count"] == 3 and data["truncated"] is False
+
+
+def test_search_goes_on_to_the_next_word_when_the_first_finds_only_other_games(gm, upstream):
+    # "Timberwolves" also names another game: that answer does not match "Magic", so it is not the answer.
+    other = json.loads(json.dumps(NBA).replace("Magic", "Suns").replace("Orlando", "Phoenix").replace("ORL", "PHX"))
+    asked = []
+
+    def events(q):
+        word = q.get("search", [None])[0]
+        asked.append(word)
+        found = [other] if word == "timberwolves" else [NBA]
+        return {"data": found, "pagination": {"limit": 100, "offset": 0, "total": 1}}
+
+    upstream.routes["/events"] = events
+    result = gm.search_markets(query="Timberwolves Magic", league="nba")
+    assert result["status"] is True
+    assert asked == ["timberwolves", "magic"]
+    assert sorted(m["ticker"] for m in result["data"]["markets"]) == sorted([NBA_ML, NBA_SPREAD, NBA_TOTAL])
+
+
+def test_search_tries_every_word_of_the_query_until_one_finds_the_game(gm, upstream):
+    # Only "magic" is how upstream names this game; the two longer words find nothing.
+    asked = []
+
+    def events(q):
+        word = q.get("search", [None])[0]
+        asked.append(word)
+        found = [NBA] if word == "magic" else []
+        return {"data": found, "pagination": {"limit": 100, "offset": 0, "total": len(found)}}
+
+    upstream.routes["/events"] = events
+    result = gm.search_markets(query="Timberwolves Orlando Magic", league="nba")
+    assert asked == ["timberwolves", "orlando", "magic"]
+    assert sorted(m["ticker"] for m in result["data"]["markets"]) == sorted([NBA_ML, NBA_SPREAD, NBA_TOTAL])
+
+
+def test_search_keeps_a_failed_page_from_an_earlier_word(gm, upstream):
+    # The first word's second page fails and the next word finds nothing: the game may be on that page.
+    other = json.loads(json.dumps(NBA).replace("Magic", "Suns").replace("Orlando", "Phoenix").replace("ORL", "PHX"))
+
+    def events(q):
+        word, offset = q.get("search", [None])[0], int(q.get("offset", ["0"])[0])
+        if word == "timberwolves":
+            return ERR_503 if offset else {"data": [other], "pagination": {"limit": 1, "offset": 0, "total": 2}}
+        return {"data": [], "pagination": {"limit": 100, "offset": 0, "total": 0}}
+
+    upstream.routes["/events"] = events
+    result = gm.search_markets(query="Timberwolves Magic", league="nba")
+    assert result["status"] is True
+    assert result["data"]["markets"] == []
+    assert result["data"]["truncated"] is True
+    assert [(w["stage"], w["offset"]) for w in result["data"]["warnings"]] == [("events_page", 1)]
+    assert "503" in result["data"]["warnings"][0]["message"]
+    assert "(scan truncated)" in result["message"]
 
 
 def test_search_filters_market_type(gm, upstream):
@@ -729,6 +829,7 @@ def peers_silent():
     espn = types.SimpleNamespace(get_game_summary=lambda event_id: _summary())
     with (
         patch.object(mc, "_search_kalshi", return_value=[]),
+        patch.object(mc, "_kalshi_series_events", return_value=([], "")),  # a college game's listings
         patch.object(mc, "_search_polymarket", return_value=[]),
         patch.object(mc, "_search_prophetx", return_value=[]),
         patch.object(mc, "_search_novig", return_value=[]),

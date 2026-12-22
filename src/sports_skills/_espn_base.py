@@ -14,6 +14,7 @@ import logging
 import math
 import os
 import re
+import socket
 import sys
 import threading
 import time
@@ -171,7 +172,10 @@ _HOST_FALLBACK_CODES = {401, 403, 451}
 _MAX_RETRIES = 2
 _RETRY_BASE_DELAY = 1.0
 _RETRY_MAX_DELAY = 4.0
-_FIRST_TRY_TIMEOUT = 3  # seconds
+_FIRST_TRY_TIMEOUT = 3  # seconds to connect and get the reply's headers on a first ESPN try
+_DEFAULT_TIMEOUT = 30  # seconds, when the caller does not name a limit
+#: Default ``timeout``: tells "no limit named" apart from an explicit ``timeout=30``.
+_UNSET = object()
 
 
 def _unwrap_json_error(text):
@@ -235,11 +239,28 @@ def _is_retryable(exc):
     return False
 
 
+def _is_timeout(exc):
+    """True for a read or connect that ran out of time (not a reset, DNS failure or HTTP error)."""
+    if isinstance(exc, urllib.error.URLError):  # an HTTPError's reason is its text
+        exc = exc.reason
+    return isinstance(exc, (TimeoutError, socket.timeout))  # the same class from Python 3.10
+
+
+def _allow_full_read(resp, timeout):
+    """Give the rest of a reply that has started the full ``timeout`` per read; False if not possible."""
+    sock = getattr(getattr(getattr(resp, "fp", None), "raw", None), "_sock", None)
+    try:
+        sock.settimeout(timeout)
+    except (AttributeError, OSError, ValueError, TypeError):
+        return False
+    return True
+
+
 def _http_fetch(
     url,
     headers=None,
     rate_limiter=None,
-    timeout=30,
+    timeout=_UNSET,
     max_retries=_MAX_RETRIES,
     decode_gzip=False,
     ssl_context=None,
@@ -267,7 +288,7 @@ def _live_http_fetch(
     url,
     headers=None,
     rate_limiter=None,
-    timeout=30,
+    timeout=_UNSET,
     max_retries=_MAX_RETRIES,
     decode_gzip=False,
     ssl_context=None,
@@ -277,13 +298,17 @@ def _live_http_fetch(
     Returns (data_bytes, None) on success or (None, error_dict) on failure.
     Only retries on transient errors (5xx, 429, timeouts, connection errors).
     Client errors (4xx except 429) fail immediately.
-    An ESPN read that stalls is asked again at once: it usually answers in a tenth of a second.
-    A caller that names its own ``timeout`` expects a slow page, and keeps it.
+    An ESPN read that gets no reply within three seconds is asked again at once:
+    ESPN usually starts answering in a tenth of a second. A reply that has started
+    is read to the end with the full limit, so a large or slow page is not asked twice.
+    A caller that names its own ``timeout`` (even 30) expects a slow page, and keeps it.
     """
     deadline = _request_deadline.get()
     if deadline is not None:
         max_retries = 0
-    quick_first_try = rate_limiter is _espn_rate_limiter and timeout == 30 and max_retries > 0
+    quick_first_try = rate_limiter is _espn_rate_limiter and timeout is _UNSET and max_retries > 0
+    if timeout is _UNSET:
+        timeout = _DEFAULT_TIMEOUT
     last_error = None
     for attempt in range(1 + max_retries):
         if rate_limiter:
@@ -292,17 +317,22 @@ def _live_http_fetch(
             timeout = min(timeout, deadline - time.monotonic())
             if timeout <= 0:
                 raise TimeoutError("ESPN read budget exhausted")
-        limit = _FIRST_TRY_TIMEOUT if quick_first_try and attempt == 0 else timeout
+        # Only the wait for the reply to start is short; see _allow_full_read.
+        short = quick_first_try and attempt == 0
+        limit = _FIRST_TRY_TIMEOUT if short else timeout
         req = urllib.request.Request(url)
         for key, value in (headers or {}).items():
             req.add_header(key, value)
         try:
             with urllib.request.urlopen(req, timeout=limit, context=ssl_context or _tls.shared_context()) as resp:
+                if short:
+                    short = not _allow_full_read(resp, timeout)
                 raw = resp.read()
                 if decode_gzip and resp.headers.get("Content-Encoding") == "gzip":
                     raw = gzip.decompress(raw)
                 return raw, None
         except urllib.error.HTTPError as e:
+            error = e
             body = ""
             try:
                 body = e.read().decode() if e.fp else ""
@@ -324,6 +354,7 @@ def _live_http_fetch(
                 url,
             )
         except Exception as e:
+            error = e
             last_error = {"error": True, "message": str(e)}
             if not _is_retryable(e):
                 logger.debug("Non-retryable error for %s: %s", url, e)
@@ -336,7 +367,7 @@ def _live_http_fetch(
                 e,
             )
 
-        if attempt == 0 and quick_first_try and "status_code" not in last_error:
+        if short and _is_timeout(error):
             continue
         if attempt < max_retries:
             delay = min(_RETRY_BASE_DELAY * (2**attempt), _RETRY_MAX_DELAY)
@@ -361,7 +392,47 @@ def _live_http_fetch(
 # ============================================================
 
 
-def espn_request(sport_path, resource="scoreboard", params=None, max_retries=_MAX_RETRIES):
+#: Set to a list by a caller that needs the scoreboard pages as ESPN sent them, before normalizing: a
+#: normalized event defaults a missing score to "0". Each scoreboard page read is appended.
+scoreboard_pages = ContextVar("espn_scoreboard_pages", default=None)
+
+
+_PLAIN_SCORE = re.compile(r"[0-9]+")
+
+
+def plain_score(value):
+    """A score as its whole-number text, or None when ESPN sent none: left out, blank, or not a plain number.
+
+    ``{"value": 7}`` and ``{"displayValue": "7"}`` are 7; ``"N/A"``, ``"2.0"``, ``[]`` and ``False`` are none.
+    """
+    if isinstance(value, dict):
+        value = value.get("displayValue") if value.get("displayValue") is not None else value.get("value")
+    if isinstance(value, int) and not isinstance(value, bool):
+        return str(value) if value >= 0 else None
+    if isinstance(value, str) and _PLAIN_SCORE.fullmatch(value.strip()):
+        return value.strip()
+    return None
+
+
+def play_began(event):
+    """Whether an ESPN scoreboard event says play began: a period under way, or a period's score on the board."""
+    comps = event.get("competitions") if isinstance(event, dict) else None
+    comp = comps[0] if isinstance(comps, list) and comps and isinstance(comps[0], dict) else {}
+    status = comp.get("status") if isinstance(comp.get("status"), dict) else (event or {}).get("status")
+    period = status.get("period") if isinstance(status, dict) else None
+    if isinstance(period, (int, float)) and not isinstance(period, bool) and period > 0:
+        return True
+    sides = comp.get("competitors") if isinstance(comp.get("competitors"), list) else []
+    return any(isinstance(side, dict) and side.get("linescores") for side in sides)
+
+
+def _keep_scoreboard(resource, data):
+    pages = scoreboard_pages.get()
+    if pages is not None and resource == "scoreboard" and isinstance(data, dict):
+        pages.append(data)
+
+
+def espn_request(sport_path, resource="scoreboard", params=None, max_retries=_MAX_RETRIES, *, cache=True):
     """ESPN public site API request. Rate-limited and cached.
 
     Args:
@@ -369,10 +440,12 @@ def espn_request(sport_path, resource="scoreboard", params=None, max_retries=_MA
         resource: API resource, e.g. "scoreboard", "teams", "teams/12/roster"
         params: Optional query parameters dict.
         max_retries: Set to 0 for exploratory/probing requests.
+        cache: Set to False when decoded JSON alone does not establish a usable response.
     """
     cache_key = f"espn:{sport_path}:{resource}:{json.dumps(params or {}, sort_keys=True)}"
-    cached = _cache_get(cache_key)
+    cached = _cache_get(cache_key) if cache else None
     if cached is not None:
+        _keep_scoreboard(resource, cached)
         return cached
     query = "?" + urllib.parse.urlencode(params) if params else ""
     headers = {"User-Agent": _USER_AGENT}
@@ -389,7 +462,9 @@ def espn_request(sport_path, resource="scoreboard", params=None, max_retries=_MA
             return err
         try:
             data = json.loads(raw.decode())
-            _cache_set(cache_key, data, ttl=120)
+            if cache:
+                _cache_set(cache_key, data, ttl=120)
+            _keep_scoreboard(resource, data)
             return data
         except (json.JSONDecodeError, ValueError):
             return {"error": True, "message": "ESPN returned invalid JSON"}
@@ -687,7 +762,7 @@ def _only_at(pick, pairs):
 
 def _days_off(last, nxt):
     """The days without a game between two games ("No game on Mon, Dec 21. ..."), or None."""
-    if not last or not nxt:
+    if not last or not nxt or nxt.get("status") != "not_started":
         return None
     eastern = ZoneInfo("America/New_York")
     played, plays = (
@@ -781,14 +856,14 @@ def espn_news(sport_path, sport_id, team_id, normalize):
     return result
 
 
-def espn_web_request(sport_path, resource, params=None, *, timeout=30, max_retries=_MAX_RETRIES):
+def espn_web_request(sport_path, resource, params=None, *, timeout=_UNSET, max_retries=_MAX_RETRIES):
     """ESPN web API (standings, season lists). Different host from site API.
 
     Args:
         sport_path: e.g. "football/nfl", "basketball/nba"
         resource: API resource, e.g. "standings"
         params: Optional query parameters dict.
-        timeout: Seconds per attempt.
+        timeout: Seconds per attempt (30 when not given).
         max_retries: Retries on transient errors; 0 for an optional extra request.
     """
     cache_key = f"espn_web:{sport_path}:{resource}:{json.dumps(params or {}, sort_keys=True)}"
@@ -1255,7 +1330,12 @@ def normalize_score(score):
     ``{"value": 27.0, "displayValue": "27"}``. Both come back as ``"27"``.
     """
     if isinstance(score, dict):
-        return score.get("displayValue", "0")
+        if score.get("displayValue") not in (None, ""):
+            return score["displayValue"]
+        value = score.get("value")
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and value == value:
+            return str(value) if isinstance(value, int) or not value.is_integer() else str(int(value))
+        return None  # a score object without a value is no score, not 0
     return score
 
 
@@ -2830,15 +2910,50 @@ def leaders_limit(params):
     return limit, None
 
 
-def _leader_value(category, number):
-    """36.4 points, .316 at the plate, a 1.80 ERA: the decimals each number is known by."""
-    if number == int(number):
-        return str(int(number))
-    category = category.lower()
-    if any(kind in category for kind in ("earned run", "goals against", "walks plus hits")):
-        return f"{number:.2f}"
-    # Under 2 is a rate (batting average, OPS, save percentage), unless it counts something per game.
-    return f"{number:.3f}" if number < 2 and "per game" not in category else f"{number:.1f}"
+def _leader_decimals(category, number):
+    """Use the same precision for ESPN's field name and its human-readable label."""
+    key = re.sub(r"[^a-z]", "", category.lower())
+    if key in ("era", "gaa", "whip", "earnedrunaverage", "goalsagainstaverage") or key.startswith("walksplushitsper"):
+        return 2
+    if key in (
+        "battingaverage", "onbasepercentage", "sluggingpercentage", "onbaseplusslugging", "ops", "savepercentage"
+    ):
+        return 3
+    if key in ("passerrating", "totalqbr", "qbr") or key.endswith(("pergame", "perreception", "percarry")):
+        return 1
+    if "per" in key and key.endswith("attempt"):
+        return 1
+    # Preserve fractional rates such as 0.456 without padding half-counts.
+    if 0 < number < 1 and key not in ("blocks", "sacks"):
+        return 3
+    return None
+
+
+def _leader_value(category, raw, display=""):
+    """36.4 points, 0.316 at the plate, a 1.80 ERA: the decimals each number is known by."""
+    if isinstance(raw, bool):
+        return display
+    try:
+        number = float(raw)
+    except (ValueError, TypeError, OverflowError):
+        return display
+    if not math.isfinite(number):
+        return display
+    decimals = _leader_decimals(category, number)
+    # Honor ESPN's rounding at the displayed precision, but not a whole
+    # batting line or a rounded integer count (13.5 sacks can read "14").
+    if isinstance(display, str) and re.fullmatch(r"[+-]?\d*\.\d+", display):
+        places = len(display.partition(".")[2])
+        published = float(display)
+        # The source can be float32: 9.95 can arrive as 9.949999809265137.
+        tolerance = 0.5 * 10**-places + abs(number) * 2**-24
+        if decimals in (None, places) and abs(published - number) <= tolerance:
+            return f"{published:.{places}f}"
+    if decimals is None:
+        if number.is_integer():
+            return str(int(number))
+        decimals = 1
+    return f"{number:.{decimals}f}"
 
 
 def _resolve_leaders(categories: list, limit=None) -> list:
@@ -2868,17 +2983,9 @@ def _resolve_leaders(categories: list, limit=None) -> list:
                 name = ""
                 athlete_id = ""
 
-            # Use numeric value over displayValue — displayValue can be
-            # a full stat line string (e.g. MLB batting: "179-541, 53 HR...")
-            raw_value = leader.get("value")
-            display_value = leader.get("displayValue", "")
-            if raw_value is not None:
-                try:
-                    value = _leader_value(cat.get("displayName") or "", float(raw_value))
-                except (ValueError, TypeError):
-                    value = display_value
-            else:
-                value = display_value
+            value = _leader_value(
+                cat.get("displayName") or cat.get("name") or "", leader.get("value"), leader.get("displayValue") or ""
+            )
 
             leaders_list.append(
                 {

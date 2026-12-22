@@ -1,0 +1,4 @@
+{
+  "leagues": [{"season":{"year":2026,"endDate":"2027-02-16T07:59Z"},"calendar":[{"label":"Regular Season","value":"2","endDate":"2027-01-13T07:59Z"}]}],
+  "events": [{"id":"401873270","season":{"year":2026,"type":3,"slug":"post-season"}}]
+}

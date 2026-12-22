@@ -20,6 +20,7 @@ from __future__ import annotations
 import re
 
 from sports_skills._espn_player import espn_player_status as _espn_player_status
+from sports_skills._game_part import game_part as _game_part
 from sports_skills._response import wrap
 from sports_skills._schedule_strength import schedule_strength as _schedule_strength
 from sports_skills._team_rankings import team_rankings as _team_rankings
@@ -166,6 +167,8 @@ def get_schedule_strength(*, conference: str | None = None) -> dict:
     "how tough is their run-in?" instead of reading team schedules one by one. ``hardest``,
     ``easiest``, ``most_back_to_backs`` and ``fewest_back_to_backs`` say the answer in words, with
     every team in a tie. ``teams`` ranks everyone by the combined record of the opponents still to play.
+    Teams with no games left are omitted. Check ``complete`` and ``warnings`` before using the ranking.
+    No ranking is returned when only last season's standings are available.
 
     Args:
         conference: "East", "West" or a division such as "Atlantic". Defaults to the whole league.
@@ -254,6 +257,27 @@ def get_schedule(*, date: str | None = None, season: int | None = None) -> dict:
     return wrap(_get_schedule(_params(date=date, season=season)))
 
 
+def get_game_part(
+    *,
+    team_id: str | None = None,
+    event_id: str | None = None,
+    period: int | None = None,
+    last_minutes: int | None = None,
+    player: str | None = None,
+) -> dict:
+    """What happened in one part of an NBA game (a quarter or the last minutes), with a player's numbers in it ("How was Brunson in the 4th?"): give the team for its latest or current game.
+
+    Args:
+        team_id: ESPN team ID, abbreviation or name (e.g. "Knicks"), for the team's latest started game.
+        event_id: ESPN event ID, for any other game.
+        period: Which quarter (5 = 1st overtime).
+        last_minutes: The last minutes of the game, or of ``period`` when both are given.
+        player: Player name (e.g. "Jalen Brunson"), for that player's numbers and plays only.
+    """
+    params = _params(team_id=team_id, event_id=event_id, period=period, last_minutes=last_minutes, player=player)
+    return wrap(_game_part(_SPORT_PATH, params, _get_team_schedule))
+
+
 def get_play_by_play(*, event_id: str) -> dict:
     """Get full play-by-play log for an NBA game.
 
@@ -287,8 +311,9 @@ def get_injuries() -> dict:
     """Get current NBA injury report for all teams.
 
     ``teams`` is ESPN's listing. ``official_report`` is the league's own report for the games of
-    today and tomorrow (null when it could not be read): for those games it wins over ESPN's
-    listing, and a team with ``submitted`` false has not filed yet.
+    today and tomorrow: for those games it wins over ESPN's listing, and a team with ``submitted``
+    false has not filed yet. When the report could not be read, ``official_report`` is null and
+    ``warnings`` says why.
     """
     return wrap(_get_injuries(_params()))
 
@@ -704,18 +729,27 @@ def get_hot_players(
     """Rank NBA players by their averages over the last 7, 15 or 30 days: who is hot right now, in one call.
 
     Use it for "who's hot?", "best scorer this week" or "who is heating up?", and with
-    ``max_rostered`` for fantasy waiver pickups. ``players`` ranks everyone with two or more games in
-    the window, each with the season average (``points_season``) and the difference
-    (``points_change``). ``biggest_rises`` has the players furthest above their own season average.
-    ``rostered_percent`` is the share of ESPN fantasy leagues that roster the player.
+    ``max_rostered`` for fantasy waiver pickups. Only the 250 players most rostered in ESPN fantasy
+    are checked, and ``message`` says so. ``players`` ranks those with two or more games in the
+    window, each with the season average (``points_season``) and the difference (``points_change``).
+    ``biggest_rises`` has the players furthest above their own season average. Each change is the
+    difference of the two rounded numbers shown, so a drop of less than 0.05 can read 0.0.
+    A row is ranked only once per player id and only with two games or more in the window (at most
+    one a day) and real averages of the stat for the window and the season. ``players_received``
+    counts the rows ESPN returned, ``players_usable`` those ranked, and ``players_left_out`` the
+    rows that could not be ranked, before ``max_rostered`` is applied.
+    ``rostered_percent`` is the share of ESPN fantasy leagues that roster the player, shown to one
+    decimal; ``max_rostered`` compares the unrounded share. A share that is not a percent from 0 to
+    100 is unknown (``rostered_percent`` null).
     ``injury_status`` is on a row only when the player is listed as hurt.
 
     Args:
         days: 7 (default), 15 or 30.
         stat: "points" (default), "rebounds", "assists" or "threes".
         limit: Players to return. Defaults to 10.
-        max_rostered: Only players rostered in at most this percent of ESPN fantasy leagues.
-            50 finds pickups that are still free in most leagues.
+        max_rostered: Only players rostered in at most this percent (0 to 100) of ESPN fantasy
+            leagues; a player whose share is unknown is not listed. 50 finds pickups that are still
+            free in most leagues.
     """
     return wrap(_get_hot_players(_params(days=days, stat=stat, limit=limit, max_rostered=max_rostered)))
 

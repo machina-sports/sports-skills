@@ -14,6 +14,14 @@ Get NBA standings by conference.
 
 Returns `groups[]` with Eastern/Western conferences and team standings including W-L, PCT, GB, streak, home/away/conference records, and PPG.
 
+### get_schedule_strength
+Rank remaining regular-season schedules by opponents' combined win percentage, hardest first.
+- `conference` (str, optional): East or West, or a division such as Atlantic. Defaults to the whole league.
+
+Returns `hardest`, `easiest` and `teams[]` with games left, home, away and neutral counts, opponents' records, back-to-backs left (Eastern dates) and rank. Repeat opponents count each time. Teams with no games left are omitted. A combined record with no games played has no percentage or rank.
+
+Check `complete`, `warnings` and `note` for missing games or an assumed season end. If standings defaulted to last season, the call declines to rank and reports `season` and `defaulted_from`.
+
 ### get_teams
 Get all 30 NBA teams. No parameters.
 
@@ -71,6 +79,16 @@ Get full play-by-play data for a game.
 - `event_id` (str, required): ESPN event ID
 
 Returns play-by-play detail including period, clock, team, play description, and scoring plays. `teams` names the `home` and `away` sides (`id`, `abbreviation`, `name`) that `home_score` and `away_score` refer to, and each play's `team` is the acting team's abbreviation (empty when no team acted). A live game served from the NBA CDN keeps its own `actions[]` shape.
+
+### get_game_part
+Get one part of a game: a quarter, the last minutes, or the last minutes of a quarter. Give `period`, `last_minutes` or both.
+- `team_id` (str, optional): ESPN team ID, abbreviation or name, for the team's latest started game
+- `event_id` (str, optional): ESPN event ID, for any other game. One of `team_id` and `event_id` is required.
+- `period` (int, optional): Which quarter. `5` is the 1st overtime.
+- `last_minutes` (int, optional): The last minutes of the game so far, or of `period`
+- `player` (str, optional): Player name, such as "Jalen Brunson", for that player's numbers and plays only
+
+Returns `game`, `part`, `score_before`, `score_after` and `plays[]`. A part with more than 60 plays gives its scoring plays only, and `plays_shown` says so. `top_scorers[]` has the five highest scorers of the part. `player` has `in_this_part`, counted from ESPN's plays: each number is there only when the same count over the whole game equals the box score, and `not_counted` names the others. For a player who sat out, `played` is false and `note` gives ESPN's reason.
 
 ### get_event_summary
 Get one game as its scoreboard event plus its play-by-play, from one ESPN read.

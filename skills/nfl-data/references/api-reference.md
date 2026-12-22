@@ -16,6 +16,14 @@ Get NFL standings by conference and division.
 
 Returns `groups[]` with AFC/NFC conferences, divisions, and team standings including W-L-T, PCT, PF, PA, `playoff_seed` and `clinch`. From 2020 each team has `in_playoff_position`: whether its seed is one of the seven that qualify. A team outside it can still be in contention.
 
+### get_schedule_strength
+Rank remaining regular-season schedules by opponents' combined win percentage, hardest first.
+- `conference` (str, optional): AFC or NFC, or a division such as AFC East. Defaults to the whole league.
+
+Returns `hardest`, `easiest` and `teams[]` with games left, home, away and neutral counts, opponents' records and rank. Repeat opponents count each time. Teams with no games left are omitted. A combined record with no games played has no percentage or rank.
+
+Check `complete`, `warnings` and `note` for missing games or an assumed season end. If standings defaulted to last season, the call declines to rank and reports `season` and `defaulted_from`.
+
 ### get_teams
 Get all 32 NFL teams. No parameters.
 
@@ -73,6 +81,15 @@ Each play adds `sequence_number`, `is_penalty`, and `start` / `end` situations (
 `wallclock` is when ESPN says the play happened and `modified` when ESPN last revised it. The response's
 `retrieved_at` is when sports-skills received the summary, and `game_state` is ESPN's `pre` / `in` / `post`.
 A game in progress is cached for 10 seconds, a finished one for 5 minutes.
+
+### get_game_part
+Get one part of a game: a quarter, the last minutes, or the last minutes of a quarter. Give `period`, `last_minutes` or both.
+- `team_id` (str, optional): ESPN team ID, abbreviation or name, for the team's latest started game
+- `event_id` (str, optional): ESPN event ID, for any other game. One of `team_id` and `event_id` is required.
+- `period` (int, optional): Which quarter. `5` is the 1st overtime.
+- `last_minutes` (int, optional): The last minutes of the game so far, or of `period`
+
+Returns `game`, `part`, `score_before`, `score_after` and `plays[]`. A part with more than 60 plays gives its scoring plays only, and `plays_shown` says so.
 
 ### get_win_probability
 Get win probability chart data for a game.

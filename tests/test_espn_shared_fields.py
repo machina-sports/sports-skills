@@ -106,6 +106,10 @@ def test_leader_rank_is_the_list_position():
         ("Earned Run Average", 1.8034000396728516, "1.80"),
         ("Goals Against Average", 2.131, "2.13"),
         ("Walks Plus Hits Per Inning Pitched", 0.8015000224113464, "0.80"),
+        ("Earned Run Average", 2.0, "2.00"),
+        ("On-Base-Plus-Slugging", 1.0, "1.000"),
+        ("Points Per Game", 30.0, "30.0"),
+        ("Sacks", 1.5, "1.5"),
     ],
 )
 def test_leader_values_are_written_the_way_the_sport_writes_them(name, raw, written):
@@ -113,6 +117,96 @@ def test_leader_values_are_written_the_way_the_sport_writes_them(name, raw, writ
     leader = {"athlete": {"id": "1", "displayName": "First"}, "value": raw, "displayValue": "other"}
     (category,) = _espn_base._resolve_leaders([{"displayName": name, "leaders": [leader]}])
     assert category["leaders"][0]["value"] == written
+
+
+@pytest.mark.parametrize(
+    "name, raw, display, expected",
+    [
+        ("Earned Run Average", 2.0, "2.00", "2.00"),
+        ("On-Base-Plus-Slugging", 1.0, "1.000", "1.000"),
+        ("Points Per Game", 30.0, "30.0", "30.0"),
+        ("Assist To Turnover Ratio", 3.0, "3.00", "3.00"),
+        ("Assist To Turnover Ratio", float("inf"), "INF", "INF"),
+        ("Assist To Turnover Ratio", "-Infinity", "-INF", "-INF"),
+        ("Assist To Turnover Ratio", float("nan"), "--", "--"),
+        ("Sacks", 1.5, "2", "1.5"),
+        ("Sacks", 13.5, "14", "13.5"),
+        ("Batting Average", 0.316, "179-541, 53 HR", "0.316"),
+        ("Points", "unavailable", "--", "--"),
+        ("Points", False, "--", "--"),
+        ("Points", 10**400, "--", "--"),
+        ("Points", float("nan"), "", ""),
+        ("Points", float("-inf"), "", ""),
+        ("Points", "1e400", "", ""),
+        ("Points Per Game", 9.95, "10.0", "10.0"),
+        ("Points Per Game", 9.94, "10.0", "9.9"),
+        ("Assists Per Game", 9.949999809265137, "10.0", "10.0"),
+        ("Assists Per Game", 9.94999, "10.0", "9.9"),
+    ],
+)
+def test_single_leader_stat_keeps_published_precision_without_losing_the_value(name, raw, display, expected):
+    leader = {"value": raw, "displayValue": display}
+    (category,) = _espn_base._resolve_leaders([{"displayName": name, "leaders": [leader]}])
+    assert category["leaders"][0]["value"] == expected
+
+
+@pytest.mark.parametrize(
+    "name, raw, expected",
+    [
+        ("Plus/Minus", -12.5, "-12.5"),
+        ("Plus/Minus", -0.5, "-0.5"),
+        ("On-Base Percentage", 1.0, "1.000"),
+        ("Slugging Percentage", 1.0, "1.000"),
+        ("Passer Rating", 100.0, "100.0"),
+        ("Yards Per Attempt", 8.0, "8.0"),
+        ("Points", None, ""),
+        ("On Base Plus Slugging", 1.0, "1.000"),
+        ("Yards Per Pass Attempt", 1.5, "1.5"),
+        ("Yards Per Pass Attempt", 8.0, "8.0"),
+        ("Blocks", 1.5, "1.5"),
+        ("ERA", 2.0, "2.00"),
+        ("GAA", 2.0, "2.00"),
+        ("WHIP", 1.0, "1.00"),
+        ("Field Goal Percentage", 0.456, "0.456"),
+        ("Three Point Percentage", 0.412, "0.412"),
+        ("Faceoff Win Percentage", 0.553, "0.553"),
+        ("Completion Percentage", 0.672, "0.672"),
+        ("Save Percentage", 1.0, "1.000"),
+        ("Goals Against", 45, "45"),
+        ("Earned Runs", 50, "50"),
+        ("Field Goal Percentage", 45.6, "45.6"),
+        ("Field Goal Percentage", 1, "1"),
+        ("Field Goal Percentage", 0, "0"),
+        ("Blocks", 0.5, "0.5"),
+        ("Sacks", 0.5, "0.5"),
+        ("Shooting Percentage", 0.185, "0.185"),
+        ("Win Percentage", 0.625, "0.625"),
+        ("Win Ratio", 0.625, "0.625"),
+        ("Yards Per Rush Attempt", 5.0, "5.0"),
+        ("Yards Per Reception", 15.0, "15.0"),
+        ("Yards Per Carry", 4.0, "4.0"),
+        ("Total QBR", 80.0, "80.0"),
+        ("QBR", 80.0, "80.0"),
+    ],
+)
+def test_leader_without_display_text_uses_the_category_precision(name, raw, expected):
+    leader = {"value": raw, "displayValue": None}
+    (category,) = _espn_base._resolve_leaders([{"displayName": name, "leaders": [leader]}])
+    assert category["leaders"][0]["value"] == expected
+
+
+@pytest.mark.parametrize(
+    "name, raw, displays, expected",
+    [
+        ("Batting Average", [0.3156965970993042, 0.375], [".316", ".375"], ["0.316", "0.375"]),
+        ("Save Percentage", [0.9283, 0.915], [".928", ".915"], ["0.928", "0.915"]),
+        ("onBasePlusSlugging", [1.0, 0.9], ["1", ".90"], ["1.000", "0.900"]),
+    ],
+)
+def test_leaders_use_one_style_per_category_even_without_display_name(name, raw, displays, expected):
+    leaders = [{"value": value, "displayValue": display} for value, display in zip(raw, displays)]
+    (category,) = _espn_base._resolve_leaders([{"name": name, "leaders": leaders}])
+    assert [row["value"] for row in category["leaders"]] == expected
 
 
 @pytest.mark.parametrize("connector", [cfb, cbb])

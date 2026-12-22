@@ -114,10 +114,14 @@ def test_times_are_in_the_time_zone_asked_for(night):
 def test_the_board_says_which_day_and_games_its_counts_cover(night):
     board = _board(sport="all", date="2026-12-22")
     assert board["date"] == "2026-12-22"
-    assert board["counts_cover"] == "every game of 2026-12-22, listed here or not"
-    board = _board(sport="all", date="2026-12-22", after="16:00", timezone="America/Los_Angeles")
     assert board["counts_cover"] == (
-        "every game of 2026-12-22 that starts at or after 16:00 America/Los_Angeles or is being played, listed here or not"
+        "every game on ESPN's schedule for 2026-12-22, which follows the US Eastern date, listed here or not. "
+        f"Times in America/New_York. Soccer only from the {connector._soccer_competitions()} competitions this package covers."
+    )
+    board = _board(sport="all", date="2026-12-22", after="16:00", timezone="America/Los_Angeles")
+    assert board["counts_cover"].startswith(
+        "every game on ESPN's schedule for 2026-12-22, which follows the US Eastern date, that start at or after "
+        "16:00 America/Los_Angeles on 2026-12-22, have no start time yet, or are being played"
     )
 
 

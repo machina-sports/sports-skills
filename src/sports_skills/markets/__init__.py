@@ -149,17 +149,28 @@ def get_game_lines(
     return _get_game_lines(_req(sport=sport, query=query, line=line, date=date))
 
 
-def get_upsets(*, sport: str | None = None, date: str | None = None) -> dict:
-    """Biggest upsets of a day ("last night's upsets"): finished games won by the underdog, by its price before the start.
+def get_upsets(*, sport: str | None = None, date: str | None = None, limit: int | None = None) -> dict:
+    """Biggest upsets of a day ("last night's upsets"): finished games won by the underdog, by its last Kalshi trade before the start.
 
-    Covers the NBA, NFL, NHL, MLB, WNBA and college football and basketball in one call. A finished game
-    without a listed price is counted and named, not judged.
+    Covers the NBA, NFL, NHL, MLB, WNBA and college football and basketball in one call. Each game is
+    priced only from its own settled Kalshi listing, at the winner's last trade in a Kalshi candle
+    lying wholly within the 24 hours before ESPN's scheduled start (by the minute from the whole hour
+    at or before start - 1 h, by the hour before that); each upset gives that price exactly
+    (winner_price), in percent (winner_chance_before) and the end of its candle (price_time). A
+    neutral-site game (ESPN's neutralSite true) listed with its teams the other way round is still
+    its own listing when the two teams have no other game and no listing in ESPN's order exists. A
+    finished game without a provable
+    listing or a recent trade is named in without_a_price with the reason; a tie is a finished game
+    with no upset. A league whose schedule, listings or price history could not be read whole is
+    named in incomplete.
 
     Args:
         sport: "nba", "nfl", "nhl", "mlb", "wnba", "cfb" or "cbb". Omit, or "all", for all of them.
-        date: YYYY-MM-DD, the day the games were played in US Eastern time. Defaults to yesterday.
+        date: YYYY-MM-DD, the day the games were played in US Eastern time. Omitted, None or ""
+            is yesterday; anything else is refused.
+        limit: How many upsets to show, biggest first (default 10); total_upsets counts them all.
     """
-    return _get_upsets(_req(sport=sport, date=date))
+    return _get_upsets(_req(sport=sport, date=date, limit=limit))
 
 
 def get_season_odds(*, sport: str, market: str | None = None) -> dict:
@@ -171,9 +182,21 @@ def get_season_odds(*, sport: str, market: str | None = None) -> dict:
     Args:
         sport: "nba", "nfl", "nhl", "mlb", "wnba", "cfb", "cbb", "epl", "ucl", "laliga", "bundesliga",
             "seriea", "ligue1", "mls" or "f1".
-        market: "champion" (default), "mvp", "rookie", "coach", "defensive_player", "east", "west",
-            "afc", "nfc", "offensive_rookie", "defensive_rookie", "heisman" or "constructors". Not every
-            sport has each one; an unknown name lists the sport's own.
+        market: "champion" (default); for nba also "east", "west", "mvp", "rookie", "defensive_player",
+            "sixth_man", "most_improved" or "coach"; for nfl "afc", "nfc", "mvp", "offensive_player",
+            "defensive_player", "offensive_rookie", "defensive_rookie" or "coach"; for nhl "east", "west",
+            "mvp", "rookie", "goalie", "defenseman", "top_goal_scorer", "top_points" or "coach"; "mvp" for
+            wnba, "heisman" for cfb and "constructors" for f1. A word only for another sport ("Super Bowl"
+            with nba) or not a string is an error that lists the sport's own.
+
+    Returns ``kalshi``: one entry per open season (``season``, e.g. "2026-27 season"), each with
+    ``names_listed``, ``names_bid`` and up to 10 ``markets``, favorite first: ``name`` (the
+    runner), ``yes_price`` and ``no_price`` (what a buyer pays in cents, exact to a tenth near 0 and 100)
+    and ``yes_ask``. A season with no bid lists its names by ask and says "listed, no bids now".
+    A listing not read whole is an error: no favourite is given from part of it. So is a row
+    that could not be read: it is named in ``warnings``, the rows read are still listed, and
+    ``complete`` is False. Kalshi's pages are cached for 60 s, so a page with an unreadable row
+    can give the same warning for up to 60 s; an answer with a warning is never cached.
     """
     return _get_season_odds(_req(sport=sport, market=market))
 
@@ -262,15 +285,22 @@ def get_sport_schedule(
 
     Args:
         sport: Sport key. Omit, or "all", for all sports.
-        date: Date in YYYY-MM-DD format. Defaults to today.
+        date: Date in YYYY-MM-DD format: ESPN's schedule for that day, which follows the US Eastern
+            date. Defaults to today; on the board, until 05:00 Eastern that is the day before, whose
+            late games are still being played.
         view: "board" gives one short line per game by league, with records, ranks, TV channels and
-            live scores, soccer included. Across all sports it lists the college games with a ranked
-            team or an event name and counts the others in ``not_listed``; ask for that sport to see
-            them all. "full" (default) gives every field and the odds, without soccer.
+            scores of games being played or finished, as sent: a score ESPN left out reads "no score
+            sent", with a warning, never 0. Soccer is on the board only with no sport or
+            "all", and only from the competitions the football module covers, not every match ESPN
+            lists. Across all sports it lists the college games with a ranked team or an event name and
+            counts the others in ``not_listed``; ask for that sport to see them all. ``counts_cover``
+            says which day and games the counts cover, names any league not read in full, and says
+            when the soccer games come from openfootball because none was read from ESPN.
+            "full" (default) gives every field and the odds, without soccer.
         after: With "board", keep only games that start at or after this HH:MM in ``timezone``
-            (16:00 for tonight), plus those being played.
+            (16:00 for tonight), plus those being played and those without a start time.
         timezone: With "board", the IANA zone for ``after`` and the start times, such as
-            America/Los_Angeles. Defaults to US Eastern.
+            America/Los_Angeles. Defaults to US Eastern. It does not change which ESPN day is read.
     """
     return _get_sport_schedule(_req(sport=sport, date=date, view=view, after=after, timezone=timezone))
 
