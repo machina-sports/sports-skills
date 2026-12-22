@@ -736,6 +736,7 @@ _BOOL_PARAMS = {
     "compact",
     "allow_sharealike",
     "live_prices",
+    "injured",
 }
 
 # Params that should be parsed as int
