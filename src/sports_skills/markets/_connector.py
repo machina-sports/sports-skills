@@ -2892,11 +2892,15 @@ def _kalshi_lines(sport: str, query: str, date: str, series: dict[str, str], key
 _COLLEGE_LINE_SPORTS = ("cfb", "cbb")
 
 
+#: "A vs B", "A at B", "A @ B": the joins of a two-school query, kept by ``split``.
+_SCHOOL_PAIR = re.compile(r"(\s+(?:vs\.?|at)\s+|\s*@\s*)", re.IGNORECASE)
+
+
 def _kalshi_school_spelling(query: str) -> tuple[str, list[str]]:
     """``("Arizona St. vs Washington", ["Arizona St."])``: each school of the query whose name ends in "State",
     as Kalshi writes it, and the names so rewritten. "Cal State Northridge" is Kalshi's own spelling, and
     "State" alone names no school."""
-    parts = re.split(r"(\s+(?:vs\.?|at)\s+|\s*@\s*)", query, flags=re.IGNORECASE)
+    parts = _SCHOOL_PAIR.split(query)
     schools = []
     for i in range(0, len(parts), 2):
         spelled = re.sub(r"(?i)(?<=\w)\s+state\s*$", " St.", parts[i].strip())
@@ -2909,6 +2913,16 @@ def _kalshi_school_spelling(query: str) -> tuple[str, list[str]]:
 def _school_sides(event: dict) -> list[str]:
     """The two schools of a Kalshi game, from its title ("Duke vs Arizona: Total Points"), as ``_school_key``."""
     return [_school_key(side) for side in re.split(r" (?:vs\.?|at|@) ", str(event.get("title") or "").partition(":")[0])]
+
+
+def _is_the_game_named(event: dict, spelled: str) -> bool:
+    """A query with a "State" name rewritten names the game exactly: one school is one side, and a pair is
+    the game's two schools, either way round, so "Arizona St. vs Arizona" is no game of Arizona St.'s."""
+    asked = [_school_key(name) for name in _SCHOOL_PAIR.split(spelled)[::2]]
+    sides = _school_sides(event)
+    if len(asked) == 1:
+        return asked[0] in sides
+    return len(asked) == 2 and asked[0] != asked[1] and sorted(asked) == sorted(sides)
 
 
 def _school_key(name: str) -> str:
@@ -3061,7 +3075,7 @@ def get_game_lines(request_data: dict) -> dict:
         every, dates, warnings = _kalshi_lines(sport, spelled, "", series, "line")
         if schools:
             # "Washington State" is one school: a game of Washington and Arizona St. has its words, not it.
-            every = [e for e in every if all(_school_key(school) in _school_sides(e) for school in schools)]
+            every = [event for event in every if _is_the_game_named(event, spelled)]
         else:
             every = _the_school_asked(every, query)
         events = [event for event in every if not date or event["game_date"] == date]

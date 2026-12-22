@@ -15,6 +15,7 @@ import pytest
 
 from sports_skills import markets
 from sports_skills.kalshi import _connector as kalshi
+from sports_skills.markets import _connector as markets_connector
 
 REPLIES = json.loads((Path(__file__).parent / "fixtures" / "kalshi_college_line_schools.json").read_text())
 NOT_OPEN = "Kalshi's line for this request is not open yet, and no other lookup has it: say so."
@@ -213,3 +214,62 @@ def test_a_list_not_read_is_not_asked_again(board, monkeypatch):
     result = markets.get_game_lines(sport="cbb", query="Kansas State", line="total")
     assert result["status"] is False and result["data"]["listing_gaps"] == {"failed": ["HTTP 500 from api.elections.kalshi.com"]}
     assert len(asked) == 1
+
+
+@pytest.mark.parametrize(
+    "sport, query, expected",
+    [
+        # One school is not both names: each gave the "St." school's game, against a third school.
+        ("cfb", "Arizona State vs Arizona", []),
+        ("cfb", "Arizona vs Arizona State", []),
+        ("cfb", "Arizona at Arizona State", []),
+        ("cfb", "Arizona State at Arizona", []),
+        ("cfb", "Arizona @ Arizona State", []),
+        ("cfb", "Arizona State @ Arizona", []),
+        ("cbb", "Michigan State vs Michigan", []),
+        ("cbb", "Michigan at Michigan State", []),
+        ("cbb", "Michigan State @ Michigan", []),
+        ("cbb", "Ohio State vs Ohio", []),
+        ("cbb", "Ohio @ Ohio State", []),
+        ("cbb", "Florida State vs Florida", []),
+        ("cbb", "Florida at Florida State", []),
+        ("cbb", "Washington State vs Washington", []),
+        ("cbb", "Washington @ Washington State", []),
+        ("cbb", "Penn State vs Penn", []),
+        ("cbb", "Penn at Penn State", []),
+        # Answered from the words as written: San Diego's game, as before.
+        ("cbb", "San Diego State vs San Diego", ["26DEC22CSBUSD"]),
+        ("cbb", "San Diego @ San Diego State", ["26DEC22CSBUSD"]),
+        # A word of the other side is not that side.
+        ("cbb", "Ohio State vs Valley", []),
+        ("cbb", "Valley at Ohio State", []),
+        ("cbb", "Ohio State vs Mississippi", []),
+        ("cbb", "Mississippi @ Ohio State", []),
+        # One school named twice is not a game of two.
+        ("cbb", "Ohio State vs Ohio State", []),
+        ("cbb", "Ohio State @ Ohio St.", []),
+        ("cbb", "Michigan State vs Oak", []),
+        ("cbb", "Oak @ Michigan State", []),
+    ],
+)
+def test_a_pair_with_a_state_school_is_the_two_schools_of_the_game(board, sport, query, expected):
+    found, result = games(sport, query)
+    assert found == expected
+    if not expected:
+        assert result == {**NO_LINE, "data": {"sport": sport, "kalshi": [], "lines_shown": 0, "lines_listed": 0, "dates_listed": []}}
+    assert len(board[1]) == 1
+
+
+def test_state_alone_is_not_rewritten():
+    assert markets_connector._kalshi_school_spelling("State") == ("State", [])
+    assert markets_connector._kalshi_school_spelling("Ohio State @ State") == ("Ohio St. @ State", ["Ohio St."])
+
+
+def test_a_pair_names_two_schools(board):
+    """A title naming one school on both sides is no game of that school against itself."""
+    replies, _ = board
+    for event in replies["KXNCAAMBTOTAL"]["events"]:
+        if event["event_ticker"].endswith("EWUWSU"):
+            event["title"] = "Washington St. vs Washington St.: Point Total"
+    assert games("cbb", "Washington State vs Washington State")[0] == []
+    assert games("cbb", "Washington State vs Eastern Washington")[0] == []
