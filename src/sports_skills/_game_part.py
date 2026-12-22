@@ -197,13 +197,14 @@ def _top_scorers(players, plays, part):
 
 
 def game_part(sport_path, request_data, get_team_schedule):
-    params = request_data.get("params", {})
+    # A blank or 0 is an option its caller filled in without using it.
+    params = {key: value for key, value in request_data.get("params", {}).items() if value not in ("", 0, "0")}
     team_id, event_id, player_name = (params.get(key) for key in ("team_id", "event_id", "player"))
     basketball = sport_path.startswith("basketball/")
     halves = sport_path == "basketball/mens-college-basketball"
     numbers = {}
     for key in ("period", "last_minutes"):
-        if params.get(key) is not None:
+        if key in params:
             numbers[key] = _whole(params[key])
             if numbers[key] is None:
                 return _error(f"{key} must be a whole number of at least 1")

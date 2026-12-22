@@ -205,6 +205,13 @@ def test_what_cannot_be_read_is_said(game, params, message):
     assert result["status"] is False and message in result["message"]
 
 
+def test_blank_options_count_as_left_out(game):
+    """Callers that fill in every option send blanks for the ones they do not use."""
+    data = nba.get_game_part(team_id="Knicks", event_id="", period="4", last_minutes="", player="")["data"]
+    assert data["part"] == "4th quarter" and "player" not in data
+    assert nba.get_game_part(team_id="", event_id="77", period=0, last_minutes="2")["data"]["part"] == "last 2 minutes"
+
+
 def test_a_game_that_has_not_started_is_said(game):
     game["header"]["competitions"][0]["status"]["type"] = {"state": "pre", "name": "STATUS_SCHEDULED", "detail": "Wed"}
     result = nba.get_game_part(event_id="77", period=1)
