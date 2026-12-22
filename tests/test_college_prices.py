@@ -94,8 +94,13 @@ def test_another_day_or_another_opponent_is_not_this_game(board):
     assert board([game], [_listing("26DEC22", "OKLA", "SMU", "Oklahoma St.", "SMU")])[0] == {}
     cowboys = _game("Oklahoma State Cowboys", "OKST", "SMU Mustangs", "SMU")
     assert board([cowboys], [_listing("26DEC22", "OKLA", "SMU", "Oklahoma", "SMU")])[0] == {}
-    # The same two schools the other way round is not the meeting ESPN lists.
-    assert board([game], [_listing("26DEC22", "SMU", "OKLA", "SMU", "Oklahoma")])[0] == {}
+    # The same two schools the other way round, meeting once on a day read whole, is this meeting.
+    reversed_ = [_listing("26DEC22", "SMU", "OKLA", "SMU", "Oklahoma")]
+    # Each side is read from its own contract: here Oklahoma's carries the 58/41 quote.
+    assert board([game], reversed_)[0] == {"Oklahoma Sooners at SMU Mustangs": ("OKLA", 0.59)}
+    # It is not known to be the meeting ESPN lists when they meet twice.
+    again = dict(_game("Oklahoma Sooners", "OU", "SMU Mustangs", "SMU", start="2026-12-22T18:00Z"), event_id="OUSMU2")
+    assert board([game, again], [_listing("26DEC22", "SMU", "OKLA", "SMU", "Oklahoma")])[0] == {}
 
 
 def test_a_busy_saturday_reads_every_listing(board):

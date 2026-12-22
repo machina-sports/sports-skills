@@ -743,7 +743,7 @@ def test_two_meetings_on_one_day_are_not_both_priced_from_one_undated_listing(fe
 # --- A neutral site: Kalshi may list the two teams the other way round. ---
 
 
-def _neutral(feeds, neutral=True, result="DUKE", rematch=False):
+def _neutral(feeds, neutral=True, result="DUKE", rematch=False, again=False):
     duke, ttu = (
         ("DUKE", "Duke Blue Devils", "75", "Duke", "Duke"),
         ("TTU", "Texas Tech Red Raiders", "70", "Texas Tech", "Texas Tech"),
@@ -751,6 +751,8 @@ def _neutral(feeds, neutral=True, result="DUKE", rematch=False):
     feeds.games["cbb"] = [game(duke, ttu, neutral=neutral)]
     if rematch:  # the same two schools again that day, the other way round
         feeds.games["cbb"].append(game(ttu, duke, "2026-12-22T03:00Z", status="SCHEDULED", winner=None))
+    if again:  # the same two schools again that day, the same way round
+        feeds.games["cbb"].append(game(duke, ttu, "2026-12-22T03:00Z", status="SCHEDULED", winner=None, neutral=neutral))
     feeds.markets["KXNCAAMBGAME"] = listing(
         "KXNCAAMBGAME-26DEC21TTUDUKE", ("TTU", "DUKE"), result, labels={"TTU": "Texas Tech", "DUKE": "Duke"}
     )
@@ -765,7 +767,8 @@ def test_a_neutral_site_game_listed_the_other_way_round_is_priced(feeds):
 @pytest.mark.parametrize(
     "kwargs, reason",
     [
-        ({"neutral": False}, "away then home; not used for it"),  # a home game: order is the venue
+        ({"neutral": False, "again": True}, "away then home; not used for it"),  # a home game met twice: which is unknown
+        ({"again": True}, "matched more than one game of the day; not used for any of them"),  # at a neutral site too
         ({"rematch": True}, "matched more than one game of the day; not used for any of them"),  # which of the two it is: unknown
         ({"result": "TTU"}, "Kalshi settled this game's winner market as 'no', not yes"),
     ],
@@ -1118,7 +1121,8 @@ def test_a_market_filed_under_another_game_s_event_is_neither_s(feeds):
 
 
 def test_a_neutral_flag_that_is_not_the_json_true_is_not_neutral(feeds):
-    result = _neutral(feeds, neutral="false")
+    # Met twice that day, the other order is read for neither meeting unless the site is neutral.
+    result = _neutral(feeds, neutral="false", again=True)
     assert result["data"]["upsets"] == []
     assert result["data"]["without_a_price"][0]["reason"].endswith("away then home; not used for it")
 
@@ -1377,3 +1381,83 @@ def test_a_last_trade_at_zero_is_a_price_not_a_missing_one(feeds):
     result = markets.get_upsets(sport="nba", date=DAY)
     assert result["data"]["games_with_a_price"] == 1 and result["data"]["without_a_price"] == []
     assert [u["winner_price"] for u in result["data"]["upsets"]] == [0.0]
+
+
+def test_a_college_game_of_the_next_venue_day_does_not_unprice_this_one(feeds):
+    # ESPN's list for a date may carry a game played on the next day; each day is judged on its own.
+    feeds.games["cbb"] = [
+        game(("ILL", "Illinois Fighting Illini", "80", "Illinois"), ("MIZ", "Missouri Tigers", "84", "Missouri"), winner="home"),
+        game(("DUKE", "Duke Blue Devils", "70", "Duke"), ("BAY", "Baylor Bears", "60", "Baylor"), "2026-12-22T17:00Z", status="SCHEDULED", winner=None),
+    ]
+    ticker = "KXNCAAMBGAME-26DEC21ILLMIZ"  # codes only: priced only on a day checked whole
+    feeds.markets["KXNCAAMBGAME"] = [
+        dict(row, title="", yes_sub_title="") for row in listing(ticker, ("ILL", "MIZ"), "MIZ")
+    ]
+    feeds.trades[f"{ticker}-MIZ"] = [(EIGHT_PM_TS - 60, 0.30)]
+    assert upsets(markets.get_upsets(sport="cbb", date=DAY)) == [("Missouri Tigers", 30)]
+
+
+def test_a_home_game_kalshi_lists_the_other_way_round_is_priced_when_the_two_meet_once(feeds):
+    # Kalshi's DREXLAS for ESPN's La Salle at Drexel, not neutral: the only meeting of the two that day.
+    feeds.games["cbb"] = [
+        game(("LAS", "La Salle Explorers", "74", "La Salle"), ("DREX", "Drexel Dragons", "64", "Drexel")),
+    ]
+    ticker = "KXNCAAMBGAME-26DEC21DREXLAS"
+    feeds.markets["KXNCAAMBGAME"] = listing(ticker, ("DREX", "LAS"), "LAS", labels={"DREX": "Drexel", "LAS": "La Salle"})
+    feeds.trades[f"{ticker}-LAS"] = [(EIGHT_PM_TS - 60, 0.38)]
+    assert upsets(markets.get_upsets(sport="cbb", date=DAY)) == [("La Salle Explorers", 38)]
+    # A second meeting that day: which one the listing is, is unknown.
+    _espn_base._cache.clear()
+    kalshi._cache.clear()
+    feeds.games["cbb"].append(
+        game(("LAS", "La Salle Explorers", "0", "La Salle"), ("DREX", "Drexel Dragons", "0", "Drexel"), "2026-12-22T03:00Z", status="SCHEDULED", winner=None)
+    )
+    result = markets.get_upsets(sport="cbb", date=DAY)
+    assert result["data"]["upsets"] == []
+    assert result["data"]["without_a_price"][0]["reason"].endswith("away then home; not used for it")
+
+
+@pytest.mark.parametrize(
+    "other, priced",
+    [
+        (None, True),
+        # Another team of the day with ESPN's code UTM: the code is no longer that school's alone.
+        (("UTM", "Utah Tech Trailblazers", "0", "Utah Tech"), False),
+        # Another team of the day whose name the label could be.
+        (("TNST", "Tennessee State Tigers", "0", "Tennessee State"), False),
+    ],
+)
+def test_a_label_espn_does_not_spell_is_read_by_the_school_s_own_code(feeds, other, priced):
+    # Kalshi's UTMDAV labels ESPN's UT Martin "Tennessee-Martin"; Davidson is named.
+    feeds.games["cbb"] = [
+        game(("UTM", "UT Martin Skyhawks", "70", "UT Martin"), ("DAV", "Davidson Wildcats", "60", "Davidson")),
+    ]
+    if other:
+        feeds.games["cbb"].append(game(other, ("BAY", "Baylor Bears", "0", "Baylor"), "2026-12-22T03:00Z", status="SCHEDULED", winner=None))
+    ticker = "KXNCAAMBGAME-26DEC21UTMDAV"
+    labels = {"UTM": "Tennessee-Martin", "DAV": "Davidson"}
+    feeds.markets["KXNCAAMBGAME"] = listing(ticker, ("UTM", "DAV"), "UTM", labels=labels)
+    feeds.trades[f"{ticker}-UTM"] = [(EIGHT_PM_TS - 60, 0.31)]
+    result = markets.get_upsets(sport="cbb", date=DAY)
+    assert upsets(result) == ([("UT Martin Skyhawks", 31)] if priced else [])
+    if not priced:
+        reason = result["data"]["without_a_price"][0]["reason"]
+        assert "names 'Tennessee-Martin'" in reason and "which is not a name ESPN gives" in reason
+
+
+def test_a_week_prices_the_same_college_games_as_its_days(feeds):
+    # DREXLAS (the other order, one meeting) on Sunday, UTMDAV (a label read by its code) on Monday.
+    sunday = "2026-12-20T20:00Z"
+    feeds.by_day = {
+        "20261220": [game(("LAS", "La Salle Explorers", "74", "La Salle"), ("DREX", "Drexel Dragons", "64", "Drexel"), start=sunday)],
+        "20261221": [game(("UTM", "UT Martin Skyhawks", "70", "UT Martin"), ("DAV", "Davidson Wildcats", "60", "Davidson"))],
+    }
+    feeds.markets["KXNCAAMBGAME"] = [
+        *listing("KXNCAAMBGAME-26DEC20DREXLAS", ("DREX", "LAS"), "LAS", closed="2026-12-20T23:00Z", labels={"DREX": "Drexel", "LAS": "La Salle"}),
+        *listing("KXNCAAMBGAME-26DEC21UTMDAV", ("UTM", "DAV"), "UTM", labels={"UTM": "Tennessee-Martin", "DAV": "Davidson"}),
+    ]
+    feeds.trades["KXNCAAMBGAME-26DEC20DREXLAS-LAS"] = [(ts(sunday) - 60, 0.38)]
+    feeds.trades["KXNCAAMBGAME-26DEC21UTMDAV-UTM"] = [(EIGHT_PM_TS - 60, 0.31)]
+    week = upsets(markets.get_upsets(sport="cbb", date=DAY, days=2))
+    days = [u for day in ("2026-12-20", DAY) for u in upsets(markets.get_upsets(sport="cbb", date=day))]
+    assert week == sorted(days, key=lambda u: u[1]) == [("UT Martin Skyhawks", 31), ("La Salle Explorers", 38)]
