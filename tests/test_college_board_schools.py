@@ -14,10 +14,9 @@ DAY = "26DEC22"
 
 
 def _team(side, school, mascot, code):
-    return {
-        "homeAway": side,
-        "team": {"id": code, "location": school, "name": mascot, "displayName": f"{school} {mascot}", "abbreviation": code},
-    }
+    """ESPN's competitor. A school of None leaves out ``location``, a mascot of None leaves out ``name``."""
+    team = {"id": code, "location": school, "name": mascot, "displayName": f"{school} {mascot}", "abbreviation": code}
+    return {"homeAway": side, "team": {key: value for key, value in team.items() if value is not None}}
 
 
 def _game(event_id, away, home, start="2026-12-23T01:00Z"):
@@ -217,7 +216,124 @@ def test_a_football_school_is_matched_by_name_when_the_codes_differ(board):
     assert board([game], [listing], "cfb")[0] == [("1", "KXNCAAFGAME-26DEC22INDSKAN-INDS")]
 
 
-def test_a_listing_whose_title_names_no_schools_still_matches_by_code(board):
-    listing = {**KENT_OREGON, "title": "College basketball game"}
-    rows, _ = board([_game(2, KANSAS_STATE, OHIO_STATE)], [listing])
+def _generic(listing, title="College game"):
+    """The listing with nothing but its codes: no school in its title or in any contract's label."""
+    return {**listing, "title": title, "markets": [{**m, "title": "Game winner"} for m in listing["markets"]]}
+
+
+def test_a_listing_that_names_no_schools_still_matches_by_code(board):
+    rows, _ = board([_game(2, KANSAS_STATE, OHIO_STATE)], [_generic(KENT_OREGON)])
     assert rows == [("2", "KXNCAAMBGAME-26DEC22KSUOSU-KSU")]
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Kent State vs Oregon State",
+        "Kent State @ Oregon State",
+        "Kent State at Oregon State",
+        "Kent State vs. Oregon State",
+        "Kent State VS Oregon State",
+        "Men's Basketball: Kent State vs Oregon State",
+        "#5 Kent State vs Oregon State",
+    ],
+)
+def test_the_contracts_own_labels_decide_whatever_the_title_says(board, title):
+    listing = {**KENT_OREGON, "title": title}
+    rows, _ = board([_game(1, KENT_STATE, OREGON_STATE), _game(2, KANSAS_STATE, OHIO_STATE)], [listing])
+    assert rows == [("1", "KXNCAAMBGAME-26DEC22KSUOSU-KSU")]
+    rows, warnings = board([_game(2, KANSAS_STATE, OHIO_STATE)], [listing])
+    assert rows == []
+    assert any("KXNCAAMBGAME-26DEC22KSUOSU" in w and "names other schools" in w for w in warnings)
+    # Only the title names the schools: it names the slate's Kent State game, so it is not Kansas State's,
+    # and nothing ties Kent State's codes to it either.
+    rows, _ = board([_game(1, KENT_STATE, OREGON_STATE), _game(2, KANSAS_STATE, OHIO_STATE)], [_generic(KENT_OREGON, title)])
+    assert rows == []
+    # Alone on the slate, a title of schools that are not this game's still says it is another game.
+    assert board([_game(2, KANSAS_STATE, OHIO_STATE)], [_generic(KENT_OREGON, title)])[0] == []
+
+
+@pytest.mark.parametrize(
+    "game, listing, title",
+    [
+        ((2, KANSAS_STATE, OHIO_STATE), (("Kansas State", "KSU"), ("Ohio State", "OSU")), "#5 Kansas State vs Ohio State"),
+        ((2, KANSAS_STATE, OHIO_STATE), (("Kansas State", "KSU"), ("Ohio State", "OSU")), "Men's Basketball: Kansas State vs Ohio State"),
+        ((2, KANSAS_STATE, OHIO_STATE), (("Kansas State", "KSU"), ("Ohio State", "OSU")), "Ohio State vs Kansas State"),
+        ((2, FLORIDA, MIAMI), (("Florida", "FLA"), ("Miami", "MIA")), "Florida vs Miami Winner?"),
+        ((2, FLORIDA, MIAMI), (("Florida", "FLA"), ("Miami", "MIA")), "#5 Florida vs Miami"),
+        ((2, FLORIDA, MIAMI), (("Florida", "FLA"), ("Miami", "MIA")), "Men's Basketball: Florida vs Miami"),
+    ],
+)
+def test_a_title_with_a_ranking_a_prefix_or_the_other_order_still_prices(board, game, listing, title):
+    listing = {**_listing(*listing), "title": title}
+    rows, warnings = board([_game(*game)], [listing])
+    assert rows == [("2", listing["markets"][0]["ticker"])]
+    assert not any("names other schools" in w for w in warnings)
+
+
+def test_a_listing_of_only_codes_two_games_share_prices_neither(venues):
+    """Kent State and Kansas State both KSU at ESPN, Oregon State and Ohio State both OSU."""
+    kent = _game(1, ("Kent State", "Golden Flashes", "KSU"), ("Oregon State", "Beavers", "OSU"))
+    venues.update(games=[kent, _game(2, KANSAS_STATE, OHIO_STATE)], listings=[_generic(KENT_OREGON)])
+    for event_id in ("1", "2"):
+        compared = markets.compare_odds(sport="cbb", event_id=event_id)["data"]
+        assert compared["sources"]["kalshi"]["outcome"] != "ok"
+        assert any("by its codes alone" in w for w in compared.get("warnings") or [])
+    for query in (None, "Kent State", "Kansas State"):
+        scan = markets.scan_ev(sport="cbb", date="2026-12-22", fee_per_contract=0, query=query)["data"]
+        assert scan["opportunities"] == []
+        assert any("more than one game" in w for w in scan.get("warnings") or [])
+
+
+def test_a_game_espn_lists_twice_keeps_its_price_in_the_value_scan(venues):
+    kent = _game(1, ("Kent State", "Golden Flashes", "KSU"), ("Oregon State", "Beavers", "OSU"))
+    venues.update(games=[kent, kent], listings=[KENT_OREGON])
+    scan = markets.scan_ev(sport="cbb", date="2026-12-22", fee_per_contract=0)["data"]
+    found = [(row["event_id"], row["identifier"]) for row in scan["opportunities"]]
+    assert found and {event for event, _ in found} == {"1"} and len(found) == len(set(found))
+    warnings = scan.get("warnings") or []
+    assert not any("more than one game" in w for w in warnings)
+    assert len(warnings) == len(set(warnings))
+
+
+def test_the_value_scan_names_each_listing_it_sets_aside(venues):
+    venues.update(games=[_game(1, KENT_STATE, OREGON_STATE), _game(2, KANSAS_STATE, OHIO_STATE)], listings=[KENT_OREGON])
+    scan = markets.scan_ev(sport="cbb", date="2026-12-22", fee_per_contract=0, query="Kansas State")["data"]
+    assert scan["opportunities"] == []
+    assert any("KXNCAAMBGAME-26DEC22KSUOSU" in w and "names other schools" in w for w in scan.get("warnings") or [])
+
+
+def test_a_listing_naming_one_school_of_the_game_is_reported_when_the_other_side_is_not_confirmed(board):
+    saint_louis = ("Saint Louis", "Billikens", "SLU")
+    rows, warnings = board([_game(1, saint_louis, OHIO_STATE)], [_listing(("St. Louis", "STL"), ("Ohio State", "OSU"))])
+    assert rows == []
+    assert any("KXNCAAMBGAME-26DEC22STLOSU" in w and "could not be confirmed" in w for w in warnings)
+
+
+def test_without_any_school_name_exact_codes_still_price_and_nothing_false_is_said(board):
+    game = _game(2, (None, None, "FLA"), (None, None, "MIA"))
+    for competitor, name in zip(game["competitions"][0]["competitors"], ("Florida Gators", "Miami Hurricanes")):
+        competitor["team"]["displayName"] = name
+    rows, warnings = board([game], [_listing(("Florida", "FLA"), ("Miami", "MIA"))])
+    assert rows == [("2", "KXNCAAMBGAME-26DEC22FLAMIA-FLA")]
+    assert not any("names other schools" in w for w in warnings)
+
+
+def test_a_football_school_with_no_team_name_is_matched_by_its_location(board):
+    listing = _listing(("Indiana St.", "INDS"), ("Kansas", "KAN"), "KXNCAAFGAME")
+    game = _game(1, ("Indiana State", None, "INST"), ("Kansas", None, "KU"))
+    assert board([game], [listing], "cfb")[0] == [("1", "KXNCAAFGAME-26DEC22INDSKAN-INDS")]
+
+
+def test_a_contracts_label_naming_another_school_refuses_it_under_any_title(board):
+    listing = {**KENT_OREGON, "title": "College game"}
+    rows, warnings = board([_game(2, KANSAS_STATE, OHIO_STATE)], [listing])
+    assert rows == []
+    assert any("names other schools" in w for w in warnings)
+
+
+def test_a_ranked_school_in_the_title_still_counts(board):
+    """Generic contract labels; the ranked "#5 Kent State" is the only school the title gives that is not this game's."""
+    listing = _generic(KENT_OREGON, "#5 Kent State vs Ohio State")
+    rows, _ = board([_game(1, KENT_STATE, OREGON_STATE), _game(2, KANSAS_STATE, OHIO_STATE)], [listing])
+    assert rows == []
