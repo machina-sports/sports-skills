@@ -1328,6 +1328,7 @@ def _find_markets(request_data, cap=True, listing=None):
         all_markets = []
         for event in all_events:
             title = event.get("title", "")
+            names = _row_names(event.get("markets") or [])
 
             # Normalization for Kalshi's strict team names
             normalized_query = str(query or "").lower()
@@ -1379,23 +1380,16 @@ def _find_markets(request_data, cap=True, listing=None):
                 markets = event.get("markets", [])
                 if not title_match:
                     markets = [
-                        m
-                        for m in markets
-                        if _matches(_plain(m.get("title"))) or _matches(_plain(m.get("subtitle")))
+                        m for m in markets if _matches(_plain(names[id(m)])) or _matches(_plain(m.get("subtitle")))
                     ]
             else:
                 markets = event.get("markets", [])
-            titles = [m.get("title", m.get("subtitle", "")) for m in event.get("markets", [])]
             for m in markets:
-                name = m.get("title", m.get("subtitle", ""))
-                # "Who will win Hart Memorial Trophy?" on every row: say who each one is for.
-                if titles.count(name) > 1 and m.get("yes_sub_title"):
-                    name = f"{name.rstrip('?')}: {m['yes_sub_title']}"
                 all_markets.append(
                     {
                         "ticker": m.get("ticker", ""),
                         "event_ticker": event.get("event_ticker", ""),
-                        "title": name,
+                        "title": names[id(m)],
                         "subtitle": m.get("subtitle", ""),
                         "event_title": title,
                         "yes_bid": _price_cents(m, "yes_bid", exact=True),
@@ -1447,6 +1441,19 @@ def _find_markets(request_data, cap=True, listing=None):
 
     except Exception as e:
         return _error(f"Error searching markets: {str(e)}")
+
+
+def _row_names(markets):
+    """Each row's title, by ``id``. Rows that share one ("Who will win Hart Memorial Trophy?")
+    also name whom each is for, so the name is shown and matched."""
+    titles = [m.get("title", m.get("subtitle", "")) for m in markets]
+    names = {}
+    for m, name in zip(markets, titles):
+        runner = m.get("yes_sub_title")
+        if isinstance(name, str) and isinstance(runner, str) and runner and titles.count(name) > 1:
+            name = f"{name.rstrip('?')}: {runner}"
+        names[id(m)] = name
+    return names
 
 
 def _read_listings(series_tickers, status, read_to):

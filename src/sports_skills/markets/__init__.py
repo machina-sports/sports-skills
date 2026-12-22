@@ -163,7 +163,7 @@ def get_upsets(*, sport: str | None = None, date: str | None = None) -> dict:
 
 
 def get_season_odds(*, sport: str, market: str | None = None) -> dict:
-    """Who is favored to be champion, win a conference, MVP, rookie of the year or Heisman: prices, favorite first.
+    """Kalshi's best bids for a champion, a conference, MVP, rookie of the year or Heisman: top 10 per season.
 
     One read of the season's own market. ``search_entity`` and ``get_sport_markets`` search every
     listing instead and are much slower for these questions.
@@ -171,9 +171,18 @@ def get_season_odds(*, sport: str, market: str | None = None) -> dict:
     Args:
         sport: "nba", "nfl", "nhl", "mlb", "wnba", "cfb", "cbb", "epl", "ucl", "laliga", "bundesliga",
             "seriea", "ligue1", "mls" or "f1".
-        market: "champion" (default), "mvp", "rookie", "coach", "defensive_player", "east", "west",
-            "afc", "nfc", "offensive_rookie", "defensive_rookie", "heisman" or "constructors". Not every
-            sport has each one; an unknown name lists the sport's own.
+        market: "champion" (default); for nba also "east", "west", "mvp", "rookie", "defensive_player",
+            "sixth_man", "most_improved" or "coach"; for nfl "afc", "nfc", "mvp", "offensive_player",
+            "defensive_player", "offensive_rookie", "defensive_rookie" or "coach"; for nhl "east", "west",
+            "mvp", "rookie", "goalie", "defenseman", "top_goal_scorer", "top_points" or "coach"; "mvp" for
+            wnba, "heisman" for cfb and "constructors" for f1. A word only for another sport ("Super Bowl"
+            with nba) or not a string is an error that lists the sport's own.
+
+    Returns ``kalshi``: one entry per open season (``season``, e.g. "2026-27 season"), each with
+    ``names_listed``, ``names_bid`` and up to 10 ``markets``, highest bid first: ``name`` (the
+    runner), ``yes_price`` and ``no_price`` (best bids in cents, exact to a tenth near 0 and 100)
+    and ``yes_ask``. A season with no bid lists its names by ask and says "listed, no bids now".
+    A listing not read whole is an error: no favourite is given from part of it.
     """
     return _get_season_odds(_req(sport=sport, market=market))
 
