@@ -54,7 +54,7 @@ def _read(url, ttl):
 
 
 def _search(sport_path, name):
-    """(players of one league that match a name, error). Exact names first, then ESPN's order."""
+    """(players of one league that match a name, in ESPN's order, error)."""
     sport, league = sport_path.split("/")
     query = {"query": name, "type": "player", "sport": sport, "league": league, "limit": 10}
     data, err = _read(f"{_SEARCH}?{urllib.parse.urlencode(query)}", _SEARCH_TTL)
@@ -73,7 +73,6 @@ def _search(sport_path, name):
                 and {"id": str(team["id"]), "name": team["displayName"], "abbreviation": team.get("abbreviation", "")},
             }
         )
-    players.sort(key=lambda p: _fold(p["name"]) != _fold(name))
     return players, err
 
 
@@ -296,6 +295,7 @@ def espn_player_status(sport_path, params, get_team_schedule, get_official_repor
             "error": True,
             "message": f"ESPN has no {league} player named {name!r}. Check the spelling or the league; retired players may be missing.",
         }
+    players.sort(key=lambda p: _fold(p["name"]) != _fold(name))
     found, others = players[0], players[1:]
     team = found["team"]
 

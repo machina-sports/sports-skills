@@ -122,6 +122,7 @@ When a piece of the composition isn't covered (e.g. xG outside the top 5, H2H fo
 | `get_season_leaders` | Top scorers for a season, any league, past seasons included; `assist_leaders` too when the source is ESPN |
 | `get_season_teams` | Teams in a season |
 | `search_team` | Search for a team by name |
+| `get_player_status` | One player now: club, goals and assists this season, latest match with their numbers, next match, Premier League injury listing. Use it first for any question about one player |
 | `search_player` | Search for a player by name |
 | `get_team_profile` | Team info + current squad (roster) |
 | `get_daily_schedule` | All matches for a date across all leagues |

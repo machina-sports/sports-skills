@@ -6,11 +6,13 @@
 |---|---|---|---|
 | `get_todays_markets` | | sport, date | Fetch ESPN schedule → search supported Kalshi, Polymarket, ProphetX, Novig and Gemini listings → unified dashboard |
 | `get_game_lines` | sport | query, line, date | Kalshi over/unders and spreads: each game's line nearest an even price, or a named game's lines between 10 and 90 cents |
+| `get_season_odds` | sport | market | Kalshi prices for a title, a conference or a season award, favorite first; `market` defaults to the champion |
+| `get_upsets` | | sport, date | A day's finished games won by the underdog, by Kalshi's last price before the start; `date` defaults to yesterday |
 | `get_player_props` | sport | query, stat, date | Kalshi player lines (`nba`, `nfl`): each game's top players at the line nearest an even price, or every line for one player |
 | `search_entity` | query | sport | Search Kalshi, Polymarket, ProphetX, Novig and Gemini for a team/player/event name; each venue retains its supported sport coverage |
 | `compare_odds` | sport, event_id | | ESPN odds + prediction market prices → normalized side-by-side reference quotes (listed, not ranked) |
 | `get_sport_markets` | sport | status, limit | Sport-filtered market listing on both platforms (uses sport code, not text query) |
-| `get_sport_schedule` | | sport, date | Unified ESPN schedule across one or all sports |
+| `get_sport_schedule` | | sport, date, view, after, timezone | Unified ESPN schedule across one or all sports. `view="board"` is the short list by league, soccer included, with start times in `timezone`; `after` (HH:MM) keeps later games and those being played |
 | `normalize_price` | price, source | | Convert any source format to common {implied_prob, american, decimal} |
 | `evaluate_market` | sport, event_id | token_id, kalshi_ticker, outcome, fee_per_contract | ESPN odds + executable ask → devig → fee-aware edge → Kelly |
 | `match_markets` | sport | date | Pair the same game across Kalshi and Polymarket (date + team-code join, fuzzy title fallback), then add its Novig, ProphetX and Gemini event |
