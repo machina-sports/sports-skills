@@ -147,7 +147,8 @@ def _busy(times, then):
     def call(*args, **kwargs):
         if left[0]:
             left[0] -= 1
-            raise fastf1.exceptions.ErgastInvalidRequestError("Server response: 'Too Many Requests'")
+            # FastF1 raises its own class for this, and keeps it in a different module per version.
+            raise RuntimeError("Invalid request to Ergast! Server response: 'Too Many Requests'")
         return then(*args, **kwargs)
 
     return call
