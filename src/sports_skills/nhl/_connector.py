@@ -41,6 +41,7 @@ from sports_skills._espn_base import (
     normalize_transactions,
     schedule_bookends,
     scoreboard_coverage,
+    season_span,
     standings_fields,
     team_logo,
 )
@@ -529,9 +530,11 @@ def get_leaders(request_data):
     except (json.JSONDecodeError, ValueError):
         return {"error": True, "message": "ESPN core API returned invalid JSON"}
 
+    year = data.get("season", {}).get("year", resolved)
     result = {
         "categories": _resolve_leaders(data.get("categories", []), limit),
-        "season": data.get("season", {}).get("year", resolved),
+        "season": year,
+        "season_name": season_span(year),
     }
     _cache_set(cache_key, result, ttl=300)
     return result

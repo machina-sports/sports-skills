@@ -95,10 +95,11 @@ If ESPN returns no summary for the event, the command returns an error with `No 
 ### get_schedule
 Get college football schedule by week.
 - `season` (int, optional): Season year. Defaults to current.
-- `week` (int, optional): CFB week number.
+- `week` (int, optional): Regular-season week number.
 - `group` (int, optional): Conference group ID to filter.
+- `season_type` (str, optional): `postseason` for every bowl and playoff game, `playoff` for the College Football Playoff only. No week needed.
 
-Returns `events[]` for the specified week/season.
+Returns `events[]` for the specified week/season. `event_note` names a game's bowl and playoff round. A week without games is an error that names the postseason options.
 
 ### get_injuries
 Get current college football injury reports across all teams. No parameters.

@@ -61,7 +61,7 @@ def test_scoreboard_season_for_an_explicit_date():
 
 @pytest.mark.parametrize(("connector", "date"), [(cfb, "2026-11-14"), (cbb, "2026-11-14")])
 def test_dated_college_scoreboard_reports_its_season(monkeypatch, connector, date):
-    data = {"events": [], "leagues": [{"season": {"year": 2026, "type": {"type": 2}}}]}
+    data = {"events": [{}], "leagues": [{"season": {"year": 2026, "type": {"type": 2}}}]}
     monkeypatch.setattr(connector, "espn_request", lambda *a, **k: data)
     params = {"date": date} if connector is cbb else {"season": 2026, "week": 12}
     result = (

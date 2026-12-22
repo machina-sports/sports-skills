@@ -169,15 +169,21 @@ def get_news(*, team_id: str | None = None) -> dict:
     return wrap(_get_news(_params(team_id=team_id)))
 
 
-def get_schedule(*, season: int | None = None, week: int | None = None, group: int | None = None) -> dict:
-    """Get college football schedule.
+def get_schedule(
+    *, season: int | None = None, week: int | None = None, group: int | None = None, season_type: str | None = None
+) -> dict:
+    """Get college football schedule: a regular-season week, the bowls, or the College Football Playoff.
+
+    Each game's ``event_note`` names its bowl and playoff round.
 
     Args:
         season: Season year. Defaults to current.
-        week: CFB week number.
+        week: Regular-season week number.
         group: Conference group ID to filter by.
+        season_type: "postseason" for every bowl and playoff game, "playoff" for the
+            College Football Playoff only. No week needed.
     """
-    return wrap(_get_schedule(_params(season=season, week=week, group=group)))
+    return wrap(_get_schedule(_params(season=season, week=week, group=group, season_type=season_type)))
 
 
 def get_play_by_play(*, event_id: str) -> dict:

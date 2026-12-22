@@ -620,7 +620,7 @@ _REGISTRY = {
         "get_rankings": {"optional": ["season", "week"]},
         "get_leaders": {"optional": ["category", "season", "division", "sort", "season_type", "limit"]},
         "get_news": {"optional": ["team_id"]},
-        "get_schedule": {"optional": ["season", "week", "group"]},
+        "get_schedule": {"optional": ["season", "week", "group", "season_type"]},
         "get_injuries": {},
         "get_futures": {"optional": ["limit", "season_year"]},
         "get_team_stats": {"required": ["team_id"], "optional": ["season_year", "season_type"]},

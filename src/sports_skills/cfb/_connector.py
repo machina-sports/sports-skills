@@ -30,6 +30,7 @@ from sports_skills._espn_base import (
     espn_team_schedule,
     espn_web_request,
     espn_week_rankings,
+    event_note,
     event_season_type,
     fetch_season,
     normalize_boxscore,
@@ -121,6 +122,7 @@ def _normalize_event(espn_event):
         "odds": odds,
         "broadcasts": broadcasts,
         "week": week_info.get("number") if week_info else None,
+        "event_note": event_note(comp),
         "conference": groups.get("name", "") if groups else "",
     }
 
@@ -596,13 +598,26 @@ def get_news(request_data):
     return espn_news(SPORT_PATH, 23, team_id, _normalize_news)
 
 
+#: ``season_type`` of get_schedule -> ESPN's postseason "week": every bowl, or the playoff alone.
+_POSTSEASON_WEEKS = {"postseason": 1, "playoff": 999}
+
+
 def get_schedule(request_data):
     """Get college football schedule."""
     params = request_data.get("params", {})
     season = params.get("season")
     week = params.get("week")
     group = params.get("group")
-    if season and not week:
+    season_type = params.get("season_type")
+    if season_type and season_type not in _POSTSEASON_WEEKS:
+        return {
+            "error": True,
+            "message": (
+                f"season_type {season_type!r} is not known: use 'postseason' (every bowl and playoff game) "
+                "or 'playoff' (College Football Playoff games only), or pass a week for the regular season."
+            ),
+        }
+    if season and not week and not season_type:
         # ESPN truncates a whole season to its first 300 games, and a larger
         # limit makes it fall back to 25.
         return {
@@ -616,6 +631,9 @@ def get_schedule(request_data):
     espn_params = {}
     if season:
         espn_params["dates"] = str(season)
+    if season_type:
+        espn_params["seasontype"] = 3
+        week = _POSTSEASON_WEEKS[season_type]
     if week:
         espn_params["week"] = week
     if group:
@@ -627,6 +645,14 @@ def get_schedule(request_data):
 
     events = [_normalize_event(e) for e in data.get("events", [])]
     week_info = data.get("week", {})
+    if not events and week and not season_type and not group:
+        return {
+            "error": True,
+            "message": (
+                f"No college football games are listed for week {week}. Weeks are regular-season weeks: read the "
+                "bowls with season_type='postseason' and the College Football Playoff with season_type='playoff'."
+            ),
+        }
 
     return {
         "events": events,

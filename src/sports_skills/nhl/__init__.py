@@ -104,7 +104,8 @@ def get_standings(*, season: int | None = None) -> dict:
     """Get NHL standings by conference and division.
 
     Args:
-        season: Season year (e.g. 2025). Defaults to current.
+        season: The year the season ends: 2027 means the 2026-27 season. Omit it for the
+            current season; set it only when a past season is asked for.
     """
     return wrap(_get_standings(_params(season=season)))
 
@@ -128,7 +129,8 @@ def get_team_schedule(*, team_id: str, season: int | None = None) -> dict:
 
     Args:
         team_id: ESPN team ID.
-        season: Season year. Defaults to current.
+        season: The year the season ends: 2027 means the 2026-27 season. Omit it for the
+            current season; set it only when a past season is asked for.
     """
     return wrap(_get_team_schedule(_params(team_id=team_id, season=season)))
 
@@ -146,7 +148,8 @@ def get_leaders(*, season: int | None = None, limit: int | None = None) -> dict:
     """Get NHL statistical leaders (goals, assists, points, etc.).
 
     Args:
-        season: Season year. Defaults to current.
+        season: The year the season ends: 2027 means the 2026-27 season. Omit it for the
+            current season; set it only when a past season is asked for.
         limit: Leaders per category. Defaults to 10.
     """
     return wrap(_get_leaders(_params(season=season, limit=limit)))
@@ -255,7 +258,8 @@ def get_player_game_log(
 
     Args:
         player_id: Athlete ID from get_team_roster.
-        season: Season year. Defaults to the current season.
+        season: The year the season ends: 2027 means the 2026-27 season. Omit it for the
+            current season; set it only when a past season is asked for.
         season_type: "regular" (default), "postseason", "preseason" or "all".
         sort_by: Optional date or stat column used to order games.
         descending: Sort highest values first. Defaults to true when sorting.
