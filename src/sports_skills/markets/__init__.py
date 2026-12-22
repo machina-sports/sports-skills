@@ -116,6 +116,7 @@ def get_todays_markets(*, sport: str | None = None, date: str | None = None, vie
 def search_entity(*, query: str, sport: str | None = None) -> dict:
     """Search Kalshi, Polymarket, ProphetX, Novig and Gemini for a team, player, or event name.
 
+    A Polymarket outcome's ``price`` is what a buyer pays, None when nobody sells it.
     Gemini discovery accepts no sport or nba, wnba, nfl, cfb, mlb, nhl, epl,
     laliga, mls, ligamx, ufc, f1 or golf; other sports skip it.
 

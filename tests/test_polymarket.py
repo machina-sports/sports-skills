@@ -1251,3 +1251,44 @@ def test_a_book_price_of_minus_zero_is_shown_as_zero(fetched):
     fetched(_bytes({"bids": [{"price": "-0", "size": "5"}], "asks": []}))
     price = polymarket.get_order_book(token_id="a")["data"]["bids"][0]["price"]
     assert price == 0 and math.copysign(1, price) == 1
+
+
+def _listed(**fields):
+    """The outcomes of a market as listed, by name: (price, buy_price or "absent")."""
+    row = {"active": True, "closed": False, **_MARKET, **fields}
+    outcomes = poly_connector._normalize_market(row)["outcomes"]
+    return {o["name"]: (o["price"], o.get("buy_price", "absent")) for o in outcomes}
+
+
+def test_a_listing_gives_what_a_buyer_pays_for_each_outcome():
+    """Dallas at Golden State on Dec 22, 2026: listed 57.5 and 42.5, but the offers were 58 and 43."""
+    assert _listed(outcomes=["Mavericks", "Warriors"], outcomePrices=["0.575", "0.425"], bestBid=0.57, bestAsk=0.58) == {
+        "Mavericks": (0.575, 0.58),
+        "Warriors": (0.425, 0.43),
+    }
+
+
+@pytest.mark.parametrize(
+    "quotes, buy_prices",
+    [
+        # Nobody sells one outcome when nobody bids for the other.
+        ({"bestBid": None, "bestAsk": 0.001}, (0.001, None)),
+        ({"bestBid": 0, "bestAsk": 0.001}, (0.001, None)),
+        ({"bestBid": 0.999, "bestAsk": 1}, (None, 0.001)),
+        ({"bestBid": 0.999}, (None, 0.001)),
+        # Not a quote: the listing says nothing about a buyer's price.
+        ({}, ("absent", "absent")),
+        ({"bestBid": 0, "bestAsk": 1}, ("absent", "absent")),
+        ({"bestBid": "x", "bestAsk": "1.3"}, ("absent", "absent")),
+        # A crossed pair is no book.
+        ({"bestBid": 0.6, "bestAsk": 0.5}, ("absent", "absent")),
+        # A market that no longer trades keeps its last prices only.
+        ({"bestBid": 0.41, "bestAsk": 0.43, "closed": True}, ("absent", "absent")),
+        ({"bestBid": 0.41, "bestAsk": 0.43, "active": False}, ("absent", "absent")),
+        # The quotes are the first outcome's; a third outcome has none of its own.
+        ({"bestBid": 0.41, "bestAsk": 0.43, "outcomes": ["A", "B", "C"]}, ("absent", "absent")),
+    ],
+)
+def test_a_side_without_an_offer_has_no_buy_price(quotes, buy_prices):
+    listed = [o.get("buy_price", "absent") for o in poly_connector._normalize_market({"active": True, "closed": False, **_MARKET, **quotes})["outcomes"]]
+    assert tuple(listed[:2]) == buy_prices

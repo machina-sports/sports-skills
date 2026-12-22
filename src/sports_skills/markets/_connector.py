@@ -791,7 +791,8 @@ def _search_polymarket(entity: str, sport: str | None = None, report: dict | Non
                 {
                     "token_id": o.get("clob_token_id", ""),
                     "outcome": o.get("name", ""),
-                    "price": o.get("price", 0),
+                    # What a buyer pays; Gamma's own price is the middle of the book.
+                    "price": o["buy_price"] if "buy_price" in o else o.get("price", 0),
                 }
             )
 

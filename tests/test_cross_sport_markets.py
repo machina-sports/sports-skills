@@ -179,6 +179,20 @@ def test_polymarket_status_preserved_through_market_identity(monkeypatch):
     assert "not active" in connector._poly_market_identity(market, {}, "away")
 
 
+def test_a_search_gives_polymarkets_buy_prices(monkeypatch):
+    """The listing's own price is the middle of the book: 57.5 cents, where a buyer pays 58."""
+    outcomes = [
+        {"name": "Mavericks", "price": 0.575, "buy_price": 0.58, "clob_token_id": "a"},
+        {"name": "Warriors", "price": 0.425, "buy_price": 0.43, "clob_token_id": "b"},
+    ]
+    one_sided = [{"name": "Yes", "price": 0.0005, "buy_price": 0.001}, {"name": "No", "price": 0.9995, "buy_price": None}]
+    unquoted = [{"name": "Yes", "price": 0.3}, {"name": "No", "price": 0.7}]
+    markets = [{"id": str(i), "status": "active", "outcomes": rows} for i, rows in enumerate((outcomes, one_sided, unquoted))]
+    monkeypatch.setattr(polymarket, "search_markets", lambda **kwargs: {"status": True, "data": {"markets": markets}})
+    found = connector._search_polymarket("Warriors", "nba")
+    assert [[o["price"] for o in market["outcomes"]] for market in found] == [[0.58, 0.43], [0.001, None], [0.3, 0.7]]
+
+
 def test_inactive_books_cannot_supply_exchange_odds(monkeypatch):
     from sports_skills import novig, prophetx
 
