@@ -310,7 +310,7 @@ try:
     _book_prices, _book_quotes = [], []
     for _bid, _ask in ((0.30, 0.40), (0.40, 0.41), (0.99, 1.08), (0.30, 0.4001), (0.05, 0.95), (0, 0)):
         _book.update(best_bid=_bid, best_ask=_ask)
-        _book_prices.append(connector._poly_book_mid("111"))
+        _book_prices.append(connector._poly_buy_prices("111"))
         _compared = connector.compare_odds({"params": {"sport": "nfl", "event_id": "401872947"}})
         _sides = (_compared.get("data") or {}).get("side_prices") or {}
         _book_quotes.append(
@@ -333,9 +333,9 @@ finally:
     else:
         os.environ[connector.ODDS_CACHE_ENV] = _book_cache
 _listed = [(0.265, "outcome_price"), (0.735, "outcome_price")]
-if _book_prices != [0.35, 0.405, None, None, None, None] or _book_quotes != [
-    [(0.35, "book_mid"), (0.65, "book_mid")],
-    [(0.405, "book_mid"), (0.595, "book_mid")],
+if _book_prices != [(0.4, 0.7), (0.41, 0.6), None, None, None, None] or _book_quotes != [
+    [(0.4, "book_ask"), (0.7, "book_ask")],
+    [(0.41, "book_ask"), (0.6, "book_ask")],
     _listed,
     _listed,
     _listed,
@@ -784,7 +784,7 @@ for _second_year, _expected in (
     ({"events": [_season_year_rows(2027, "03-01")], "hasMore": True}, []),
     ({"error": True}, []),
 ):
-    _football_readers["_espn_request"] = lambda slug, resource, params, second=_second_year: (
+    _football_readers["_espn_request"] = lambda slug, resource, params, second=_second_year, **_options: (
         second if params["dates"] == "2027" else {"events": [_season_year_rows(2026, "09-01")]}
     )
     _season = _football_readers["_espn_season_by_year"]("eng.1", "premier-league", 2026)
@@ -826,7 +826,7 @@ for _combined, _expected_reads in (
             "_espn_match_note": lambda event: None,
             "LEAGUES": {"premier-league": {"espn": "eng.1", "espn_id": "700"}},
             "_espn_scoreboard_all": lambda slug, date_key, rows=_combined: rows,
-            "_espn_request": lambda slug, resource, params, rows=_combined: (
+            "_espn_request": lambda slug, resource, params, rows=_combined, **_options: (
                 _daily_reads.append(slug) or {"events": rows}
             ),
             "_normalize_espn_event": lambda event, slug: {"id": event["id"]},
@@ -915,7 +915,7 @@ for _team_params, _team_rows, _expected in (
         {
             "_resolve_team_id": lambda team_id, params=None: team_id,
             "_resolve_competition": lambda wanted: _competitions.get(wanted, (None, wanted)),
-            "_espn_request": lambda slug, resource, query, rows=_team_rows: {
+            "_espn_request": lambda slug, resource, query, rows=_team_rows, **_options: {
                 "events": [] if query.get("fixture") else rows
             },
             "_as_dict": lambda value: value if isinstance(value, dict) else {},
