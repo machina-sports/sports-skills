@@ -2694,11 +2694,14 @@ def leaders_limit(params):
     return limit, None
 
 
-def _leader_decimals(category):
+def _leader_decimals(category, number):
     """Use the same precision for ESPN's field name and its human-readable label."""
     key = re.sub(r"[^a-z]", "", category.lower().replace("+", "plus"))
-    if key in ("era", "gaa", "whip") or any(kind in key for kind in ("earnedrun", "goalsagainst", "walksplushits")):
+    if key in ("era", "gaa", "whip", "earnedrunaverage", "goalsagainstaverage") or key.startswith("walksplushitsper"):
         return 2
+    # Some feeds report a percentage as a fraction (0.456), others as 45.6.
+    if key.endswith("percentage") and 0 < number < 1:
+        return 3
     if key in (
         "battingaverage", "onbasepercentage", "sluggingpercentage", "onbaseplusslugging", "ops", "savepercentage"
     ):
@@ -2718,7 +2721,7 @@ def _leader_value(category, raw, display=""):
         return display
     if not math.isfinite(number):
         return display
-    decimals = _leader_decimals(category)
+    decimals = _leader_decimals(category, number)
     # Honor ESPN's rounding at the displayed precision, but not a whole
     # batting line or a rounded integer count (13.5 sacks can read "14").
     if isinstance(display, str) and re.fullmatch(r"[+-]?\d*\.\d+", display):

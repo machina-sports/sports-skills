@@ -165,6 +165,17 @@ def test_single_leader_stat_keeps_published_precision_without_losing_the_value(n
         ("ERA", 2.0, "2.00"),
         ("GAA", 2.0, "2.00"),
         ("WHIP", 1.0, "1.00"),
+        ("Field Goal Percentage", 0.456, "0.456"),
+        ("Three Point Percentage", 0.412, "0.412"),
+        ("Faceoff Win Percentage", 0.553, "0.553"),
+        ("Completion Percentage", 0.672, "0.672"),
+        ("Save Percentage", 1.0, "1.000"),
+        ("Goals Against", 45, "45"),
+        ("Earned Runs", 50, "50"),
+        ("Field Goal Percentage", 45.6, "45.6"),
+        ("Field Goal Percentage", 1, "1"),
+        ("Field Goal Percentage", 0, "0"),
+        ("Blocks", 0.5, "0.5"),
     ],
 )
 def test_leader_without_display_text_uses_the_category_precision(name, raw, expected):
