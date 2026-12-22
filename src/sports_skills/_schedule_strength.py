@@ -17,12 +17,16 @@ _LIMIT = 500
 _OPPONENTS_SHOWN = 6
 
 
-def _end_month(page):
+def _end_month(page, season, period):
     """NFL lists season phases; NBA and NHL list days. The season end also covers playoffs."""
     leagues = page.get("leagues")
     if not isinstance(leagues, list) or not leagues:
         return None
     league = _as_dict(leagues[0])
+    # September pages can still carry last season's entire calendar.
+    year = _as_dict(league.get("season")).get("year")
+    if year is not None and str(year) != str(season):
+        return None
     ends = []
     for phases in (league.get("seasons"), league.get("calendar")):
         if not isinstance(phases, list):
@@ -45,7 +49,8 @@ def _end_month(page):
             date = datetime.datetime.fromisoformat(end.replace("Z", "+00:00"))
             if date.tzinfo:
                 date = date.astimezone(_EASTERN)
-            return date.strftime("%Y%m")
+            end = date.strftime("%Y%m")
+            return end if end >= period else None
         except (ValueError, OverflowError):
             continue
     return None
@@ -62,7 +67,7 @@ def _regular_competition(event):
     kind = _as_dict(comp.get("type"))
     if not kind.get("abbreviation") and not kind.get("id"):
         raise ValueError("missing competition type")
-    if kind.get("abbreviation", "STD") != "STD" or str(kind.get("id", "1")) != "1":
+    if (kind.get("abbreviation") or "STD") != "STD" or str(kind.get("id") or "1") != "1":
         return None
     statuses = [_as_dict(_as_dict(item.get("status")).get("type")) for item in (event, comp)]
     if any(s.get("name") in ("STATUS_CANCELED", "STATUS_CANCELLED") for s in statuses):
@@ -76,13 +81,18 @@ def _remaining_game(event, comp, statuses, season, records, postponed):
     if info.get("type") != 2 or not season or str(info.get("year")) != str(season):
         raise ValueError(f"missing or mismatched season (standings: {season})")
     if any(s.get("name") == "STATUS_POSTPONED" for s in statuses):
-        postponed.append(event["id"])
+        if any(s.get("completed") or s.get("name") == "STATUS_FINAL" for s in statuses):
+            raise ValueError("conflicting postponed and final status")
+        postponed.add(event["id"])
         return None
-    if all(s.get("state") in ("in", "post") for s in statuses):
+    if all(s.get("state") == "post" and s.get("completed") is True for s in statuses):
+        return None
+    live = ("STATUS_IN_PROGRESS", "STATUS_HALFTIME", "STATUS_END_PERIOD", "STATUS_FIRST_HALF", "STATUS_SECOND_HALF")
+    if all(s.get("state") == "in" and not s.get("completed") and s.get("name") in live for s in statuses):
         return None
     if not all(s.get("state") == "pre" and not s.get("completed") for s in statuses):
         raise ValueError("missing or conflicting game status")
-    if any(s.get("name") not in ("STATUS_SCHEDULED", "STATUS_DELAYED") for s in statuses):
+    if any(s.get("name") not in ("STATUS_SCHEDULED", "STATUS_DELAYED", "STATUS_RAIN_DELAY") for s in statuses):
         raise ValueError("not confirmed as scheduled")
     start = epoch_seconds(event.get("date"))
     if start is None or ("date" in comp and epoch_seconds(comp["date"]) != start):
@@ -104,21 +114,22 @@ def _remaining_game(event, comp, statuses, season, records, postponed):
     return start, sides["home"], sides["away"], bool(comp.get("neutralSite")), comp.get("timeValid") is False
 
 
-def _games_left(sport_path, season, records, warnings):
+def _games_left(sport_path, season, records, warnings, postponed):
     now = _now()
     today = datetime.datetime.fromtimestamp(now, _EASTERN)
     year, month = today.year, today.month
-    games, seen, postponed = [], set(), []
+    games, seen = [], set()
+    usable = False
     end = None
     for index in range(12):
         period = f"{year}{month:02d}"
         # A decoded 200 may be an outage or a partial page. Do not cache it as a schedule.
         data = espn_request(sport_path, "scoreboard", {"dates": period, "limit": _LIMIT}, cache=False)
         if _as_dict(data).get("error"):
-            return [], {**data, "message": f"{period}: {data.get('message', 'scoreboard unavailable')}"}
+            return [], False, {**data, "message": f"{period}: {data.get('message', 'scoreboard unavailable')}"}
         if incomplete_page(data) or len(data["events"]) >= _LIMIT:
-            return [], {"error": True, "message": f"{period}: incomplete scoreboard."}
-        end = end or _end_month(data)
+            return [], False, {"error": True, "message": f"{period}: incomplete scoreboard."}
+        end = end or _end_month(data, season, period)
         before = len(games)
         for number, event in enumerate(data["events"], 1):
             event = _as_dict(event)
@@ -140,6 +151,9 @@ def _games_left(sport_path, season, records, warnings):
                 continue
             if game:
                 games.append(game)
+            # A final or live game is usable even though it adds nothing to games left.
+            if key not in postponed:
+                usable = True
         if end and period >= end:
             break
         if not end and index and before == len(games):
@@ -149,10 +163,7 @@ def _games_left(sport_path, season, records, warnings):
             warnings.append(f"{period}: reached the scan limit; later months were assumed empty.")
             break
         year, month = (year + 1, 1) if month == 12 else (year, month + 1)
-    if postponed:
-        noun = "game" if len(postponed) == 1 else "games"
-        warnings.append(f"{len(postponed)} postponed {noun} not yet rescheduled.")
-    return sorted(games), None
+    return sorted(games), usable, None
 
 
 def _back_to_backs(starts):
@@ -273,7 +284,8 @@ def schedule_strength(sport_path, get_standings, request_data):
         known = sorted({name for place in places.values() for name in place if name})
         return {"error": True, "message": f"Unknown conference or division {asked!r}: use one of {', '.join(known)}."}
 
-    games, error = _games_left(sport_path, season, records, warnings)
+    postponed = set()
+    games, usable, error = _games_left(sport_path, season, records, warnings, postponed)
     if error:
         return error
     left, starts = {}, {}
@@ -330,6 +342,10 @@ def schedule_strength(sport_path, get_standings, request_data):
             note += " A back-to-back is two games on consecutive Eastern days, both still to play."
             if tentative & wanted:
                 note += " Some times are unconfirmed; back-to-back counts use the listed dates and may change."
+    # ESPN retains original postponements even after listing makeup games under new IDs.
+    if postponed:
+        noun = "game" if len(postponed) == 1 else "games"
+        note += f" {len(postponed)} postponed {noun}; makeup dates count once listed."
     message = ""
     if warnings:
         noun = "issue" if len(warnings) == 1 else "issues"
@@ -337,4 +353,4 @@ def schedule_strength(sport_path, get_standings, request_data):
         result["warnings"] = warnings
         note = message + " " + note
     result.update(teams=teams, count=len(teams), complete=not warnings, note=note)
-    return {"status": bool(teams) or not warnings, "message": message, "data": result}
+    return {"status": usable or not warnings, "message": message, "data": result}

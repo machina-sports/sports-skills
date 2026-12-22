@@ -61,17 +61,19 @@ def _standings(season_type="regular", ties="0"):
     }
 
 
-def _game(away, home, date="2026-12-27T18:00Z", state="pre", kind=2, status="STATUS_SCHEDULED"):
+def _game(away, home, date="2026-12-27T18:00Z", state="pre", kind=2, status=None):
+    status = status or {"pre": "STATUS_SCHEDULED", "in": "STATUS_IN_PROGRESS", "post": "STATUS_FINAL"}[state]
+    details = {"state": state, "name": status, "completed": status == "STATUS_FINAL"}
     return {
         "id": f"{away}-{home}-{date}",
-        "status": {"type": {"state": state, "name": status}},
+        "status": {"type": details.copy()},
         "date": date,
         "season": {"year": 2026, "type": kind},
         "competitions": [
             {
                 "type": {"id": "1", "abbreviation": "STD"},
                 "date": date,
-                "status": {"type": {"state": state, "name": status}},
+                "status": {"type": details.copy()},
                 "competitors": [
                     {"homeAway": "home", "team": {"id": home}},
                     {"homeAway": "away", "team": {"id": away}},
@@ -292,6 +294,7 @@ def test_the_conference_is_text_on_the_command_line():
     {"season": {"endDate": "2027-02-10T07:59Z"}},
     {"seasons": [{"type": 2, "endDate": "2027-03-01T02:00Z"}], "calendar": ["2027-06-20T07:00Z"]},
     {"calendar": [{"type": {"id": "2"}, "endDate": "2027-03-01T02:00Z"}]},
+    {"calendar": [{"value": "2", "endDate": "2027-02-28T02:00Z"}]},
 ])
 def test_calendar_bridges_an_empty_month(served, league):
     calls = served({
@@ -309,6 +312,24 @@ def test_bounded_scan_discloses_its_limit(served):
     data = nba.get_schedule_strength()["data"]
     assert len(calls) == 9 and calls[-1][-1] == "202708"
     assert not data["complete"] and "scan limit" in data["note"]
+
+
+def test_published_end_beyond_twelve_months_reports_the_limit(served):
+    calls = served({"202612": {"leagues": [{"calendar": ["2028-01-31"]}], "events": []}})
+    result = nfl.get_schedule_strength()
+    assert len(calls) == 12 and calls[-1][-1] == "202711"
+    assert not result["status"] and "202711: reached the scan limit" in result["message"]
+
+
+@pytest.mark.parametrize("league", [
+    {"calendar": ["2026-06-30"]},
+    {"season": {"year": 2025, "endDate": "2026-12-31"}},
+])
+def test_unusable_calendar_cannot_confirm_an_empty_schedule(served, league):
+    calls = served({"202612": {"leagues": [league], "events": []}})
+    result = nba.get_schedule_strength()
+    assert [month for _, _, month in calls] == ["202612", "202701"]
+    assert not result["data"]["complete"] and "later months were assumed empty" in result["message"]
 
 
 @pytest.mark.parametrize("marker", [
@@ -377,7 +398,7 @@ def _december(*events):
     return {"leagues": [{"calendar": ["2026-12-31"]}], "events": list(events)}
 
 
-@pytest.mark.parametrize("status", ["STATUS_SCHEDULED", "STATUS_DELAYED"])
+@pytest.mark.parametrize("status", ["STATUS_SCHEDULED", "STATUS_DELAYED", "STATUS_RAIN_DELAY"])
 def test_pre_status_outweighs_a_listed_start_that_has_passed(served, status):
     game = _game(BILLS, PATS, "2026-12-23T13:59Z", status=status)
     served({"202612": _december(game)})
@@ -395,12 +416,99 @@ def test_unconfirmed_time_explained_once_for_back_to_backs(served):
     assert data["teams"][0]["games_left"] == 2 and data["complete"]
 
 
-def test_postponements_summarized_once_even_when_post(served):
+def test_postponements_do_not_establish_whether_a_makeup_is_scheduled(served):
     games = [_game(BILLS, home, state=state, status="STATUS_POSTPONED") for home, state in [(PATS, "pre"), (JETS, "post")]]
     served({"202612": _december(*games, _game(PATS, JETS))})
     result = nfl.get_schedule_strength()
-    assert result["status"] and result["data"]["count"] == 2 and not result["data"]["complete"]
-    assert result["data"]["warnings"] == ["2 postponed games not yet rescheduled."]
+    assert result["status"] and result["data"]["count"] == 2 and result["data"]["complete"]
+    assert not result["message"] and "2 postponed games; makeup dates count once listed." in result["data"]["note"]
+
+
+@pytest.mark.parametrize("kind", [{"id": "39"}, {"abbreviation": "CC"}])
+def test_either_competition_identifier_can_exclude_a_cup_final(served, kind):
+    game = _game(BILLS, PATS)
+    game["competitions"][0]["type"] = kind
+    served({"202612": _december(game)})
+    result = nba.get_schedule_strength()
+    assert result["status"] and not result["data"]["teams"] and result["data"]["complete"]
+
+
+def test_missing_competition_type_is_not_an_exhibition(served):
+    game = _game(BILLS, PATS)
+    del game["competitions"][0]["type"]
+    served({"202612": _december(game)})
+    result = nba.get_schedule_strength()
+    assert not result["status"] and "1 issue)" in result["message"] and "missing competition type" in result["message"]
+
+
+@pytest.mark.parametrize("status", ["STATUS_CANCELED", "STATUS_POSTPONED"])
+def test_competition_status_alone_can_rule_out_a_game(served, status):
+    game = _game(BILLS, PATS)
+    game["competitions"][0]["status"]["type"]["name"] = status
+    served({"202612": _december(game)})
+    result = nfl.get_schedule_strength()
+    assert result["status"] and result["data"]["complete"] and not result["data"]["teams"]
+    assert ("1 postponed game;" in result["data"]["note"]) == (status == "STATUS_POSTPONED")
+
+
+def test_unconfirmed_times_apply_only_to_teams_in_the_result(served):
+    other = _game(SAINTS, FALCONS)
+    other["competitions"][0]["timeValid"] = False
+    served({"202612": _december(_game(BILLS, PATS), other)})
+    assert "times are unconfirmed" not in nba.get_schedule_strength(conference="AFC")["data"]["note"]
+
+
+@pytest.mark.parametrize("state", ["in", "post"])
+@pytest.mark.parametrize("name", ["STATUS_SUSPENDED", "STATUS_SCHEDULED", "STATUS_DELAYED", "STATUS_TBD"])
+def test_matching_unfinished_statuses_still_warn(served, state, name):
+    bad = _game(BILLS, PATS, state=state, status=name)
+    served({"202612": _december(bad, _game(JETS, PATS))})
+    answer = nfl.get_schedule_strength()
+    data = answer["data"]
+    assert answer["status"] and not data["complete"]
+    assert len(data["warnings"]) == 1 and bad["id"] in data["warnings"][0]
+    assert set(_by_team(data)) == {"New York Jets", "New England Patriots"}
+
+
+@pytest.mark.parametrize("postponed_side", ["event", "competition"])
+def test_postponed_final_conflict_is_not_a_tombstone(served, postponed_side):
+    game = _game(BILLS, PATS, state="post")
+    item = game if postponed_side == "event" else game["competitions"][0]
+    item["status"]["type"].update(name="STATUS_POSTPONED", completed=False)
+    served({"202612": _december(game)})
+    answer = nfl.get_schedule_strength()
+    assert not answer["status"] and "conflicting" in answer["message"]
+    assert len(answer["data"]["warnings"]) == 1
+
+
+def test_a_finished_makeup_and_original_postponement_leave_a_complete_empty_schedule(served):
+    original = _game(BILLS, PATS, "2026-12-10T19:00Z", state="post", status="STATUS_POSTPONED")
+    makeup = _game(BILLS, PATS, "2026-12-20T19:00Z", state="post")
+    served({"202612": _december(original, makeup, _game(JETS, SAINTS, state="post"))})
+    answer = nfl.get_schedule_strength()
+    assert answer["status"] and answer["data"]["complete"] and not answer["data"]["teams"]
+    assert "1 postponed game;" in answer["data"]["note"] and not answer["message"]
+
+
+@pytest.mark.parametrize("state", ["in", "post", "pre"])
+def test_valid_game_outside_filter_keeps_empty_result_usable_with_warning(served, state):
+    served({"202612": _december(_game(BILLS, PATS, state=state), None)})
+    answer = nfl.get_schedule_strength(conference="NFC")
+    assert answer["status"] and not answer["data"]["teams"] and not answer["data"]["complete"]
+    assert "row 2" in answer["message"]
+
+
+@pytest.mark.parametrize("kind", [
+    {"id": "1", "abbreviation": None}, {"id": "1", "abbreviation": ""}, {"id": "1"},
+    {"id": None, "abbreviation": "STD"}, {"id": "", "abbreviation": "STD"}, {"abbreviation": "STD"},
+])
+def test_one_standard_competition_identifier_is_enough(served, kind):
+    game = _game(BILLS, PATS)
+    game["competitions"][0]["type"] = kind
+    game["competitions"][0]["timeValid"] = None
+    served({"202612": _december(game)})
+    data = nba.get_schedule_strength()["data"]
+    assert data["complete"] and data["count"] == 2 and "times are unconfirmed" not in data["note"]
 
 
 def test_every_game_unusable_reports_failure_and_bounds_the_message(served):
@@ -603,3 +711,37 @@ def test_real_month_replay(served, monkeypatch, module, month, end, scheduled, r
     expected = scheduled if offset is not None else recorded
     assert {row["team"]: row["games_left"] for row in data["teams"]} == dict.fromkeys(expected, 1)
     assert calls[-1][-1] == end
+
+
+# The same public scoreboard feed, trimmed to original postponements and a later
+# game for the same pair, or the September calendar and first October league game.
+@pytest.mark.parametrize("module, date, season, months, teams, postponed", [
+    (nba, "2026-01-27T17:00Z", 2026, ["202601"], ["4", "14"], 4),
+    (nba, "2025-01-25T17:00Z", 2025, ["202501"], ["1", "10"], 5),
+    (nhl, "2026-01-28T17:00Z", 2026, ["202601", "202603"], ["29", "8"], 1),
+    (nhl, "2025-09-25T16:00Z", 2026, ["202509", "202510"], ["26", "4"], 0),
+    (nba, "2025-09-25T16:00Z", 2026, ["202509", "202510"], ["25", "10"], 0),
+    (nhl, "2026-09-30T16:00Z", 2027, ["202609", "202610", "202704"],
+     ["15", "16", "21", "12", "17", "8", "29", "2", "10", "13"], 0),
+])
+def test_real_postponements_and_season_boundaries(served, monkeypatch, module, date, season, months, teams, postponed):
+    sport = module.__name__.split(".")[-1]
+    now = _espn_base.epoch_seconds(date)
+    pages = {}
+    for month in months:
+        fixture = FIXTURES / "schedule_strength" / f"{sport}_{month}.json"
+        pages[month] = json.loads(fixture.read_text())
+        for event in pages[month]["events"]:
+            if event["status"]["type"]["name"] == "STATUS_FINAL" and _espn_base.epoch_seconds(event["date"]) > now:
+                for item in (event, event["competitions"][0]):
+                    item["status"]["type"].update(state="pre", completed=False, name="STATUS_SCHEDULED")
+    rows = [{"team": {"id": team, "name": team}, "wins": "2", "losses": "1"} for team in teams]
+    calls = served(pages, {"season": season, "groups": [{"entries": rows}]})
+    monkeypatch.setattr(_schedule_strength, "_now", lambda: now)
+    answer = module.get_schedule_strength()
+    data = answer["data"]
+    assert answer["status"] and data["complete"] and not answer["message"] and not data.get("warnings")
+    assert {row["team"]: row["games_left"] for row in data["teams"]} == dict.fromkeys(teams, 1)
+    assert calls[-1][-1] == ("202704" if season == 2027 else f"{season}06")
+    if postponed:
+        assert f"{postponed} postponed game" in data["note"] and "not yet rescheduled" not in data["note"]
