@@ -2,6 +2,7 @@
 
 import json
 import urllib.error
+import urllib.parse
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -116,7 +117,8 @@ class TestGetTodaysEventsNormalization:
 
         assert result["status"] is True
         m = result["data"]["events"][0]["markets"][0]
-        assert m["yes_bid"] == 16
+        # Exact, as search_markets shows them: one market never shows two prices.
+        assert m["yes_bid"] == 16.3
         assert m["no_bid"] == 84
         assert m["last_price"] == 17
         assert m["volume"] == 123.45
@@ -654,7 +656,7 @@ class TestASearchReadsTheWholeListing:
         assert result["status"] is False
         assert "Found 0" not in result["message"]
         assert result["message"] == (
-            "No match in the events read; the search is incomplete: KXNCAAMBGAME stopped after 25 pages (5000 events)"
+            "No match in the lists that answered; KXNCAAMBGAME stopped after 25 pages (5000 events)"
         )
 
     def test_a_match_inside_the_bound_is_returned_with_the_gap_said(self, monkeypatch):
@@ -664,9 +666,9 @@ class TestASearchReadsTheWholeListing:
         result = search_markets({"params": {"query": "Furman"}})
         assert result["status"] is True
         assert result["message"] == (
-            "Found 1 markets; the search is incomplete: the events feed stopped after 25 pages (5000 events)"
+            "Found 1 markets; the listing is incomplete, all events stopped after 25 pages (5000 events)"
         )
-        assert result["data"]["truncated_series"] == ["the events feed stopped after 25 pages (5000 events)"]
+        assert result["data"]["truncated_series"] == ["all events stopped after 25 pages (5000 events)"]
 
     def test_a_repeated_cursor_ends_the_read(self, monkeypatch):
         from sports_skills.kalshi._connector import search_markets
@@ -685,3 +687,555 @@ class TestASearchReadsTheWholeListing:
         assert result["data"]["count"] == 120
         assert result["message"] == "Found 120 markets (the first 120 of 300 matches)"
         assert "truncated_series" not in result["data"]
+
+    def test_the_markets_text_search_finds_a_match_past_event_fifty(self, monkeypatch):
+        from sports_skills.markets._connector import _search_kalshi
+
+        self._listing(monkeypatch, length=80, match_at=60)
+        report = {}
+        events = _search_kalshi("Furman", "cbb", report=report)
+        assert [event["event_ticker"] for event in events] == ["E60"]
+        assert "incomplete" not in report
+
+    def test_the_markets_text_search_says_when_the_cap_left_matches_out(self, monkeypatch):
+        from sports_skills.markets._connector import _search_kalshi
+
+        self._listing(monkeypatch, length=1100, match_at=-1)
+        report = {}
+        events = _search_kalshi("Other", "cbb", report=report)
+        assert len(events) == 1000
+        assert report["incomplete"] == "Found 1000 markets (the first 1000 of 1100 matches)"
+
+
+class TestCachedRepliesAreNotChanged:
+    """A reader that wrote into a cached Kalshi reply changed the price the next search showed."""
+
+    GAME = "KXNBAGAME-26DEC22DENLAL"
+    PROPS = "KXNBAPTS-26DEC22DENLAL"
+    TOTAL = "KXNBATOTAL-26DEC22DENLAL"
+
+    @classmethod
+    def _events(cls, series):
+        if series == "KXNBAGAME":
+            return [
+                {
+                    "event_ticker": cls.GAME,
+                    "series_ticker": "KXNBAGAME",
+                    "title": "Denver vs Los Angeles L",
+                    "markets": [
+                        {
+                            "ticker": f"{cls.GAME}-{team}",
+                            "event_ticker": cls.GAME,
+                            "title": "Denver vs Los Angeles L Winner?",
+                            "yes_sub_title": name,
+                            "status": "active",
+                            "yes_bid_dollars": bid,
+                            "no_bid_dollars": f"{1 - float(bid) - 0.0050:.4f}",
+                            "last_price_dollars": bid,
+                            "volume_fp": "1200.00",
+                        }
+                        for team, name, bid in (("DEN", "Denver", "0.4500"), ("LAL", "Los Angeles L", "0.5300"))
+                    ],
+                }
+            ]
+        if series == "KXNBAPTS":
+            return [
+                {
+                    "event_ticker": cls.PROPS,
+                    "title": "Denver vs Los Angeles L: Points",
+                    "markets": [
+                        {
+                            "ticker": f"{cls.PROPS}-LALLDONCIC77-35",
+                            "event_ticker": cls.PROPS,
+                            "title": "Luka Dončić: 35+ points",
+                            "status": "active",
+                            "yes_bid_dollars": "0.4660",
+                            "no_bid_dollars": "0.5310",
+                        }
+                    ],
+                }
+            ]
+        if series == "KXNBATOTAL":
+            return [
+                {
+                    "event_ticker": cls.TOTAL,
+                    "title": "Denver vs Los Angeles L: Total Points",
+                    "markets": [
+                        {
+                            "ticker": f"{cls.TOTAL}-230",
+                            "event_ticker": cls.TOTAL,
+                            "title": "Denver vs Los Angeles L: Over 230.5 points?",
+                            "status": "active",
+                            "yes_bid_dollars": "0.4970",
+                            "no_bid_dollars": "0.4930",
+                        }
+                    ],
+                }
+            ]
+        return []
+
+    @classmethod
+    def _kalshi_http(cls, url):
+        query = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
+        if "/series/" in url:
+            return json.dumps({"series": {"fee_type": "quadratic", "fee_multiplier": 1}}).encode(), None
+        if "/markets/orderbooks" in url:
+            tickers = ",".join(query.get("tickers", [])).split(",")
+            books = [{"ticker": t, "orderbook_fp": {"no_dollars": [["0.5100", "100"]]}} for t in tickers if t]
+            return json.dumps({"orderbooks": books}).encode(), None
+        events = cls._events((query.get("series_ticker") or [""])[0])
+        return json.dumps({"events": events, "cursor": ""}).encode(), None
+
+    @staticmethod
+    def _espn_http(url, *args, **kwargs):
+        sides = [
+            {"homeAway": "home", "team": {"displayName": "Los Angeles Lakers", "abbreviation": "LAL", "id": "13"}},
+            {"homeAway": "away", "team": {"displayName": "Denver Nuggets", "abbreviation": "DEN", "id": "7"}},
+        ]
+        game = {
+            "id": "401810001",
+            "competitions": [
+                {
+                    "date": "2026-12-23T03:30Z",
+                    "competitors": sides,
+                    "odds": [{"moneyline": {"home": {"close": {"odds": "-120"}}, "away": {"close": {"odds": "+100"}}}}],
+                    "status": {"type": {"name": "STATUS_SCHEDULED"}},
+                }
+            ],
+        }
+        return json.dumps({"events": [game]}).encode(), None
+
+    READERS = {
+        "search_markets": lambda kalshi, markets: kalshi.search_markets(sport="nba", query="Luka Doncic"),
+        "get_todays_events": lambda kalshi, markets: kalshi.get_todays_events(sport="nba", limit=200),
+        "board": lambda kalshi, markets: markets.get_todays_markets(sport="nba", date="2026-12-22", view="board"),
+        "game lines": lambda kalshi, markets: markets.get_game_lines(sport="nba", line="total"),
+        "player props": lambda kalshi, markets: markets.get_player_props(sport="nba", stat="points"),
+        "value scan": lambda kalshi, markets: markets.scan_ev(sport="nba", date="2026-12-22"),
+    }
+
+    @pytest.mark.parametrize("shared", ["on", "off"])
+    @pytest.mark.parametrize("reader", list(READERS))
+    def test_a_reader_leaves_the_cached_reply_as_stored(self, reader, shared, monkeypatch, tmp_path):
+        import copy
+
+        from sports_skills import _espn_base, _shared_cache, kalshi, markets
+        from sports_skills.kalshi import _connector as k
+        from sports_skills.polymarket import _connector as pm
+
+        if shared == "on":
+            monkeypatch.delenv("SPORTS_SKILLS_SHARED_CACHE", raising=False)
+            monkeypatch.setenv("SPORTS_SKILLS_CACHE_DIR", str(tmp_path))
+        else:
+            monkeypatch.setenv("SPORTS_SKILLS_SHARED_CACHE", "off")
+        monkeypatch.setattr(k, "_cache", {})
+        monkeypatch.setattr(_shared_cache, "_decoded", {})
+        monkeypatch.setattr(k, "_http_fetch", self._kalshi_http)
+        monkeypatch.setattr(_espn_base, "_http_fetch", self._espn_http)
+        monkeypatch.setattr(pm, "_gamma_request", lambda *args, **kwargs: [])
+        stored = {}
+        original_set = k._cache_set
+
+        def remember(key, value, ttl=300):
+            stored[key] = copy.deepcopy(value)
+            original_set(key, value, ttl)
+
+        monkeypatch.setattr(k, "_cache_set", remember)
+
+        def cached(key):
+            if shared == "on":
+                k._cache.clear()  # the next read comes from the shared cache's decoded value
+            return k._cache_get(key)
+
+        for _ in range(2):
+            self.READERS[reader](kalshi, markets)
+            assert stored, "the reader read no Kalshi reply"
+            for key, snapshot in stored.items():
+                assert cached(key) == snapshot, key
+
+
+def _kalshi_http(events_for, fail=None):
+    """A stand-in for ``_http_fetch``: ``events_for(url)`` is the events page, ``fail(url)`` an error."""
+
+    def fetch(url):
+        if fail and fail(url):
+            return None, {"error": True, "status_code": 503, "message": "HTTP 503"}
+        return json.dumps(events_for(url)).encode(), None
+
+    return fetch
+
+
+class TestCachedPricesStayExact:
+    """After get_todays_events, a search read the cached rows it had rounded: 6.6 93.1 became 7 93."""
+
+    EVENT = {
+        "event_ticker": "KXNBAPTS-26DEC22DENLAL",
+        "title": "Denver vs Los Angeles L: Points",
+        "markets": [
+            {
+                "ticker": "M",
+                "title": "Luka Dončić: 35+ points",
+                "status": "active",
+                "yes_bid_dollars": "0.0660",
+                "no_bid_dollars": "0.9310",
+            }
+        ],
+    }
+
+    @pytest.mark.parametrize("shared", ["on", "off"])
+    def test_a_search_after_the_slate_shows_the_exact_bids(self, shared, monkeypatch, tmp_path):
+        from sports_skills import _shared_cache, kalshi
+        from sports_skills.kalshi import _connector as k
+
+        if shared == "on":
+            monkeypatch.delenv("SPORTS_SKILLS_SHARED_CACHE", raising=False)
+            monkeypatch.setenv("SPORTS_SKILLS_CACHE_DIR", str(tmp_path))
+        else:
+            monkeypatch.setenv("SPORTS_SKILLS_SHARED_CACHE", "off")
+        monkeypatch.setattr(k, "_cache", {})
+        monkeypatch.setattr(_shared_cache, "_decoded", {})
+        page = {"events": [self.EVENT]}
+        monkeypatch.setattr(k, "_http_fetch", _kalshi_http(lambda url: page if "KXNBAPTS" in url else {"events": []}))
+
+        def read(reader, **params):
+            if shared == "on":
+                k._cache.clear()  # each reader gets the shared cache's one decoded reply
+            return reader(sport="nba", **params)
+
+        def bids():
+            market = read(kalshi.search_markets, query="Luka Doncic")["data"]["markets"][0]
+            return market["yes_bid"], market["no_bid"]
+
+        assert bids() == (6.6, 93.1)
+        read(kalshi.get_todays_events, limit=200)
+        assert bids() == (6.6, 93.1)
+
+
+class TestALaterPageThatFailsIsNotAnEmptyList:
+    """Page 2 of a list failed and the search said "Found 0 markets"."""
+
+    @staticmethod
+    def _search(params, first_page):
+        def page(url):
+            return first_page if "KXNCAAMBGAME" in url or "series_ticker" not in url else {"events": []}
+
+        with (
+            patch("sports_skills.kalshi._connector._cache", {}),
+            patch(
+                "sports_skills.kalshi._connector._http_fetch",
+                _kalshi_http(page, fail=lambda url: "cursor=" in url),
+            ),
+        ):
+            return search_markets({"params": params})
+
+    def test_nothing_matched_while_a_page_failed_is_an_error(self):
+        first = {"events": [{"event_ticker": "X", "title": "Other", "markets": []}], "cursor": "more"}
+        result = self._search({"sport": "cbb", "query": "Furman"}, first)
+        assert result["status"] is False
+        assert "KXNCAAMBGAME (after its first page)" in result["message"] and "503" in result["message"]
+
+    def test_a_match_on_the_pages_read_is_returned_and_marked_incomplete(self):
+        first = {
+            "events": [
+                {"event_ticker": "G", "title": "Furman vs Wofford", "markets": [{"ticker": "M", "status": "active"}]}
+            ],
+            "cursor": "more",
+        }
+        result = self._search({"sport": "cbb", "query": "Furman"}, first)
+        assert result["status"] is True and result["data"]["count"] == 1
+        assert result["data"]["partial_series"] == ["KXNCAAMBGAME"]
+        assert "incomplete" in result["message"] and "503" in result["message"]
+
+    def test_the_whole_listing_read_in_part_says_so(self):
+        first = {
+            "events": [{"event_ticker": "G", "title": "Furman vs Wofford", "markets": [{"ticker": "M"}]}],
+            "cursor": "more",
+        }
+        result = self._search({"query": "Furman"}, first)
+        assert result["status"] is True and result["data"]["partial_series"] == ["all events"]
+        assert self._search({"query": "Wofford Terriers"}, first)["status"] is False
+
+
+def _use_cache(shared, monkeypatch, tmp_path):
+    """The shared cache on (in a temp dir) or off, with every cache empty."""
+    from sports_skills import _shared_cache
+    from sports_skills.kalshi import _connector as k
+
+    if shared == "on":
+        monkeypatch.delenv("SPORTS_SKILLS_SHARED_CACHE", raising=False)
+        monkeypatch.setenv("SPORTS_SKILLS_CACHE_DIR", str(tmp_path))
+    else:
+        monkeypatch.setenv("SPORTS_SKILLS_SHARED_CACHE", "off")
+    monkeypatch.setattr(k, "_cache", {})
+    monkeypatch.setattr(_shared_cache, "_decoded", {})
+
+
+def _scramble(value):
+    """What a caller may do with its answer: change every value in it."""
+    if isinstance(value, dict):
+        for key in list(value):
+            if isinstance(value[key], (dict, list)):
+                _scramble(value[key])
+            else:
+                value[key] = 99
+    elif isinstance(value, list):
+        for item in value:
+            _scramble(item)
+        value.append(99)
+
+
+class TestEveryKalshiCommandHandsOutACopy:
+    """A reader or its caller could write into the cached reply the next caller reads.
+
+    Every command in the CLI's Kalshi table is called, so a new reader is covered without being listed here.
+    """
+
+    MARKET = {
+        "ticker": "KXNBAPTS-26DEC22DENLAL-LALLDONCIC77-35",
+        "event_ticker": "KXNBAPTS-26DEC22DENLAL",
+        "title": "Luka Dončić: 35+ points",
+        "status": "active",
+        "yes_bid_dollars": "0.0660",
+        "no_bid_dollars": "0.9310",
+        "last_price_dollars": "0.0700",
+        "volume_fp": "10.00",
+    }
+    EVENT = {
+        "event_ticker": "KXNBAPTS-26DEC22DENLAL",
+        "series_ticker": "KXNBAPTS",
+        "title": "Denver vs Los Angeles L: Points",
+        "markets": [MARKET],
+    }
+    ARGS = {
+        "series_ticker": "KXNBAPTS",
+        "event_ticker": "KXNBAPTS-26DEC22DENLAL",
+        "ticker": MARKET["ticker"],
+        "sport": "nba",
+        "start_ts": 1766400000,
+        "end_ts": 1766403600,
+        "period_interval": 60,
+    }
+
+    @classmethod
+    def _reply(cls, url):
+        reply = {
+            "events": [cls.EVENT],
+            "event": cls.EVENT,
+            "markets": [cls.MARKET],
+            "market": cls.MARKET,
+            "series": [{"ticker": "KXNBAPTS", "tags": ["Basketball"]}],
+            "orderbook": {"yes": [[6, 10]], "no": [[93, 10]]},
+            "trades": [{"ticker": cls.MARKET["ticker"], "yes_price": 7}],
+            "candlesticks": [{"end_period_ts": 1766403600, "price": {"close": 7}}],
+            "exchange_active": True,
+            "trading_active": True,
+            "schedule": {"standard_hours": []},
+            "tags_by_categories": {"Sports": ["Basketball"]},
+            "filters_by_sports": {"Basketball": {}},
+            "cursor": "",
+        }
+        return json.dumps(reply).encode(), None
+
+    COMMANDS = sorted(__import__("sports_skills.cli", fromlist=["_REGISTRY"])._REGISTRY["kalshi"].items())
+
+    @pytest.mark.parametrize("shared", ["on", "off"])
+    @pytest.mark.parametrize("name, spec", COMMANDS, ids=[name for name, _ in COMMANDS])
+    def test_the_cached_reply_is_unchanged_by_the_reader_and_its_caller(
+        self, name, spec, shared, monkeypatch, tmp_path
+    ):
+        import copy
+
+        from sports_skills import kalshi
+        from sports_skills.kalshi import _connector as k
+
+        _use_cache(shared, monkeypatch, tmp_path)
+        monkeypatch.setattr(k, "_http_fetch", self._reply)
+        stored = {}
+        original_set = k._cache_set
+
+        def remember(key, value, ttl=300):
+            stored[key] = copy.deepcopy(value)
+            original_set(key, value, ttl)
+
+        monkeypatch.setattr(k, "_cache_set", remember)
+        series = copy.deepcopy(k.KALSHI_SERIES)
+        args = {param: self.ARGS[param] for param in spec.get("required", [])}
+        for _ in range(2):  # the second call reads the cached replies
+            if shared == "on":
+                k._cache.clear()  # read the shared cache's one decoded reply
+            _scramble(getattr(kalshi, name)(**args))
+            for key, snapshot in stored.items():
+                if shared == "on":
+                    k._cache.clear()
+                assert k._cache_get(key) == snapshot, key
+        assert series == k.KALSHI_SERIES, "the answer shared the series table"
+        assert stored or name == "get_sports_config", "the command read no Kalshi reply"
+
+
+class TestACallerCannotChangeTheNextAnswer:
+    """A caller that changed its get_events answer changed the price the next search showed: 6.6, then 99."""
+
+    @pytest.mark.parametrize("shared", ["on", "off"])
+    def test_a_changed_get_events_answer_leaves_the_search_price(self, shared, monkeypatch, tmp_path):
+        from sports_skills import kalshi
+        from sports_skills.kalshi import _connector as k
+
+        _use_cache(shared, monkeypatch, tmp_path)
+        page = (
+            b'{"events":[{"event_ticker":"X","title":"Denver","markets":[{"ticker":"M","yes_bid_dollars":"0.0660"}]}]}'
+        )
+        monkeypatch.setattr(k, "_http_fetch", lambda url: (page if "KXNBAPTS" in url else b"{}", None))
+
+        def price():
+            return kalshi.search_markets(sport="nba", query="Denver")["data"]["markets"][0]["yes_bid"]
+
+        assert price() == 6.6
+        r = kalshi.get_events(status="open", series_ticker="KXNBAPTS", limit=200, with_nested_markets=True)
+        r["data"]["events"][0]["markets"][0]["yes_bid"] = 99
+        assert price() == 6.6
+
+
+class TestTheSlateSaysWhatItCouldNotRead:
+    """get_todays_events dropped a list that failed after its first page, and said nothing."""
+
+    EVENT = {
+        "event_ticker": "KXNCAAFGAME-26DEC22MICHUGA",
+        "title": "Michigan vs Georgia",
+        "markets": [{"ticker": "KXNCAAFGAME-26DEC22MICHUGA-MICH", "title": "Michigan", "status": "active"}],
+    }
+
+    @classmethod
+    def _http(cls, url):
+        if "cursor=" in url:
+            return None, {"error": True, "status_code": 503, "message": "HTTP 503"}
+        if "KXNCAAFSPREAD" in url:
+            return None, {"error": True, "status_code": 429, "message": "HTTP 429"}
+        if "KXNCAAFGAME" in url:
+            return json.dumps({"events": [cls.EVENT], "cursor": "p2"}).encode(), None
+        return b'{"events": []}', None
+
+    @pytest.fixture(autouse=True)
+    def _stub(self, monkeypatch):
+        from sports_skills.kalshi import _connector as k
+
+        monkeypatch.setenv("SPORTS_SKILLS_SHARED_CACHE", "off")
+        monkeypatch.setattr(k, "_cache", {})
+        monkeypatch.setattr(k, "_http_fetch", self._http)
+
+    def test_the_slate_names_the_lists_it_read_in_part_or_not_at_all(self):
+        from sports_skills import kalshi
+
+        result = kalshi.get_todays_events(sport="cfb", limit=200)
+        assert result["status"] is True and result["data"]["count"] == 1
+        assert result["data"]["failed_series"] == ["KXNCAAFSPREAD"]
+        assert result["data"]["partial_series"] == ["KXNCAAFGAME"]
+        assert "incomplete" in result["message"]
+
+    @pytest.mark.parametrize("reader", ["search_markets", "get_todays_events"])
+    def test_each_list_is_named_with_its_own_error(self, reader):
+        from sports_skills import kalshi
+
+        params = {"query": "Michigan"} if reader == "search_markets" else {"limit": 200}
+        message = getattr(kalshi, reader)(sport="cfb", **params)["message"]
+        assert "KXNCAAFSPREAD failed: HTTP 429" in message
+        assert "KXNCAAFGAME (after its first page) failed: HTTP 503" in message
+
+
+class TestEveryWrapperSaysTheListingIsIncomplete:
+    """The markets commands dropped the note that a Kalshi list was read only in part."""
+
+    @staticmethod
+    def _kalshi_http(url):
+        query = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
+        if "cursor" in query:
+            return None, {"error": True, "status_code": 503, "message": "HTTP 503"}
+        if "/events" not in url:
+            return TestCachedRepliesAreNotChanged._kalshi_http(url)
+        series = (query.get("series_ticker") or [""])[0]
+        events = TestCachedRepliesAreNotChanged._events(series)
+        if series == "KXEPLGAME":
+            ticker = "KXEPLGAME-26DEC26ARSCHE"
+            market = {"ticker": f"{ticker}-ARS", "event_ticker": ticker, "title": "Arsenal", "status": "active"}
+            events = [{"event_ticker": ticker, "title": "Arsenal vs Chelsea", "markets": [market]}]
+        return json.dumps({"events": events, "cursor": "more" if events else ""}).encode(), None
+
+    WRAPPERS = {
+        "get_sport_markets": lambda markets: markets.get_sport_markets(sport="nba"),
+        "football markets": lambda markets: markets.get_sport_markets(sport="football"),
+        "match_markets": lambda markets: markets.match_markets(sport="nba"),
+        "board": lambda markets: markets.get_todays_markets(sport="nba", date="2026-12-22", view="board"),
+        "compare_odds": lambda markets: markets.compare_odds(sport="nba", event_id="401810001"),
+        "value scan": lambda markets: markets.scan_ev(sport="nba", date="2026-12-22"),
+        "game lines": lambda markets: markets.get_game_lines(sport="nba", line="total"),
+        "player props": lambda markets: markets.get_player_props(sport="nba", stat="points"),
+    }
+
+    @pytest.mark.parametrize("wrapper", list(WRAPPERS))
+    def test_the_partial_read_reaches_the_answer(self, wrapper, monkeypatch):
+        from sports_skills import _espn_base, markets
+        from sports_skills.kalshi import _connector as k
+        from sports_skills.polymarket import _connector as pm
+        from sports_skills.prophetx import _connector as px
+
+        monkeypatch.setenv("SPORTS_SKILLS_SHARED_CACHE", "off")
+        monkeypatch.setenv("SPORTS_SKILLS_ODDS_CACHE_SECONDS", "0")
+        monkeypatch.setattr(k, "_cache", {})
+        monkeypatch.setattr(k, "_http_fetch", self._kalshi_http)
+
+        def espn(url, *args, **kwargs):
+            raw, err = TestCachedRepliesAreNotChanged._espn_http(url)
+            if "summary" in url:  # one game's page: its header carries the scoreboard entry
+                game = json.loads(raw)["events"][0]
+                return json.dumps({"header": {"id": game["id"], "competitions": game["competitions"]}}).encode(), err
+            return raw, err
+
+        monkeypatch.setattr(_espn_base, "_http_fetch", espn)
+        monkeypatch.setattr(pm, "_gamma_request", lambda *args, **kwargs: [])
+        monkeypatch.setattr(px, "_backoff", lambda *args, **kwargs: None)  # ProphetX is offline here: no waits
+        result = self.WRAPPERS[wrapper](markets)
+        assert "(after its first page) failed: HTTP 503" in json.dumps(result, ensure_ascii=False), result
+
+    def test_a_line_count_from_a_list_read_in_part_says_so_in_the_message(self, monkeypatch):
+        from sports_skills import markets
+        from sports_skills.kalshi import _connector as k
+
+        monkeypatch.setenv("SPORTS_SKILLS_SHARED_CACHE", "off")
+        monkeypatch.setenv("SPORTS_SKILLS_ODDS_CACHE_SECONDS", "0")
+        monkeypatch.setattr(k, "_cache", {})
+        monkeypatch.setattr(k, "_http_fetch", self._kalshi_http)
+        message = markets.get_player_props(sport="nba", stat="points")["message"]
+        assert message.startswith("1 of the 1 open Kalshi player lines returned.")
+        assert "The listing is incomplete: points lines were read only in part" in message
+        message = markets.get_game_lines(sport="nba", line="total")["message"]
+        assert message.startswith("1 of the 1 open Kalshi lines returned:")
+        assert "The listing is incomplete: total lines were read only in part" in message
+
+
+class TestEsportsListsThatFailAreSaid:
+    """A failed esports list was skipped: an outage read as "Retrieved 0 esports markets"."""
+
+    @staticmethod
+    def _odds(monkeypatch, answers):
+        from sports_skills import kalshi
+        from sports_skills.kalshi import _connector as k
+
+        def fetch(url):
+            market = {"ticker": "CS1", "title": "A vs B", "last_price_dollars": "0.51", "status": "open"}
+            if "KXCS2GAME" in url and answers:
+                return json.dumps({"markets": [market]}).encode(), None
+            return None, {"error": True, "status_code": 503, "message": "HTTP 503"}
+
+        monkeypatch.setenv("SPORTS_SKILLS_SHARED_CACHE", "off")
+        monkeypatch.setattr(k, "_cache", {})
+        monkeypatch.setattr(k, "_http_fetch", fetch)
+        return kalshi.get_esports_odds()
+
+    def test_every_list_failing_is_an_error(self, monkeypatch):
+        result = self._odds(monkeypatch, answers=False)
+        assert result["status"] is False and "KXLOLGAME failed: HTTP 503" in result["message"]
+
+    def test_a_list_that_failed_is_named_beside_the_markets_read(self, monkeypatch):
+        result = self._odds(monkeypatch, answers=True)
+        assert result["status"] is True and result["data"]["count"] == 1
+        assert result["data"]["failed_series"] == ["KXLOLGAME", "KXDOTA2GAME"]
+        assert "the listing is incomplete" in result["message"]

@@ -1736,7 +1736,7 @@ class TestResolveGameMarketMocked:
         mock_summary.return_value = _mlb_summary("2026-07-17T17:35Z")
 
         # 'any' searches open, settled, closed; game 1 only exists settled.
-        def by_status(series, query, status, limit=200):
+        def by_status(series, query, status, limit=200, report=None):
             if status == "open":
                 return [
                     _winner_market("26JUL171910TBBOSG2", "TB", 16),
@@ -1781,7 +1781,7 @@ class TestResolveGameMarketMocked:
         # game's ESPN frame. A lone far-off candidate must be rejected, not
         # accepted for lack of competition.
         mock_summary.return_value = _mlb_summary("2026-07-24T23:15Z")
-        mock_kalshi.side_effect = lambda series, query, status, limit=200: (
+        mock_kalshi.side_effect = lambda series, query, status, limit=200, report=None: (
             [
                 _winner_market("26JUL251610TORBOS", "TOR", 50),
                 _winner_market("26JUL251610TORBOS", "BOS", 50),
@@ -1798,7 +1798,7 @@ class TestResolveGameMarketMocked:
         # A few hours of same-day drift (delay, ESPN/Kalshi disagreeing on the
         # scheduled time) must still resolve.
         mock_summary.return_value = _mlb_summary("2026-07-17T17:35Z")
-        mock_kalshi.side_effect = lambda series, query, status, limit=200: (
+        mock_kalshi.side_effect = lambda series, query, status, limit=200, report=None: (
             [
                 _winner_market("26JUL171910TBBOS", "TB", 37),
                 _winner_market("26JUL171910TBBOS", "BOS", 63),
@@ -1817,7 +1817,7 @@ class TestResolveGameMarketMocked:
         # dropped by the guard, or time-less series (real WNBA tickers) would
         # stop resolving entirely.
         mock_summary.return_value = _mlb_summary("2026-07-17T17:35Z")
-        mock_kalshi.side_effect = lambda series, query, status, limit=200: (
+        mock_kalshi.side_effect = lambda series, query, status, limit=200, report=None: (
             [
                 _winner_market("26JUL17TBBOS", "TB", 37),
                 _winner_market("26JUL17TBBOS", "BOS", 63),
@@ -1835,7 +1835,7 @@ class TestResolveGameMarketMocked:
         # A genuine 1c (1% win-prob) home price must stay 1c, not be mistaken
         # for a 0-1 probability and rescaled to 100c. yes_bid is integer cents.
         mock_summary.return_value = _mlb_summary("2026-07-17T17:35Z")
-        mock_kalshi.side_effect = lambda series, query, status, limit=200: (
+        mock_kalshi.side_effect = lambda series, query, status, limit=200, report=None: (
             [
                 _winner_market("26JUL171335TBBOS", "TB", 99),
                 _winner_market("26JUL171335TBBOS", "BOS", 1),
@@ -1999,7 +1999,7 @@ class TestResolveGameMarketCrossSport:
         )
         event_tail = f"26JUL171335{pair}"
 
-        def by_status(series_arg, query, status, limit=200):
+        def by_status(series_arg, query, status, limit=200, report=None):
             if status == "settled":
                 return [
                     _winner_market(event_tail, away_abbr, 0, "finalized", last_price=1, series=series),
@@ -2709,3 +2709,45 @@ class TestTodaysMarketsBoardView:
         tool = next(t for t in tools if t.get("command") == "get_todays_markets")
         assert "board" in tool["description"]
         assert "slate-wide" in tool["parameters"]["properties"]["view"]["description"]
+
+
+class TestAGameMarketFromAListingReadInPart:
+    """Page 2 of the game list failed; game 1 of a doubleheader got game 2's price and no warning."""
+
+    @staticmethod
+    def _venues(monkeypatch, tails, more):
+        import json
+
+        from sports_skills import _espn_base
+        from sports_skills.kalshi import _connector as k
+
+        def kalshi(url):
+            if "cursor=" in url:
+                return None, {"error": True, "status_code": 503, "message": "HTTP 503"}
+            rows = [_winner_market(tail, "BOS", 72) for tail in tails]
+            events = [{"event_ticker": m["event_ticker"], "title": m["event_title"], "markets": [m]} for m in rows]
+            return json.dumps({"events": events, "cursor": "more" if more else ""}).encode(), None
+
+        monkeypatch.setenv("SPORTS_SKILLS_SHARED_CACHE", "off")
+        monkeypatch.setattr(k, "_cache", {})
+        monkeypatch.setattr(k, "_http_fetch", kalshi)
+        monkeypatch.setattr(_espn_base, "_http_fetch", lambda *a, **kw: (json.dumps(_mlb_summary()).encode(), None))
+
+    READERS = {
+        "live tick": lambda: get_live_tick({"params": {"sport": "mlb", "event_id": "1"}}),
+        "resolve": lambda: resolve_game_market({"params": {"sport": "mlb", "event_id": "1", "status": "open"}}),
+    }
+
+    @pytest.mark.parametrize("reader", list(READERS))
+    def test_the_other_game_from_a_partial_list_is_refused_and_says_why(self, reader, monkeypatch):
+        self._venues(monkeypatch, ["26JUL171910TBBOSG2"], more=True)
+        result = self.READERS[reader]()
+        assert result["status"] is False
+        assert "read only in part" in result["message"] and "HTTP 503" in result["message"]
+
+    @pytest.mark.parametrize("reader", list(READERS))
+    def test_this_games_own_start_still_resolves_from_a_partial_list(self, reader, monkeypatch):
+        self._venues(monkeypatch, ["26JUL171910TBBOSG2", "26JUL171335TBBOSG1"], more=True)
+        result = self.READERS[reader]()
+        assert result["status"] is True
+        assert result["data"]["kalshi_ticker"] == "KXMLBGAME-26JUL171335TBBOSG1-BOS"

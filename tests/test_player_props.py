@@ -202,6 +202,6 @@ def test_a_slate_read_only_in_part_says_so(monkeypatch):
     data = markets.get_player_props(sport="nba", stat="points", date="2026-12-22")["data"]
     assert len(data["kalshi"]) == 1
     assert data["warnings"] == [
-        "points lines were read only in part: Found 100 markets; the search is incomplete: "
+        "points lines were read only in part: Found 100 markets; the listing is incomplete, "
         "KXNBAPTS stopped after 25 pages (25 events)"
     ]
