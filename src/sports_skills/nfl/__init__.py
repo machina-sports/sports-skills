@@ -328,7 +328,7 @@ def get_fantasy_projections(
     injured: bool | None = None,
     limit: int | None = None,
 ) -> dict:
-    """Fantasy football this week: who to start or flex (players="A, B"), best waivers (max_rostered=50), biggest injuries (injured=true), by ESPN projected points.
+    """Biggest NFL injuries this week (injured=true), and fantasy football: who to start or flex (players="A, B"), best waivers (max_rostered=50), by ESPN projected points.
 
     Each row has the player's game, ``projected_points`` (PPR) for this week, ``season_average``,
     ``rostered_percent`` (share of ESPN leagues that have the player) and ``injury_status`` when
@@ -340,7 +340,8 @@ def get_fantasy_projections(
         position: "QB", "RB", "WR", "TE", "K", "DST" or "FLEX" (running backs, receivers, tight ends).
         max_rostered: Only players rostered in at most this percent of leagues, such as 50 for waivers.
             Without a position, up to 3 of each.
-        injured: true for the players questionable, doubtful or out, the most rostered first.
+        injured: true for the players questionable, doubtful or out: those not expected to play
+            first, the most rostered on top.
         limit: How many players to show (default 10, up to 100).
     """
     return wrap(

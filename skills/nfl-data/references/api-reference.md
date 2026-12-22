@@ -287,7 +287,7 @@ Get this week's fantasy football players by ESPN projected points (PPR), for sta
 - `players` (str, optional): Names to compare, separated by commas. The other options are then not used
 - `position` (str, optional): `QB`, `RB`, `WR`, `TE`, `K`, `DST` or `FLEX` (running backs, receivers and tight ends)
 - `max_rostered` (int, optional): Only players rostered in at most this percent of ESPN leagues, 0-100. Without a `position`, up to 3 for each
-- `injured` (bool, optional): Players questionable, doubtful or out, the most rostered first
+- `injured` (bool, optional): Players questionable, doubtful or out. Those not expected to play (out, doubtful or projected for 0 points) come first, the most rostered on top
 - `limit` (int, optional): Players to return, 1-100. Default 10
 
 Returns `season`, `week`, `scoring` and `players[]` with `name`, `position`, `team`, `game` ("vs ..." at home, "at ..." away, or "bye week"), `start_time`, `game_status` (once the game has started), `projected_points`, `season_average`, `rostered_percent` and `injury_status` (when not active). `not_found` lists names that are not among ESPN's 500 most rostered players; `ambiguous` lists names that several players share. Outside the regular season it returns an error.

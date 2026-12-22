@@ -243,9 +243,17 @@ def get_fantasy_projections(request_data):
             rows = [row for row in rows if row["rostered_percent"] is not None and row["rostered_percent"] <= most]
         if injured:
             rows = [row for row in rows if row.get("injury_status") in _HURT]
-            shown = sorted(rows, key=lambda row: -(row["rostered_percent"] or 0))[:limit]
+            # ESPN projects 0 for a player it does not expect to play, whatever his status says.
+            shown = sorted(
+                rows,
+                key=lambda row: (
+                    row["injury_status"] == "questionable" and row["projected_points"] != 0,
+                    -(row["rostered_percent"] or 0),
+                ),
+            )[:limit]
             message = (
-                f"Players questionable, doubtful or out for week {week}, the most rostered in fantasy first."
+                f"Players questionable, doubtful or out for week {week}: those not expected to play first (out,"
+                " doubtful, or projected for 0 points), each group with the most rostered in fantasy first."
                 " Only quarterbacks, running backs, receivers, tight ends and kickers: no linemen or defenders,"
                 " and no one on injured reserve."
             )

@@ -125,7 +125,7 @@ average, rostered share and injury status.
 ```bash
 sports-skills nfl get_fantasy_projections --players="Kyren Williams, Jaylen Waddle"  # who to start
 sports-skills nfl get_fantasy_projections --max_rostered=50                          # waiver pickups
-sports-skills nfl get_fantasy_projections --injured=true                             # injuries, best-known players first
+sports-skills nfl get_fantasy_projections --injured=true                             # key injuries, those not expected to play first
 sports-skills nfl get_fantasy_projections --position=DST --max_rostered=50
 ```
 

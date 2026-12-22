@@ -166,6 +166,19 @@ def test_the_injuries_that_matter_are_the_most_rostered_hurt_players_first(serve
     assert "quarterbacks, running backs, receivers, tight ends and kickers" in result["message"]
 
 
+def test_those_who_will_miss_the_game_come_before_those_who_may(served):
+    """A quarterback ruled out stood below ten better-known players who were only questionable."""
+    served(
+        _player("Star Questionable", "WR", "26", 18.0, rostered=99.0, status="QUESTIONABLE"),
+        _player("Passer Out", "QB", "8", 0.0, rostered=58.7, status="OUT"),
+        _player("Projected For None", "RB", "12", 0.0, rostered=97.0, status="QUESTIONABLE"),
+        _player("Deep Doubtful", "RB", "14", 4.2, rostered=5.0, status="DOUBTFUL"),
+    )
+    result = nfl.get_fantasy_projections(injured=True)
+    assert names(result) == ["Projected For None", "Passer Out", "Deep Doubtful", "Star Questionable"]
+    assert "not expected to play first" in result["message"]
+
+
 def test_a_team_without_a_game_is_on_its_bye(served):
     served(*ROSTER, events=[_event("14", "8")])
     row = next(r for r in nfl.get_fantasy_projections()["data"]["players"] if r["name"] == "Samaje Perine")
