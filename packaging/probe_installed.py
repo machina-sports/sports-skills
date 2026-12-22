@@ -18,7 +18,7 @@ import unicodedata
 import urllib.parse
 from pathlib import Path
 
-VERSION = "0.45.11"
+VERSION = "0.45.12"
 SCOREBOARD_SPORTS = ("nba", "nfl", "mlb", "nhl", "wnba", "cfb", "cbb")
 POLYMARKET_TODAYS_PARAMS = ("offset", "date", "timezone", "sports_market_types", "compact")
 GLEAGUE_SOURCES = ("__init__.py", "_cdn.py", "_connector.py", "_stats.py")
@@ -249,22 +249,86 @@ if [(row.get("home_ticker"), row.get("away_ticker")) for row in _board_rows] != 
     ("KXNBAGAME-26NOV25MIAPHI-PHI", "KXNBAGAME-26NOV25MIAPHI-MIA")
 ]:
     raise SystemExit(f"moneyline board ticker drift: {_board!r}")
-# 0.45.11: a tight Polymarket order book gives a midpoint, a wide or empty one gives no price.
+# 0.45.11-0.45.12: only a valid, tight Polymarket order book gives a midpoint. A spread of
+# exactly 10 cents is tight; a book outside (0, 1), wide or empty gives no price.
+_book = {"best_bid": 0, "best_ask": 0}
 _book_module = types.ModuleType("sports_skills.polymarket")
+_book_module.get_order_book = lambda token_id: {"status": True, "data": dict(_book)}
 _book_saved = sys.modules.get("sports_skills.polymarket")
+_book_game = {
+    "game_info": {"id": "401872947", "status": "STATUS_SCHEDULED", "start_time": "2026-09-22T00:15Z"},
+    "competitors": [
+        {"team": {"id": "14", "name": "Los Angeles Rams", "abbreviation": "LAR"}, "home_away": "home"},
+        {"team": {"id": "19", "name": "New York Giants", "abbreviation": "NYG"}, "home_away": "away"},
+    ],
+    "odds": None,
+}
+_book_listing = {
+    "source": "polymarket",
+    "market_id": "5320",
+    "title": "Giants vs. Rams",
+    "slug": "nfl-nyg-la-2026-09-22",
+    "end_date": "2026-09-22T00:15:00Z",
+    "sports_market_type": "moneyline",
+    "outcomes": [
+        {"token_id": "111", "outcome": "Giants", "price": 0.265},
+        {"token_id": "222", "outcome": "Rams", "price": 0.735},
+    ],
+}
+_book_sport = types.SimpleNamespace(get_game_summary=lambda *args, **kwargs: {"status": True, "data": _book_game})
+_book_stubs = {
+    "_load_sport_module": lambda sport: _book_sport,
+    "_lookup_poly_us_event": lambda slug: (None, "empty", "No confirmed Polymarket US market for this game"),
+    "_search_polymarket": lambda *args, **kwargs: [_book_listing],
+    **{
+        name: lambda *args, **kwargs: []
+        for name in ("_search_kalshi", "_search_prophetx", "_search_novig", "_search_gemini")
+    },
+}
+_book_saved_attrs = {name: getattr(connector, name) for name in _book_stubs}
+_book_cache = os.environ.get(connector.ODDS_CACHE_ENV)
+os.environ[connector.ODDS_CACHE_ENV] = "0"
 sys.modules["sports_skills.polymarket"] = _book_module
 try:
-    _book_prices = []
-    for _bid, _ask in ((0.40, 0.41), (0.05, 0.95), (0, 0)):
-        _book_module.get_order_book = lambda token_id, _b=_bid, _a=_ask: {"data": {"best_bid": _b, "best_ask": _a}}
-        _book_prices.append(connector._poly_book_mid("token"))
+    for _name, _stub in _book_stubs.items():
+        setattr(connector, _name, _stub)
+    _book_prices, _book_quotes = [], []
+    for _bid, _ask in ((0.30, 0.40), (0.40, 0.41), (0.99, 1.08), (0.30, 0.4001), (0.05, 0.95), (0, 0)):
+        _book.update(best_bid=_bid, best_ask=_ask)
+        _book_prices.append(connector._poly_book_mid("111"))
+        _compared = connector.compare_odds({"params": {"sport": "nfl", "event_id": "401872947"}})
+        _sides = (_compared.get("data") or {}).get("side_prices") or {}
+        _book_quotes.append(
+            [
+                (quote.get("implied_probability"), quote.get("price_kind"))
+                for side in ("away", "home")
+                for quote in (_sides.get(side) or {}).get("quotes") or []
+                if quote.get("venue") == "polymarket"
+            ]
+        )
 finally:
+    for _name, _original in _book_saved_attrs.items():
+        setattr(connector, _name, _original)
     if _book_saved is None:
         del sys.modules["sports_skills.polymarket"]
     else:
         sys.modules["sports_skills.polymarket"] = _book_saved
-if _book_prices != [0.405, None, None]:
-    raise SystemExit(f"polymarket book price drift: {_book_prices!r}")
+    if _book_cache is None:
+        os.environ.pop(connector.ODDS_CACHE_ENV, None)
+    else:
+        os.environ[connector.ODDS_CACHE_ENV] = _book_cache
+_listed = [(0.265, "outcome_price"), (0.735, "outcome_price")]
+if _book_prices != [0.35, 0.405, None, None, None, None] or _book_quotes != [
+    [(0.35, "book_mid"), (0.65, "book_mid")],
+    [(0.405, "book_mid"), (0.595, "book_mid")],
+    _listed,
+    _listed,
+    _listed,
+    _listed,
+]:
+    raise SystemExit(f"polymarket book price drift: {_book_prices!r} {_book_quotes!r}")
+if [outcome["price"] for outcome in _book_listing["outcomes"]] != [0.265, 0.735]:
+    raise SystemExit(f"polymarket listing price overwritten: {_book_listing!r}")
 
 for name in [name for name in sys.modules if name == "sports_skills.nba" or name.startswith("sports_skills.nba.")]:
     del sys.modules[name]

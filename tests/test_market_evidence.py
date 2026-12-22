@@ -1697,3 +1697,94 @@ class TestReferenceRankingRequiresEvidence:
             assert data["side_prices"][side]["quotes"] == []
             assert data["side_prices"][side]["lowest_reference"] is None
         assert data["arbitrage_check"] is None
+
+
+class TestPolymarketBookMidBounds:
+    """A book midpoint is used only for a real, tight book: two prices strictly inside (0, 1)."""
+
+    @staticmethod
+    def mid(bid, ask):
+        book = {"status": True, "data": {"best_bid": bid, "best_ask": ask}}
+        with patch("sports_skills.polymarket.get_order_book", return_value=book):
+            return _poly_book_mid("111")
+
+    @pytest.mark.parametrize(
+        ("bid", "ask", "expected"),
+        [
+            (0.30, 0.40, 0.35),  # exactly the allowed spread; 0.40 - 0.30 is 0.10000000000000003 in floats
+            (0.70, 0.80, 0.75),  # the same spread higher up the book
+            (0.20, 0.30, 0.25),
+            (0.50, 0.50, 0.50),  # a locked book
+        ],
+    )
+    def test_a_book_at_the_spread_limit_is_priced(self, bid, ask, expected):
+        assert self.mid(bid, ask) == expected
+
+    def test_the_book_comes_through_the_order_book_reader(self):
+        """The real get_order_book turns the CLOB's string prices into floats; only its request is stubbed."""
+        response = {"bids": [{"price": "0.30", "size": "10"}], "asks": [{"price": "0.40", "size": "10"}]}
+        with patch("sports_skills.polymarket._connector._clob_request", return_value=response):
+            assert _poly_book_mid("111") == 0.35
+
+    @pytest.mark.parametrize(
+        ("bid", "ask"),
+        [
+            (0.30, 0.4001),  # just over the limit
+            (0.20, 0.31),
+            (0.45, 0.40),  # crossed
+            (1.0, 1.05),  # bid at 1
+            (0.99, 1.08),  # ask above 1
+            (0.0, 0.05),  # zero
+            (-0.05, 0.02),  # negative
+            (None, 0.40),
+            (0.30, None),
+            ("0.30", "0.40"),  # strings are not levels
+            (float("nan"), 0.40),
+            (0.30, float("inf")),
+            (True, True),  # a bool is not a price
+            (0.95, 1.0),  # ask at 1, midpoint still below 1
+            (0.95, 1.01),  # ask above 1, midpoint still below 1
+            (-0.01, 0.05),  # negative bid, midpoint still above 0
+            (0.000001, 0.000001),  # valid levels, but the midpoint rounds to 0
+            (0.999999, 0.999999),  # valid levels, but the midpoint rounds to 1
+        ],
+    )
+    def test_an_invalid_book_is_not_priced(self, bid, ask):
+        assert self.mid(bid, ask) is None
+
+    @pytest.mark.parametrize(
+        ("bid", "ask"),
+        [(0.99, 1.08), (1.0, 1.05), (-0.05, 0.02), ("0.30", "0.40"), (float("nan"), 0.40), (True, True)],
+    )
+    def test_an_invalid_book_falls_back_to_the_listing_price(self, bid, ask):
+        book = {"status": True, "data": {"best_bid": bid, "best_ask": ask}}
+        with (
+            patch("sports_skills.markets._connector._poly_book_mid", _poly_book_mid),
+            patch("sports_skills.polymarket.get_order_book", return_value=book),
+        ):
+            result = _compare(NFL_SUMMARY, poly=[copy.deepcopy(POLY_GAME_MARKET)])
+        quotes = [
+            q
+            for side in ("home", "away")
+            for q in result["data"]["side_prices"][side]["quotes"]
+            if q["venue"] == "polymarket"
+        ]
+        assert sorted(q["implied_probability"] for q in quotes) == [0.265, 0.735]
+        assert all(0 < q["implied_probability"] < 1 and q["price_kind"] == "outcome_price" for q in quotes)
+
+    def test_the_listed_market_keeps_the_listing_prices(self):
+        """The book prices the quotes; the polymarket_markets evidence still shows what the listing returned."""
+        listed = copy.deepcopy(POLY_GAME_MARKET)
+        book = {"status": True, "data": {"best_bid": 0.40, "best_ask": 0.41}}
+        with (
+            patch("sports_skills.markets._connector._poly_book_mid", _poly_book_mid),
+            patch("sports_skills.polymarket.get_order_book", return_value=book),
+        ):
+            result = _compare(NFL_SUMMARY, poly=[listed])
+        data = result["data"]
+        quotes = [
+            q for side in ("home", "away") for q in data["side_prices"][side]["quotes"] if q["venue"] == "polymarket"
+        ]
+        assert sorted(q["implied_probability"] for q in quotes) == [0.405, 0.595]
+        assert [o["price"] for o in data["polymarket_markets"][0]["outcomes"]] == [0.265, 0.735]
+        assert [o["price"] for o in listed["outcomes"]] == [0.265, 0.735]

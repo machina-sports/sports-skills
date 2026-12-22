@@ -1,4 +1,4 @@
-"""Release gates for the sports-skills 0.45.11 distribution candidate."""
+"""Release gates for the sports-skills 0.45.12 distribution candidate."""
 
 import ast
 import email
@@ -17,11 +17,11 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "0.45.11"
+VERSION = "0.45.12"
 TAG = f"v{VERSION}"
-REVIEWED_SOURCE_COMMIT = "773608b078e47277b428f19c0277c02caa9563b7"
-REVIEWED_SOURCE_TREE = "4e586115f88d09c866b8ff91d665ae998b4439e4"
-SOURCE_DATE_EPOCH = 1797910310
+REVIEWED_SOURCE_COMMIT = "4c2ddb7de4c6254f98e9f07b824ff0f7afcbe826"
+REVIEWED_SOURCE_TREE = "b95fdda5b4227e20173dd2423475c59b7923d163"
+SOURCE_DATE_EPOCH = 1797911698
 AUTHORITY = ROOT / "release" / VERSION / "SHA256SUMS"
 REVIEW_RECEIPT = ROOT / "release" / VERSION / "review-receipt.json"
 WHEEL_NAME = f"sports_skills-{VERSION}-py3-none-any.whl"
@@ -124,18 +124,22 @@ def release_builds(tmp_path_factory):
     return _build(first), _build(second)
 
 
-def test_every_active_version_surface_is_04511():
+def test_every_active_version_surface_is_04512():
     pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     package = (ROOT / "src/sports_skills/__init__.py").read_text(encoding="utf-8")
     phase1 = (ROOT / "src/sports_skills/canonical/_phase1.py").read_text(encoding="utf-8")
     lock = (ROOT / "uv.lock").read_text(encoding="utf-8")
     changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
 
-    assert re.search(r'^version = "0\.45\.11"$', pyproject, re.MULTILINE)
-    assert re.search(r'^__version__ = "0\.45\.11"$', package, re.MULTILINE)
-    assert '"package_version": "0.45.11"' in phase1
-    assert re.search(r'(?ms)^name = "sports-skills"\nversion = "0\.45\.11"$', lock)
-    assert changelog.startswith("## [0.45.11]\n")
+    assert re.search(r'^version = "0\.45\.12"$', pyproject, re.MULTILINE)
+    assert re.search(r'^__version__ = "0\.45\.12"$', package, re.MULTILINE)
+    assert '"package_version": "0.45.12"' in phase1
+    assert re.search(r'(?ms)^name = "sports-skills"\nversion = "0\.45\.12"$', lock)
+    assert changelog.startswith("## [0.45.12]\n")
+    newest, changelog = changelog.split("\n## [0.45.11]\n", 1)
+    assert "0.45.10 and 0.45.11 were tagged but not published" in newest
+    assert "exactly 10 cents" in newest and "0.35 and 0.65" in newest
+    assert "`polymarket_markets` still shows the prices the listing returned" in newest
     latest, changelog = changelog.split("\n## [0.45.10]\n", 1)
     assert "`book_mid`" in latest and "`outcome_price`" in latest
     assert "get_player_game_log" in changelog.split("## [0.45.8]")[0]
@@ -709,7 +713,7 @@ def test_installed_wheel_imports_resources_wrappers_and_owner_inventory(release_
 def test_installed_probe_checks_polymarket_surface_without_importing_it():
     probe = (ROOT / "packaging/probe_installed.py").read_text(encoding="utf-8")
     tree = ast.parse(probe)
-    assert 'VERSION = "0.45.11"' in probe
+    assert 'VERSION = "0.45.12"' in probe
     assert 'POLYMARKET_TODAYS_PARAMS = ("offset", "date", "timezone", "sports_market_types", "compact")' in probe
     assert '"sports_skills/polymarket/__init__.py"' in probe
     imported = {
@@ -1024,6 +1028,19 @@ def test_artifacts_ship_the_polymarket_book_price(release_builds):
     assert "price_kind=poly_price_kind," in markets
     probe = (ROOT / "packaging/probe_installed.py").read_text(encoding="utf-8")
     assert "polymarket book price drift" in probe
+
+
+def test_artifacts_ship_the_bounded_polymarket_book_price(release_builds):
+    """0.45.12 (#402): only a valid, tight book is priced, and the listed rows keep the listing prices."""
+    markets = _shipped_source(release_builds, MARKETS_CONNECTOR)
+    assert "if not 0 < bid <= ask < 1 or round((ask - bid) * 100, 6) > round(_MAX_BOOK_SPREAD * 100, 6):" in markets
+    assert "return mid if 0 < mid < 1 else None" in markets
+    assert "poly_outcomes = [dict(outcome) for outcome in poly_outcomes]" in markets
+    probe = (ROOT / "packaging/probe_installed.py").read_text(encoding="utf-8")
+    assert "polymarket listing price overwritten" in probe
+    assert "(0.30, 0.40), (0.40, 0.41), (0.99, 1.08)" in probe
+    assert '[(0.35, "book_mid"), (0.65, "book_mid")]' in probe
+    assert probe.index("polymarket book price drift") < probe.index("for operation, fixture_id, mode in successes:")
 
 
 def test_artifacts_ship_dashboard_winners_and_nba_team_scoring(release_builds):
