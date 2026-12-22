@@ -375,7 +375,7 @@ class TestEveryRowMustBelong:
         wire["KXNBAMVP"] = _listed(event)
         result = markets.get_season_odds(sport="nba", market="mvp")
         assert _rows(result) == [[("Luka Doncic", 25)]]
-        assert result["data"]["warnings"] == ["KXNBAMVP-27-WEMBANYAMA has a quote outside 0-100 cents"]
+        assert result["data"]["warnings"] == ["KXNBAMVP-27-WEMBANYAMA has a bid of 100 or a quote outside 0-100 cents"]
 
     def test_the_runner_is_who_the_row_is_for_not_who_its_title_names(self, wire):
         event = _event("KXNBAMVP", "27", "Pro Basketball MVP Winner", [("Victor Wembanyama", "0.6800", "0.3100")])
@@ -416,3 +416,173 @@ def test_the_docstring_lists_every_market_the_error_lists():
     doc = markets.get_season_odds.__doc__
     missing = {key for keys in SEASON_ODDS_SERIES.values() for key in keys if f'"{key}"' not in doc}
     assert not missing
+
+
+WEMBY = ("Victor Wembanyama", "0.6800", "0.3100")
+LUKA = ("Luka Doncic", "0.2100", "0.7800")
+
+
+def _mvp(*rows):
+    return _event("KXNBAMVP", "27", "Pro Basketball MVP Winner", rows)
+
+
+class TestAMalformedRowIsUnusableAndNamed:
+    """One bad row is skipped and named; the others still answer, and nothing raises or is cached."""
+
+    @pytest.mark.parametrize(
+        "extra, why",
+        [
+            ({"close_time": "yesterday"}, "close time that is not a time"),
+            ({"close_time": 1798000000}, "close time that is not a time"),
+            ({"yes_bid_dollars": "sNaN"}, "quote outside 0-100"),
+            ({"yes_bid_dollars": "1e1000000"}, "quote outside 0-100"),
+            ({"no_bid_dollars": "1.0000"}, "bid of 100"),
+            ({"yes_bid_dollars": "1.0000"}, "bid of 100"),
+            ({"no_ask_dollars": "1.0500"}, "quote outside 0-100"),
+            ({"no_ask_dollars": "-0.0100"}, "quote outside 0-100"),
+            ({"event_ticker": "KXNBAMVP-28"}, "is not a row of KXNBAMVP-27"),
+            ({"ticker": "KXNBAMVP-27-"}, "is not a row of KXNBAMVP-27"),
+            ({"ticker": "KXNBAMVP-27-28-A", "event_ticker": "KXNBAMVP-27-28"}, "is not a row of KXNBAMVP-27"),
+            ({"yes_sub_title": None, "title": None}, "names no one"),
+            ({"yes_sub_title": " ", "title": "  "}, "names no one"),
+        ],
+    )
+    def test_the_bad_row_is_named_and_the_rest_answer(self, wire, monkeypatch, extra, why):
+        event = _mvp(WEMBY, LUKA)
+        event["markets"][0].update(extra)
+        wire["KXNBAMVP"] = _listed(event)
+        result = markets.get_season_odds(sport="nba", market="mvp")
+        assert result["status"] is True and _rows(result) == [[("Luka Doncic", 21)]]
+        assert any(why in warning for warning in result["data"]["warnings"]), result["data"]["warnings"]
+        assert result["message"].startswith("Pro Basketball MVP Winner (2026-27 season): Luka Doncic leads")
+        assert not connector._cacheable_odds(result)
+
+    def test_a_row_that_is_not_an_object_is_named(self, wire):
+        event = _mvp(LUKA)
+        event["markets"].insert(0, None)
+        wire["KXNBAMVP"] = _listed(event)
+        result = markets.get_season_odds(sport="nba", market="mvp")
+        assert _rows(result) == [[("Luka Doncic", 21)]]
+        assert result["data"]["warnings"] == ["row 1 of KXNBAMVP-27 is not a market"]
+        assert not connector._cacheable_odds(result)
+
+    def test_a_close_time_without_an_offset_is_utc(self, wire):
+        event = _mvp(WEMBY, LUKA)
+        event["markets"][0]["close_time"] = "2024-01-01T00:00:00"
+        event["markets"][1]["close_time"] = "2999-01-01T00:00:00"
+        wire["KXNBAMVP"] = _listed(event)
+        result = markets.get_season_odds(sport="nba", market="mvp")
+        assert _rows(result) == [[("Luka Doncic", 21)]] and "warnings" not in result["data"]
+
+    def test_a_row_closing_this_instant_is_closed(self, wire, monkeypatch):
+        now = connector.datetime(2026, 12, 22, 22, tzinfo=connector.ZoneInfo("UTC"))
+
+        class Clock(connector.datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return now
+
+        monkeypatch.setattr(connector, "datetime", Clock)
+        event = _mvp(WEMBY, LUKA)
+        event["markets"][0]["close_time"] = "2026-12-22T22:00:00Z"
+        event["markets"][1]["close_time"] = "2026-12-22T22:00:01Z"
+        wire["KXNBAMVP"] = _listed(event)
+        assert _rows(markets.get_season_odds(sport="nba", market="mvp")) == [[("Luka Doncic", 21)]]
+
+    def test_no_bid_of_100_on_the_only_row_is_no_answer(self, wire):
+        wire["KXNBAMVP"] = _listed(_mvp(("Victor Wembanyama", "0.0000", "1.0000")))
+        result = markets.get_season_odds(sport="nba", market="mvp")
+        assert result["status"] is False and "no row that could be read" in result["message"]
+        assert "no bids now" not in result["message"]
+
+    def test_a_blank_runner_falls_back_to_a_title(self, wire):
+        event = _mvp(WEMBY)
+        event["markets"][0]["yes_sub_title"] = "  "
+        wire["KXNBAMVP"] = _listed(event)
+        assert _rows(markets.get_season_odds(sport="nba", market="mvp")) == [[("Will Victor Wembanyama win?", 68)]]
+
+
+class TestAMalformedEventOrPageIsAGap:
+    """No favourite, status False, never cached, and nothing raises."""
+
+    @pytest.mark.parametrize(
+        "page",
+        [
+            {"events": [None], "cursor": ""},
+            {"events": [{"event_ticker": "KXNBAMVP-27", "series_ticker": "KXNBAMVP", "markets": []}], "cursor": ["x"]},
+            {"events": [{**_mvp(WEMBY), "markets": None}], "cursor": ""},
+            {"events": [{**_mvp(WEMBY), "markets": {"error": True}}], "cursor": ""},
+            {"events": [{**_mvp(WEMBY), "event_ticker": None}], "cursor": ""},
+            None,
+        ],
+    )
+    def test_the_read_is_said_not_whole(self, wire, page):
+        wire["KXNBAMVP"] = [page]
+        result = markets.get_season_odds(sport="nba", market="mvp")
+        assert result["status"] is False and result["data"]["complete"] is False
+        assert result["data"]["kalshi"] == [] and result["data"]["failed_reasons"]
+        assert "not read whole" in result["message"] and "not open" not in result["message"]
+        assert not connector._cacheable_odds(result)
+
+    def test_an_exception_from_the_read_is_a_gap(self, wire, monkeypatch):
+        def boom(*args):
+            raise RuntimeError("unexpected")
+
+        monkeypatch.setattr(kalshi, "_read_listings", boom)
+        result = markets.get_season_odds(sport="nba", market="mvp")
+        assert result["status"] is False and result["data"]["failed_series"] == ["KXNBAMVP"]
+        assert "could not be read (RuntimeError)" in result["message"]
+
+
+class TestTheMessageStaysShort:
+    def test_a_tie_at_the_top_is_said(self, wire):
+        wire["KXNBAMVP"] = _listed(
+            _mvp(WEMBY, ("Luka Doncic", "0.6800", "0.3100"), ("Nikola Jokic", "0.1000", "0.8900"))
+        )
+        message = markets.get_season_odds(sport="nba", market="mvp")["message"]
+        assert "Victor Wembanyama and Luka Doncic tied at 68 cents; top 3 of 3" in message
+        assert "leads" not in message
+
+    def test_many_open_seasons_name_three_and_count_the_rest(self, wire):
+        seasons = [_event("KXNBAMVP", str(year), "Pro Basketball MVP Winner", [WEMBY]) for year in range(20, 40)]
+        wire["KXNBAMVP"] = _listed(*seasons)
+        result = markets.get_season_odds(sport="nba", market="mvp")
+        assert len(result["data"]["kalshi"]) == 20 and result["message"].count("leads") == 3
+        assert "20 seasons open in all, every one in data" in result["message"]
+        assert len(result["message"]) < 500
+
+    @pytest.mark.parametrize("market", [10**5000, object()], ids=["huge", "object"])
+    def test_an_unprintable_market_is_refused_without_raising(self, wire, market):
+        result = markets.get_season_odds(sport="nba", market=market)
+        assert result["status"] is False and "Unknown market of type" in result["message"]
+        assert wire["asked"] == []
+
+
+def test_an_answer_stored_before_this_shape_is_not_served(wire, monkeypatch):
+    stored = {"status": True, "data": {"sport": "nba", "market": "champion", "kalshi": []}, "message": "old"}
+    keys = []
+
+    def get(key, *args, **kwargs):
+        keys.append(key)
+        return stored if key.startswith("markets:v3:") else None
+
+    monkeypatch.setenv("SPORTS_SKILLS_ODDS_CACHE_SECONDS", "60")
+    monkeypatch.setattr(connector._shared_cache, "get_or_wait", get)
+    monkeypatch.setattr(connector._shared_cache, "put", lambda *args: None)
+    monkeypatch.setattr(connector._shared_cache, "release", lambda *args: None)
+    result = markets.get_season_odds(sport="nfl", market="Super Bowl")
+    assert result["message"] == "Kalshi's nfl champion market is not open now."
+    asked = [key for key in keys if key.startswith("markets:")]
+    assert asked and all(key.startswith("markets:v4:get_season_odds:") for key in asked)
+
+
+def test_the_reference_lists_every_sports_markets():
+    from pathlib import Path
+
+    text = (Path(__file__).parents[1] / "skills/markets/references/api-reference.md").read_text()
+    rows = {}
+    for line in text.split("### `get_season_odds` markets")[1].split("\n\n#")[0].splitlines():
+        if line.startswith("| `"):
+            sports, keys = (cell.replace("`", "").split(", ") for cell in line.strip("| ").split(" | "))
+            rows.update({sport: keys for sport in sports})
+    assert rows == {sport: list(keys) for sport, keys in SEASON_ODDS_SERIES.items()}

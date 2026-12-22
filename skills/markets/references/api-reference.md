@@ -26,6 +26,20 @@
 | `get_plays_near_timestamp` | sport, timestamp | game_id, window_seconds, mock_file_path | Plays in the window [timestamp - window_seconds, timestamp] |
 | `resolve_game_market` | sport, event_id | status | Resolve one ESPN game to its Kalshi game-winner market (home side) |
 
+### `get_season_odds` markets
+
+`market` must be one of its sport's own keys (common spellings such as "MVP" or "Super Bowl" are accepted):
+
+| Sport | Markets |
+|---|---|
+| `nba` | `champion`, `east`, `west`, `mvp`, `rookie`, `defensive_player`, `sixth_man`, `most_improved`, `coach` |
+| `nfl` | `champion`, `afc`, `nfc`, `mvp`, `offensive_player`, `defensive_player`, `offensive_rookie`, `defensive_rookie`, `coach` |
+| `nhl` | `champion`, `east`, `west`, `mvp`, `rookie`, `goalie`, `defenseman`, `top_goal_scorer`, `top_points`, `coach` |
+| `mlb`, `cbb`, `epl`, `ucl`, `laliga`, `bundesliga`, `seriea`, `ligue1`, `mls` | `champion` |
+| `wnba` | `champion`, `mvp` |
+| `cfb` | `champion`, `heisman` |
+| `f1` | `champion`, `constructors` |
+
 ### `get_todays_markets` notes
 
 - `moneyline_board`: one row per game with exactly one validated Kalshi full-game winner market per side (`home`, `home_probability`, `home_ticker`, `away`, `away_probability`, `away_ticker`, `gap`, `start_time`, `status`), sorted by `gap`, closest first. Each such game also carries `kalshi_moneyline`. Answer slate-wide questions (closest odds, biggest favorite) from it instead of calling `compare_odds` per game.

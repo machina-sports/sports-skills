@@ -43,7 +43,7 @@ from sports_skills import markets
 markets.get_todays_markets(sport="nba")
 markets.search_entity(query="Lakers", sport="nba")
 markets.get_game_lines(sport="nfl", line="spread")  # over/unders and spreads
-markets.get_season_odds(sport="nba", market="mvp")  # titles, conferences and awards: best bids, top 10 per season
+markets.get_season_odds(sport="nba", market="mvp")  # titles, conferences and awards: best bids, top 10 per season; market keys per sport in references/api-reference.md
 markets.get_upsets()  # last night's finished games won by the underdog, biggest upset first
 markets.get_player_props(sport="nba")  # each game's top players, at the line nearest an even price
 markets.compare_odds(sport="nba", event_id="401234567")

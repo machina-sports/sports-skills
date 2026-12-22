@@ -1465,8 +1465,11 @@ def _find_markets(request_data, cap=True, listing=None):
                 # A championship lists every team: keep the ones asked about.
                 markets = event.get("markets", [])
                 if not title_match:
+                    # Every word in one field: the combined "title: runner" name is for display only.
                     markets = [
-                        m for m in markets if _matches(_plain(names[id(m)])) or _matches(_plain(m.get("subtitle")))
+                        m
+                        for m in markets
+                        if any(_matches(_plain(m.get(field))) for field in ("title", "subtitle", "yes_sub_title"))
                     ]
             else:
                 markets = event.get("markets", [])
