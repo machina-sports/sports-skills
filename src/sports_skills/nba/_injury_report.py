@@ -21,6 +21,7 @@ _COLUMNS |= {"status": "Current", "reason": "Reason"}
 _NOT_FILED = "NOT YET SUBMITTED"
 #: A wrapped reason is centered on its player: its lines sit at most this far above or below the name.
 _REACH = 15
+_FOOTER = re.compile(r"Page \d+ of \d+")
 _TEXT = re.compile(rb"BT|(-?[\d.]+) (-?[\d.]+) Td|\(((?:\\.|[^\\)])*)\) Tj")
 
 
@@ -50,12 +51,18 @@ def _pages(pdf):
 
 
 def _parse(pdf):
-    """One entry for each team, in the order of the report, or None when it is not the table we know."""
+    """One entry for each team, in the order of the report, or None when it is not the table we know.
+
+    A row is anchored on its status: a name that wraps onto two lines has its status centered between them.
+    A row that cannot be placed with confidence makes the whole report unreadable, never a row without a status.
+    """
     starts, teams, player, seen = None, [], None, {}
     for page in _pages(pdf):
-        rows, reasons = [], []
+        rows, names, reasons = [], [], []
         for y, words in page:
-            if words[0][1] in ("Injury", "Page"):  # the title and the page number
+            if [word for _, word in words[:2]] == ["Injury", "Report:"] or _FOOTER.fullmatch(
+                " ".join(word for _, word in words)
+            ):
                 continue
             if words[0][1] == "Game":
                 titles = [(x, word) for x, word in words if word in _COLUMNS.values()]
@@ -71,7 +78,10 @@ def _parse(pdf):
             row = {column: " ".join(found) for column, found in cells.items()}
             seen |= {column: row[column] for column in ("date", "matchup") if column in row}
             if "team" in row:
-                month, day, year = seen["date"].split("/")
+                date = re.fullmatch(r"(\d{2})/(\d{2})/(\d{4})", seen.get("date", ""))
+                if not date or "matchup" not in seen:
+                    return None
+                month, day, year = date.groups()
                 teams.append(
                     {
                         "team": row["team"],
@@ -81,23 +91,52 @@ def _parse(pdf):
                         "players": [],
                     }
                 )
-            if "player" in row:
-                last, _, first = row["player"].partition(", ")
-                entry = {"name": f"{first} {last}".strip(), "status": row.get("status", ""), "reason": []}
+            if "status" in row:
+                if not teams:
+                    return None
+                entry = {"name": [], "status": row["status"], "reason": []}
                 teams[-1]["players"].append(entry)
                 rows.append((y, entry))
+            if "player" in row:
+                names.append((y, row["player"]))
             if "reason" in row and row["reason"] != _NOT_FILED:
                 reasons.append((y, row["reason"]))
+        for y, text in names:
+            near = min(rows, key=lambda r: abs(r[0] - y), default=None)
+            if not near or abs(near[0] - y) > _REACH:
+                return None
+            near[1]["name"].append(text)
+        placed = {id(entry): [] for _, entry in rows}
+        carried = []
         for y, text in reasons:
             near = min(rows, key=lambda r: abs(r[0] - y), default=None)
-            # The rest of a reason that the end of the page cut belongs to the player before.
-            owner = near[1] if near and abs(near[0] - y) <= _REACH else player
-            if owner:
-                owner["reason"].append(text)
+            if near and abs(near[0] - y) <= _REACH:
+                placed[id(near[1])].append((y, text))
+            elif rows and y > rows[0][0]:
+                return None  # only the top of a page continues the page before
+            else:
+                carried.append(text)
+        if rows:
+            # A reason is centered on its row: a line above the page's first row with none to match it
+            # below is the rest of a reason that the end of the previous page cut.
+            top, first = rows[0]
+            own = placed[id(first)]
+            while sum(y < top for y, _ in own) > sum(y > top for y, _ in own):
+                carried.append(own.pop(0)[1])
+        if carried and not player:
+            return None
+        if player:
+            player["reason"] += carried
+        for _, entry in rows:
+            entry["reason"] += [text for _, text in placed[id(entry)]]
         if rows:
             player = rows[-1][1]
     for team in teams:
         for entry in team["players"]:
+            if not entry["name"]:
+                return None
+            last, _, first = " ".join(entry["name"]).partition(", ")
+            entry["name"] = f"{first} {last}".strip()
             entry["reason"] = " ".join(entry["reason"]).removeprefix("Injury/Illness - ")
     return teams or None
 

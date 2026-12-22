@@ -151,6 +151,71 @@ def test_the_injury_list_carries_the_official_report(league, monkeypatch):
     monkeypatch.setattr(_injury_report, "_http_fetch", lambda *a, **k: (None, {"error": True, "message": "down"}))
     data = nba.get_injuries()["data"]
     assert data["official_report"] is None and data["teams"] == []
+    assert data["warnings"] == ["Could not read the NBA's official injury report: down"]
+
+
+GAME = [(24, "12/22/2026"), (121, "07:30"), (146, r"\(ET\)"), (201, "OKC@MEM")]
+OKC = [(265, "Oklahoma"), (307, "City"), (330, "Thunder")]
+#: A name the column wraps, with its status centered between the two lines; a reason line that starts "Injury".
+WRAPPED = [
+    (276.8, [*GAME, *OKC, (426, "Gilgeous-Alexander,")]),
+    (280.3, [(587, "Out"), (667, "Injury/Illness"), (722, "-"), (727, "Right"), (750, "Ankle")]),
+    (283.8, [(426, "Shai")]),
+    (504.2, [(667, "Injury/Illness"), (722, "-"), (727, "Right"), (750, "Hip")]),
+    (507.7, [(426, "Holmgren,"), (468, "Chet"), (587, "Out")]),
+    (511.2, [(667, "Injury"), (700, "Management")]),
+]  # fmt: skip
+
+
+def test_a_wrapped_name_keeps_its_status_and_a_reason_line_may_start_with_injury():
+    teams = _injury_report._parse(_pdf([TITLE, HEADER, *WRAPPED, _footer(1)]))
+    assert teams[0]["players"] == [
+        {"name": "Shai Gilgeous-Alexander", "status": "Out", "reason": "Right Ankle"},
+        {"name": "Chet Holmgren", "status": "Out", "reason": "Right Hip Injury Management"},
+    ]
+
+
+def test_the_rest_of_a_cut_reason_stays_with_the_player_before_the_page_break():
+    page_2 = [
+        TITLE,
+        (88.9, [(667, "Fracture")]),
+        (100.0, [(265, "Memphis"), (305, "Grizzlies"), (426, "Morant,"), (458, "Ja"), (587, "Questionable"),
+                 (667, "Illness")]),
+        _footer(2),
+    ]  # fmt: skip
+    teams = _injury_report._parse(_pdf([TITLE, HEADER, *WRAPPED, _footer(1)], page_2))
+    assert teams[0]["players"][1] == {
+        "name": "Chet Holmgren",
+        "status": "Out",
+        "reason": "Right Hip Injury Management Fracture",
+    }
+    assert teams[1]["players"] == [{"name": "Ja Morant", "status": "Questionable", "reason": "Illness"}]
+
+
+def test_a_reason_far_below_every_row_is_not_given_to_the_page_before():
+    page_2 = [TITLE, (100.0, [(426, "Morant,"), (458, "Ja"), (587, "Questionable")]), (140.0, [(667, "Illness")])]
+    assert _injury_report._parse(_pdf([TITLE, HEADER, *WRAPPED, _footer(1)], page_2)) is None
+
+
+@pytest.mark.parametrize(
+    "lines",
+    [
+        [(280.3, [*OKC, (426, "Holmgren,"), (468, "Chet"), (587, "Out")])],  # a team before any game date
+        [(276.8, [(24, "12/22/"), (201, "OKC@MEM"), *OKC]), (283.8, [(24, "2026")])],  # a wrapped date
+        [(280.3, [(426, "Holmgren,"), (468, "Chet"), (587, "Out")])],  # a player before any team
+        # the rest of a reason with no player before it
+        [(260.0, [(667, "Surgery")]), (280.3, [*GAME, *OKC, (426, "Holmgren,"), (468, "Chet"), (587, "Out")])],
+        [(280.3, [*GAME, *OKC, (426, "Holmgren,"), (468, "Chet")])],  # a player without a status
+        # a name far from any status
+        [(280.3, [*GAME, *OKC, (426, "Holmgren,"), (468, "Chet"), (587, "Out")]), (320.0, [(426, "Williams,")])],
+        [(280.3, [*GAME, *OKC, (587, "Out")])],  # a status without a player
+    ],
+)
+def test_a_row_that_cannot_be_placed_makes_the_report_unreadable(league, lines):
+    pdf = _pdf([TITLE, HEADER, *lines, _footer(1)])
+    league({SLOT: pdf, EARLIER: pdf})
+    report, error = _injury_report.official_injury_report()
+    assert report is None and error["message"] == "The NBA's injury report is not in the known format"
 
 
 GSW = {"id": "9", "name": "Golden State Warriors", "abbreviation": "GS"}
