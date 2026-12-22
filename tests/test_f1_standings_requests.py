@@ -138,3 +138,42 @@ def test_drivers_without_a_code_stay_apart(season):
     season[0]["sprint_results"] = ([[]], 0)
     drivers = _standings()["data"]["driver_standings"]
     assert [(d["driver_code"], d["points"]) for d in drivers] == [("norris", 9.0), ("piastri", 6.0)]
+
+
+def _busy(times, then):
+    """A call the provider refuses ``times`` times before it answers."""
+    left = [times]
+
+    def call(*args, **kwargs):
+        if left[0]:
+            left[0] -= 1
+            raise fastf1.exceptions.ErgastInvalidRequestError("Server response: 'Too Many Requests'")
+        return then(*args, **kwargs)
+
+    return call
+
+
+def test_a_busy_provider_is_asked_again_after_a_pause(season, monkeypatch):
+    """The provider allows four requests a second. One refusal used to lose the whole season."""
+    waits = []
+    monkeypatch.setattr(f1.time, "sleep", waits.append)
+    monkeypatch.setattr(fastf1.ergast.Ergast, "get_race_results", _busy(1, fastf1.ergast.Ergast.get_race_results))
+    monkeypatch.setattr(_Pages, "get_next_result_page", _busy(2, _Pages.get_next_result_page))
+    result = _standings()
+    assert result["status"] is True, result
+    assert waits == [1, 1, 2]
+
+
+def test_a_provider_that_stays_busy_or_fails_otherwise_is_an_error(season, monkeypatch):
+    waits = []
+    monkeypatch.setattr(f1.time, "sleep", waits.append)
+    monkeypatch.setattr(fastf1.ergast.Ergast, "get_race_results", _busy(99, None))
+    assert _standings()["status"] is False
+    assert waits == [1, 2, 3]
+
+    def broken(*args, **kwargs):
+        raise ValueError("bad data")
+
+    monkeypatch.setattr(fastf1.ergast.Ergast, "get_race_results", broken)
+    assert _standings()["status"] is False
+    assert waits == [1, 2, 3], "only a busy provider is asked again"

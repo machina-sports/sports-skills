@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 from datetime import datetime, timezone
 
 import fastf1
@@ -652,18 +653,30 @@ def _race_laps(year, event):
         return _empty_laps()
 
 
+def _when_free(call, *args):
+    """Ask Jolpica, and again after a pause while it answers "Too Many Requests" (it allows four a second)."""
+    for wait in (1, 2, 3):
+        try:
+            return call(*args)
+        except Exception as exc:
+            if "Too Many Requests" not in str(exc):
+                raise
+            time.sleep(wait)
+    return call(*args)
+
+
 def _jolpica(kind, year, event):
     """Every row of a Jolpica (Ergast) race resource; the API pages at 100 rows."""
     schedule = _event_schedule(year)
     round_number = int(schedule[schedule["EventName"] == event].iloc[0]["RoundNumber"])
 
     def load():
-        page = getattr(fastf1.ergast.Ergast(limit=100), f"get_{kind}")(year, round_number)
+        page = _when_free(getattr(fastf1.ergast.Ergast(limit=100), f"get_{kind}"), year, round_number)
         frames = list(page.content)
         # FastF1's is_complete is False on every page after the first, so
         # count rows against the total instead.
         while sum(len(f) for f in frames) < page.total_results:
-            page = page.get_next_result_page()
+            page = _when_free(page.get_next_result_page)
             frames.extend(page.content)
         return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
 
@@ -693,7 +706,7 @@ def _season_results(kind, year):
     """
 
     def load():
-        page = getattr(fastf1.ergast.Ergast(limit=100), f"get_{kind}")(year)
+        page = _when_free(getattr(fastf1.ergast.Ergast(limit=100), f"get_{kind}"), year)
         frames = []
         while page.total_results:
             frames.extend(
@@ -701,7 +714,7 @@ def _season_results(kind, year):
             )
             if sum(len(f) for f in frames) >= page.total_results:
                 break
-            page = page.get_next_result_page()
+            page = _when_free(page.get_next_result_page)
         rows = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
         return pd.DataFrame(rows).reindex(columns=_SEASON_RESULT_COLUMNS)
 
