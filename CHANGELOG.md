@@ -1,3 +1,8 @@
+## [0.45.11]
+
+### Fixed
+- **markets: Polymarket prices follow the order book.** `compare_odds` prices a game's Polymarket sides from the midpoint of the order book (`price_kind` `book_mid`) when its spread is 10 cents or less. The listing price it used before trails the book by several cents while a game is being played. It is still used, as `price_kind` `outcome_price`, when the book is wide or empty.
+
 ## [0.45.10]
 
 ### Changed
