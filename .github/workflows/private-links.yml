@@ -1,0 +1,26 @@
+name: Private links
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  pull-requests: read
+
+jobs:
+  private-links:
+    runs-on: ubuntu-latest
+    steps:
+      - name: No claude.ai links in the title, description or commit messages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          pr="repos/$GITHUB_REPOSITORY/pulls/$NUMBER"
+          gh api "$pr" --jq '.title, .body' > text
+          gh api --paginate "$pr/commits" --jq '.[].commit.message' >> text
+          # The log can be public, so never print the match.
+          if grep -qF 'claude.ai/' text; then
+            echo "::error::Remove the claude.ai link from the pull request text or from a commit message."
+            exit 1
+          fi
