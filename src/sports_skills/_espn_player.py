@@ -1,9 +1,10 @@
-"""Where one player is now: current team, injury listing, latest game and next game (ESPN)."""
+"""Where one player is now: current team, injury listing, latest game, next game and season numbers (ESPN)."""
 
 from __future__ import annotations
 
 import datetime
 import json
+import re
 import unicodedata
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
@@ -94,6 +95,21 @@ def _injury(sport_path, player_id):
             "updated": str(listed.get("date") or "")[:10],
         }, None
     return None, err
+
+
+def _season_stats(sport_path, player_id):
+    """(the short season line of the player's own page or None, error): averages in basketball, totals elsewhere."""
+    data, err = _read(f"{_PLAYER}/{sport_path}/athletes/{player_id}/overview", _INJURY_TTL)
+    line = _as_dict(data.get("statistics"))
+    names = line.get("names") or []
+    # "2026-27 General", "2026 Passing", but only "Stats" in basketball.
+    named = re.match(r"\d{4}(-\d{2})?\b", str(line.get("displayName") or ""))
+    splits = {
+        _fold(split["displayName"]).replace(" ", "_"): dict(zip(names, split.get("stats") or []))
+        for split in line.get("splits") or []
+        if split.get("displayName") and split["displayName"] != "Projected"
+    }
+    return ({"season": named and named.group(0), **splits} if splits else None), err
 
 
 def _local(start, zone, dated_only=False):
@@ -195,7 +211,8 @@ def espn_player_status(sport_path, params, get_team_schedule):
 
     ``last_game`` is the team's latest finished game and ``played`` says whether the
     player has a stat line from it; when not, ``last_played`` is the player's own
-    latest game. A source that cannot be read is named in ``unavailable``, never
+    latest game. ``season_stats`` is ESPN's short line for the season, with the
+    postseason, last five games and career when it has them. A source that cannot be read is named in ``unavailable``, never
     returned as "nothing found".
     """
     name = str(params.get("player_name") or "").strip()
@@ -221,7 +238,7 @@ def espn_player_status(sport_path, params, get_team_schedule):
     found, others = players[0], players[1:]
     team = found["team"]
 
-    with ThreadPoolExecutor(max_workers=3) as pool:
+    with ThreadPoolExecutor(max_workers=4) as pool:
         log_read = pool.submit(
             player_game_log,
             sport_path,
@@ -229,15 +246,21 @@ def espn_player_status(sport_path, params, get_team_schedule):
         )
         schedule_read = pool.submit(get_team_schedule, {"params": {"team_id": team["id"]}}) if team else None
         injury_read = pool.submit(_injury, sport_path, found["player_id"])
+        stats_read = pool.submit(_season_stats, sport_path, found["player_id"])
         log = log_read.result()
         schedule = schedule_read.result() if schedule_read else {}
         injury, injury_error = injury_read.result()
+        season_stats, stats_error = stats_read.result()
     failed = {
         "team schedule": schedule.get("error"),
         "game log": log.get("error"),
         "injury listing": injury_error,
+        "season stats": stats_error,
     }
     unavailable = [source for source, error in failed.items() if error]
+
+    if season_stats and not season_stats["season"]:
+        season_stats["season"] = log.get("season_label") or log.get("season")
 
     last = _game(schedule.get("last_game"), team["id"], zone) if team else None
     line = next(iter(log.get("games") or []), None)
@@ -262,6 +285,7 @@ def espn_player_status(sport_path, params, get_team_schedule):
         "last_played": last_played,
         "next_game": _game(schedule.get("next_game"), team["id"], zone) if team else None,
         "injury": injury,
+        "season_stats": season_stats,
         "other_players": [{**p, "team": p["team"] and p["team"]["name"]} for p in others],
         "timezone": timezone,
         "unavailable": unavailable,

@@ -226,12 +226,13 @@ def get_team_stats(
 
 
 def get_player_status(*, player_name: str, timezone: str | None = None) -> dict:
-    """Find which team an NHL player is on now, with their latest game, next game and injury listing.
+    """Find which team an NHL player is on now, with their season stats, latest game, next game and injury listing.
 
     Call this first for any question about one player ("is he playing tonight?", "how did he
     do?", "what team is he on?"): players change teams, so never assume the team. ``summary``
     says it in words. ``last_game`` has the player's stat line when they played in it, and
-    ``next_game`` can be a game in progress.
+    ``next_game`` can be a game in progress. ``season_stats`` has the season's totals and
+    the career's, so a question about those needs no other lookup.
 
     Args:
         player_name: Player name, full or partial (e.g. "Connor McDavid").

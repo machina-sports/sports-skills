@@ -47,13 +47,33 @@ def _event(eid, away, home, start, status, detail, score=("0", "0")):
 
 LAST = _event("401", NE, KC, "2026-12-22T01:15Z", "closed", "Final", ("23", "20"))
 NEXT = _event("402", SF, KC, "2026-12-27T21:25Z", "not_started", "12/27 - 4:25 PM EST")
+SEASON = {
+    "statistics": {
+        "displayName": "2026 Passing",
+        "labels": ["CMP", "YDS", "CAR", "YDS"],
+        "names": ["completions", "passingYards", "rushingAttempts", "rushingYards"],
+        "splits": [
+            {"displayName": "Regular Season", "stats": ["302", "3,550", "40", "171"]},
+            {"displayName": "Projected", "stats": ["366", "4,310", "48", "207"]},
+            {"displayName": "Last 5 Games", "stats": ["103", "1,165", "15", "71"]},
+            {"displayName": "Career", "stats": ["3395", "39,489", "536", "2,836"]},
+        ],
+    }
+}
 LINE = {"game_id": "401", "game_date": "2026-12-22T01:15:00.000+00:00", "stats": {"passingYards": "109"}}
 
 
 @pytest.fixture
 def ask(monkeypatch):
     def run(
-        players, log=LINE, last=LAST, nxt=NEXT, injuries=None, name="Patrick Mahomes", timezone="America/Los_Angeles"
+        players,
+        log=LINE,
+        last=LAST,
+        nxt=NEXT,
+        injuries=None,
+        name="Patrick Mahomes",
+        timezone="America/Los_Angeles",
+        season=SEASON,
     ):
         monkeypatch.setattr(_espn_player, "_now", lambda: NOW)
         monkeypatch.setattr(_espn_player, "_cache_get", lambda key: None)
@@ -61,7 +81,9 @@ def ask(monkeypatch):
         monkeypatch.setattr(
             _espn_player,
             "player_game_log",
-            lambda path, params: log if log and log.get("error") else {"games": [log] if log else []},
+            lambda path, params: (
+                log if log and log.get("error") else {"games": [log] if log else [], "season_label": "2026-27"}
+            ),
         )
         schedule = {"error": True, "message": "down"} if last == "down" else {"last_game": last, "next_game": nxt}
         page = {"athlete": {"id": "3139477", "injuries": injuries}}
@@ -70,6 +92,12 @@ def ask(monkeypatch):
             if "/search?" in url:
                 return json.dumps({"items": players}).encode(), None
             assert "/sports/football/nfl/athletes/" in url
+            if url.endswith("/overview"):
+                return (
+                    (None, {"error": True, "message": "down"})
+                    if season == "down"
+                    else (json.dumps(season).encode(), None)
+                )
             if injuries == "down":
                 return None, {"error": True, "message": "down"}
             return json.dumps(page).encode(), None
@@ -103,6 +131,34 @@ def test_names_the_current_team_and_both_games_in_the_callers_day(ask):
         " against the San Francisco 49ers. ESPN lists no injury, so nothing rules Patrick Mahomes out; teams confirm"
         " lineups on game day."
     )
+
+
+def test_carries_the_season_and_career_numbers(ask):
+    # "Cooper Flagg points per game" took a second lookup, and a web search when only this one was at hand.
+    assert ask([MAHOMES])["season_stats"] == {
+        "season": "2026",
+        "regular_season": {
+            "completions": "302",
+            "passingYards": "3,550",
+            "rushingAttempts": "40",
+            "rushingYards": "171",
+        },
+        "last_5_games": {"completions": "103", "passingYards": "1,165", "rushingAttempts": "15", "rushingYards": "71"},
+        "career": {"completions": "3395", "passingYards": "39,489", "rushingAttempts": "536", "rushingYards": "2,836"},
+    }
+
+
+def test_a_season_line_without_a_year_takes_it_from_the_game_log(ask):
+    # Basketball's line is headed "Stats"; in the off-season it is still last season's.
+    unnamed = {"statistics": {**SEASON["statistics"], "displayName": "Stats"}}
+    assert ask([MAHOMES], season=unnamed)["season_stats"]["season"] == "2026-27"
+    assert ask([MAHOMES], season=unnamed, log={"error": True, "message": "down"})["season_stats"]["season"] is None
+
+
+def test_no_season_line_is_not_an_error_and_an_unread_one_is_named(ask):
+    out = ask([MAHOMES], season={})
+    assert out["season_stats"] is None and out["unavailable"] == []
+    assert ask([MAHOMES], season="down")["unavailable"] == ["season stats"]
 
 
 def test_a_day_without_a_game_is_said_outright(ask):
