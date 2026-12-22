@@ -158,6 +158,7 @@ def test_a_short_or_shared_name_takes_the_team_that_clearly_fits_and_says_so(esp
     ("Barcelona Femenino", "la-liga", "Barcelona (83, la-liga)"),
     ("Ajax Vrouwen", "eredivisie", None),
     ("Real Sociedad B", "la-liga", "Real Sociedad (89, la-liga)"),
+    ("Barcelona B.", "la-liga", "Barcelona (83, la-liga)"),
     ("Real Madrid Reserves", "la-liga", "Real Madrid (86, la-liga)"),
     ("Liverpool U-21", "premier-league", "Liverpool (364, premier-league)"),
     ("Liverpool U21", "premier-league", "Liverpool (364, premier-league)"),
@@ -182,6 +183,7 @@ def test_a_name_that_says_a_side_is_not_the_senior_side(espn, name, competition,
     ("Arsenal Women", "wsl", "19973"),  # ESPN's women's list says "Arsenal"
     ("Arsenal Ladies", "wsl", "19973"),  # the gender word is not counted in a women's competition
     ("Chelsea Women", "wsl", "19970"),
+    ("Birmingham FC Women", "wsl", "19968"),  # near on "Birmingham FC", once "Women" is set aside
     ("Man United Women", "wsl", "20061"),
     ("Spurs Women", "wsl", "20062"),  # read as "Spurs" there
     ("PSG Women", "womens-champions-league", "19258"),  # read as "PSG" there, not Paris FC
@@ -206,6 +208,9 @@ def test_a_near_name_in_a_competition_is_the_team_the_near_match_finds(espn, nam
     ("BFC Brentford", "premier-league", "337"),
     ("BSC Barcelona", "copa-libertadores", "2686"),
     ("Willem II", "eredivisie", "156"),  # an exact name is its team, side word or not
+    ("B. Dortmund", "bundesliga", "124"),  # a leading "B." is the club's initial, not a B side
+    ("B. Leverkusen", "bundesliga", "131"),
+    ("B Monchengladbach", "bundesliga", "268"),
 ])
 def test_a_fuller_name_no_team_carries_is_the_near_match(espn, name, competition, tid):
     _schedule(name, competition_id=competition)
@@ -235,6 +240,10 @@ def test_a_near_name_no_one_team_fits_is_not_taken(espn, name, competition, code
 
 def test_a_gender_word_in_a_women_s_competition_is_set_aside_and_said(espn):
     assert fc._schedule_team("Arsenal Women", "wsl", None) == ("19973", "'Arsenal Women' is read as Arsenal (19973, wsl).")
+
+
+def test_an_exact_name_with_a_side_word_is_its_team_with_no_note(espn):
+    assert fc._schedule_team("Willem II", "eredivisie", None) == ("156", None)
 
 
 def test_a_name_that_is_only_a_gender_word_in_a_women_s_competition_is_no_team(espn):

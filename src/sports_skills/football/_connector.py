@@ -3202,10 +3202,20 @@ _GENDER_WORDS = frozenset({"women", "womens", "ladies", "femenino", "femenina", 
 _SIDE_WORDS = _GENDER_WORDS | {"youth", "reserves", "jong", "b", "ii"} | {f"u{n}" for n in range(17, 24)}
 
 
-def _name_words(value):
-    """A name's whole words, folded, with "U-21" read as "u21" ("BSC Young Boys" has no "b")."""
+def _word_list(value):
+    """A name's whole words in order, folded, with "U-21" read as "u21" ("BSC Young Boys" has no "b")."""
     folded = re.sub(r"\bu[- ]?(\d\d)\b", r"u\1", _fold_team_name(value)) if isinstance(value, str) else ""
-    return set(re.findall(r"[^\W_]+", re.sub(r"[.'’]", "", folded)))
+    return re.findall(r"[^\W_]+", re.sub(r"[.'’]", "", folded))
+
+
+def _name_words(value):
+    return set(_word_list(value))
+
+
+def _side_words(value):
+    """The side words in a name; a leading "B" is a club's initial ("B. Dortmund"), not a B side."""
+    words = _word_list(value)
+    return set(words[1:] if words[:1] == ["b"] else words) & _SIDE_WORDS
 
 
 def _schedule_team(team_id, competition_id, league_slug):
@@ -3286,7 +3296,7 @@ def _schedule_team(team_id, competition_id, league_slug):
     if mens:
         chosen = covered[0] if len(covered) == 1 else None if covered else mens[0]
     elif scope:
-        chosen = None if _name_words(name) & _SIDE_WORDS else fits[0] if len(fits) == 1 else covered[0] if len(covered) == 1 else None
+        chosen = None if _side_words(name) else fits[0] if len(fits) == 1 else covered[0] if len(covered) == 1 else None
     else:
         chosen = covered[0] if len(covered) == 1 else None
     if chosen:

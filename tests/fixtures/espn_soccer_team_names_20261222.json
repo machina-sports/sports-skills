@@ -3937,6 +3937,188 @@
 "shortDisplayName": "Universitario"
 }
 }
+],
+"ger.1": [
+{
+"team": {
+"id": "598",
+"location": "1. FC Union Berlin",
+"name": "1. FC Union Berlin",
+"abbreviation": "FCU",
+"displayName": "1. FC Union Berlin",
+"shortDisplayName": "Union Berlin"
+}
+},
+{
+"team": {
+"id": "131",
+"location": "Bayer Leverkusen",
+"name": "Bayer Leverkusen",
+"abbreviation": "B04",
+"displayName": "Bayer Leverkusen",
+"shortDisplayName": "Leverkusen"
+}
+},
+{
+"team": {
+"id": "132",
+"location": "Bayern Munich",
+"name": "Bayern Munich",
+"abbreviation": "MUN",
+"displayName": "Bayern Munich",
+"shortDisplayName": "Bayern"
+}
+},
+{
+"team": {
+"id": "124",
+"location": "Borussia Dortmund",
+"name": "Borussia Dortmund",
+"abbreviation": "DOR",
+"displayName": "Borussia Dortmund",
+"shortDisplayName": "Dortmund"
+}
+},
+{
+"team": {
+"id": "268",
+"location": "Borussia Mönchengladbach",
+"name": "Borussia Mönchengladbach",
+"abbreviation": "BMG",
+"displayName": "Borussia Mönchengladbach",
+"shortDisplayName": "Gladbach"
+}
+},
+{
+"team": {
+"id": "125",
+"location": "Eintracht Frankfurt",
+"name": "Eintracht Frankfurt",
+"abbreviation": "SGE",
+"displayName": "Eintracht Frankfurt",
+"shortDisplayName": "Frankfurt"
+}
+},
+{
+"team": {
+"id": "3841",
+"location": "FC Augsburg",
+"name": "FC Augsburg",
+"abbreviation": "FCA",
+"displayName": "FC Augsburg",
+"shortDisplayName": "Augsburg"
+}
+},
+{
+"team": {
+"id": "122",
+"location": "FC Cologne",
+"name": "FC Cologne",
+"abbreviation": "KOE",
+"displayName": "FC Cologne",
+"shortDisplayName": "Cologne"
+}
+},
+{
+"team": {
+"id": "127",
+"location": "Hamburg SV",
+"name": "Hamburg SV",
+"abbreviation": "HSV",
+"displayName": "Hamburg SV",
+"shortDisplayName": "Hamburg"
+}
+},
+{
+"team": {
+"id": "2950",
+"location": "Mainz",
+"name": "Mainz",
+"abbreviation": "M05",
+"displayName": "Mainz",
+"shortDisplayName": "Mainz"
+}
+},
+{
+"team": {
+"id": "11420",
+"location": "RB Leipzig",
+"name": "RB Leipzig",
+"abbreviation": "RBL",
+"displayName": "RB Leipzig",
+"shortDisplayName": "RB Leipzig"
+}
+},
+{
+"team": {
+"id": "126",
+"location": "SC Freiburg",
+"name": "SC Freiburg",
+"abbreviation": "SCF",
+"displayName": "SC Freiburg",
+"shortDisplayName": "Freiburg"
+}
+},
+{
+"team": {
+"id": "3307",
+"location": "SC Paderborn 07",
+"name": "SC Paderborn 07",
+"abbreviation": "SCP",
+"displayName": "SC Paderborn 07",
+"shortDisplayName": "Paderborn"
+}
+},
+{
+"team": {
+"id": "10388",
+"location": "SV Elversberg",
+"name": "SV Elversberg",
+"abbreviation": "ELV",
+"displayName": "SV Elversberg",
+"shortDisplayName": "Elversberg"
+}
+},
+{
+"team": {
+"id": "133",
+"location": "Schalke 04",
+"name": "Schalke 04",
+"abbreviation": "S04",
+"displayName": "Schalke 04",
+"shortDisplayName": "Schalke"
+}
+},
+{
+"team": {
+"id": "7911",
+"location": "TSG Hoffenheim",
+"name": "TSG Hoffenheim",
+"abbreviation": "TSG",
+"displayName": "TSG Hoffenheim",
+"shortDisplayName": "Hoffenheim"
+}
+},
+{
+"team": {
+"id": "134",
+"location": "VfB Stuttgart",
+"name": "VfB Stuttgart",
+"abbreviation": "VFB",
+"displayName": "VfB Stuttgart",
+"shortDisplayName": "Stuttgart"
+}
+},
+{
+"team": {
+"id": "137",
+"location": "Werder Bremen",
+"name": "Werder Bremen",
+"abbreviation": "SVW",
+"displayName": "Werder Bremen",
+"shortDisplayName": "Bremen"
+}
+}
 ]
 }
 }
