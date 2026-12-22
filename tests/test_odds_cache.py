@@ -271,3 +271,19 @@ def test_never_replay_pre_validation_odds(monkeypatch):
         for _ in range(2):
             assert cached({"params": {"sport": "nhl"}})["data"] == {"fresh": True}
         assert len(calls) == 1
+
+
+def test_a_caller_may_change_the_answer_it_got():
+    """The stored answer is shared in memory; each caller gets its own copy."""
+    calls = []
+
+    @markets._odds_cached("copy_check", ("sport",))
+    def lookup(request):
+        calls.append(1)
+        return {"status": True, "data": {"rows": [1]}}
+
+    with patch.dict(os.environ, {"SPORTS_SKILLS_ODDS_CACHE_SECONDS": "60"}):
+        lookup({"params": {"sport": "nba"}})
+        lookup({"params": {"sport": "nba"}})["data"]["rows"].append(2)
+        assert lookup({"params": {"sport": "nba"}})["data"]["rows"] == [1]
+    assert len(calls) == 1

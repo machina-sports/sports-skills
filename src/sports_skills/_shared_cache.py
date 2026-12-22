@@ -48,6 +48,13 @@ _MAX_BYTES = 64 * 1024 * 1024
 _SWEEP_CHANCE = 0.05
 
 
+# Entries this process has decoded, by file. A slate asks for one venue listing once
+# per game, and decoding a few MB of JSON for each of 87 games took longer than the network.
+_decoded: dict[str, tuple[tuple, dict]] = {}
+_decoded_lock = threading.Lock()
+_MAX_DECODED = 64
+
+
 def enabled() -> bool:
     if (os.environ.get(ENABLE_ENV) or "").strip().lower() in {"off", "0", "false", "no"}:
         return False
@@ -67,13 +74,25 @@ def _path(key: str) -> str:
 
 
 def get(key: str):
-    """The value stored under ``key`` if it has not expired, else None."""
+    """The value stored under ``key`` if it has not expired, else None.
+
+    Callers share one decoded value, as they do with a connector's in-memory cache: do not change it.
+    """
     if not enabled():
         return None
     path = _path(key)
     try:
-        with open(path, encoding="utf-8") as fh:
-            entry = json.load(fh)
+        with open(path, encoding="utf-8") as fh, _decoded_lock:
+            info = os.fstat(fh.fileno())
+            stamp = (info.st_ino, info.st_mtime_ns, info.st_size)
+            held = _decoded.get(path)
+            if held and held[0] == stamp:
+                entry = held[1]
+            else:
+                entry = json.load(fh)
+                if len(_decoded) >= _MAX_DECODED:
+                    _decoded.clear()
+                _decoded[path] = (stamp, entry)
         if entry.get("key") != key:
             return None
         # A concurrent put may already have replaced the file. Leave removal to the sweep.
