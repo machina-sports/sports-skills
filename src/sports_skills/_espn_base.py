@@ -1444,6 +1444,23 @@ def normalize_odds(odds_list):
         if open_total_over:
             result["open"]["total"] = open_total_over
 
+    # "home -2.5" is easily read as the other team's line, so the teams are named.
+    movement = []
+    for side, team_odds in (("away", away_odds), ("home", home_odds)):
+        name = _dig(team_odds, "team", "displayName")
+        moved = [
+            f"{label} opened {opened}, latest {latest}"
+            for label, opened, latest in (
+                ("spread", _dig(ps, side, "open", "line"), _dig(ps, side, "close", "line")),
+                ("moneyline", _dig(ml, side, "open", "odds"), _dig(ml, side, "close", "odds")),
+            )
+            if opened and latest
+        ]
+        if name and moved:
+            movement.append(f"{name}: {'; '.join(moved)}.")
+    if movement:
+        result["line_movement"] = " ".join(movement)
+
     return result
 
 
