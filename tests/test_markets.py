@@ -1554,18 +1554,16 @@ def _mlb_summary(event_date="2026-07-17T17:35Z"):
     }
 
 
-def _winner_market(
-    event_tail, suffix, yes_bid, status="active", last_price=0, series="KXMLBGAME", game="Tampa Bay vs Boston"
-):
+def _winner_market(event_tail, suffix, yes_bid, status="active", last_price=0, series="KXMLBGAME"):
     """One side of a Kalshi game-winner market, in the REAL search shape:
     both sides share one location-based title; only the ticker suffix
     identifies the side."""
     return {
         "ticker": f"{series}-{event_tail}-{suffix}",
         "event_ticker": f"{series}-{event_tail}",
-        "title": f"{game} Winner?",
+        "title": "Tampa Bay vs Boston Winner?",
         "subtitle": "",
-        "event_title": game,
+        "event_title": "Tampa Bay vs Boston",
         "yes_bid": yes_bid,
         "no_bid": 100 - yes_bid if yes_bid else 0,
         "last_price": last_price,
@@ -1925,6 +1923,36 @@ CROSS_SPORT_GAMES = [
 ]
 
 
+def _college_event(series, event_tail, sides, game):
+    """A college game's Kalshi event as the series read returns it: each contract names its team."""
+    return {
+        "event_ticker": f"{series}-{event_tail}",
+        "title": game,
+        "markets": [
+            {**market, "title": f"{name} wins", "yes_sub_title": name, "event_title": game}
+            for market, name in sides
+        ],
+    }
+
+
+def _college_reads(sport, series, event_tail, away, home, game, by_status):
+    """Patches for a college game: ESPN's day has no other game, Kalshi's series lists ``by_status``."""
+    if sport not in ("cbb", "cfb"):
+        return []
+
+    def series_events(_sport, statuses=("open",)):
+        return [
+            _college_event(series, event_tail, list(zip(by_status(series, "", status), (away, home))), game)
+            for status in statuses
+            if by_status(series, "", status)
+        ], ""
+
+    return [
+        patch("sports_skills.markets._connector._kalshi_series_events", side_effect=series_events),
+        patch("sports_skills.markets._connector._fetch_schedule", return_value=[]),
+    ]
+
+
 class TestGetLiveTickCrossSport:
     @pytest.mark.parametrize(
         "sport,series,home_abbr,home_name,home_loc,away_abbr,away_name,away_loc,pair",
@@ -1949,11 +1977,16 @@ class TestGetLiveTickCrossSport:
         mock_summary.return_value = _game_summary(home_abbr, home_name, home_loc, away_abbr, away_name, away_loc)
         event_tail = f"26JUL171335{pair}"
         mock_kalshi.return_value = [
-            _winner_market(event_tail, away_abbr, 37, series=series, game=f"{away_loc} vs {home_loc}"),
-            _winner_market(event_tail, home_abbr, 63, series=series, game=f"{away_loc} vs {home_loc}"),
+            _winner_market(event_tail, away_abbr, 37, series=series),
+            _winner_market(event_tail, home_abbr, 63, series=series),
         ]
+        game = f"{away_loc} vs {home_loc}"
+        college = _college_reads(
+            sport, series, event_tail, away_loc, home_loc, game, lambda *a: mock_kalshi.return_value if a[2] == "open" else []
+        )
 
-        with patch("sports_skills.markets._connector._fetch_all_schedules", return_value=([], [])):
+        with ExitStack() as stack:
+            reads = [stack.enter_context(each) for each in college]
             result = get_live_tick({"params": {"sport": sport, "event_id": "999"}})
         assert result["status"] is True
         data = result["data"]
@@ -1964,11 +1997,35 @@ class TestGetLiveTickCrossSport:
         assert data["kalshi_ticker"] == f"{series}-{event_tail}-{home_abbr}"
 
         # The sport's own game-market series was searched (KALSHI_SERIES[sport] + "GAME"):
-        # by the home location, or in full for a college game, whose listings the verdict judges.
+        # by the home location, or in full for a college game, whose listings are judged for the whole day.
+        if reads:
+            assert reads[0].call_args[0][0] == sport and not mock_kalshi.called
+            return
         searched_series, query, status = mock_kalshi.call_args[0][:3]
         assert searched_series == series
-        assert query == ("" if sport in ("cbb", "cfb") else home_loc.lower())
+        assert query == home_loc.lower()
         assert status == "open"
+
+
+def test_a_non_college_listing_is_still_taken_by_its_title():
+    """Outside college the resolver keeps reading a title naming both locations, whatever the ticker's codes."""
+    from datetime import datetime, timezone
+
+    from sports_skills.markets._connector import _resolve_kalshi_game_market
+
+    listing = [
+        {**_winner_market("26DEC22MIABOS", side, bid, series="KXNBAGAME"), "event_title": "Miami vs Boston"}
+        for side, bid in (("MIA", 32), ("BOS", 68))
+    ]
+    with patch("sports_skills.markets._connector._kalshi_game_search", return_value=listing):
+        market = _resolve_kalshi_game_market(
+            "nba",
+            {"abbrev": "BOS", "location": "Boston"},
+            {"abbrev": "XYZ", "location": "Miami"},
+            datetime(2026, 12, 23, 1, tzinfo=timezone.utc),
+        )
+    assert market["ticker"] == "KXNBAGAME-26DEC22MIABOS-BOS"
+    assert market["yes_cents"] == 68.0
 
 
 class TestResolveGameMarketCrossSport:
@@ -2006,14 +2063,17 @@ class TestResolveGameMarketCrossSport:
         def by_status(series_arg, query, status, limit=200):
             if status == "settled":
                 return [
-                    _winner_market(event_tail, away_abbr, 0, "finalized", last_price=1, series=series, game=f"{away_loc} vs {home_loc}"),
-                    _winner_market(event_tail, home_abbr, 0, "finalized", last_price=99, series=series, game=f"{away_loc} vs {home_loc}"),
+                    _winner_market(event_tail, away_abbr, 0, "finalized", last_price=1, series=series),
+                    _winner_market(event_tail, home_abbr, 0, "finalized", last_price=99, series=series),
                 ]
             return []
 
         mock_kalshi.side_effect = by_status
+        college = _college_reads(sport, series, event_tail, away_loc, home_loc, f"{away_loc} vs {home_loc}", by_status)
 
-        with patch("sports_skills.markets._connector._fetch_all_schedules", return_value=([], [])):
+        with ExitStack() as stack:
+            for each in college:
+                stack.enter_context(each)
             result = resolve_game_market({"params": {"sport": sport, "event_id": "999"}})
         assert result["status"] is True
         data = result["data"]

@@ -55,6 +55,8 @@ def slate(monkeypatch):
 
     monkeypatch.setattr(connector, "_load_sport_module", module)
     monkeypatch.setattr(kalshi, "_fetch_events_paged", lambda *args, **kwargs: (list(events.values()), None))
+    # A college game's listings are read page by page, the whole series at once.
+    monkeypatch.setattr(kalshi, "_request", lambda endpoint, params=None, ttl=0: {"events": list(events.values())})
     return scores, events
 
 
@@ -221,9 +223,13 @@ def test_espn_feed_integrity_reaches_public_board(monkeypatch, sport):
         for (_, code, name), cents in zip(pair, (38, 59))
     ]
     market = {"event_ticker": ticker, "title": "Game winner", "markets": contracts}
+    if sport in ("cbb", "cfb"):
+        # A college listing tied to the game by its codes alone needs the whole day.
+        market = {**market, "title": "", "markets": [{**contract, "title": ""} for contract in contracts]}
     provider = import_module(f"sports_skills.{sport}._connector")
     monkeypatch.setattr(provider, "espn_request", lambda *args, **kwargs: feed)
     monkeypatch.setattr(kalshi, "_fetch_events_paged", lambda *args, **kwargs: ([market], None))
+    monkeypatch.setattr(kalshi, "_request", lambda endpoint, params=None, ttl=0: {"events": [market]})
 
     assert dashboard("board", sport)["moneyline_board"][0]["away_probability"] == 0.38
 
