@@ -477,7 +477,10 @@ class _KalshiGaps:
     def view(self) -> dict:
         """``{"cut": [...], "failed": [...]}``, each reason once; {} when every list was read whole."""
         with self._lock:
-            return {key: list(found) for key, found in (("cut", self.cut), ("failed", self.failed)) if found}
+            # A read of one list that failed says only the error ("HTTP 503 ..."); a read of
+            # several names the list ("KXNBAGAME failed: HTTP 503 ..."). The named one says both.
+            failed = [why for why in self.failed if not any(other.endswith(f" failed: {why}") for other in self.failed)]
+            return {key: list(found) for key, found in (("cut", self.cut), ("failed", failed)) if found}
 
 
 #: The gaps of the answer under way (``_kalshi_gap_scope``), shared by the threads it starts.
