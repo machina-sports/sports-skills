@@ -6493,6 +6493,14 @@ def _slate_asks(games: list[dict]) -> dict[str, list[dict]]:
                 "time_source": "venue book timestamp" if top.get("book_time") else "read time",
             }
         )
+        if venue == "polymarket":
+            # Its identifier is one side's token: the market's own id and page name are what a link needs.
+            quotes[game["event_id"]][-1].update({k: v for k in ("market_id", "slug") if (v := game["contracts"][venue].get(k))})
+    for side_quotes in quotes.values():
+        asks = {quote["side"]: quote["ask"] for quote in side_quotes if quote["venue"] == "polymarket"}
+        for quote in side_quotes:
+            if quote["venue"] == "polymarket" and len(asks) == 2:
+                quote["other_ask"] = asks["away" if quote["side"] == "home" else "home"]
     return quotes
 
 

@@ -155,6 +155,25 @@ class TestScanEv:
         value = _run(scan_ev, {"sport": "nba", "query": "Pacers", "min_edge": 0})["data"]
         assert value["opportunities"] and len(value["closest"]) == 2
 
+    def test_a_polymarket_side_names_its_market_and_what_the_other_side_costs(self):
+        """A value pick at a Polymarket price came with a token only: no link, and nothing to show its price with."""
+        rows = _run(scan_ev, {"sport": "nba", "query": "Pacers"})["data"]["closest"]
+        market = FIXTURE["polymarket_markets"][0]
+        asks = {token: min(a["price"] for a in FIXTURE["books"][token]["asks"]) for token in (POLY_HOME, POLY_AWAY)}
+        polymarket = _run(scan_ev, {"sport": "nba", "min_edge": 0, "fee_per_contract": 0})["data"]["opportunities"]
+        polymarket = [row for row in rows + polymarket if row["venue"] == "polymarket"]
+        assert polymarket
+        for row in polymarket:
+            other = POLY_AWAY if row["side"] == "home" else POLY_HOME
+            assert (row["market_id"], row["slug"], row["other_ask"]) == (market["market_id"], market["slug"], asks[other])
+
+    def test_a_polymarket_side_without_the_other_sides_ask_leaves_it_out(self):
+        fx = copy.deepcopy(FIXTURE)
+        fx["books"][POLY_AWAY]["asks"] = []
+        rows = _run(scan_ev, {"sport": "nba", "min_edge": 0, "fee_per_contract": 0}, fx)["data"]
+        rows = [row for row in rows["opportunities"] + rows["closest"] if row["venue"] == "polymarket"]
+        assert rows and all("other_ask" not in row for row in rows)
+
     def test_a_longshot_is_not_listed_as_value(self):
         """Every 1 to 4 cent team of a college night was "value": removing the margin in proportion overstates them."""
         fx = copy.deepcopy(FIXTURE)
