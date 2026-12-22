@@ -100,6 +100,26 @@ def test_no_line_yet_says_which_dates_have_one(venue):
     assert "not open yet" in result["message"] and "no other lookup has it" in result["message"]
 
 
+def test_a_day_without_a_line_gives_the_next_one_open(venue):
+    """ "What's the Lakers over/under?", read for today, was "no line" while Friday's was open."""
+    result = markets.get_game_lines(sport="nba", query="Lakers", line="total", date="2026-12-22")
+    assert [event["game_date"] for event in result["data"]["kalshi"]] == ["2026-12-23"]
+    assert _titles(result) == [[f"Full Game: Over {n}.5 points scored" for n in (220, 228, 240)]]
+    assert result["message"].startswith("No line is open for 2026-12-22. The next one open is for 2026-12-23, given here: say so.")
+    # The first later day only, and the day asked for whenever it has a line.
+    slate = markets.get_game_lines(sport="nba", line="total", date="2026-12-24")
+    assert [event["game_date"] for event in slate["data"]["kalshi"]] == ["2026-12-25"]
+    asked = markets.get_game_lines(sport="nba", query="Lakers", line="total", date="2026-12-23")
+    assert "No line is open" not in asked["message"]
+
+
+def test_a_list_read_in_part_offers_no_other_day(venue):
+    """Its missing lines may be the day asked for."""
+    venue["KXNBASPREAD"] = "Kalshi timed out"
+    result = markets.get_game_lines(sport="nba", query="Lakers", date="2026-12-22")
+    assert result["data"]["kalshi"] == [] and "do not say the line is not open" in result["message"]
+
+
 def test_league_names_are_understood(venue):
     venue["KXEPLTOTAL"] = [
         _event("KXEPLTOTAL", "26DEC26", "AVLLEE", "Aston Villa vs Leeds United: Total Goals", [("Over 2.5 goals scored", 50, 49)])
