@@ -2070,7 +2070,10 @@ def get_game_lines(request_data: dict) -> dict:
     elif ladder:
         message = f"{shown} of {listed} open Kalshi lines; those priced below 10 or above 90 cents are left out."
     else:
-        message = f"{shown} of {listed} open Kalshi lines: each game's line nearest an even price."
+        message = (
+            f"The main line of every game listed, the one nearest an even price: {shown} of {listed} open Kalshi"
+            " lines. The rest are the same games at other numbers, so no game is missing."
+        )
     return _success_partial(
         {"sport": sport, "kalshi": events, "lines_shown": shown, "lines_listed": listed, "dates_listed": dates},
         warnings,
