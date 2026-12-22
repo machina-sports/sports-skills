@@ -51,6 +51,7 @@
 | Serie A | `seriea` | KXSERIEAGAME, KXSERIEATOTAL, KXSERIEABTTS, KXSERIEA |
 | Ligue 1 | `ligue1` | KXLIGUE1GAME, KXLIGUE1TOTAL, KXLIGUE1BTTS, KXLIGUE1 |
 | MLS | `mls` | KXMLSGAME, KXMLSCUP |
+| All of the above | `football` | Each league's game series, then its champion series |
 | FIFA World Cup 2026 | `worldcup` | KXMENWORLDCUP, KXWCGAME, KXWCGROUPQUAL, KXWCGROUPORDER, KXWCSTAGE, KXWCHOSTSTAGE, KXWCBESTHOST, KXWCNOEURSA, KXWCREGIONKO, KXWCEVERYTEAMGOAL |
 
 ### Motorsport
@@ -63,7 +64,8 @@ See `references/series-tickers.md` for the full series ticker list and `referenc
 
 ## Price Scale
 
-Kalshi prices are on a 0-100 integer scale:
+Kalshi prices are in cents, 0-100. `yes_bid` from `search_markets` keeps tenths of a cent near the ends (`6.6`):
 - `last_price` of `20` = 20% implied probability
 - `yes_bid` / `no_bid` = current bid prices for Yes and No sides
+- `metadata_updated_time` = when Kalshi last edited the listing, not when the price moved
 - Always use `status="open"` to exclude settled/closed markets

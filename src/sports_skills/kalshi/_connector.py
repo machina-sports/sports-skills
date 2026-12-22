@@ -111,7 +111,9 @@ def _request(endpoint, params=None, ttl=120):
         _shared_cache.release(f"kalshi:{cache_key}")
         return err
     try:
-        data = json.loads(raw.decode())
+        # Kalshi's `updated_time` is its "last non-trading metadata update", weeks
+        # old on a market that trades now: say so, or it reads as the quote's time.
+        data = json.loads(raw.decode().replace('"updated_time":', '"metadata_updated_time":'))
     except Exception as e:
         _shared_cache.release(f"kalshi:{cache_key}")
         return {"error": True, "message": str(e)}
@@ -670,6 +672,30 @@ KALSHI_SERIES = {
 }
 
 
+# "Football" without a league: each league's games and its champion.
+_FOOTBALL = ("epl", "ucl", "laliga", "bundesliga", "seriea", "ligue1", "mls")
+KALSHI_SERIES["football"] = [KALSHI_SERIES[code][i] for i in (0, -1) for code in _FOOTBALL]
+
+_SPORT_NAMES = {
+    "premierleague": "epl",
+    "championsleague": "ucl",
+    "soccer": "football",
+    "collegefootball": "cfb",
+    "ncaaf": "cfb",
+    "collegebasketball": "cbb",
+    "ncaab": "cbb",
+    "fifaworldcup": "worldcup",
+}
+
+
+def _sport_code(name):
+    """The KALSHI_SERIES key for a league however it is written ("serie-a", "La Liga"), else the name itself."""
+    name = str(name or "").strip().lower()
+    code = re.sub(r"[\s_-]+", "", name)
+    code = _SPORT_NAMES.get(code, code)
+    return code if code in KALSHI_SERIES else name
+
+
 # cs2/lol live-verified 2026-07-01; dota2 verified via research. valorant/r6
 # omitted until series tickers are confirmed via /series?category=Sports.
 # Derived from KALSHI_SERIES so the tickers have a single source of truth.
@@ -769,12 +795,12 @@ def _price_cents(market, key, *, exact=False):
     objects on /events now carry only the dollar form. Prefer the legacy
     cent field when present and non-zero, fall back to converting the
     dollar string back to cents so the compact record keeps its
-    documented 0-100 unit. For winner discovery, exact=True refuses bids
-    that cannot be represented in whole cents rather than rounding them.
+    documented 0-100 unit. exact=True keeps the tenths of a cent Kalshi quotes
+    near 0 and 100 (``"0.0660"`` is 6.6) instead of rounding them away.
     """
     value = market.get(key)
     if value not in (None, "", 0, "0"):
-        if exact and (type(value) not in (int, float) or not 0 <= value <= 100 or int(value) != value):
+        if exact and (type(value) not in (int, float) or not 0 <= value <= 100):
             return 0
         return value
     raw = market.get(f"{key}_dollars")
@@ -784,8 +810,8 @@ def _price_cents(market, key, *, exact=False):
                 dollars = Decimal(str(raw))
                 if not dollars.is_finite() or not 0 <= dollars <= 1:
                     return 0
-                cents = round(dollars * 100)
-                return cents if Decimal(cents) / 100 == dollars else 0
+                cents = dollars * 100
+                return int(cents) if cents == int(cents) else float(cents)
             return round(float(raw) * 100)
         except (InvalidOperation, TypeError, ValueError, OverflowError):
             pass
@@ -1013,7 +1039,7 @@ def search_markets(request_data):
     """
     try:
         params = request_data.get("params", {})
-        sport = str(params.get("sport") or "").lower()
+        sport = _sport_code(params.get("sport"))
         query = str(params.get("query") or "").lower()
         status = params.get("status", "open")
         limit = min(int(params.get("limit", 50)), 1000)

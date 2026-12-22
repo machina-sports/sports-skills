@@ -14,6 +14,7 @@ from sports_skills.kalshi._connector import (
     _live_http_fetch,
     _price_cents,
     _volume_units,
+    get_markets,
     get_todays_events,
     search_markets,
 )
@@ -539,3 +540,56 @@ def test_each_sport_searches_the_series_kalshi_lists_its_games_in():
         assert series in KALSHI_SERIES[sport], sport
     listed = {ticker for tickers in KALSHI_SERIES.values() for ticker in tickers}
     assert not {t for t in listed if t == "KXNFL" or t.startswith(("KXCFB", "KXCBB", "KXUEFA"))}
+
+
+class TestPartCentPrices:
+    """Kalshi quotes long shots in tenths of a cent; a 6.6 cent bid was reported as 0."""
+
+    @staticmethod
+    def _bid(dollars):
+        events = [{"event_ticker": "E", "title": "Champion", "markets": [{"ticker": "M", "yes_bid_dollars": dollars}]}]
+        with patch("sports_skills.kalshi._connector._request", return_value={"events": events, "cursor": ""}):
+            return search_markets({"params": {"sport": "cbb"}})["data"]["markets"][0]["yes_bid"]
+
+    @pytest.mark.parametrize("dollars, cents", [("0.0660", 6.6), ("0.0040", 0.4), ("0.9950", 99.5), ("0.6700", 67)])
+    def test_a_bid_keeps_its_tenths_of_a_cent(self, dollars, cents):
+        assert self._bid(dollars) == cents
+
+    @pytest.mark.parametrize("dollars", ["-0.01", "1.1", "NaN", "inf", None, ""])
+    def test_what_is_not_a_price_stays_zero(self, dollars):
+        assert self._bid(dollars) == 0
+
+
+@pytest.mark.parametrize(
+    "written, series",
+    [
+        ("serie-a", "KXSERIEAGAME"),
+        ("Serie A", "KXSERIEAGAME"),
+        ("la-liga", "KXLALIGAGAME"),
+        ("premier-league", "KXEPLGAME"),
+        ("champions-league", "KXUCLGAME"),
+        ("ligue-1", "KXLIGUE1GAME"),
+        ("soccer", "KXSERIEAGAME"),
+        ("football", "KXPREMIERLEAGUE"),
+        ("ncaab", "KXNCAAMBGAME"),
+        ("college-football", "KXNCAAFGAME"),
+    ],
+)
+def test_a_league_is_found_by_the_names_callers_write(written, series):
+    asked = []
+
+    def reply(endpoint, params=None, ttl=0):
+        asked.append(params.get("series_ticker"))
+        return {"events": []}
+
+    with patch("sports_skills.kalshi._connector._request", side_effect=reply):
+        search_markets({"params": {"sport": written, "query": "Inter"}})
+    assert series in asked and None not in asked
+
+
+def test_the_time_kalshi_edited_a_listing_is_not_passed_off_as_the_quote_time():
+    """`updated_time` is Kalshi's "last non-trading metadata update": a live price read as three weeks old."""
+    body = json.dumps({"markets": [{"ticker": "M", "updated_time": "2026-11-30T23:32:36Z"}]}).encode()
+    with patch("sports_skills.kalshi._connector._http_fetch", return_value=(body, None)):
+        market = get_markets({"params": {"series_ticker": "KXMARMAD-EDIT-TIME"}})["data"]["markets"][0]
+    assert market == {"ticker": "M", "metadata_updated_time": "2026-11-30T23:32:36Z"}

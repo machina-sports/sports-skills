@@ -481,6 +481,7 @@ def _search_kalshi(
                 "event_ticker": event_ticker,
                 "title": m.get("event_title", ""),
                 "status": status,
+                "price_unit": "cents",
                 "markets": [],
             }
         elif events_map[event_ticker]["status"] != status:
@@ -1812,7 +1813,7 @@ def search_entity(request_data: dict) -> dict:
 
     Params:
         query (str): Search query (team name, player name, etc.).
-        sport (str): Optional sport key to scope Kalshi search.
+        sport (str): Optional sport key or league name ("nba", "la-liga", "soccer").
     """
     params = request_data.get("params", {})
     query = params.get("query", "")
@@ -1822,7 +1823,11 @@ def search_entity(request_data: dict) -> dict:
         return _error("query is required")
 
     if sport:
-        sport = str(sport).lower()
+        from sports_skills.kalshi._connector import _sport_code
+
+        sport = _sport_code(sport)
+    # "football" is every league here, one Novig cannot name and ProphetX reads as American.
+    novig_sport, prophetx_sport = (None, "soccer") if sport == "football" else (sport, sport)
 
     warnings = []
     novig_report: dict = {}
@@ -1837,8 +1842,8 @@ def search_entity(request_data: dict) -> dict:
         [
             lambda: _search_kalshi(query, sport),
             lambda: _search_polymarket(query, sport),
-            lambda: _search_prophetx(query, sport),
-            lambda: _search_novig(query, sport, report=novig_report),
+            lambda: _search_prophetx(query, prophetx_sport),
+            lambda: _search_novig(query, novig_sport, report=novig_report),
             lambda: _search_gemini(query, sport, report=gemini_report),
         ]
     )
@@ -2437,7 +2442,8 @@ def compare_odds(request_data: dict) -> dict:
                     kalshi_conflicts.append(f"{ticker} (not active)")
                     continue
                 price = market.get("yes_price")
-                if type(price) not in (int, float) or not (0 < price < 1 or _kalshi_cents(price)):
+                dollars = event.get("price_unit") != "cents" and type(price) in (int, float) and 0 < price < 1
+                if not (dollars or _kalshi_cents(price)):
                     rejections.append(f"Kalshi ticker '{ticker}' carries no usable yes price")
                     continue
                 probability = _normalize_price(float(price), "kalshi")["implied_probability"]
@@ -3309,7 +3315,10 @@ def get_sport_schedule(request_data: dict) -> dict:
     if sport:
         sport = sport.lower()
         if sport not in SCOREBOARD_SPORTS:
-            return _error(f"Unknown sport '{sport}'. Available: {', '.join(sorted(SCOREBOARD_SPORTS))}")
+            return _error(
+                f"Unknown sport '{sport}'. Available: {', '.join(sorted(SCOREBOARD_SPORTS))}. For soccer, use the "
+                "football commands: get_team_schedule for a team, get_daily_schedule for a day."
+            )
         sports = [sport]
     else:
         sports = sorted(SCOREBOARD_SPORTS)
