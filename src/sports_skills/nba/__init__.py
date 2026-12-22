@@ -159,7 +159,7 @@ def get_standings(*, season: int | None = None) -> dict:
 
 
 def get_schedule_strength(*, conference: str | None = None) -> dict:
-    """Rank every NBA team's remaining schedule, hardest first, in one call.
+    """Rank every NBA team's remaining schedule in one call: hardest, easiest, most or fewest back-to-backs left.
 
     Use it for "hardest schedule left", "easiest remaining schedule", "most back-to-backs left" or
     "how tough is their run-in?" instead of reading team schedules one by one. ``hardest``,

@@ -246,6 +246,12 @@ def test_back_to_backs_name_everyone_in_a_tie(served):
     assert nhl.get_schedule_strength()["data"]["most_back_to_backs"] == "Buffalo Bills and New York Jets, tied: 1"
 
 
+@pytest.mark.parametrize("module", [nba, nhl])
+def test_the_first_line_names_back_to_backs(module):
+    # An agent reads only the first line when it picks a command.
+    assert "back-to-backs left" in module.get_schedule_strength.__doc__.splitlines()[0]
+
+
 def test_a_football_schedule_has_no_back_to_backs(served):
     served(WEEKS)
     data = nfl.get_schedule_strength()["data"]
