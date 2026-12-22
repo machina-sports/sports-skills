@@ -2955,6 +2955,55 @@ def _the_school_asked(events: list[dict], query: str) -> list[dict]:
     return [event for event in events if sibling not in sides(event) or any(map(named_otherwise, sides(event)))]
 
 
+#: Kalshi's name for a school that neither ESPN's school name nor its nickname gives.
+_KALSHI_SCHOOLS = {
+    "Long Island University": "LIU",
+    "Miami": "Miami (FL)",
+    "SE Louisiana": "Southeastern Louisiana",
+    "Seattle U": "Seattle",
+}
+
+
+def _schools_by_full_name(sport: str, query: str) -> list[set[str]]:
+    """The names, as ``_school_key``, of each school asked, when one is asked by ESPN's full name: "Washington Huskies".
+
+    Empty when no school of the query is, or ESPN's team list could not be read.
+    """
+    from sports_skills.kalshi._connector import _plain
+
+    asked = _SCHOOL_PAIR.split(query)[::2]
+    if not any(" " in name.strip() for name in asked):
+        return []
+    # Asked once: this only widens a search that found nothing, and must not hold its reply up. Not kept
+    # either: the cache is shared with get_teams, and a list that cannot be read would stay there.
+    listed = _espn_base.espn_request(_ESPN_SPORT_PATHS[sport], "teams", {"limit": 1000}, max_retries=0, cache=False)
+    listed = _espn_base._team_list(listed)
+    places = Counter(_folded(team.get("location")) for team in listed)
+    teams = defaultdict(set)
+    for team in listed:
+        place, nickname = team.get("location"), team.get("nickname")
+        # Of two schools in one place ("Troy Trojans", "Troy Vikings"), its name is the one that goes by it.
+        shared = places[_folded(place)] > 1 and _folded(nickname) != _folded(place)
+        names = (None if shared else place, nickname, _KALSHI_SCHOOLS.get(str(place)))
+        teams[_folded(team.get("displayName"))] |= {
+            _school_key(_kalshi_school_spelling(_plain(name))[0]) for name in names if name and isinstance(name, str)
+        }
+    found = [teams.get(_folded(name)) for name in asked]
+    if not any(found):
+        return []
+    return [names or {_school_key(_kalshi_school_spelling(name)[0])} for names, name in zip(found, asked)]
+
+
+def _is_the_game_of(event: dict, schools: list[set[str]]) -> bool:
+    """One school is one side of the game, and two are its two sides, either way round. A side is the whole name."""
+    sides = _school_sides(event)
+    if len(schools) == 1:
+        return not schools[0].isdisjoint(sides)
+    return len(schools) == len(sides) == 2 and any(
+        first in schools[0] and second in schools[1] for first, second in (sides, sides[::-1])
+    )
+
+
 def _lines_counted(shown: int, listed: int, kind: str, warnings: list[str]) -> tuple[str, str]:
     """``("3 of 9 open Kalshi lines", "")``; with a list read in part, the count is of the lines returned and says so."""
     if not warnings:
@@ -3089,6 +3138,11 @@ def get_game_lines(request_data: dict) -> dict:
         if schools and not every:
             # No such school listed: the words asked, read as they are written.
             events, dates, warnings = _kalshi_lines(sport, query, date, series, "line")
+        if not dates and not warnings and (named := _schools_by_full_name(sport, query)):
+            every, _, warnings = _kalshi_lines(sport, "", "", series, "line")
+            every = [event for event in every if _is_the_game_of(event, named)]
+            events = [event for event in every if not date or event["game_date"] == date]
+            dates = sorted({event["game_date"] for event in every if event["game_date"]})
     else:
         events, dates, warnings = _kalshi_lines(sport, query, date, series, "line")
     # Every list failed outright. A list read in part still has its dates and lines.
