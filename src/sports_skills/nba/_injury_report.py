@@ -21,6 +21,8 @@ _COLUMNS |= {"status": "Current", "reason": "Reason"}
 _NOT_FILED = "NOT YET SUBMITTED"
 #: A wrapped reason is centered on its player: its lines sit at most this far above or below the name.
 _REACH = 15
+#: A player's name as the report prints it: "Last, First".
+_NAME = re.compile(r"[^,]+, [^,]+")
 #: A cell may sit this far off its row's center: half of the report's 7-point line spacing.
 _OFF_CENTER = 3.5
 _FOOTER = re.compile(r"Page \d+ of \d+")
@@ -64,17 +66,18 @@ def _centered(at, lines):
     return not lines or abs(sum(y for y, _ in lines) / len(lines) - at) <= _OFF_CENTER + 1e-6
 
 
+def _crosses(unfiled, y, at):
+    """Whether a team that has not filed sits between a line and the row it would join."""
+    return any(min(y, at) < fence < max(y, at) for fence in unfiled)
+
+
 def _name(at, lines):
-    """The name in a row's lines: one line, or "Last," over "First"; None when the lines are not one name."""
+    """The one "Last, First" name in a row's lines, or "Last," over "First"; None for anything else."""
     texts = [text for _, text in lines]
-    if not _centered(at, lines) or len(texts) not in (1, 2):
-        return None
-    if len(texts) == 1:
-        return texts[0]
-    first, second = texts
-    if not first.endswith(",") or "," in first[:-1] or "," in second:
+    if not _centered(at, lines) or len(texts) not in (1, 2) or len(texts) == 2 and not texts[0].endswith(","):
         return None  # two whole names, or a wrap we do not know
-    return f"{first} {second}"
+    name = " ".join(texts)
+    return name if _NAME.fullmatch(name) else None
 
 
 def _parse(pdf):
@@ -86,7 +89,7 @@ def _parse(pdf):
     """
     starts, teams, player, seen = None, [], None, {}
     for page in _pages(pdf):
-        rows, names, reasons, top = [], [], [], None
+        rows, names, reasons, top, unfiled, last = [], [], [], None, [], None
         for y, words in page:
             in_reason = starts and words[0][0] >= starts[-1][0]
             text = " ".join(word for _, word in words)
@@ -109,6 +112,8 @@ def _parse(pdf):
             seen |= {column: row[column] for column in ("date", "matchup") if column in row}
             if "team" in row or "status" in row:
                 top = y if top is None else top  # the page's first row of any kind
+            if "team" in row and "status" not in row:
+                last = None  # the page's last row so far is a team, not a player
             if "team" in row:
                 try:
                     month, day, year = seen.get("date", "").split("/")
@@ -126,12 +131,14 @@ def _parse(pdf):
                         "players": [],
                     }
                 )
+                if not teams[-1]["submitted"]:
+                    unfiled.append(y)
             if "status" in row:
-                if not teams:
-                    return None
-                entry = {"name": "", "status": row["status"], "reason": []}
-                teams[-1]["players"].append(entry)
-                rows.append((y, entry))
+                if not teams or not teams[-1]["submitted"] or " " in row["status"]:
+                    return None  # a player before any team or under one that has not filed, or two statuses
+                last = {"name": "", "status": row["status"], "reason": []}
+                teams[-1]["players"].append(last)
+                rows.append((y, last))
             if "player" in row:
                 names.append((y, row["player"]))
             if "reason" in row and row["reason"] != _NOT_FILED:
@@ -139,7 +146,7 @@ def _parse(pdf):
         named = [[] for _ in rows]
         for y, text in names:
             near = _nearest(rows, y)
-            if near is None or near < 0:
+            if near is None or near < 0 or _crosses(unfiled, y, rows[near][0]):
                 return None
             named[near].append((y, text))
         for (at, entry), lines in zip(rows, named):
@@ -150,9 +157,9 @@ def _parse(pdf):
         carried = []
         for y, text in reasons:
             near = _nearest(rows, y)
-            if near is not None and near >= 0:
+            if near is not None and near >= 0 and not _crosses(unfiled, y, rows[near][0]):
                 own[near].append((y, text))
-            elif near is None and top is not None and y < top:
+            elif near is None and y < (top if top is not None else -1):
                 carried.append(text)  # above the page's first row: the rest of a reason the page cut
             else:
                 return None
@@ -178,8 +185,7 @@ def _parse(pdf):
             player["reason"] += carried
         for (_, entry), lines in zip(rows, own):
             entry["reason"] += [text for _, text in lines]
-        if rows:
-            player = rows[-1][1]
+        player = last  # only the page's last row, when it is a player, may go on over the page break
     for team in teams:
         for entry in team["players"]:
             last, _, first = entry["name"].partition(", ")

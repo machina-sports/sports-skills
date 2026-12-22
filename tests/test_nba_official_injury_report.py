@@ -226,6 +226,9 @@ def _row(y, name="", status="", reason="", start=()):
 
 ALPHA = _row(200, "Alpha, Ann", "Out", "Hip", [*GAME, *OKC])
 CAVS = [(201, "CLE@WAS"), (265, "Cleveland"), (318, "Cavaliers")]
+WIZ = [(265, "Washington"), (318, "Wizards")]
+UNFILED = (230, [*CAVS, *NOT_FILED])
+MORANT = _row(110.0, "Morant, Ja", "Questionable", "Illness", [(265, "Memphis"), (305, "Grizzlies")])
 BETA = _row(220, "Beta, Bob", "Questionable")
 
 
@@ -258,7 +261,7 @@ def _players(*pages):
         # a page that opens with the end of the previous reason above a team that has not filed
         ([[ALPHA], [_row(90, reason="Fracture"), (110, [*CAVS, *NOT_FILED])]], [("Ann Alpha", "Hip Fracture")]),
         # a line under that team is no rest of a reason, even where it could be on a page without it
-        ([[ALPHA], [(88, [*CAVS, *NOT_FILED]), _row(93, reason="Right"), _row(100, "Beta, Bob", "Out", "Ankle")]],
+        ([[ALPHA], [(88, [*CAVS, *NOT_FILED]), _row(93, reason="Right"), _row(100, "Beta, Bob", "Out", "Ankle", WIZ)]],
          [("Ann Alpha", "Hip"), ("Bob Beta", "Right Ankle")]),
     ],
 )  # fmt: skip
@@ -282,6 +285,22 @@ def test_reason_lines_stay_with_the_row_they_are_centered_on(pages, players):
         [[ALPHA], [_row(93, reason="Right"), _row(100, "Beta, Bob", "Out", "Ankle")]],
         [[ALPHA, _row(245, "Beta, Bob", "Out", "Foot", [(201, "BOS@CLE")])]],  # a new game without its team
         [[_row(200, "Alpha, Ann", "Out", "Hip", [(24, "99/99/2026"), *GAME[1:], *OKC])]],  # a date that is not one
+        [[ALPHA, _row(200, "Beta, Bob", "Questionable")]],  # two players on one line
+        [[ALPHA, _row(200, status="Questionable")]],  # two statuses on one line
+        [[_row(200, "Alpha,", "Out", "Hip", [*GAME, *OKC])]],  # a name without its first name
+        [[_row(200, "Alpha Ann", "Out", "Hip", [*GAME, *OKC])]],  # a name not in "Last, First"
+        [[_row(196, "Alpha,", start=[*GAME, *OKC]), _row(200, status="Out"), _row(204, "Ann, Bea")]],
+        # a wrap we do not know
+        [[_row(196, "Alpha", start=[*GAME, *OKC]), _row(200, status="Out"), _row(204, "Ann, Bea")]],
+        [[ALPHA, UNFILED, _row(270, "Beta, Bob", "Out", "Hip")]],  # a player under a team that has not filed
+        # the rest of a reason after a team that has not filed: on the next page, or one page later
+        [[ALPHA, UNFILED], [_row(90, reason="Fracture"), _row(120, "Beta, Bob", "Out", "Ankle", WIZ)]],
+        [[ALPHA], [UNFILED], [_row(90, reason="Fracture"), _row(120, "Beta, Bob", "Out", "Ankle", WIZ)]],
+        # ... in the real layout: a team that has not filed ends the page, the next page opens with a stray line
+        [[*WRAPPED, (530.0, [(24, "12/23/2026"), *UNFILED[1]])], [_row(88.9, reason="Ghost"), MORANT]],
+        # a reason line that would join its row across a team that has not filed
+        [[_row(196, reason="Right"), ALPHA, (206, UNFILED[1]), _row(212, reason="Sprain")]],
+        [[_row(196, "Alpha,", start=[*GAME, *OKC]), _row(200, status="Out"), (202, UNFILED[1]), _row(204, "Ann")]],
         # a reason line below a page's only row, a team that has not filed
         [[ALPHA], [(110, [*CAVS, *NOT_FILED]), _row(160, reason="Stray")]],
     ],
