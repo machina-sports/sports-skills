@@ -20,7 +20,10 @@ def _params(**kwargs):
 def get_events(*, year: int | None = None) -> dict:
     """Get every UFC event in a calendar year and ``next_event``, with ESPN event ids and US Pacific dates.
 
-    For the running year, ``next_event`` is the next UFC card, which is next year's first after the last one.
+    For the running year, ``next_event`` is the next UFC card ESPN does not list as
+    final, cancelled or postponed (next year's first after the year's last). It is
+    null with a ``warnings`` entry when ESPN lists none or next year's calendar
+    can't be read. Dates and the default year are US Pacific.
 
     Args:
         year: Calendar year. Defaults to the current year.

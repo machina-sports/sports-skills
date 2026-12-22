@@ -6,13 +6,13 @@
 |---|---|---|---|
 | `get_todays_markets` | | sport, date | Fetch ESPN schedule → search supported Kalshi, Polymarket, ProphetX, Novig and Gemini listings → unified dashboard |
 | `get_game_lines` | sport | query, line, date | Kalshi over/unders and spreads: each game's line nearest an even price, or a named game's lines between 10 and 90 cents |
-| `get_season_odds` | sport | market | Kalshi prices for a title, a conference or a season award, favorite first; `market` defaults to the champion |
-| `get_upsets` | | sport, date | A day's finished games won by the underdog, by Kalshi's last price before the start; `date` defaults to yesterday |
+| `get_season_odds` | sport | market | Kalshi prices (cents, exact, what a buyer pays) for a title, a conference or a season award: top 10 per open season, favorite first; `market` defaults to the champion and must be one of that sport's own; a listing not read whole, or a row that could not be read (named in `warnings`; the rows read are listed, `complete` is false), is an error with no favourite; a page with such a row is cached for 60 s, so its warning can repeat that long; a listed market without bids says so |
+| `get_upsets` | | sport, date, limit, days | A day's finished games won by the underdog, or with `days` (2 to 7, one sport) those of the days ending on `date`: ESPN's winner flag and both scores (a score ESPN sends empty is no score, so no result), priced only from the game's own settled Kalshi listing (refused when none or more than one fits, or when it has no settled-yes market for the winner; only when ESPN's `neutralSite` is the JSON `true`, the two teams have no other game on that day's schedule (one without a start counts) and no listing in ESPN's order exists at all, may the game be listed the other way round; a college school is named by ESPN's abbreviation, location or short name, whole words, never one that another school that day, its opponent included, also goes by, and a listing whose label for a team names another school that day is refused whatever its code) at the winner's last trade in a Kalshi candle lying wholly within the 24 hours before the scheduled start: a candle ending at E is read only when start - 24 h <= E - its period and E <= start, so with a start of 00:15:30 a trade 30 s to 86369 s before it counts and one 29 s before does not. Minute candles cover everything after the whole hour at or before start - 1 h and, for a start off the hour, the part-hour that opens the 24 hours; hourly candles the whole hours between. `price_time` is the end of the candle the trade is in. Under 50 exactly is an upset; rows give `winner_price` (exact), `winner_chance_before` (percent), `price_time` and `start_time`, sorted by the exact price. `limit` (default 10) caps `upsets`, `total_upsets` counts them all; `ties`, `without_a_price` (with a reason) and `incomplete` (leagues whose schedule, listings or price history were not read whole, plus `listing_gaps`) are named. `date` is YYYY-MM-DD, default (omitted, `None` or `""`) yesterday in US Eastern, anything else refused; `sport` defaults to all. At most 50 Kalshi requests |
 | `get_player_props` | sport | query, stat, date | Kalshi player lines (`nba`, `nfl`): each game's top players at the line nearest an even price, or every line for one player |
 | `search_entity` | query | sport | Search Kalshi, Polymarket, ProphetX, Novig and Gemini for a team/player/event name; each venue retains its supported sport coverage |
 | `compare_odds` | sport, event_id | | ESPN odds + prediction market prices → normalized side-by-side reference quotes (listed, not ranked) |
 | `get_sport_markets` | sport | status, limit | Sport-filtered market listing on both platforms (uses sport code, not text query) |
-| `get_sport_schedule` | | sport, date, view, after, timezone | Unified ESPN schedule across one or all sports. `view="board"` is the short list by league, soccer included, with start times in `timezone`; `after` (HH:MM) keeps later games and those being played |
+| `get_sport_schedule` | | sport, date, view, after, timezone | Unified ESPN schedule across one or all sports. `view="board"` is the short list by league, with start times in `timezone`; `after` (HH:MM) keeps later games, those being played and those without a start time. `date` is ESPN's schedule day, which follows the US Eastern date whatever `timezone` is; without it the board reads today's, and until 05:00 Eastern the day before, whose late games are still being played. Soccer is on the board only with no sport or `all`, and only from the competitions the football module covers, so a day's count can be far below the matches ESPN lists worldwide. A score is shown as ESPN sent it: one it left out reads "no score sent", with a warning, never 0. `counts_cover` says what the counts cover, names any league that failed or came back incomplete, and says when the soccer games come from openfootball because none was read from ESPN; `status` is false only when every read failed |
 | `normalize_price` | price, source | | Convert any source format to common {implied_prob, american, decimal} |
 | `evaluate_market` | sport, event_id | token_id, kalshi_ticker, outcome, fee_per_contract | ESPN odds + executable ask → devig → fee-aware edge → Kelly |
 | `match_markets` | sport | date | Pair the same game across Kalshi and Polymarket (date + team-code join, fuzzy title fallback), then add its Novig, ProphetX and Gemini event |
@@ -29,6 +29,20 @@
 ### Kalshi `yes_price` and `no_price`
 
 Each is what a buyer pays for that side, in cents: 100 less the best bid on the other side. When only one side has a bid, nobody sells the other side: its price is `null`, not its bid (for example YES bid 0 and NO bid 87 is `yes_price` 13, `no_price` `null`). `get_game_lines`, `get_player_props` and `get_season_odds` list only rows with a `yes_price` between 0 and 100, so a row nobody sells YES on is left out. Rows are ranked by the middle of their market, to 4 decimals; a row with only YES for sale has no middle and is ranked at its `yes_price`, which is at or above the middle it would have. Rows tied on that are ordered by the narrower spread (a one-sided row last), then by title and ticker. With no bid on either side, or bids that add up to more than 100, the prices are the bids (or the last price) as Kalshi sent them.
+
+### `get_season_odds` markets
+
+`market` must be one of its sport's own keys (common spellings such as "MVP" or "Super Bowl" are accepted):
+
+| Sport | Markets |
+|---|---|
+| `nba` | `champion`, `east`, `west`, `mvp`, `rookie`, `defensive_player`, `sixth_man`, `most_improved`, `coach` |
+| `nfl` | `champion`, `afc`, `nfc`, `mvp`, `offensive_player`, `defensive_player`, `offensive_rookie`, `defensive_rookie`, `coach` |
+| `nhl` | `champion`, `east`, `west`, `mvp`, `rookie`, `goalie`, `defenseman`, `top_goal_scorer`, `top_points`, `coach` |
+| `mlb`, `cbb`, `epl`, `ucl`, `laliga`, `bundesliga`, `seriea`, `ligue1`, `mls` | `champion` |
+| `wnba` | `champion`, `mvp` |
+| `cfb` | `champion`, `heisman` |
+| `f1` | `champion`, `constructors` |
 
 ### `get_todays_markets` notes
 

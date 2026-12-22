@@ -90,8 +90,38 @@ def _table(sport_path):
         data = json.loads(raw.decode())
     except ValueError:
         return {"error": True, "message": "ESPN returned invalid JSON"}
-    _cache_set(url, data, ttl=600)
+    if _team_list(data):
+        _cache_set(url, data, ttl=600)
     return data
+
+
+def _team_list(data):
+    """ESPN's team rows when every one names its team, else ``[]``."""
+    rows = data.get("teams") if isinstance(data, dict) else None
+    if not isinstance(rows, list) or not rows:
+        return []
+    for row in rows:
+        team = row.get("team") if isinstance(row, dict) else None
+        if not isinstance(team, dict) or not team.get("id") or not team.get("displayName"):
+            return []
+    return rows
+
+
+def _figure(row, category, whose, i):
+    """``(value, shown)`` of one team's figure, or ``None`` when its row does not carry it."""
+    splits = row.get("categories")
+    if not isinstance(splits, list):
+        return None
+    for split in splits:
+        if isinstance(split, dict) and split.get("name") == category and str(split.get("splitId") or _OWN) == whose:
+            values, totals = split.get("values"), split.get("totals")
+            if not isinstance(values, list) or not isinstance(totals, list) or len(values) <= i or len(totals) <= i:
+                return None
+            value = values[i]
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                return None
+            return value, totals[i]
+    return None
 
 
 def team_rankings(sport_path, request_data):
@@ -99,25 +129,48 @@ def team_rankings(sport_path, request_data):
     params = request_data.get("params", {})
     stats = STATS[sport_path.split("/")[-1]]
     stat = "_".join(str(params.get("stat") or "").lower().replace("-", " ").replace("_", " ").split())
-    chosen = stats.get(stat) or stats.get(stat.removesuffix("_per_game"))
+    chosen = stats.get(stat)
+    rate = stats.get(stat.removesuffix("_per_game")) if stat.endswith("_per_game") else None
+    if chosen is None and rate is not None:
+        if not rate[0].endswith("per game"):
+            base = stat.removesuffix("_per_game")
+            return {
+                "error": True,
+                "message": f"ESPN ranks {rate[0]} as a season total, not per game: use stat '{base}'.",
+            }
+        chosen = rate
     if chosen is None:
         return {"error": True, "message": f"Unknown stat '{params.get('stat')}'. Use one of: {', '.join(stats)}."}
     label, category, name, whose, highest_first = chosen
     data = _table(sport_path)
-    if data.get("error"):
+    if isinstance(data, dict) and data.get("error"):
         return data
-    names = next((c["names"] for c in data.get("categories") or [] if c["name"] == category and c.get("names")), [])
-    found = []
-    for row in data.get("teams") or []:
-        for split in row["categories"]:
-            if name in names and split["name"] == category and str(split.get("splitId") or _OWN) == whose:
-                i = names.index(name)
-                found.append((split["values"][i], row["team"]["displayName"], split["totals"][i]))
-    if not found:
+    unreadable = {"error": True, "message": f"ESPN's team {label} table could not be read."}
+    rows = _team_list(data)
+    if not rows:
+        return unreadable
+    names = next(
+        (
+            c["names"]
+            for c in data.get("categories") or []
+            if isinstance(c, dict) and c.get("name") == category and isinstance(c.get("names"), list)
+        ),
+        None,
+    )
+    if names is None:
+        return unreadable
+    if name not in names:
         return {"error": True, "message": f"ESPN has no {label} for this season."}
+    i = names.index(name)
+    found = []
+    for row in rows:
+        figure = _figure(row, category, whose, i)
+        if figure is None:
+            return unreadable
+        found.append((figure[0], row["team"]["displayName"], figure[1]))
     found.sort(key=lambda team: (-team[0] if highest_first else team[0], team[1]))
     order = [value for value, _, _ in found]
-    season = data.get("requestedSeason") or {}
+    season = data.get("requestedSeason") if isinstance(data.get("requestedSeason"), dict) else {}
     return {
         "stat": label,
         "order": "highest first" if highest_first else "lowest first",

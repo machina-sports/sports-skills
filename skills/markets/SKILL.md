@@ -43,13 +43,15 @@ from sports_skills import markets
 markets.get_todays_markets(sport="nba")
 markets.search_entity(query="Lakers", sport="nba")
 markets.get_game_lines(sport="nfl", line="spread")  # over/unders and spreads
-markets.get_season_odds(sport="nba", market="mvp")  # titles, conferences and awards, favorite first
-markets.get_upsets()  # last night's finished games won by the underdog, biggest upset first
+markets.get_season_odds(sport="nba", market="mvp")  # titles, conferences and awards: what a buyer pays, favorite first, top 10 per season; market keys per sport in references/api-reference.md
+markets.get_upsets()  # last night's upsets: winners' last Kalshi trade before the start, biggest first (limit=10)
+markets.get_upsets(sport="nfl", days=7)  # the same for a week of one sport, in one ranking
 markets.get_player_props(sport="nba")  # each game's top players, at the line nearest an even price
 markets.compare_odds(sport="nba", event_id="401234567")
 markets.compare_market_url(url="https://kalshi.com/markets/kxnflgame/sf-vs-sea/kxnflgame-26oct11sfsea")
 markets.get_sport_markets(sport="nfl")
 markets.get_sport_schedule(sport="nba", date="2025-02-26")
+markets.get_sport_schedule(view="board", after="16:00", timezone="America/Los_Angeles")  # tonight, one line a game; soccer only from the football module's competitions
 markets.normalize_price(price=0.65, source="polymarket")
 markets.evaluate_market(sport="nba", event_id="401234567", fee_per_contract=fee)  # fee: verified (user-stated or documented venue fee)
 markets.match_markets(sport="mlb", date="2026-06-06")

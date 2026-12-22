@@ -392,6 +392,46 @@ def _live_http_fetch(
 # ============================================================
 
 
+#: Set to a list by a caller that needs the scoreboard pages as ESPN sent them, before normalizing: a
+#: normalized event defaults a missing score to "0". Each scoreboard page read is appended.
+scoreboard_pages = ContextVar("espn_scoreboard_pages", default=None)
+
+
+_PLAIN_SCORE = re.compile(r"[0-9]+")
+
+
+def plain_score(value):
+    """A score as its whole-number text, or None when ESPN sent none: left out, blank, or not a plain number.
+
+    ``{"value": 7}`` and ``{"displayValue": "7"}`` are 7; ``"N/A"``, ``"2.0"``, ``[]`` and ``False`` are none.
+    """
+    if isinstance(value, dict):
+        value = value.get("displayValue") if value.get("displayValue") is not None else value.get("value")
+    if isinstance(value, int) and not isinstance(value, bool):
+        return str(value) if value >= 0 else None
+    if isinstance(value, str) and _PLAIN_SCORE.fullmatch(value.strip()):
+        return value.strip()
+    return None
+
+
+def play_began(event):
+    """Whether an ESPN scoreboard event says play began: a period under way, or a period's score on the board."""
+    comps = event.get("competitions") if isinstance(event, dict) else None
+    comp = comps[0] if isinstance(comps, list) and comps and isinstance(comps[0], dict) else {}
+    status = comp.get("status") if isinstance(comp.get("status"), dict) else (event or {}).get("status")
+    period = status.get("period") if isinstance(status, dict) else None
+    if isinstance(period, (int, float)) and not isinstance(period, bool) and period > 0:
+        return True
+    sides = comp.get("competitors") if isinstance(comp.get("competitors"), list) else []
+    return any(isinstance(side, dict) and side.get("linescores") for side in sides)
+
+
+def _keep_scoreboard(resource, data):
+    pages = scoreboard_pages.get()
+    if pages is not None and resource == "scoreboard" and isinstance(data, dict):
+        pages.append(data)
+
+
 def espn_request(sport_path, resource="scoreboard", params=None, max_retries=_MAX_RETRIES, *, cache=True):
     """ESPN public site API request. Rate-limited and cached.
 
@@ -405,6 +445,7 @@ def espn_request(sport_path, resource="scoreboard", params=None, max_retries=_MA
     cache_key = f"espn:{sport_path}:{resource}:{json.dumps(params or {}, sort_keys=True)}"
     cached = _cache_get(cache_key) if cache else None
     if cached is not None:
+        _keep_scoreboard(resource, cached)
         return cached
     query = "?" + urllib.parse.urlencode(params) if params else ""
     headers = {"User-Agent": _USER_AGENT}
@@ -423,6 +464,7 @@ def espn_request(sport_path, resource="scoreboard", params=None, max_retries=_MA
             data = json.loads(raw.decode())
             if cache:
                 _cache_set(cache_key, data, ttl=120)
+            _keep_scoreboard(resource, data)
             return data
         except (json.JSONDecodeError, ValueError):
             return {"error": True, "message": "ESPN returned invalid JSON"}
@@ -1288,7 +1330,12 @@ def normalize_score(score):
     ``{"value": 27.0, "displayValue": "27"}``. Both come back as ``"27"``.
     """
     if isinstance(score, dict):
-        return score.get("displayValue", "0")
+        if score.get("displayValue") not in (None, ""):
+            return score["displayValue"]
+        value = score.get("value")
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and value == value:
+            return str(value) if isinstance(value, int) or not value.is_integer() else str(int(value))
+        return None  # a score object without a value is no score, not 0
     return score
 
 
@@ -1966,35 +2013,61 @@ def espn_team_id(sport_path, team):
     """``(id, None)`` for a team's ESPN id, abbreviation or name, else ``(None, error)``.
 
     ESPN's schedule takes "SF", but its rows carry only the id, so the games could not be checked.
+    A short code the list does not settle is passed to ESPN as given: its own lookup takes "PHO" and "MON".
     """
     text = str(team).strip()
     if text.isdigit():
         return text, None
+    code = text.isalpha() and len(text) <= 4
+    label = _LEAGUE_LABELS.get(sport_path) or sport_path.split("/")[-1].upper()
     data = espn_request(sport_path, "teams", {"limit": 1000})
-    if data.get("error"):
-        return None, data
-    rows = [
-        _as_dict(entry.get("team"))
-        for sport in data.get("sports") or []
-        for league in sport.get("leagues") or []
-        for entry in league.get("teams") or []
-    ]
+    rows = [] if isinstance(data, dict) and data.get("error") else _team_list(data)
+    if not rows:
+        if code:
+            return text, None
+        reason = f" ({data['message']})" if isinstance(data, dict) and data.get("message") else ""
+        return None, {"error": True, "message": f"ESPN's {label} team list could not be read{reason}."}
     wanted = text.casefold()
+    for abbreviation in (wanted, _TEAM_CODE_ALIASES.get(sport_path, {}).get(wanted)):
+        found = {t["id"] for t in rows if abbreviation and str(t.get("abbreviation") or "").casefold() == abbreviation}
+        if len(found) == 1:
+            return found.pop(), None
     keys = ("abbreviation", "displayName", "shortDisplayName", "name", "location")
-    found = {str(t["id"]) for t in rows if t.get("id") and wanted in {str(t.get(k, "")).casefold() for k in keys}}
-    if not found and len(wanted) == 3:
-        # The league writes GSW and NYK where ESPN writes GS and NY.
-        found = {str(t["id"]) for t in rows if t.get("id") and str(t.get("abbreviation", "")).casefold() == wanted[:2]}
+    found = {t["id"] for t in rows if _city(wanted) in {_city(str(t.get(k) or "").casefold()) for k in keys}}
     if len(found) == 1:
         return found.pop(), None
-    label = _LEAGUE_LABELS.get(sport_path) or sport_path.split("/")[-1].upper()
+    if not found and code:
+        return text, None
     return None, {
         "error": True,
         "message": f"No single {label} team is called '{text}'. Use the full name, or the id from get_teams.",
     }
 
 
+def _city(name):
+    """ESPN's location for the Clippers is "LA" and for the Lakers "Los Angeles": one city."""
+    return "los angeles" if name == "la" else name
+
+
+def _team_list(data):
+    """The rows of ESPN's ``teams`` reply that carry an id (as a string); ``[]`` when it cannot be read."""
+    try:
+        entries = [entry for sport in data["sports"] for league in sport["leagues"] for entry in league["teams"]]
+    except (KeyError, TypeError):
+        return []
+    teams = [entry.get("team") for entry in entries if isinstance(entry, dict)]
+    return [{**t, "id": str(t["id"])} for t in teams if isinstance(t, dict) and t.get("id")]
+
+
 _LEAGUE_LABELS = {"football/college-football": "CFB", "basketball/mens-college-basketball": "CBB"}
+# League codes ESPN's own lookup does not take, and the abbreviation its team list has for them.
+_TEAM_CODE_ALIASES = {
+    "basketball/nba": {"gsw": "gs", "nyk": "ny", "sas": "sa", "nop": "no"},
+    "hockey/nhl": {"lak": "la", "njd": "nj", "sjs": "sj", "tbl": "tb"},
+    "baseball/mlb": {"kcr": "kc", "sdp": "sd", "sfg": "sf", "tbr": "tb"},
+    "football/nfl": {"gbp": "gb", "kcc": "kc", "lvr": "lv", "nos": "no", "sfo": "sf"},
+    "basketball/wnba": {"lva": "lv", "nyl": "ny", "las": "la", "gsv": "gs"},
+}
 
 
 def _resolve_team_ref(ref_url: str) -> str:
@@ -2337,7 +2410,7 @@ _TEAM_KEY_STATS = {
     "basketball": _BASKETBALL_KEY_STATS,
     "football": _FOOTBALL_KEY_STATS,
     "hockey": (
-        "avgGoals", "avgGoalsAgainst", "goalDifferential", "powerPlayPct", "penaltyKillPct",
+        "avgGoals", "avgGoalsAgainst", "powerPlayPct", "penaltyKillPct",
         "avgShots", "avgShotsAgainst", "savePct", "faceoffPercent",
     ),
     "baseball": (

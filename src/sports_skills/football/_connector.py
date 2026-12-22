@@ -17,6 +17,7 @@ import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
+from contextvars import ContextVar
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -25,12 +26,15 @@ from sports_skills._espn_base import (
     _HOST_FALLBACK_CODES,
     _SITE_API_HOSTS,
     _as_dict,
+    _request_deadline,
     _summarize_http_error,
     espn_player_game_log,
     incomplete_page,
     merge_schedule_pages,
     normalize_odds,
     normalize_team_schedule,
+    plain_score,
+    play_began,
     schedule_bookends,
 )
 from sports_skills._espn_base import _USER_AGENT as _SHARED_USER_AGENT
@@ -422,6 +426,7 @@ ESPN_STATUS_MAP = {
     "STATUS_FIRST_HALF": "1st_half",
     "STATUS_SECOND_HALF": "2nd_half",
     "STATUS_END_PERIOD": "halftime",
+    "STATUS_SHOOTOUT": "live",
 }
 
 
@@ -477,13 +482,23 @@ class _RateLimiter:
             if self.tokens >= 1:
                 self.tokens -= 1
                 return
-        time.sleep(max(0, (1 - self.tokens) / self.refill_rate))
+        delay = max(0, (1 - self.tokens) / self.refill_rate)
+        deadline = _request_deadline.get()
+        if deadline is not None and time.monotonic() + delay >= deadline:
+            raise TimeoutError("rate limit exceeds remaining budget")
+        time.sleep(delay)
         self.acquire()
 
-    def ready(self):
-        """Whether ``acquire`` would return without waiting."""
+    def try_acquire(self):
+        """Take a token if one is there now, without waiting: whether one was taken."""
         with self.lock:
-            return self.tokens + (time.monotonic() - self.last_refill) * self.refill_rate >= 1
+            now = time.monotonic()
+            self.tokens = min(self.max_tokens, self.tokens + (now - self.last_refill) * self.refill_rate)
+            self.last_refill = now
+            if self.tokens >= 1:
+                self.tokens -= 1
+                return True
+            return False
 
 
 _espn_rate_limiter = _RateLimiter(max_tokens=2, refill_rate=2.0)
@@ -582,7 +597,11 @@ def _live_http_fetch(
     ESPN usually starts answering in a tenth of a second. A reply that has started
     is read to the end with the full limit, so a large or slow page is not asked twice.
     A caller that names its own ``timeout`` (even 30) expects a slow page, and keeps it.
+    Inside ``espn_with_deadline`` there is one try, cut off at the deadline, as for ESPN's other reads.
     """
+    deadline = _request_deadline.get()
+    if deadline is not None:
+        max_retries = 0
     quick_first_try = rate_limiter is _espn_rate_limiter and timeout is _UNSET and max_retries > 0
     if timeout is _UNSET:
         timeout = _DEFAULT_TIMEOUT
@@ -590,6 +609,10 @@ def _live_http_fetch(
     for attempt in range(1 + max_retries):
         if rate_limiter:
             rate_limiter.acquire()
+        if deadline is not None:
+            timeout = min(timeout, deadline - time.monotonic())
+            if timeout <= 0:
+                raise TimeoutError("read budget exhausted")
         # Only the wait for the reply to start is short; see _allow_full_read.
         short = quick_first_try and attempt == 0
         limit = _FIRST_TRY_TIMEOUT if short else timeout
@@ -2248,8 +2271,12 @@ def _normalize_espn_event(espn_event, league_slug=""):
     venue = comp.get("venue", {})
     shootout = _espn_shootout(home, away)
     # On the teams too: a reader who takes the teams and the score only would report a draw.
-    best = max(shootout.values()) if shootout else 0
-    decided = {side: {"shootout_score": n, "winner": n == best} for side, n in (shootout or {}).items()}
+    decided = {side: {"shootout_score": n} for side, n in (shootout or {}).items()}
+    # A shootout still being taken has no winner, even with one side ahead.
+    if shootout and ESPN_STATUS_MAP.get(status_type) == "closed" and shootout["home"] != shootout["away"]:
+        best = max(shootout.values())
+        for side, n in shootout.items():
+            decided[side]["winner"] = n == best
     decided = decided or {"home": {}, "away": {}}
     return {
         "id": str(espn_event.get("id", "")),
@@ -3113,8 +3140,142 @@ def get_season_teams(request_data):
 
 
 def _is_womens_league(espn_slug):
-    """True for ESPN slugs such as eng.w.1, uefa.wchampions, fifa.wwc and usa.nwsl."""
-    return bool(re.search(r"\.(w\.|wchampions|wwc|nwsl)", espn_slug))
+    """True for ESPN slugs such as eng.w.1, uefa.wchampions, fifa.wwc, fifa.wworldq.uefa and usa.nwsl.
+
+    Not fifa.world or fifa.worldq.uefa: a women's slug has a "w" before "world".
+    """
+    return bool(re.search(
+        r"\.w(\.|$|champions|wc|world|euro)|\.(nwsl|shebelieves)|womens|femenin", espn_slug or ""))
+
+
+def _espn_team_search_items(query):
+    """ESPN's team search for a name: (items, None), or (None, the reason) when it can't be read.
+
+    The same request and reply check as ``_espn_search_teams``, which stays
+    self-contained, keeping the reason a search failed.
+    """
+    raw, err = _http_fetch(
+        "https://site.api.espn.com/apis/common/v3/search"
+        f"?query={urllib.parse.quote_plus(query)}&type=team&sport=soccer&limit=10",
+        headers={"User-Agent": _USER_AGENT},
+        rate_limiter=_espn_rate_limiter,
+        max_retries=1,
+    )
+    if err:
+        return None, err.get("message") or "request failed"
+    try:
+        reply = json.loads(raw.decode())
+    except (AttributeError, json.JSONDecodeError, ValueError):
+        return None, "invalid JSON"
+    items = reply.get("items") if isinstance(reply, dict) else None
+
+    def well_formed(item):
+        if not isinstance(item, dict) or item.get("id") in (None, ""):
+            return False
+        if not isinstance(item.get("displayName"), str) or not item["displayName"]:
+            return False
+        if not all(isinstance(item.get(k, ""), str) for k in ("abbreviation", "defaultLeagueSlug")):
+            return False
+        logos = item.get("logos")
+        return not logos or (isinstance(logos, list) and isinstance(logos[0], dict))
+
+    # A reply in another shape is not an empty result. Only a well-formed
+    # empty list means no team matched.
+    if not isinstance(items, list) or not all(map(well_formed, items)):
+        return None, "a reply in an unexpected shape"
+    return items, None
+
+
+def _fold_team_name(name):
+    """A name compared without case, accents or surrounding spaces."""
+    letters = unicodedata.normalize("NFKD", name.strip().casefold()) if isinstance(name, str) else ""
+    return "".join(ch for ch in letters if not unicodedata.combining(ch))
+
+
+#: A youth or reserve side: "Tottenham Hotspur U21", "LAFC 2".
+_YOUTH_SIDE = re.compile(r"\b(?:U-?\d\d|II|B|2)$")
+
+
+def _schedule_team(team_id, competition_id, league_slug):
+    """get_team_schedule's team: (ESPN id, note), or (None, error) for a name it can't settle.
+
+    An id passes through. A name is looked up in the named competition's team list when
+    one is given, otherwise in ESPN's team search, where a club's or country's women's
+    side gives way to its men's side. A shared name ("Liverpool") or a short one
+    ("Tottenham") is taken when one team clearly fits, and the note says which and what
+    else it can mean. A name that fits several ("Inter") is an error whose message lists
+    the candidates (name, id, league), so the caller can pass an id; a search that
+    failed says so rather than that no team exists.
+    """
+    tid = str(team_id or "").strip()
+    if tid.startswith("urn:machina:team:"):
+        tid = tid.replace("urn:machina:team:", "")
+    if not tid or tid.isdigit():
+        return tid, None
+    wanted = _fold_team_name(tid)
+    scope = next((s for s in (competition_id, league_slug) if s and _resolve_competition(s)[0]), "")
+    where = f" in {_resolve_competition(scope)[1]}" if scope else ""
+    if scope:
+        league, slug = _resolve_competition(scope)
+        data = _espn_request(league["espn"], "teams")
+
+        def listed(value):
+            return value if isinstance(value, list) else []
+
+        teams = [
+            _as_dict(row.get("team"))
+            for sport in listed(_as_dict(data).get("sports")) for lg in listed(_as_dict(sport).get("leagues"))
+            for row in listed(_as_dict(lg).get("teams")) if isinstance(row, dict)
+        ]
+        found = [{"id": str(t.get("id", "")), "name": t.get("displayName", ""), "league": slug, "raw": t}
+                 for t in teams if t.get("id")]
+        # Only a reply that lists teams can say a team is not among them.
+        if not found:
+            failed = _as_dict(data).get("error") and _as_dict(data).get("message") or "a reply in an unexpected shape"
+            return None, {"team": {}, "events": [], "error": True,
+                          "message": f"Could not read the teams{where} to find '{tid}': {failed}"}
+        near = [t for t in found if _teams_match(tid, t["name"])]
+    else:
+        items, failed = _espn_team_search_items(tid)
+        if items is None:
+            return None, {"team": {}, "events": [], "error": True,
+                          "message": f"Could not search ESPN for the team '{tid}' ({failed}). Pass its ESPN team id, or try again."}
+        found = [{"id": str(i["id"]), "name": i["displayName"],
+                  "league": _resolve_competition(i.get("defaultLeagueSlug"))[1] or i.get("defaultLeagueSlug", ""),
+                  "womens": _is_womens_league(i.get("defaultLeagueSlug", "")), "raw": i} for i in items]
+        near = found
+    fields = ("displayName", "shortDisplayName", "name", "location", "abbreviation")
+    exact = [t for t in found if wanted in {_fold_team_name(t["raw"].get(k)) for k in fields}]
+
+    def listing(teams):
+        return ", ".join(f"{t['name']} ({t['id']}, {t['league']})" for t in teams)
+
+    mens = [t for t in exact if not t.get("womens")]
+    if mens and len(mens) < len(exact):
+        womens = listing([t for t in exact if t.get("womens")])
+        note = f"'{tid}' is taken as the men's team; the women's team is {womens}."
+    else:
+        mens, note = mens or exact, None
+    if len(mens) == 1:
+        return mens[0]["id"], note
+    # Several share the name, or it is a short form ("Tottenham"): senior men's sides whose name fits, and
+    # of those the only one in a competition we cover. For a shared exact name ESPN's first is taken.
+    senior = mens or [t for t in near if not t.get("womens") and not _YOUTH_SIDE.search(t["name"])]
+    fits = mens or [t for t in senior if _teams_match(tid, t["name"])] or senior
+    covered = [t for t in fits if _resolve_competition(t["league"])[0]]
+    chosen = fits[0] if len(fits) == 1 else covered[0] if len(covered) == 1 else mens[0] if mens else None
+    if chosen:
+        others = [t for t in (exact or near) if t is not chosen]
+        note = f"'{tid}' is read as {listing([chosen])}." + (f" Others it can mean: {listing(others)}." if others else "")
+        return chosen["id"], note
+    candidates = [{"id": t["id"], "name": t["name"], "league": t["league"]} for t in (exact or near)]
+    if not candidates:
+        message = f"No soccer team found for '{tid}'{where}."
+    else:
+        listed = "; ".join(f"{c['name']} ({c['id']}, {c['league']})" for c in candidates)
+        lead = f"No team is named exactly '{tid}'"
+        message = f"{lead}{where}: {listed}. Pass one's id as team_id."
+    return None, {"team": {}, "events": [], "error": True, "message": message}
 
 
 def _espn_search_teams(query):
@@ -3303,6 +3464,61 @@ def get_team_profile(request_data):
     return result
 
 
+#: Set by a caller that needs to know, for each match ``get_daily_schedule`` returns, where it came from and
+#: which scores ESPN actually sent: the returned events default a missing score to 0. A list, or None.
+daily_schedule_notes: ContextVar[list | None] = ContextVar("daily_schedule_notes", default=None)
+
+
+def _espn_match_id(espn_event):
+    """The match's id as text, or "" when it has none."""
+    value = espn_event.get("id") if isinstance(espn_event, dict) else None
+    if isinstance(value, bool) or not isinstance(value, (str, int)):
+        return ""
+    return str(value).strip()
+
+
+def _complete_espn_match(espn_event):
+    """Whether a scoreboard row names its match and exactly two named teams, one home and one away."""
+    if not _espn_match_id(espn_event):
+        return False
+    competitions = espn_event.get("competitions")
+    if not isinstance(competitions, list) or not competitions or not isinstance(competitions[0], dict):
+        return False
+    competitors = competitions[0].get("competitors")
+    if not isinstance(competitors, list):
+        return False
+    sides = []
+    for row in competitors:
+        name = _as_dict(_as_dict(row).get("team")).get("displayName")
+        if not isinstance(name, str) or not name.strip():
+            return False
+        sides.append(row.get("homeAway"))
+    return sides in (["home", "away"], ["away", "home"])
+
+
+def _espn_match_teams(espn_event):
+    """Who plays when: two rows with the same id that differ here are two different matches."""
+    comp = espn_event["competitions"][0]
+    return comp.get("date", espn_event.get("date")), sorted(
+        (row["homeAway"], str(_as_dict(row.get("team")).get("id")), row["team"]["displayName"].strip())
+        for row in comp["competitors"]
+    )
+
+
+def _espn_match_note(espn_event):
+    """Where a match came from, the scores ESPN sent, and its ESPN state."""
+    comp = espn_event["competitions"][0]
+    status = _as_dict(comp.get("status") or espn_event.get("status"))
+    sides = {row.get("homeAway"): row for row in comp["competitors"] if isinstance(row.get("homeAway"), str)}
+    return {
+        "source": "espn",
+        "scores": {side: plain_score(_as_dict(sides.get(side)).get("score")) for side in ("home", "away")},
+        "started": play_began(espn_event),
+        "espn_status": _as_dict(status.get("type")).get("name") or "",
+        "espn_state": _as_dict(status.get("type")).get("state") or "",
+    }
+
+
 @_replay_fails_closed
 def get_daily_schedule(request_data):
     """Get all matches for a specific date across all leagues."""
@@ -3312,9 +3528,14 @@ def get_daily_schedule(request_data):
         date = datetime.utcnow().strftime("%Y-%m-%d")
     date_key = date.replace("-", "")
     events = []
-    seen = set()
+    seen = {}
     attempted = 0
     failed = []
+    incomplete = []
+    rejected = False
+    notes = daily_schedule_notes.get()
+    if notes is not None:
+        del notes[:]
     idle = []
     last_message = ""
     combined = {}
@@ -3337,18 +3558,50 @@ def get_daily_schedule(request_data):
             data = {"events": combined.get(league["espn_id"], [])}
         else:
             data = _espn_request(espn_slug, "scoreboard", {"dates": date_key})
+        if not isinstance(data, dict):
+            # Valid JSON that is not a page, such as [].
+            failed.append(slug)
+            last_message = "ESPN sent a page that is not a scoreboard"
+            continue
         if data.get("error"):
             failed.append(slug)
             last_message = data.get("message", "") or last_message
             continue
-        if not data.get("events"):
+        rows = data.get("events")
+        # A cut-off page, or one without a list of matches, is not the whole day.
+        broken = everything is None and incomplete_page(data)
+        rows = rows if isinstance(rows, list) else []
+        if not rows and not broken:
             idle.append(league["name"])
-        for e in data.get("events", []):
-            eid = e.get("id", "")
-            if eid and eid not in seen:
-                seen.add(eid)
-                events.append(_normalize_espn_event(e, slug))
-    if events:
+        for e in rows:
+            if not _complete_espn_match(e):
+                # A match without an id, or without one named home and one named away team: left out.
+                broken = rejected = True
+                continue
+            eid = _espn_match_id(e)
+            if eid in seen:
+                # The same match listed twice is one match; two matches under one id are a broken list.
+                broken = broken or seen[eid] != _espn_match_teams(e)
+                continue
+            try:
+                event, note = _normalize_espn_event(e, slug), _espn_match_note(e)
+            except (AttributeError, TypeError, ValueError, KeyError, OverflowError):
+                # A field of the wrong shape, such as a status or venue that is not an object.
+                broken = rejected = True
+                continue
+            seen[eid] = _espn_match_teams(e)
+            events.append(event)
+            if notes is not None:
+                notes.append(note)
+        if broken:
+            incomplete.append(slug)
+    gaps = (
+        [f"{len(incomplete)} of {attempted} competitions sent an incomplete list "
+         f"({', '.join(incomplete[:5])}{', …' if len(incomplete) > 5 else ''})"]
+        if incomplete else []
+    )  # fmt: skip
+    if events or rejected:
+        # ESPN sent matches, if only ones it could not use: the day is not empty, and needs no fallback.
         result = {"date": date, "events": events, "competitions_without_a_match": idle}
         if failed:
             result["partial"] = True
@@ -3356,6 +3609,9 @@ def get_daily_schedule(request_data):
                 f"{len(failed)} of {attempted} competitions unavailable "
                 f"({', '.join(failed[:5])}{', …' if len(failed) > 5 else ''}): {last_message}"
             ]
+        if gaps:
+            result["partial"] = True
+            result["warnings"] = result.get("warnings", []) + gaps
         return result
     # openfootball fallback: scan all leagues for matches on this date
     for slug, league in LEAGUES.items():
@@ -3376,6 +3632,8 @@ def get_daily_schedule(request_data):
         for m in data.get("matches", []):
             if m.get("date") == date:
                 events.append(_normalize_openfootball_match(m, slug, year))
+                if notes is not None:
+                    notes.append({"source": "openfootball"})
                 if league["name"] in idle:
                     idle.remove(league["name"])
     result = {"date": date, "events": events, "competitions_without_a_match": idle}
@@ -3383,10 +3641,15 @@ def get_daily_schedule(request_data):
         # The openfootball fallback covers fewer competitions than ESPN, so a
         # caller needs to know this answer is narrower than a normal one.
         result["partial"] = True
-        result["warnings"] = [
-            f"{len(failed)} of {attempted} ESPN competitions unavailable ({last_message}); "
+        served = (
             "served from the openfootball fallback, which covers fewer competitions"
-        ]
+            if events
+            else "the openfootball fallback, which covers fewer competitions, returned no match on this date either"
+        )
+        result["warnings"] = [f"{len(failed)} of {attempted} ESPN competitions unavailable ({last_message}); {served}"]
+    if gaps:
+        result["partial"] = True
+        result["warnings"] = result.get("warnings", []) + gaps
     return result
 
 
@@ -3510,9 +3773,6 @@ def get_team_schedule(request_data):
     team_id = params.get("team_id") or params.get("command_attribute", {}).get(
         "team_id", ""
     )
-    tid = _resolve_team_id(team_id, params=params)
-    if not tid:
-        return {"team": {}, "events": [], "error": True, "message": "Missing team_id"}
     competition_id = params.get("competition_id") or params.get(
         "command_attribute", {}
     ).get("competition_id", "")
@@ -3522,10 +3782,14 @@ def get_team_schedule(request_data):
     season_year = params.get("season_year") or params.get("command_attribute", {}).get(
         "season_year", ""
     )
-    if not tid.isdigit():
-        scope = competition_id or league_slug
-        where = f" in {scope}" if _resolve_competition(scope)[0] else ""
-        return {"team": {}, "events": [], "error": True, "message": f"No soccer team found for '{tid}'{where}."}
+    tid, name_note = str(team_id or "").strip(), None
+    if tid and not tid.replace("urn:machina:team:", "").isdigit():
+        tid, name_note = _schedule_team(tid, competition_id, league_slug)
+        if isinstance(name_note, dict):
+            return name_note
+    tid = _resolve_team_id(tid, params=params)
+    if not tid:
+        return {"team": {}, "events": [], "error": True, "message": "Missing team_id"}
     # "all" is ESPN's feed of every competition, cups and friendlies included.
     espn_slug = "all"
     for wanted in (league_slug, competition_id):
@@ -3566,6 +3830,8 @@ def get_team_schedule(request_data):
             "next_game": None,
             "days_off": None,
         }
+        if name_note:
+            result["name_note"] = name_note
         if partial:
             result["coverage"] = {"completeness": "partial", "reason": "Upcoming fixtures unavailable."}
         return result
@@ -3613,6 +3879,8 @@ def get_team_schedule(request_data):
         # The days between two league games can hold a cup game.
         note = "One competition's games only. Leave the competition out for the team's last or next game in any of them."
         result = {"note": note, **result, "days_off": None}
+    if name_note:
+        result["name_note"] = name_note
     if partial:
         result["coverage"] = {"completeness": "partial", "reason": "Upcoming fixtures unavailable."}
     return result
@@ -5237,6 +5505,8 @@ def get_player_season_stats(request_data):
         data = json.loads(raw.decode())
     except (json.JSONDecodeError, ValueError):
         return {"error": True, "message": "ESPN returned invalid JSON"}
+    if not isinstance(data, dict):
+        return {"error": True, "message": "ESPN returned an unreadable player overview"}
 
     season_totals = _season_totals(data.get("statistics"))
     warnings = []
@@ -5266,9 +5536,9 @@ def get_player_season_stats(request_data):
             warnings.append(warning)
 
     # Parse gameLog from overview
-    game_log = data.get("gameLog", {})
-    stats_blocks = game_log.get("statistics", [])
-    if not stats_blocks:
+    game_log = _as_dict(data.get("gameLog"))
+    stats_blocks = game_log.get("statistics")
+    if not stats_blocks or not isinstance(stats_blocks, list):
         result = {
             "player_id": str(player_id),
             "league": league_slug,
@@ -5281,19 +5551,20 @@ def get_player_season_stats(request_data):
             result["warnings"] = warnings
         return result
 
-    stat_block = stats_blocks[0]
-    labels = stat_block.get("labels", [])
-    names = stat_block.get("names", [])
-    display_names = stat_block.get("displayNames", [])
+    stat_block = _as_dict(stats_blocks[0])
+    labels = stat_block.get("labels") or []
+    names = stat_block.get("names") or []
+    display_names = stat_block.get("displayNames") or []
 
     # Build per-match entries
     matches = []
-    events_data = stat_block.get("events", [])
-    events_meta = game_log.get("events", {})
+    events_data = stat_block.get("events") or []
+    events_meta = _as_dict(game_log.get("events"))
 
-    for ev in events_data:
+    for ev in events_data if isinstance(events_data, list) else []:
+        ev = _as_dict(ev)
         event_id = str(ev.get("eventId", ""))
-        stats_raw = ev.get("stats", [])
+        stats_raw = ev.get("stats") or []
 
         # Map stats to named keys
         stats = {}
@@ -5304,7 +5575,7 @@ def get_player_season_stats(request_data):
         match_entry = {"event_id": event_id, "stats": stats}
 
         # Add event metadata (date, competition, opponent, links) if available
-        meta = events_meta.get(event_id, {})
+        meta = _as_dict(events_meta.get(event_id))
         if meta:
             opponent = _as_dict(meta.get("opponent"))
             home = meta.get("homeTeamId") is not None and meta.get("homeTeamId") != opponent.get("id")
@@ -5319,8 +5590,9 @@ def get_player_season_stats(request_data):
                     "score": meta.get("score", ""),
                 }
             )
-            for link in meta.get("links", []):
-                if "summary" in link.get("rel", []):
+            for link in meta.get("links") or []:
+                link = _as_dict(link)
+                if "summary" in (link.get("rel") or []):
                     match_entry["link"] = link.get("href", "")
                     break
 
@@ -5357,8 +5629,9 @@ def _tm_search_players(query, limit=5):
     """
     import html as html_mod
 
-    if not _tm_rate_limiter.ready():
-        # Two reads a minute are allowed. The ESPN results stand on their own, so never wait 30 seconds.
+    if not _tm_rate_limiter.try_acquire():
+        # Two reads a minute are allowed. The ESPN results stand on their own, so never wait 30 seconds:
+        # the read keeps the token it took here, and is not tried again, which would need another.
         return []
     encoded_query = urllib.parse.quote_plus(query)
     url = (
@@ -5368,8 +5641,7 @@ def _tm_search_players(query, limit=5):
     raw, err = _http_fetch(
         url,
         headers={"User-Agent": _USER_AGENT, "Accept": "text/html"},
-        rate_limiter=_tm_rate_limiter,
-        max_retries=1,
+        max_retries=0,
     )
     if err or not raw:
         logger.debug("TM search failed for %r: %s", query, err)

@@ -70,6 +70,8 @@ def slate(monkeypatch):
 
     monkeypatch.setattr(connector, "_load_sport_module", module)
     monkeypatch.setattr(kalshi, "_fetch_events_paged", lambda *args, **kwargs: (list(events.values()), None))
+    # A college game's listings are read page by page, the whole series at once.
+    monkeypatch.setattr(kalshi, "_request", lambda endpoint, params=None, ttl=0: {"events": list(events.values())})
     return scores, events
 
 
@@ -236,9 +238,13 @@ def test_espn_feed_integrity_reaches_public_board(monkeypatch, sport):
         for (_, code, name), cents in zip(pair, (38, 59))
     ]
     market = {"event_ticker": ticker, "title": "Game winner", "markets": contracts}
+    if sport in ("cbb", "cfb"):
+        # A college listing tied to the game by its codes alone needs the whole day.
+        market = {**market, "title": "", "markets": [{**contract, "title": ""} for contract in contracts]}
     provider = import_module(f"sports_skills.{sport}._connector")
     monkeypatch.setattr(provider, "espn_request", lambda *args, **kwargs: feed)
     monkeypatch.setattr(kalshi, "_fetch_events_paged", lambda *args, **kwargs: ([market], None))
+    monkeypatch.setattr(kalshi, "_request", lambda endpoint, params=None, ttl=0: {"events": [market]})
 
     assert dashboard("board", sport)["moneyline_board"][0]["away_probability"] == 0.38
 
@@ -330,3 +336,33 @@ def test_polymarket_game_requires_consistent_status_league_start_and_distinct_to
     feed[:] = [row]
     row["outcomes"][1]["clob_token_id"] = "t1"
     assert not candidate()
+
+
+LOCATIONS = {
+    "Golden State Warriors": ("Golden State", "Warriors"),
+    "New York Knicks": ("New York", "Knicks"),
+    "Jacksonville Jaguars": ("Jacksonville", "Jaguars"),
+    "New York Giants": ("New York", "Giants"),
+    "Boston Bruins": ("Boston", "Bruins"),
+    "Toronto Maple Leafs": ("Toronto", "Maple Leafs"),
+    "Tampa Bay Rays": ("Tampa Bay", "Rays"),
+    "Boston Red Sox": ("Boston", "Red Sox"),
+    "Seattle Storm": ("Seattle", "Storm"),
+    "Indiana Fever": ("Indiana", "Fever"),
+    "Michigan Wolverines": ("Michigan", "Wolverines"),
+    "Ohio State Buckeyes": ("Ohio State", "Buckeyes"),
+    "North Carolina Tar Heels": ("North Carolina", "Tar Heels"),
+    "Duke Blue Devils": ("Duke", "Blue Devils"),
+}
+
+
+@pytest.mark.parametrize("sport", PAIRS)
+def test_espns_location_and_mascot_keep_every_sports_price(slate, sport):
+    """Contracts titled with ESPN's own display names price whether or not ESPN also sends location and mascot."""
+    scores, _ = slate
+    for competitor in scores[sport]["events"][0]["competitors"]:
+        team = competitor["team"]
+        team["location"], team["mascot"] = LOCATIONS[team["name"]]
+        team["short_name"] = team["location"]
+    quote, = dashboard("board", sport)["moneyline_board"]
+    assert (quote["away_probability"], quote["home_probability"]) == (0.01, 0.99)

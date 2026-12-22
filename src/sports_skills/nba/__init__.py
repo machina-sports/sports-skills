@@ -20,6 +20,7 @@ from __future__ import annotations
 import re
 
 from sports_skills._espn_player import espn_player_status as _espn_player_status
+from sports_skills._game_part import game_part as _game_part
 from sports_skills._response import wrap
 from sports_skills._schedule_strength import schedule_strength as _schedule_strength
 from sports_skills._team_rankings import team_rankings as _team_rankings
@@ -254,6 +255,27 @@ def get_schedule(*, date: str | None = None, season: int | None = None) -> dict:
             Use get_team_schedule(team_id, season) for a season.
     """
     return wrap(_get_schedule(_params(date=date, season=season)))
+
+
+def get_game_part(
+    *,
+    team_id: str | None = None,
+    event_id: str | None = None,
+    period: int | None = None,
+    last_minutes: int | None = None,
+    player: str | None = None,
+) -> dict:
+    """What happened in one part of an NBA game (a quarter or the last minutes), with a player's numbers in it ("How was Brunson in the 4th?"): give the team for its latest or current game.
+
+    Args:
+        team_id: ESPN team ID, abbreviation or name (e.g. "Knicks"), for the team's latest started game.
+        event_id: ESPN event ID, for any other game.
+        period: Which quarter (5 = 1st overtime).
+        last_minutes: The last minutes of the game, or of ``period`` when both are given.
+        player: Player name (e.g. "Jalen Brunson"), for that player's numbers and plays only.
+    """
+    params = _params(team_id=team_id, event_id=event_id, period=period, last_minutes=last_minutes, player=player)
+    return wrap(_game_part(_SPORT_PATH, params, _get_team_schedule))
 
 
 def get_play_by_play(*, event_id: str) -> dict:

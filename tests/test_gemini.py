@@ -829,6 +829,7 @@ def peers_silent():
     espn = types.SimpleNamespace(get_game_summary=lambda event_id: _summary())
     with (
         patch.object(mc, "_search_kalshi", return_value=[]),
+        patch.object(mc, "_kalshi_series_events", return_value=([], "")),  # a college game's listings
         patch.object(mc, "_search_polymarket", return_value=[]),
         patch.object(mc, "_search_prophetx", return_value=[]),
         patch.object(mc, "_search_novig", return_value=[]),
