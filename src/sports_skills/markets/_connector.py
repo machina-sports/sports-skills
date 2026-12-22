@@ -580,6 +580,7 @@ def _search_polymarket(entity: str, sport: str | None = None, report: dict | Non
     _note(report, "ok")
 
     data = result.get("data", {})
+    _note_partial(report, data)
     markets = data.get("markets", [])
     if not isinstance(markets, list):
         markets = []
@@ -1840,6 +1841,12 @@ def get_todays_markets(request_data: dict) -> dict:
                 warnings.extend(_novig_warnings(report, search_query))
             elif name == "gemini":
                 warnings.extend(_gemini_warnings(report, search_query))
+            else:
+                # A listing read only in part: what was found is shown, and the gap is said.
+                warnings.extend(
+                    f"{label} partial coverage for '{search_query}': {w.get('message', '')}"
+                    for w in report.get("warnings", [])
+                )
             found[name] = result or []
 
         # Both views must see the same rows. Do not rewrite a shared search/cache result.
@@ -1923,7 +1930,8 @@ def get_todays_markets(request_data: dict) -> dict:
             ),
         },
         warnings,
-        f"Found {len(dashboard)} game(s) with market data.",
+        f"Found {len(dashboard)} game(s) with market data."
+        + (" Results are incomplete: some reads failed or were partial (see warnings)." if warnings else ""),
     )
 
 
@@ -3485,6 +3493,14 @@ def compare_market_url(request_data: dict) -> dict:
     return {**result, "data": data}
 
 
+def _partial_note(warnings: list[str], asked: int) -> str:
+    """' Results are incomplete: ...' when some of the reads asked failed or were read in part, else ''."""
+    if not warnings:
+        return ""
+    failed = sum(1 for w in warnings if " fetch failed" in w)
+    return f" Results are incomplete: {failed} of {asked} reads failed." if failed else " Results are incomplete."
+
+
 def _get_meta_sport_markets(sport: str, status: str, limit: int) -> dict:
     """Fan-out aggregator for sports that span multiple leagues + tournaments.
 
@@ -3507,9 +3523,11 @@ def _get_meta_sport_markets(sport: str, status: str, limit: int) -> dict:
     kalshi_markets: list = []
     poly_markets: list = []
     seen_poly_ids: set = set()
+    asked = 0
 
     for league in spec.get("leagues", []):
         if league in KALSHI_SERIES:
+            asked += 1
             try:
                 from sports_skills import kalshi
 
@@ -3524,6 +3542,7 @@ def _get_meta_sport_markets(sport: str, status: str, limit: int) -> dict:
                 warnings.append(f"Kalshi {league} fetch failed: {exc}")
 
         if league in POLYMARKET_SPORTS:
+            asked += 1
             try:
                 from sports_skills import polymarket
 
@@ -3545,6 +3564,7 @@ def _get_meta_sport_markets(sport: str, status: str, limit: int) -> dict:
                 warnings.append(f"Polymarket {league} fetch failed: {exc}")
 
     for keyword in spec.get("polymarket_keywords", []):
+        asked += 1
         try:
             from sports_skills import polymarket
 
@@ -3564,6 +3584,10 @@ def _get_meta_sport_markets(sport: str, status: str, limit: int) -> dict:
 
     kalshi_markets = kalshi_markets[:limit]
     poly_markets = poly_markets[:limit]
+    failed = sum(1 for w in warnings if " fetch failed" in w)
+    if asked and failed == asked:
+        # Every read asked failed: an outage, not "no markets".
+        return _error("Every market read failed: " + "; ".join(warnings), {"sport": sport, "warnings": warnings})
 
     return _success_partial(
         {
@@ -3574,7 +3598,8 @@ def _get_meta_sport_markets(sport: str, status: str, limit: int) -> dict:
             "polymarket_count": len(poly_markets),
         },
         warnings,
-        f"Found {len(kalshi_markets)} Kalshi + {len(poly_markets)} Polymarket market(s) for {sport}.",
+        f"Found {len(kalshi_markets)} Kalshi + {len(poly_markets)} Polymarket market(s) for {sport}."
+        + _partial_note(warnings, asked),
     )
 
 
@@ -3606,6 +3631,7 @@ def get_sport_markets(request_data: dict) -> dict:
     warnings = []
     kalshi_markets = []
     poly_markets = []
+    asked = (sport in KALSHI_SERIES) + (sport in POLYMARKET_SPORTS)
 
     # Kalshi: every series the kalshi module maps for this sport (game
     # winners, spreads, totals, futures), not just the one series here.
@@ -3639,6 +3665,10 @@ def get_sport_markets(request_data: dict) -> dict:
         except Exception as exc:
             warnings.append(f"Polymarket fetch failed: {exc}")
 
+    if asked and sum(1 for w in warnings if " fetch failed" in w) == asked:
+        # Every venue asked failed: an outage, not "no markets".
+        return _error("Every market read failed: " + "; ".join(warnings), {"sport": sport, "warnings": warnings})
+
     return _success_partial(
         {
             "sport": sport,
@@ -3648,7 +3678,8 @@ def get_sport_markets(request_data: dict) -> dict:
             "polymarket_count": len(poly_markets),
         },
         warnings,
-        f"Found {len(kalshi_markets)} Kalshi + {len(poly_markets)} Polymarket market(s) for {sport}.",
+        f"Found {len(kalshi_markets)} Kalshi + {len(poly_markets)} Polymarket market(s) for {sport}."
+        + _partial_note(warnings, asked),
     )
 
 
@@ -4852,9 +4883,13 @@ def _list_prophetx_games(sport: str) -> list[dict]:
     from sports_skills import prophetx
     from sports_skills.prophetx._connector import LEAGUE_HINTS, _scan_tournaments
 
-    tournaments, error = _scan_tournaments(sport)
+    directory_warnings = []
+    tournaments, error = _scan_tournaments(sport, directory_warnings)
     if error:
         raise RuntimeError(error.get("message", "ProphetX tournament lookup failed"))
+    # A directory read only in part may be missing the league itself.
+    if directory_warnings:
+        raise RuntimeError(directory_warnings[0]["message"])
     # Ignore side tournaments such as NBA Props and NBA Futures.
     league = next((t for t in tournaments if t["name"].lower() == LEAGUE_HINTS[sport]), None)
     if not league:

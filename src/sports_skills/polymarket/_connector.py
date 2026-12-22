@@ -470,10 +470,11 @@ def get_sports_events(request_data):
             query["series_id"] = params["series_id"]
 
         if sport:
-            series_id = _get_sports_config().get(sport, {}).get("series")
+            config = _get_sports_config()
+            series_id = config.get(sport, {}).get("series")
             # Never widen a league listing to every sport.
             if not series_id:
-                return _error(f"Could not resolve Polymarket sport '{sport}' to a series; see get_sports_config()")
+                return _unresolved_sport(sport, config) or _error(f"Could not resolve Polymarket sport '{sport}' to a series; see get_sports_config()")
             if query.get("series_id") and str(query["series_id"]) != str(series_id):
                 return _error(f"series_id {query['series_id']!r} does not match sport '{sport}' ({series_id})")
             query["series_id"] = series_id
@@ -654,20 +655,29 @@ def get_market_prices(request_data):
 
         else:
             # Batch price lookup
-            prices = []
+            prices, failed = [], []
             for tid in token_ids[:20]:  # Cap at 20 to avoid rate limits
                 midpoint = _clob_request("/midpoint", params={"token_id": tid})
-                if not _check_error(midpoint):
-                    prices.append(
-                        {
-                            "token_id": tid,
-                            "midpoint": _safe_float(midpoint.get("mid")),
-                        }
-                    )
-
+                err = _check_error(midpoint)
+                if err:
+                    failed.append({"token_id": tid, "message": err["message"]})
+                    continue
+                prices.append(
+                    {
+                        "token_id": tid,
+                        "midpoint": _safe_float(midpoint.get("mid")),
+                    }
+                )
+            # A token whose read failed has an unknown price, not none: say which.
+            if failed and not prices:
+                return _error(f"Price reads failed for every token: {failed[0]['message']}", {"failed": failed})
+            data = {"prices": prices, "count": len(prices)}
+            if failed:
+                data["warnings"] = failed
             return _success(
-                {"prices": prices, "count": len(prices)},
-                f"Retrieved prices for {len(prices)} tokens",
+                data,
+                f"Retrieved prices for {len(prices)} tokens"
+                + (f" ({len(failed)} token reads failed; results incomplete)" if failed else ""),
             )
 
     except Exception as e:
@@ -793,10 +803,12 @@ def search_markets(request_data):
             series_id = config.get(sport, {}).get("series")
             if not series_id:
                 # Never widen a league search to every sport.
-                return _error(f"Could not resolve Polymarket sport '{sport}' to a series; see get_sports_config()")
+                return _unresolved_sport(sport, config) or _error(f"Could not resolve Polymarket sport '{sport}' to a series; see get_sports_config()")
 
         all_markets = []
         seen_ids = set()
+        # Reads that failed beside others: what the others found is kept, and the gap is said.
+        failed_reads, attempted = [], 0
 
         def _add(m):
             # An open event can hold closed markets: each market's own flags
@@ -850,8 +862,12 @@ def search_markets(request_data):
             if smt:
                 market_params["sports_market_types"] = smt
 
+            attempted += 1
             response = _gamma_request("/markets", params=market_params, ttl=60)
-            if not _check_error(response):
+            err = _check_error(response)
+            if err:
+                failed_reads.append({"stage": "markets", "message": err["message"]})
+            else:
                 markets = response if isinstance(response, list) else response.get("markets", response)
                 if isinstance(markets, list):
                     for m in markets:
@@ -871,8 +887,12 @@ def search_markets(request_data):
                 "order": "volume",
                 "ascending": "false",
             }
+            attempted += 1
             response = _gamma_request("/events", params=event_params, ttl=60)
-            if not _check_error(response):
+            err = _check_error(response)
+            if err:
+                failed_reads.append({"stage": "events", "message": err["message"]})
+            else:
                 events = response if isinstance(response, list) else response.get("events", response)
                 if isinstance(events, list):
                     for e in events:
@@ -884,14 +904,21 @@ def search_markets(request_data):
                         for m in markets:
                             _add(m)
 
+        if attempted and len(failed_reads) == attempted:
+            # Every read failed: that is an outage, not "no markets".
+            return _error("Polymarket search failed: " + "; ".join(f"{f['stage']}: {f['message']}" for f in failed_reads))
+        data = {
+            "markets": all_markets[:limit],
+            "count": len(all_markets[:limit]),
+            "query": query or "(all sports)",
+            "sport": sport or None,
+        }
+        if failed_reads:
+            data["warnings"] = failed_reads
         return _success(
-            {
-                "markets": all_markets[:limit],
-                "count": len(all_markets[:limit]),
-                "query": query or "(all sports)",
-                "sport": sport or None,
-            },
-            f"Found {len(all_markets[:limit])} markets",
+            data,
+            f"Found {len(all_markets[:limit])} markets"
+            + (f" ({len(failed_reads)} of {attempted} reads failed; results incomplete)" if failed_reads else ""),
         )
 
     except Exception as e:
@@ -944,7 +971,8 @@ def get_sports_config(request_data):
     try:
         config = _get_sports_config()
         if not config:
-            return _error("Failed to fetch sports configuration")
+            cause = getattr(config, "failure", None)
+            return _error("Failed to fetch sports configuration" + (f": {cause}" if cause else ""))
 
         sports = []
         for code, info in sorted(config.items()):
@@ -965,27 +993,44 @@ def get_sports_config(request_data):
         return _error(f"Error fetching sports config: {str(e)}")
 
 
+class _UnreadConfig(dict):
+    """The empty mapping from a /sports read that failed, carrying why: an outage is not an unknown sport."""
+
+    def __init__(self, failure):
+        super().__init__()
+        self.failure = failure
+
+
+def _unresolved_sport(sport, config):
+    """The error for a sport with no series: the failed /sports read when there was one."""
+    failure = getattr(config, "failure", None)
+    if failure:
+        return _error(f"Could not read Polymarket's sports list to resolve '{sport}': {failure}")
+    return None
+
+
 def _get_sports_config():
-    """Fetch and cache the /sports endpoint mapping sport→series."""
+    """Fetch and cache the /sports endpoint mapping sport→series. A failed read is not cached."""
     cache_key = "sports_config"
     cached = _cache_get(cache_key)
     if cached is not None:
         return cached
 
     response = _gamma_request("/sports", ttl=3600)
-    if isinstance(response, list):
-        config = {}
-        for s in response:
-            code = s.get("sport", "")
-            if code:
-                config[code] = {
-                    "series": s.get("series", ""),
-                    "tags": s.get("tags", ""),
-                    "ordering": s.get("ordering", ""),
-                }
-        _cache_set(cache_key, config, ttl=3600)
-        return config
-    return {}
+    err = _check_error(response)
+    if err or not isinstance(response, list):
+        return _UnreadConfig(err["message"] if err else "Unexpected Polymarket /sports response")
+    config = {}
+    for s in response:
+        code = s.get("sport", "")
+        if code:
+            config[code] = {
+                "series": s.get("series", ""),
+                "tags": s.get("tags", ""),
+                "ordering": s.get("ordering", ""),
+            }
+    _cache_set(cache_key, config, ttl=3600)
+    return config
 
 
 _KICKOFF_RE = re.compile(r"(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}(?::\d{2})?)(?:\.\d+)?(Z|[+-]\d{2}(?::?\d{2})?)")
@@ -1139,6 +1184,9 @@ def get_todays_events(request_data):
         config = _get_sports_config()
         series_id = config.get(sport, {}).get("series")
         if not series_id:
+            unread = _unresolved_sport(sport, config)
+            if unread:
+                return unread
             available = ", ".join(sorted(config.keys()))
             return _error(f"Unknown sport '{sport}'. Available: {available}")
 

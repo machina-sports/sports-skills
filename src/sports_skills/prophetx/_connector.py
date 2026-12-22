@@ -581,9 +581,11 @@ def _fetch_tournaments_paged(max_items, ttl=_TOURNAMENTS_TTL, max_pages=_MAX_TOU
                 _page_failed(warnings, "tournaments_page", "The tournament directory", cursor, err)
                 return tournaments, cursor, None
             return [], None, err
-        page, cursor = _unwrap(response, "tournaments")
+        asked, (page, cursor) = cursor, _unwrap(response, "tournaments")
         if page is None:
             if tournaments:
+                shape = _error("Unexpected tournaments payload shape (schema drift)")
+                _page_failed(warnings, "tournaments_page", "The tournament directory", asked, shape)
                 return tournaments, None, None
             return [], None, _error("Unexpected tournaments payload shape (schema drift)")
         tournaments.extend(page)
@@ -627,9 +629,11 @@ def _fetch_events_paged(tournament_id, max_items, ttl=60, warnings=None):
                 )
                 return events, None
             return [], err
-        page, cursor = _unwrap(response, "events")
+        asked, (page, cursor) = cursor, _unwrap(response, "events")
         if page is None:
             if events:
+                shape = _error("Unexpected events payload shape (schema drift)")
+                _page_failed(warnings, "events_page", f"Events for tournament {tournament_id}", asked, shape, tournament_id=tournament_id)
                 return events, None
             return [], _error("Unexpected events payload shape (schema drift)")
         events.extend(page)
@@ -965,6 +969,9 @@ def search_markets(request_data):
         )
         if err:
             return err
+        if not tournaments and scan_warnings:
+            # Only an unrelated directory page answered: nothing was read for the league asked.
+            return _error(f"No tournament could be read: {scan_warnings[0]['message']}", {"warnings": scan_warnings})
         if query_tokens:
             # Rank query-name matches ahead of the scan cap so they are actually reached.
             tournaments = sorted(
@@ -1133,6 +1140,9 @@ def get_todays_events(request_data):
 
         if not events_today and first_error and scanned == 0:
             return first_error
+        if scanned == 0 and warnings:
+            # Only an unrelated directory page answered: no tournament's events were read.
+            return _error(f"No tournament could be read: {warnings[0]['message']}", {"warnings": warnings})
 
         events_today.sort(key=lambda e: e.get("scheduled") or "")
         events_today = events_today[:limit]

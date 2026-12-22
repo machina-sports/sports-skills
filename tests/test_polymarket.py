@@ -670,3 +670,82 @@ class TestPolymarketSignatureTypes:
         assert client is not None
         assert captured["signature_type"] == expected_code
         assert captured["funder"] == "0x2222222222222222222222222222222222222222"
+
+
+_DOWN = {"error": True, "status_code": 503, "message": "HTTP 503"}
+
+
+@pytest.fixture
+def gamma(monkeypatch):
+    """``gamma(answers)``: /sports, /markets and /events answer from ``answers`` (default: down), uncached."""
+    monkeypatch.setattr(poly_connector, "_cache_get", lambda *a, **k: None)
+    monkeypatch.setattr(poly_connector, "_cache_set", lambda *a, **k: None)
+
+    def install(answers):
+        monkeypatch.setattr(poly_connector, "_gamma_request", lambda endpoint, params=None, ttl=120: answers.get(endpoint, _DOWN))
+
+    return install
+
+
+def test_unscoped_search_with_every_read_down_is_an_error(gamma):
+    gamma({})
+    result = polymarket.search_markets(query="Denver")
+    assert result["status"] is False
+    assert "503" in result["message"]
+
+
+@pytest.mark.parametrize("down", ["/markets", "/events"])
+def test_unscoped_search_with_one_read_down_keeps_the_other_and_says_so(gamma, down):
+    event = {"id": "e1", "title": "Nuggets vs. Lakers", "markets": [_gm("from-events")]}
+    answers = {"/markets": [dict(_gm("from-markets"), question="Denver Nuggets vs Lakers")], "/events": [event]}
+    del answers[down]
+    gamma(answers)
+    result = polymarket.search_markets(query="Nuggets")
+    assert result["status"] is True
+    assert [w["stage"] for w in result["data"]["warnings"]] == [down.strip("/")]
+    assert "incomplete" in result["message"]
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        lambda: polymarket.search_markets(sport="nfl", query="Seahawks"),
+        lambda: polymarket.get_sports_events(sport="nfl"),
+        lambda: polymarket.get_todays_events(sport="nfl"),
+        lambda: polymarket.get_sports_config(),
+    ],
+)
+def test_a_failed_sports_list_read_is_reported_as_itself(gamma, call):
+    # /sports answered 503: the sport is not unknown, the list could not be read.
+    gamma({})
+    result = call()
+    assert result["status"] is False
+    assert "503" in result["message"]
+    assert "Unknown sport" not in result["message"]
+    assert "Could not resolve" not in result["message"]
+
+
+def test_a_failed_sports_list_read_is_not_kept(gamma, monkeypatch):
+    # The real in-process cache, emptied, with no cross-process store.
+    monkeypatch.setattr(poly_connector, "_cache", {})
+    monkeypatch.setattr(poly_connector, "_cache_get", lambda key, wait=False: (poly_connector._cache.get(key) or (None,))[0])
+    monkeypatch.setattr(poly_connector, "_cache_set", lambda key, value, ttl=300: poly_connector._cache.__setitem__(key, (value,)))
+    gamma({})
+    assert poly_connector._get_sports_config() == {}
+    gamma({"/sports": [{"sport": "nfl", "series": "10187"}]})
+    assert poly_connector._get_sports_config()["nfl"]["series"] == "10187"
+
+
+def test_batch_prices_name_the_tokens_whose_read_failed(monkeypatch):
+    monkeypatch.setattr(
+        poly_connector, "_clob_request", lambda endpoint, params=None, **kw: _DOWN if params["token_id"] == "b" else {"mid": "0.4"}
+    )
+    result = polymarket.get_market_prices(token_ids=["a", "b"])
+    assert result["status"] is True
+    assert [p["token_id"] for p in result["data"]["prices"]] == ["a"]
+    assert [w["token_id"] for w in result["data"]["warnings"]] == ["b"]
+    assert "incomplete" in result["message"]
+    monkeypatch.setattr(poly_connector, "_clob_request", lambda endpoint, params=None, **kw: _DOWN)
+    result = polymarket.get_market_prices(token_ids=["a", "b"])
+    assert result["status"] is False
+    assert "503" in result["message"]

@@ -2816,3 +2816,90 @@ def test_get_sport_markets_reports_a_polymarket_outage(sport, expected):
     assert result["data"]["warnings"]
     assert all(w.startswith("Polymarket") and w.endswith("HTTP 503") for w in result["data"]["warnings"])
     assert expected in result["data"]["warnings"]
+
+
+def test_get_sport_markets_with_every_venue_down_is_an_error_and_one_down_says_partial():
+    from sports_skills import kalshi, polymarket
+    from sports_skills.markets import _connector as markets
+
+    empty = {"status": True, "message": "", "data": {"markets": []}}
+    down = {"status": False, "message": "HTTP 503", "data": None}
+    with patch.object(kalshi, "search_markets", return_value=down), patch.object(polymarket, "search_markets", return_value=down):
+        result = markets.get_sport_markets({"params": {"sport": "nfl"}})
+    assert result["status"] is False
+    assert result["data"]["warnings"] == ["Kalshi fetch failed: HTTP 503", "Polymarket fetch failed: HTTP 503"]
+    with patch.object(kalshi, "search_markets", return_value=empty), patch.object(polymarket, "search_markets", return_value=down):
+        result = markets.get_sport_markets({"params": {"sport": "nfl"}})
+    assert result["status"] is True
+    assert result["message"].endswith("Results are incomplete: 1 of 2 reads failed.")
+    with patch.object(kalshi, "search_markets", return_value=empty), patch.object(polymarket, "search_markets", return_value=empty):
+        result = markets.get_sport_markets({"params": {"sport": "nfl"}})
+    assert result["message"] == "Found 0 Kalshi + 0 Polymarket market(s) for nfl."
+    # Football asks every league and a keyword: all down is an outage, one answering is partial.
+    with patch.object(kalshi, "search_markets", return_value=down), patch.object(polymarket, "search_markets", return_value=down):
+        result = markets.get_sport_markets({"params": {"sport": "football"}})
+    assert result["status"] is False
+    assert result["message"].startswith("Every market read failed: ")
+    with patch.object(kalshi, "search_markets", return_value=empty), patch.object(polymarket, "search_markets", return_value=down):
+        result = markets.get_sport_markets({"params": {"sport": "football"}})
+    assert result["status"] is True
+    assert "Results are incomplete: " in result["message"] and " reads failed." in result["message"]
+
+
+def test_match_markets_reports_a_prophetx_directory_read_only_in_part():
+    # The directory's first page lists only MLB and its second fails: the NFL may be on it.
+    from sports_skills.markets import _connector as markets
+    from sports_skills.prophetx import _connector as prophetx
+
+    def answer(endpoint, params=None, ttl=60):
+        if (params or {}).get("next"):
+            return {"error": True, "status_code": 503, "message": "HTTP 503"}
+        return {"next": 2, "data": {"tournaments": [{"id": 40, "name": "MLB", "sport": {"id": 1, "name": "Baseball"}}]}}
+
+    warnings = []
+    with (
+        patch.object(prophetx, "_request", side_effect=answer),
+        patch.object(markets, "_list_novig_games", return_value=[]),
+        patch.object(markets, "_list_gemini_games", return_value=None),
+    ):
+        markets._attach_other_venues([], "nfl", warnings)
+    assert len(warnings) == 1
+    assert warnings[0].startswith("ProphetX listing failed:") and "incomplete" in warnings[0]
+
+
+def test_the_price_dashboard_reports_a_venue_listing_read_only_in_part():
+    from sports_skills.markets import _connector as markets
+
+    from .test_markets_scans import FIXTURE
+
+    def prophetx(query, sport=None, report=None, **kw):
+        report.update(transport="ok", warnings=[{"message": "Events for tournament 31 stopped at a failed page"}])
+        return []
+
+    with ExitStack() as stack:
+        for label in ("kalshi", "polymarket", "novig", "gemini"):
+            stack.enter_context(patch.object(markets, f"_search_{label}", return_value=[]))
+        stack.enter_context(patch.object(markets, "_search_prophetx", prophetx))
+        stack.enter_context(patch.object(markets, "_fetch_all_schedules", return_value=([dict(FIXTURE["game"], sport="nfl")], [])))
+        result = markets.get_todays_markets({"params": {"sport": "nfl", "date": "2026-12-13", "view": "full"}})
+    assert result["status"] is True
+    [warning] = result["data"]["warnings"]
+    assert warning.startswith("ProphetX partial coverage for '")
+    assert warning.endswith(": Events for tournament 31 stopped at a failed page")
+    assert "incomplete" in result["message"]
+
+
+def test_search_entity_reports_a_partial_polymarket_listing():
+    from sports_skills import polymarket
+    from sports_skills.markets import _connector as markets
+
+    partial = {"status": True, "message": "", "data": {"markets": [], "warnings": [{"stage": "events", "message": "HTTP 503"}]}}
+    with (
+        patch.object(polymarket, "search_markets", return_value=partial),
+        patch.object(markets, "_search_kalshi", return_value=[]),
+        patch.object(markets, "_search_prophetx", return_value=[]),
+    ):
+        result = markets.search_entity({"params": {"query": "Denver"}})
+    assert result["status"] is True
+    assert "Polymarket partial coverage for 'Denver': HTTP 503" in result["data"]["warnings"]
+    assert "Partial listing from Polymarket" in result["message"]

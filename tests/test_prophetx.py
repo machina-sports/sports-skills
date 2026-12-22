@@ -971,16 +971,51 @@ def _paging(fail):
     return answer
 
 
-@pytest.mark.parametrize("fail, stage", [("directory", "tournaments_page"), ("events", "events_page")])
 @patch("sports_skills.prophetx._connector._request")
-def test_a_failed_later_page_is_flagged_not_taken_as_the_end_of_the_list(mock_request, fail, stage):
-    # Page one answered and page two failed: what was read is kept, but the league is not known to lack the game.
-    mock_request.side_effect = _paging(fail)
+def test_a_failed_later_event_page_is_flagged_not_taken_as_the_end_of_the_list(mock_request):
+    # The league's page one answered and page two failed: what was read is kept, but the game may be on page two.
+    mock_request.side_effect = _paging("events")
     result = search_markets({"params": {"sport": "nfl", "query": "Cowboys", "games_only": True}})
     assert result["status"] is True
-    assert stage in [w["stage"] for w in result["data"]["warnings"]]
+    assert "events_page" in [w["stage"] for w in result["data"]["warnings"]]
     assert "503" in str(result["data"]["warnings"])
     assert "incomplete" in result["message"]
+
+
+@pytest.mark.parametrize("read", ["search", "today"])
+@patch("sports_skills.prophetx._connector._request")
+def test_a_directory_whose_only_answer_is_another_league_is_an_error(mock_request, read):
+    # Page one lists only MLB and page two fails: nothing was read for the NFL, so there is no answer.
+    mock_request.side_effect = _paging("directory")
+    if read == "search":
+        result = search_markets({"params": {"sport": "nfl", "query": "Cowboys", "games_only": True}})
+    else:
+        result = get_todays_events({"params": {"sport": "nfl"}})
+    assert result["status"] is False
+    assert [w["stage"] for w in result["data"]["warnings"]] == ["tournaments_page"]
+    assert "503" in result["message"]
+
+
+@pytest.mark.parametrize("endpoint", ["/v1/tournaments", "/v1/tournaments/31/events"])
+@patch("sports_skills.prophetx._connector._request")
+def test_a_later_page_of_an_unexpected_shape_is_flagged(mock_request, endpoint):
+    first = _paging("events")
+
+    def answer(path, params=None, ttl=60):
+        if params and params.get("next"):
+            return {"unexpected": True}
+        if path == "/v1/tournaments" == endpoint:
+            return _tournaments_page([_tournament(31, "NFL", 16, "American Football")], 2)
+        return first(path, params, ttl)
+
+    mock_request.side_effect = answer
+    warnings = []
+    if endpoint == "/v1/tournaments":
+        rows, _, err = _connector._fetch_tournaments_paged(400, warnings=warnings)
+    else:
+        rows, err = _connector._fetch_events_paged(31, 200, warnings=warnings)
+    assert err is None and len(rows) == 1
+    assert len(warnings) == 1 and "schema drift" in warnings[0]["message"]
 
 
 @patch("sports_skills.prophetx._connector._request")

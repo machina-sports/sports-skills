@@ -606,7 +606,9 @@ def test_search_matches_participants_and_flattens_child_markets_once(gm, upstrea
         ("Timberwolves Magic", ("timberwolves", "magic"), ["timberwolves"]),
         ("Timberwolves Magic", ("magic",), ["timberwolves", "magic"]),  # one side under another name
         ("Timberwolves Magic", (), ["timberwolves", "magic"]),  # not listed: no scan of every event
-        ("MIN ORL", (), [None]),  # too short to search for
+        ("MIN ORL", (), ["min", "orl"]),  # team codes are words too
+        ("Timberwolves ORL", ("orl",), ["timberwolves", "orl"]),
+        ("MIN at ORL", (), ["min", "orl"]),  # a joining word names no team: not asked for
         ("", (), [None]),
     ],
 )
