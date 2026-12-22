@@ -155,13 +155,34 @@ def test_a_short_or_shared_name_takes_the_team_that_clearly_fits_and_says_so(esp
     ("England Women", "world-cup", "England (448, world-cup)"),
     ("Japan Women", "world-cup", "Japan (627, world-cup)"),
     ("D.C. United", "world-cup", "United States (660, world-cup)"),
-    ("United", "world-cup", "United States (660, world-cup)"),
 ])
 def test_a_name_with_a_word_the_team_does_not_carry_is_not_that_team(espn, name, competition, nearest):
     """These read as the men's or national side, whose name, code and place carry no "Women" or "D.C."."""
     result = _schedule(name, competition_id=competition)
     assert result["error"] is True and _team_asked(espn) == []
     assert result["message"] == f"No team is named exactly '{name}' in {competition}: {nearest}. Pass one's id as team_id."
+
+
+@pytest.mark.parametrize("name, competition, tid", [
+    ("Tottenham", "premier-league", "367"),
+    ("Brighton and Hove Albion", "premier-league", "331"),  # "and" is the list's "&"
+    ("Brighton & Hove Albion", "premier-league", "331"),
+    ("United", "world-cup", "660"),  # no other team there carries "United"
+    ("Arsenal Women", "wsl", "19973"),  # ESPN's women's list says "Arsenal"
+    ("Chelsea Women", "wsl", "19970"),
+    ("Man United Women", "wsl", "20061"),
+])
+def test_a_near_name_in_a_competition_is_the_one_team_there_that_carries_every_word(espn, name, competition, tid):
+    _schedule(name, competition_id=competition)
+    assert _team_asked(espn) == [tid] and _searches(espn) == []
+
+
+def test_a_near_name_several_teams_in_a_competition_carry_is_none_of_them(espn):
+    result = _schedule("United", competition_id="premier-league")
+    assert result["error"] is True and _team_asked(espn) == []
+    assert result["message"].startswith("No team is named exactly 'United' in premier-league: ")
+    for tid in ("357", "360", "361"):
+        assert f"({tid}, premier-league)" in result["message"]
 
 
 def test_a_name_two_covered_competitions_share_is_not_settled(espn, monkeypatch):

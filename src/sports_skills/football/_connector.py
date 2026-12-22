@@ -3196,13 +3196,18 @@ def _fold_team_name(name):
 _YOUTH_SIDE = re.compile(r"\b(?:U-?\d\d|II|B|2)$")
 
 
-def _owns_words(team, query):
-    """True when every word of ``query`` is in the team's own name, short name, code or location."""
+def _owns_words(team, query, dropped=()):
+    """True when every word of ``query`` but ``dropped`` is in the team's own name, short name, code or location.
+
+    "&" and "and" are one word ("Brighton and Hove Albion").
+    """
     def words(value):
-        return set(_normalize_name(_fold_team_name(value)).split()) if isinstance(value, str) else set()
+        found = _normalize_name(_fold_team_name(value)).split() if isinstance(value, str) else []
+        return {"and" if w == "&" else w for w in found}
 
     own = set().union(*(words(team.get(k)) for k in ("displayName", "shortDisplayName", "name", "location", "abbreviation")))
-    return all(w in own or _ABBREV.get(w) in own for w in words(query))
+    asked = words(query) - set(dropped)
+    return bool(asked) and all(w in own or _ABBREV.get(w) in own for w in asked)
 
 
 def _schedule_team(team_id, competition_id, league_slug):
@@ -3272,14 +3277,18 @@ def _schedule_team(team_id, competition_id, league_slug):
     senior = mens or [t for t in near if not t.get("womens") and not _YOUTH_SIDE.search(t["name"])]
     fits = mens or [t for t in senior if _teams_match(tid, t["name"])] or senior
     covered = [t for t in fits if _resolve_competition(t["league"])[0]]
-    # An exact name shared in two we cover ("Santos") is not settled; a near one is taken only in one we
-    # cover. In a competition's list, where the near match is ours and not ESPN's search, the team must
-    # also carry every word of a name of two or more ("Arsenal Women" is not Arsenal, "United" no team).
+    # An exact name shared in two we cover ("Santos") is not settled; a near one from ESPN's search is
+    # taken only in one we cover. In a competition's list the near match is ours: the one team there that
+    # carries every word of the name, "Women" aside in a women's competition ("Arsenal Women" is not
+    # Arsenal's men).
     if mens:
         chosen = covered[0] if len(covered) == 1 else None if covered else mens[0]
+    elif scope:
+        dropped = ("women", "womens") if _is_womens_league(league["espn"]) else ()
+        owners = [t for t in found if _owns_words(t["raw"], tid, dropped)]
+        chosen = owners[0] if len(owners) == 1 else None
     else:
-        owned = bool(covered) and (not scope or len(tid.split()) > 1 and _owns_words(covered[0]["raw"], tid))
-        chosen = covered[0] if len(covered) == 1 and owned else None
+        chosen = covered[0] if len(covered) == 1 else None
     if chosen:
         others = [t for t in (exact or near) if t is not chosen]
         note = f"'{tid}' is read as {listing([chosen])}." + (f" Others it can mean: {listing(others)}." if others else "")

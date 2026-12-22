@@ -1215,6 +1215,148 @@
 "shortDisplayName": "Spurs"
 }
 }
+],
+"eng.w.1": [
+{
+"team": {
+"id": "19973",
+"location": "Arsenal",
+"name": "Arsenal",
+"abbreviation": "ARS",
+"displayName": "Arsenal",
+"shortDisplayName": "Arsenal"
+}
+},
+{
+"team": {
+"id": "20707",
+"location": "Aston Villa",
+"name": "Aston Villa",
+"abbreviation": "AVL",
+"displayName": "Aston Villa",
+"shortDisplayName": "Aston Villa"
+}
+},
+{
+"team": {
+"id": "19968",
+"location": "Birmingham City",
+"name": "Birmingham City",
+"abbreviation": "BIR",
+"displayName": "Birmingham City",
+"shortDisplayName": "Birmingham"
+}
+},
+{
+"team": {
+"id": "19976",
+"location": "Brighton & Hove Albion",
+"name": "Brighton & Hove Albion",
+"abbreviation": "BHA",
+"displayName": "Brighton & Hove Albion",
+"shortDisplayName": "Brighton"
+}
+},
+{
+"team": {
+"id": "21035",
+"location": "Charlton Athletic",
+"name": "Charlton Athletic",
+"abbreviation": "CHA",
+"displayName": "Charlton Athletic",
+"shortDisplayName": "Charlton"
+}
+},
+{
+"team": {
+"id": "19970",
+"location": "Chelsea",
+"name": "Chelsea",
+"abbreviation": "CHE",
+"displayName": "Chelsea",
+"shortDisplayName": "Chelsea "
+}
+},
+{
+"team": {
+"id": "21037",
+"location": "Crystal Palace",
+"name": "Crystal Palace",
+"abbreviation": "CRY",
+"displayName": "Crystal Palace",
+"shortDisplayName": "C Palace"
+}
+},
+{
+"team": {
+"id": "19972",
+"location": "Everton",
+"name": "Everton",
+"abbreviation": "EVE",
+"displayName": "Everton",
+"shortDisplayName": "Everton "
+}
+},
+{
+"team": {
+"id": "19971",
+"location": "Liverpool",
+"name": "Liverpool",
+"abbreviation": "LIV",
+"displayName": "Liverpool",
+"shortDisplayName": "Liverpool "
+}
+},
+{
+"team": {
+"id": "21053",
+"location": "London City Lionesses",
+"name": "London City Lionesses",
+"abbreviation": "LCL",
+"displayName": "London City Lionesses",
+"shortDisplayName": "London City"
+}
+},
+{
+"team": {
+"id": "19257",
+"location": "Manchester City",
+"name": "Manchester City",
+"abbreviation": "MNC",
+"displayName": "Manchester City",
+"shortDisplayName": "Man City"
+}
+},
+{
+"team": {
+"id": "20061",
+"location": "Manchester United",
+"name": "Manchester United",
+"abbreviation": "MAN",
+"displayName": "Manchester United",
+"shortDisplayName": "Man Utd"
+}
+},
+{
+"team": {
+"id": "20062",
+"location": "Tottenham Hotspur",
+"name": "Tottenham Hotspur",
+"abbreviation": "TOT",
+"displayName": "Tottenham Hotspur",
+"shortDisplayName": "Spurs"
+}
+},
+{
+"team": {
+"id": "19975",
+"location": "West Ham United",
+"name": "West Ham United",
+"abbreviation": "WHU",
+"displayName": "West Ham United",
+"shortDisplayName": "West Ham "
+}
+}
 ]
 }
 }
