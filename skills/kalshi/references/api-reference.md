@@ -64,7 +64,7 @@ See `references/series-tickers.md` for the full series ticker list and `referenc
 
 ## Price Scale
 
-Kalshi prices are in cents, 0-100. `yes_bid` from `search_markets` keeps tenths of a cent near the ends (`6.6`):
+Kalshi prices are in cents, 0-100. `yes_bid` and `no_bid` from `search_markets` and `get_todays_events` keep tenths of a cent near the ends (`6.6`):
 - `last_price` of `20` = 20% implied probability
 - `yes_bid` / `no_bid` = current bid prices for Yes and No sides
 - `metadata_updated_time` = when Kalshi last edited the listing, not when the price moved

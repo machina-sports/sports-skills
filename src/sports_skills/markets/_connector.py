@@ -443,6 +443,12 @@ def _unique_dashboard_rows(rows: list[dict]) -> list[dict]:
     return [row for ticker, row in selected.items() if ticker not in conflicts]
 
 
+def _kalshi_gap(result: dict) -> str:
+    """The message of a Kalshi reply that read some of its lists only in part, else ''."""
+    data = result.get("data") or {}
+    return result.get("message", "") if data.get("failed_series") or data.get("partial_series") else ""
+
+
 def _search_kalshi(
     entity: str,
     sport: str | None,
@@ -483,8 +489,8 @@ def _search_kalshi(
 
     data = result.get("data", {})
     # Some lists answered and others failed: what was found is returned, and the gap is said.
-    if report is not None and (data.get("failed_series") or data.get("partial_series")):
-        report["incomplete"] = result.get("message", "")
+    if report is not None and _kalshi_gap(result):
+        report["incomplete"] = _kalshi_gap(result)
     markets = data.get("markets", [])
     if not isinstance(markets, list):
         markets = []
@@ -1796,6 +1802,10 @@ def get_todays_markets(request_data: dict) -> dict:
                 warnings.extend(_novig_warnings(report, search_query))
             elif name == "gemini":
                 warnings.extend(_gemini_warnings(report, search_query))
+            elif report.get("incomplete"):
+                warnings.append(
+                    f"{label} search for '{search_query}' read a listing only in part: {report['incomplete']}"
+                )
             found[name] = result or []
 
         # Both views must see the same rows. Do not rewrite a shared search/cache result.
@@ -1955,6 +1965,16 @@ def _kalshi_lines(sport: str, query: str, date: str, series: dict[str, str], key
     return events, sorted(day for day in dates if day), warnings
 
 
+def _lines_counted(shown: int, listed: int, kind: str, warnings: list[str]) -> tuple[str, str]:
+    """``("3 of 9 open Kalshi lines", "")``; with a list read in part, the count is of the lines returned and says so."""
+    if not warnings:
+        return f"{shown} of {listed} open Kalshi {kind}lines", ""
+    return (
+        f"{shown} of the {listed} open Kalshi {kind}lines returned",
+        f" The listing is incomplete: {'; '.join(warnings)}.",
+    )
+
+
 #: No line found while a list failed: an outage is not a line that is not open.
 _UNREAD_LINES = (
     "No open Kalshi line was found in the lists that answered, but some could not be read in full (see warnings):"
@@ -2017,6 +2037,7 @@ def get_player_props(request_data: dict) -> dict:
         if not query or len({line["title"].split(":")[0] for line in event["markets"]}) > 1:
             event["markets"] = _main_player_lines(event["markets"], players_shown)
     shown = sum(len(event["markets"]) for event in events)
+    counted, incomplete = _lines_counted(shown, listed, "player ", warnings)
     return _success_partial(
         {
             "sport": sport,
@@ -2026,8 +2047,8 @@ def get_player_props(request_data: dict) -> dict:
             "dates_listed": dates,
         },
         warnings,
-        f"{shown} of {listed} open Kalshi player lines. A player's line shown for a night is the one nearest an"
-        " even price; pass query with a player's name for all of that player's lines."
+        f"{counted}. A player's line shown for a night is the one nearest an"
+        f" even price; pass query with a player's name for all of that player's lines.{incomplete}"
         if listed
         else "Kalshi lists no open player line for this request. dates_listed has the game dates that have lines."
         if not warnings
@@ -2074,6 +2095,7 @@ def get_game_lines(request_data: dict) -> dict:
         fell_back = fell_back or (ladder and not in_doubt)
         event["markets"] = in_doubt or [_nearest_even(event["markets"])]
     shown = sum(len(event["markets"]) for event in events)
+    counted, incomplete = _lines_counted(shown, listed, "", warnings)
     if not listed and warnings:
         message = _UNREAD_LINES
     elif not listed:
@@ -2082,11 +2104,12 @@ def get_game_lines(request_data: dict) -> dict:
             " dates_listed has the game dates that have lines; the others open a few days ahead at most."
         )
     elif ladder:
-        message = f"{shown} of {listed} open Kalshi lines; those priced below 10 or above 90 cents are left out."
+        message = f"{counted}; those priced below 10 or above 90 cents are left out."
         if fell_back:
             message += " A game with no line from 10 to 90 cents shows its one line nearest an even price instead."
+        message += incomplete
     else:
-        message = f"{shown} of {listed} open Kalshi lines: each game's line nearest an even price."
+        message = f"{counted}: each game's line nearest an even price.{incomplete}"
     return _success_partial(
         {"sport": sport, "kalshi": events, "lines_shown": shown, "lines_listed": listed, "dates_listed": dates},
         warnings,
@@ -2420,6 +2443,9 @@ def compare_odds(request_data: dict) -> dict:
         }
         if transport.get("warnings"):
             sources[name]["warnings"] = transport["warnings"]
+        if transport.get("incomplete"):
+            sources[name].setdefault("warnings", []).append(f"listing read only in part: {transport['incomplete']}")
+            warnings.append(f"{name} search read a listing only in part: {transport['incomplete']}")
 
     kalshi_matches = found["kalshi"]
     poly_matches = found["polymarket"]
@@ -3461,6 +3487,8 @@ def _get_meta_sport_markets(sport: str, status: str, limit: int) -> dict:
                     items = result.get("data", {}).get("markets", []) or []
                     if isinstance(items, list):
                         kalshi_markets.extend(items)
+                    if _kalshi_gap(result):
+                        warnings.append(f"Kalshi {league} listing is incomplete: {_kalshi_gap(result)}")
                 else:
                     warnings.append(f"Kalshi {league} fetch failed: {result.get('message', '')}")
             except Exception as exc:
@@ -3558,6 +3586,8 @@ def get_sport_markets(request_data: dict) -> dict:
                 if not isinstance(kalshi_markets, list):
                     kalshi_markets = []
                 kalshi_markets = kalshi_markets[:limit]
+                if _kalshi_gap(result):
+                    warnings.append(f"Kalshi listing is incomplete: {_kalshi_gap(result)}")
             else:
                 warnings.append(f"Kalshi fetch failed: {result.get('message', '')}")
         except Exception as exc:
@@ -3957,6 +3987,8 @@ def _game_contracts(sport: str, identity: dict) -> tuple[dict, list[str]]:
             for side in sides:
                 if not _kalshi_ticker_identity(ticker, sport, identity, side):
                     sides[side][ticker] = str(event.get("event_ticker") or "")
+    if report.get("incomplete"):
+        notes.append(f"Kalshi search read a listing only in part: {report['incomplete']}")
     if report.get("transport") == "error":
         notes.append(f"Kalshi search failed: {report.get('detail', '')}")
     elif all(len(found) == 1 for found in sides.values()):
@@ -4897,6 +4929,8 @@ def match_markets(request_data: dict) -> dict:
         result = kalshi.get_todays_events(sport=sport, limit=200)
         if result.get("status"):
             kalshi_events = result.get("data", {}).get("events", []) or []
+            if _kalshi_gap(result):
+                warnings.append(f"Kalshi listing is incomplete: {_kalshi_gap(result)}")
         else:
             warnings.append(f"Kalshi fetch failed: {result.get('message', '')}")
     except Exception as exc:

@@ -94,12 +94,25 @@ _rate_limiter = _RateLimiter(max_tokens=10, refill_rate=10.0)
 _USER_AGENT = "sports-skills/0.1 (Python; stdlib)"
 
 
+def _json_copy(value):
+    """A copy of a decoded reply that shares no dict or list with it."""
+    if type(value) is dict:
+        return {key: _json_copy(item) for key, item in value.items()}
+    if type(value) is list:
+        return [_json_copy(item) for item in value]
+    return value
+
+
 def _request(endpoint, params=None, ttl=120):
-    """Make a GET request to the Kalshi API. Cached."""
+    """Make a GET request to the Kalshi API. Cached.
+
+    Every caller gets its own copy: the cached reply (in memory, or the shared
+    cache's one decoded object) is what the next caller reads.
+    """
     cache_key = f"kalshi:{endpoint}:{json.dumps(params or {}, sort_keys=True)}"
     cached = _cache_get(cache_key, wait=True)
     if cached is not None:
-        return cached
+        return _json_copy(cached)
 
     url = f"{BASE_URL}{endpoint}"
     if params:
@@ -119,7 +132,7 @@ def _request(endpoint, params=None, ttl=120):
         _shared_cache.release(f"kalshi:{cache_key}")
         return {"error": True, "message": str(e)}
     _cache_set(cache_key, data, ttl=ttl)
-    return data
+    return _json_copy(data)
 
 
 def _http_fetch(url):
@@ -721,7 +734,7 @@ def get_sports_config(request_data):
 
     No params required.
     """
-    sports = [{"sport": code, "series_tickers": tickers} for code, tickers in sorted(KALSHI_SERIES.items())]
+    sports = [{"sport": code, "series_tickers": list(tickers)} for code, tickers in sorted(KALSHI_SERIES.items())]
     return _success(
         {"sports": sports, "count": len(sports)},
         f"Retrieved {len(sports)} sport configurations",
@@ -759,6 +772,7 @@ def get_todays_events(request_data):
         all_events = []
         seen_tickers = set()
         last_err = None
+        failed_series, partial_series, errors = [], [], {}
         for series_ticker in series_tickers:
             query = {
                 "series_ticker": series_ticker,
@@ -769,6 +783,8 @@ def get_todays_events(request_data):
             events, err = _fetch_events_paged(query, max_events=limit, ttl=60)
             if err:
                 last_err = err
+                errors[series_ticker] = err.get("message", "")
+                (partial_series if events else failed_series).append(series_ticker)
 
             for event in events:
                 event_ticker = event.get("event_ticker", "")
@@ -784,8 +800,8 @@ def get_todays_events(request_data):
                             "markets": [
                                 {
                                     **m,
-                                    "yes_bid": _price_cents(m, "yes_bid"),
-                                    "no_bid": _price_cents(m, "no_bid"),
+                                    "yes_bid": _price_cents(m, "yes_bid", exact=True),
+                                    "no_bid": _price_cents(m, "no_bid", exact=True),
                                     "last_price": _price_cents(m, "last_price"),
                                     "volume": _volume_units(m),
                                 }
@@ -799,13 +815,30 @@ def get_todays_events(request_data):
         if not all_events and last_err:
             return last_err
 
+        # Some lists failed: what was read is returned, and the gap is said, as search_markets does.
+        missing = _missing_lists(failed_series, partial_series, errors)
         return _success(
-            {"events": all_events[:limit], "count": len(all_events[:limit]), "sport": sport},
-            f"Retrieved {len(all_events[:limit])} {sport.upper()} events",
+            {
+                "events": all_events[:limit],
+                "count": len(all_events[:limit]),
+                "sport": sport,
+                **({"failed_series": failed_series} if failed_series else {}),
+                **({"partial_series": partial_series} if partial_series else {}),
+            },
+            f"Retrieved {len(all_events[:limit])} {sport.upper()} events"
+            + (f"; the listing is incomplete, {missing}" if missing else ""),
         )
 
     except Exception as e:
         return _error(f"Error fetching today's events: {str(e)}")
+
+
+def _missing_lists(failed_series, partial_series, errors):
+    """Each list that failed, with its own error: "A failed: HTTP 429; B (after its first page) failed: HTTP 503"."""
+    return "; ".join(
+        [f"{name} failed: {errors[name]}" for name in failed_series]
+        + [f"{name} (after its first page) failed: {errors[name]}" for name in partial_series]
+    )
 
 
 def _price_cents(market, key, *, exact=False):
@@ -1096,6 +1129,7 @@ def search_markets(request_data):
         failed_series = []
         # Lists that answered their first page but failed on a later one.
         partial_series = []
+        errors = {}  # each list's own error
         last_err = None
 
         if series_tickers:
@@ -1108,6 +1142,7 @@ def search_markets(request_data):
                 events, err = _fetch_events_paged(event_query, max_events=1000 if query else limit, ttl=60)
                 if err:
                     last_err = err
+                    errors[series_ticker] = err.get("message", "")
                     (partial_series if events else failed_series).append(series_ticker)
                 for event in events:
                     et = event.get("event_ticker", "")
@@ -1129,6 +1164,7 @@ def search_markets(request_data):
                 return err
             if err:
                 last_err = err
+                errors["all events"] = err.get("message", "")
                 partial_series.append("all events")
 
         # Filter by query if provided
@@ -1214,9 +1250,9 @@ def search_markets(request_data):
             return search_markets({"params": {**params, "query": teams_only}})
 
         # "0 markets" would say they do not exist; a list that failed cannot.
-        missing = [*failed_series, *(f"{name} (after its first page)" for name in partial_series)]
+        missing = _missing_lists(failed_series, partial_series, errors)
         if missing and not all_markets:
-            return _error(f"No match in the lists that answered; {', '.join(missing)} failed: {last_err['message']}")
+            return _error(f"No match in the lists that answered; {missing}")
 
         return _success(
             {
@@ -1228,7 +1264,7 @@ def search_markets(request_data):
                 **({"partial_series": partial_series} if partial_series else {}),
             },
             f"Found {len(all_markets[:limit])} markets"
-            + (f"; the listing is incomplete, {', '.join(missing)} failed: {last_err['message']}" if missing else ""),
+            + (f"; the listing is incomplete, {missing}" if missing else ""),
         )
 
     except Exception as e:
