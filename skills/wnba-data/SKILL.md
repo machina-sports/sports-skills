@@ -64,6 +64,7 @@ Derive the current year from the system prompt's date (e.g., `currentDate: 2026-
 | `get_leaders` | WNBA statistical leaders |
 | `get_news` | WNBA news articles |
 | `get_play_by_play` | Full play-by-play for a game |
+| `get_game_part` | One quarter or the last minutes of a game, with a player's numbers in it |
 | `get_win_probability` | Win probability chart data |
 | `get_schedule` | Schedule for a specific date or season |
 | `get_injuries` | Injury reports across all teams |

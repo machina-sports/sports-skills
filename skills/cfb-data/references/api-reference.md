@@ -71,6 +71,15 @@ Each play adds `sequence_number`, `is_penalty`, and `start` / `end` situations (
 `retrieved_at` is when sports-skills received the summary, and `game_state` is ESPN's `pre` / `in` / `post`.
 A game in progress is cached for 10 seconds, a finished one for 5 minutes.
 
+### get_game_part
+Get one part of a game: a quarter, the last minutes, or the last minutes of a quarter. Give `period`, `last_minutes` or both.
+- `team_id` (str, optional): ESPN team ID, abbreviation or name, for the team's latest started game
+- `event_id` (str, optional): ESPN event ID, for any other game. One of `team_id` and `event_id` is required.
+- `period` (int, optional): Which quarter. `5` is the 1st overtime.
+- `last_minutes` (int, optional): The last minutes of the game so far, or of `period`
+
+Returns `game`, `part`, `score_before`, `score_after` and `plays[]`. A part with more than 60 plays gives its scoring plays only, and `plays_shown` says so.
+
 ### get_win_probability
 Get the win probability timeline for a college football game.
 - `event_id` (str, required): ESPN event ID.
