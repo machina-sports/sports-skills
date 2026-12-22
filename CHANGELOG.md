@@ -1,3 +1,16 @@
+## [0.45.19]
+
+0.45.10 to 0.45.18 were tagged but not published. Their changes, listed below, are first published in 0.45.19.
+
+### Added
+- **football: `get_player_status`.** One soccer player's club, season numbers, latest match, next match and Premier League injury listing in one call, as the NBA, WNBA, NFL, NHL and MLB modules have.
+- **markets: `get_upsets`.** A day's finished games ranked by how unlikely the winner was at the start.
+- **markets: `get_sport_schedule` takes `view="board"`.** A short list of a day's games by league, soccer included, with local start times, TV channels and the number of games it leaves out.
+
+### Fixed
+- **ESPN reads that stall** are asked again after 3 seconds. They could wait up to 30.
+- **football: `search_player`** no longer waits 30 seconds on the third search in a row for a second site's rate limit.
+
 ## [0.45.18]
 
 0.45.10 to 0.45.17 were tagged but not published. Their changes, listed below, are first published in 0.45.18.
