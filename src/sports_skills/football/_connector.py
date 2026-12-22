@@ -1676,7 +1676,8 @@ def _resolve_team_id(team_id, *, params=None):
                 or (params.get("command_attribute") or {}).get("competition_id")
                 or (params.get("command_attribute") or {}).get("league_slug")
             )
-            if comp:
+            # An unknown competition would find no team at all.
+            if _resolve_competition(comp)[0]:
                 search_params["competition_id"] = comp
         results = search_team({"params": search_params})  # noqa: F821
         if isinstance(results, dict):
@@ -3476,8 +3477,6 @@ def get_team_schedule(request_data):
     tid = _resolve_team_id(team_id, params=params)
     if not tid:
         return {"team": {}, "events": [], "error": True, "message": "Missing team_id"}
-    if not tid.isdigit():
-        return {"team": {}, "events": [], "error": True, "message": f"No soccer team found for '{tid}'."}
     competition_id = params.get("competition_id") or params.get(
         "command_attribute", {}
     ).get("competition_id", "")
@@ -3487,6 +3486,10 @@ def get_team_schedule(request_data):
     season_year = params.get("season_year") or params.get("command_attribute", {}).get(
         "season_year", ""
     )
+    if not tid.isdigit():
+        scope = competition_id or league_slug
+        where = f" in {scope}" if _resolve_competition(scope)[0] else ""
+        return {"team": {}, "events": [], "error": True, "message": f"No soccer team found for '{tid}'{where}."}
     # "all" is ESPN's feed of every competition, cups and friendlies included.
     espn_slug = "all"
     for wanted in (league_slug, competition_id):
@@ -3523,19 +3526,35 @@ def get_team_schedule(request_data):
         if partial:
             result["coverage"] = {"completeness": "partial", "reason": "Upcoming fixtures unavailable."}
         return result
-    # Rows filed under different years are expected only when no season was named.
-    raw = merge_schedule_pages(pages, tid, season_year, mixed_seasons=not season_year)
-    checked = normalize_team_schedule(
-        raw, tid, "soccer", lambda row: _normalize_espn_schedule_row(row, espn_slug)
-    )
+
+    def games(pages, season):
+        # Rows filed under different years are expected only when no season was named.
+        raw = merge_schedule_pages(pages, tid, season, mixed_seasons=not season)
+        checked = normalize_team_schedule(
+            raw, tid, "soccer", lambda row: _normalize_espn_schedule_row(row, espn_slug)
+        )
+        rows = checked.get("events") or []
+        for wanted in (league_slug, competition_id):
+            if wanted:
+                _, comp_slug = _resolve_competition(wanted)
+                rows = [e for e in rows if e["competition"]["id"] == comp_slug]
+        return checked, sorted(rows, key=lambda e: e.get("start_time", ""))
+
+    checked, events = games(pages, season_year)
     if checked.get("error"):
         return checked
-    events = checked["events"]
-    for wanted in (league_slug, competition_id):
-        if wanted:
-            _, comp_slug = _resolve_competition(wanted)
-            events = [e for e in events if e["competition"]["id"] == comp_slug]
-    events.sort(key=lambda e: e.get("start_time", ""))
+    if not events and checked["events"]:
+        for wanted in (league_slug, competition_id):
+            if wanted and not _resolve_competition(wanted)[0]:
+                message = f"Unknown competition: {wanted}."
+                if espn_slug == "all":
+                    plays_in = ", ".join(sorted({e["competition"]["id"] for e in checked["events"]}))
+                    message += f" This team plays in: {plays_in}."
+                return {"team": {}, "events": [], "error": True, "message": message}
+    # A named season that is over still has a next game, in the season after it.
+    following = []
+    if season_year and not partial and fixture_season and str(int(fixture_season) - 1) == str(season_year):
+        following = games([fixture_data], None)[1]
     team_data = {}
     if events:
         for comp in events[0]["competitors"]:
@@ -3545,8 +3564,12 @@ def get_team_schedule(request_data):
     result = {
         "team": team_data,
         "events": events,
-        **schedule_bookends([] if partial else events),
+        **schedule_bookends([] if partial else events + following),
     }
+    if league_slug or competition_id:
+        # The days between two league games can hold a cup game.
+        note = "One competition's games only. Leave the competition out for the team's last or next game in any of them."
+        result = {"note": note, **result, "days_off": None}
     if partial:
         result["coverage"] = {"completeness": "partial", "reason": "Upcoming fixtures unavailable."}
     return result

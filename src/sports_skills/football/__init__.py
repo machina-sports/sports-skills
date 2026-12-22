@@ -273,7 +273,7 @@ def get_team_schedule(
     Args:
         team_id: The club or national team's full name (e.g. "Flamengo", "Inter Milan"), or its ESPN team ID.
         league_slug: ESPN league slug (e.g. "eng.1", "esp.1"); narrows the lookup to one league.
-        season_year: 4-digit season year (e.g. "2025"). NOT a season/league slug.
+        season_year: Only for an earlier season, as a 4-digit year (e.g. "2025"). NOT a season/league slug.
         competition_id: Competition slug from get_competitions() (e.g. "premier-league", "la-liga"). Optional — filters the schedule to one competition.
     """
     return wrap(
