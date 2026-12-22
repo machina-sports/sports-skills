@@ -629,6 +629,28 @@ def test_search_asks_upstream_for_a_word_instead_of_reading_every_event(gm, upst
     assert bool(result["data"]["markets"]) is bool(answers_to or searched == [None])
 
 
+@pytest.mark.parametrize("query", ["MIN at ORL", "MIN @ ORL", "min vs. orl"])
+def test_a_joining_word_is_not_required_in_the_match(gm, upstream, query):
+    asked = []
+    upstream.routes["/events"] = lambda q: asked.append(q.get("search", [None])[0]) or {
+        "data": [NBA],
+        "pagination": {"limit": 100, "offset": 0, "total": 1},
+    }
+    result = gm.search_markets(query=query, league="nba")
+    assert asked == ["min"]
+    assert len(result["data"]["markets"]) == 3
+
+
+def test_at_most_three_words_are_asked(gm, upstream):
+    asked = []
+    upstream.routes["/events"] = lambda q: asked.append(q.get("search", [None])[0]) or {
+        "data": [],
+        "pagination": {"limit": 100, "offset": 0, "total": 0},
+    }
+    gm.search_markets(query="Timberwolves Orlando Magic Minnesota NBA", league="nba")
+    assert asked == ["timberwolves", "minnesota", "orlando"]
+
+
 def test_search_goes_on_to_the_next_word_when_the_first_finds_only_other_games(gm, upstream):
     # "Timberwolves" also names another game: that answer does not match "Magic", so it is not the answer.
     other = json.loads(json.dumps(NBA).replace("Magic", "Suns").replace("Orlando", "Phoenix").replace("ORL", "PHX"))

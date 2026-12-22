@@ -412,6 +412,8 @@ def _haystack(market):
 
 # Words that join two team names in a query and name no team.
 _JOINING_WORDS = frozenset({"at", "vs", "vs.", "v", "v.", "@", "and", "&", "the", "of", "-"})
+#: Words of a query asked upstream, longest first: each is one more request on a miss.
+_WORDS_ASKED = 3
 
 
 def search_markets(request_data):
@@ -433,8 +435,10 @@ def search_markets(request_data):
         # where a football scan is 30 MB. The whole query is still matched below.
         # Try each distinct word, longest first, until one's results match the whole query: a word
         # that finds nothing (or only other games) says nothing about the rest. Short words count
-        # too (team codes such as "ORL" are three letters); only joining words are left out.
-        words = list(dict.fromkeys(sorted((t for t in tokens if t not in _JOINING_WORDS), key=len, reverse=True)))
+        # too (team codes such as "ORL" are three letters); only joining words are left out, both
+        # here and in the match below. At most three words are asked (each is one request).
+        tokens = list(dict.fromkeys(t for t in tokens if t not in _JOINING_WORDS))
+        words = sorted(tokens, key=len, reverse=True)[:_WORDS_ASKED]
         # Coverage gaps from every word read are kept: a failed page under one word may be where the game was.
         truncated, warnings, scanned = False, [], 0
         for word in words or [None]:

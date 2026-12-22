@@ -2259,7 +2259,9 @@ def get_upsets(request_data: dict) -> dict:
         },
         warnings + failed,
         f"{len(upsets)} of {priced} finished games with a price were won by the underdog, biggest upset first."
-        " winner_chance_before is Kalshi's last price before the start, the market's chance in percent.",
+        " winner_chance_before is Kalshi's last price before the start, the market's chance in percent."
+        # Some price reads failed beside others: the answer covers only the games read.
+        + (f" Results are incomplete: {len(failed)} price read(s) failed (see warnings)." if failed else ""),
     )
 
 
@@ -2711,10 +2713,14 @@ def compare_odds(request_data: dict) -> dict:
         found[name] = results
         if transport.get("transport") == "skipped":
             continue  # the venue lists no markets for this sport: not attempted
+        # A listing read only in part (a failed later page): what it found is kept, the gap is said
+        # at the top level, and nothing found is "partial", not "empty".
+        gaps = [w.get("message", "") if isinstance(w, dict) else str(w) for w in transport.get("warnings") or []]
+        warnings.extend(f"{name} listing read only in part: {gap}" for gap in gaps)
         if transport.get("transport") == "error":
             outcome = "error"
         elif not results:
-            outcome = "empty"
+            outcome = "partial" if gaps else "empty"
         else:
             # Provisional: upgraded to "ok" below if a price actually lands on
             # one of this game's sides.
@@ -3251,7 +3257,13 @@ def compare_odds(request_data: dict) -> dict:
             data,
         )
 
-    return _success_partial(data, warnings, f"Odds comparison for {away_team} @ {home_team}.")
+    incomplete = any(" listing read only in part: " in w for w in warnings)
+    return _success_partial(
+        data,
+        warnings,
+        f"Odds comparison for {away_team} @ {home_team}."
+        + (" The comparison is incomplete: a venue's listing was read only in part (see warnings)." if incomplete else ""),
+    )
 
 
 # ============================================================
@@ -3734,12 +3746,23 @@ def compare_market_url(request_data: dict) -> dict:
     return {**result, "data": data}
 
 
+def _read_in_part(label: str, result: dict) -> list[str]:
+    """Warnings for a read that answered but says it is incomplete (its ``data.warnings``)."""
+    data = result.get("data")
+    gaps = data.get("warnings") if isinstance(data, dict) else None
+    if not isinstance(gaps, list):
+        return []
+    return [f"{label} read only in part: {g.get('message', g) if isinstance(g, dict) else g}" for g in gaps]
+
+
 def _partial_note(warnings: list[str], asked: int) -> str:
     """' Results are incomplete: ...' when some of the reads asked failed or were read in part, else ''."""
     if not warnings:
         return ""
     failed = sum(1 for w in warnings if " fetch failed" in w)
-    return f" Results are incomplete: {failed} of {asked} reads failed." if failed else " Results are incomplete."
+    partial = len({w.split(" read only in part: ")[0] for w in warnings if " read only in part: " in w})
+    counts = [f"{n} of {asked} reads {what}" for n, what in ((failed, "failed"), (partial, "answered only in part")) if n]
+    return f" Results are incomplete: {' and '.join(counts)}." if counts else " Results are incomplete."
 
 
 def _get_meta_sport_markets(sport: str, status: str, limit: int) -> dict:
@@ -3792,6 +3815,7 @@ def _get_meta_sport_markets(sport: str, status: str, limit: int) -> dict:
                     limit=limit,
                 )
                 if result.get("status"):
+                    warnings.extend(_read_in_part(f"Polymarket {league}", result))
                     items = result.get("data", {}).get("markets", []) or []
                     if isinstance(items, list):
                         for m in items:
@@ -3811,6 +3835,8 @@ def _get_meta_sport_markets(sport: str, status: str, limit: int) -> dict:
 
             result = polymarket.search_markets(query=keyword, limit=limit)
             if result.get("status"):
+                # A keyword search can answer from one of its two reads: say so, do not drop it.
+                warnings.extend(_read_in_part(f"Polymarket keyword '{keyword}'", result))
                 items = result.get("data", {}).get("markets", []) or []
                 if isinstance(items, list):
                     for m in items:
@@ -3898,6 +3924,7 @@ def get_sport_markets(request_data: dict) -> dict:
 
             result = polymarket.search_markets(sport=POLYMARKET_SPORTS[sport], limit=limit)
             if result.get("status"):
+                warnings.extend(_read_in_part("Polymarket", result))
                 poly_markets = result.get("data", {}).get("markets", [])
                 if not isinstance(poly_markets, list):
                     poly_markets = []
@@ -4901,9 +4928,9 @@ def _kalshi_big_trades(ticker: str, side: str, min_usd: float) -> tuple[list[dic
 
 def _poly_big_trades(contract: dict, min_usd: float) -> tuple[list[dict], dict]:
     """Large trades on one Polymarket moneyline (Data API v2, taker rows only)."""
-    from sports_skills.polymarket._connector import _data_request, _gamma_request
+    from sports_skills.polymarket._connector import _data, _gamma
 
-    market = _gamma_request(f"/markets/{contract['market_id']}")
+    market = _gamma(f"/markets/{contract['market_id']}")
     condition = market.get("conditionId") if isinstance(market, dict) else None
     if not condition:
         raise RuntimeError(f"no condition id for Polymarket market {contract['market_id']}")
@@ -4911,7 +4938,7 @@ def _poly_big_trades(contract: dict, min_usd: float) -> tuple[list[dict], dict]:
     # so the CASH filter is exact. A SELL backs the other side at 1 - price, so its notional is
     # size x (1 - price) <= size: the TOKENS filter (size >= min_usd) keeps every SELL that can count.
     responses = [
-        _data_request(
+        _data(
             "/v2/trades",
             params={
                 "condition": condition,

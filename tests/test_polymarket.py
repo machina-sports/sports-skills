@@ -4,6 +4,7 @@ import gzip
 import inspect
 import io
 import json
+import re
 import urllib.error
 from datetime import datetime, timezone
 from pathlib import Path
@@ -749,3 +750,65 @@ def test_batch_prices_name_the_tokens_whose_read_failed(monkeypatch):
     result = polymarket.get_market_prices(token_ids=["a", "b"])
     assert result["status"] is False
     assert "503" in result["message"]
+
+
+@pytest.fixture
+def fetched(monkeypatch):
+    """``fetched(*replies)``: the HTTP layer answers each read with the next reply's bytes. Real cache, emptied."""
+    monkeypatch.setattr(poly_connector, "_cache", {})
+    monkeypatch.setenv("SPORTS_SKILLS_SHARED_CACHE", "off")
+    urls = []
+
+    def install(*replies):
+        queue = list(replies)
+        monkeypatch.setattr(poly_connector, "_http_fetch", lambda url, limiter, body=None: urls.append(url) or (queue.pop(0), None))
+        return urls
+
+    return install
+
+
+@pytest.mark.parametrize("reply", [b'{"error": true, "message": "maintenance"}', b'{"unexpected": true}'])
+def test_a_sports_list_reply_of_another_shape_is_a_failed_read_and_is_not_kept(fetched, reply):
+    fetched(reply, json.dumps([{"sport": "nfl", "series": "10187"}]).encode())
+    first = polymarket.get_sports_config()
+    assert first["status"] is False
+    assert polymarket.get_sports_config()["status"] is True
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [b'{"unexpected": true}', b'{"mid": "0"}', b'{"mid": null}', b'{"mid": "1.5"}', b'{"error": true, "message": "maintenance"}'],
+)
+def test_a_midpoint_that_is_not_a_price_is_a_failed_read_never_zero(fetched, reply):
+    fetched(reply, reply, reply)
+    assert polymarket.get_market_prices(token_id="a")["status"] is False
+    assert polymarket.get_market_prices(token_ids=["a", "b"])["status"] is False
+
+
+@pytest.mark.parametrize("call", [lambda: polymarket.search_markets(query="Denver"), lambda: polymarket.get_todays_events(sport="nfl")])
+def test_a_listing_reply_of_another_shape_is_a_failed_read(gamma, call):
+    # A 200 of the wrong shape (schema drift, a maintenance document) is not "no markets".
+    gamma({"/sports": [{"sport": "nfl", "series": "10187"}], "/markets": {"unexpected": True}, "/events": {"unexpected": True}})
+    result = call()
+    assert result["status"] is False
+    assert "did not return a list" in result["message"]
+
+
+def test_an_events_reply_of_another_shape_is_not_kept(fetched):
+    urls = fetched(b'{"unexpected": true}', b"[]")
+    assert poly_connector._gamma("/events", params={"limit": 1}).get("error") is True
+    assert poly_connector._gamma("/events", params={"limit": 1}) == []
+    assert len(urls) == 2
+
+
+def test_every_read_the_connector_makes_states_its_shape():
+    from sports_skills.markets import _connector as markets_connector
+
+    source = inspect.getsource(poly_connector) + inspect.getsource(markets_connector)
+    reads = set()
+    for api, name in (("gamma", "_gamma"), ("clob", "_clob"), ("us", "_us"), ("data", "_data")):
+        for endpoint in re.findall(rf"\b{name}\(\s*f?\"([^\"]+)\"", source):
+            reads.add((api, re.sub(r"\{[^}]+\}", "x", endpoint)))
+    assert len(reads) >= 15
+    unknown = [r for r in reads if "No expected shape" in str(poly_connector._shape_error(*r, None))]
+    assert unknown == []

@@ -402,6 +402,18 @@ class TestMatchMarkets:
         with pytest.raises(RuntimeError, match="incomplete"):
             _list_prophetx_games("mlb")
 
+    @patch("sports_skills.prophetx._connector._fetch_events_paged", side_effect=AssertionError("no event reads"))
+    @patch("sports_skills.prophetx._connector._request")
+    def test_prophetx_directory_read_only_in_part_is_a_failed_listing(self, request, _events):
+        # Directory page one lists only another league and page two fails: the league may be on page two.
+        request.side_effect = lambda endpoint, params=None, ttl=60: (
+            {"error": True, "status_code": 503, "message": "HTTP 503"}
+            if (params or {}).get("next")
+            else {"next": 2, "data": {"tournaments": [{"id": 40, "name": "NBA", "sport": {"id": 2, "name": "Basketball"}}]}}
+        )
+        with pytest.raises(RuntimeError, match="tournament directory stopped at a failed page"):
+            _list_prophetx_games("mlb")
+
     @patch("sports_skills.polymarket")
     @patch("sports_skills.kalshi")
     def test_other_venue_failure_is_a_warning(self, mock_kalshi, mock_poly, monkeypatch):

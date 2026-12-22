@@ -173,3 +173,20 @@ def test_an_unknown_sport_is_refused(night):
 def test_the_command_line_and_the_first_line_name_it():
     assert _REGISTRY["markets"]["get_upsets"] == {"optional": ["sport", "date"]}
     assert "Biggest upsets" in markets.get_upsets.__doc__.splitlines()[0]
+
+
+def test_a_league_whose_prices_failed_beside_others_makes_the_answer_incomplete(night, monkeypatch):
+    nhl = _game(_team("Boston Bruins", "BOS", "3"), _team("Ottawa Senators", "OTT", "2"), sport="nhl")
+    monkeypatch.setattr(
+        connector, "_fetch_schedule", lambda sport, date, warnings=None: {"nba": night["games"], "nhl": [nhl]}.get(sport, [])
+    )
+    monkeypatch.setattr(
+        kalshi,
+        "_fetch_events_paged",
+        lambda query, most, ttl=60: ([], {"error": True, "message": "HTTP 503"}) if "NHL" in query["series_ticker"] else (night["events"], None),
+    )
+    result = markets.get_upsets(sport="all", date="2026-12-21")
+    assert result["status"] is True
+    assert [u["winner"] for u in result["data"]["upsets"]] == ["Charlotte Hornets", "Phoenix Suns"]
+    assert result["data"]["warnings"] == ["nhl prices could not be read: HTTP 503"]
+    assert result["message"].endswith("Results are incomplete: 1 price read(s) failed (see warnings).")

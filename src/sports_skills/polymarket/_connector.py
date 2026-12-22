@@ -127,7 +127,7 @@ def _gamma_request(endpoint, params=None, ttl=120):
         if clean_params:
             url += "?" + urllib.parse.urlencode(clean_params, doseq=True)
 
-    return _get_json(url, _gamma_rate_limiter, cache_key, ttl)
+    return _get_json(url, _gamma_rate_limiter, cache_key, ttl, read=("gamma", endpoint))
 
 
 def _clob_request(endpoint, params=None, ttl=30, body=None):
@@ -143,7 +143,7 @@ def _clob_request(endpoint, params=None, ttl=30, body=None):
         if clean_params:
             url += "?" + urllib.parse.urlencode(clean_params, doseq=True)
 
-    return _get_json(url, _clob_rate_limiter, cache_key, ttl, body)
+    return _get_json(url, _clob_rate_limiter, cache_key, ttl, body, read=("clob", endpoint))
 
 
 def _us_request(endpoint, params=None, ttl=60):
@@ -159,7 +159,7 @@ def _us_request(endpoint, params=None, ttl=60):
         if clean_params:
             url += "?" + urllib.parse.urlencode(clean_params, doseq=True)
 
-    return _get_json(url, _us_rate_limiter, cache_key, ttl)
+    return _get_json(url, _us_rate_limiter, cache_key, ttl, read=("us", endpoint))
 
 
 def _data_request(endpoint, params=None, ttl=30):
@@ -175,10 +175,99 @@ def _data_request(endpoint, params=None, ttl=30):
         if clean_params:
             url += "?" + urllib.parse.urlencode(clean_params, doseq=True)
 
-    return _get_json(url, _data_rate_limiter, cache_key, ttl)
+    return _get_json(url, _data_rate_limiter, cache_key, ttl, read=("data", endpoint))
 
 
-def _get_json(url, rate_limiter, cache_key, ttl, body=None):
+# ============================================================
+# Response Shapes
+# ============================================================
+# Every public read states the shape it expects. A reply of another shape (a decoded error
+# document, a maintenance page, schema drift) is a failed read: it is returned as the same
+# error object a 503 gives and is never cached, so it cannot be read as "no markets" or a 0 price.
+
+
+def _list_or(key):
+    return (f"a list (or an object with a '{key}' list)", lambda d: isinstance(d, list) or (isinstance(d, dict) and isinstance(d.get(key), list)))
+
+
+def _object_with(*keys):
+    return (
+        "an object with " + " and ".join(f"'{k}'" for k in keys) if keys else "an object",
+        lambda d: isinstance(d, dict) and all(d.get(k) is not None for k in keys),
+    )
+
+
+def _probability(key):
+    """A price field: a number in (0, 1]. A missing or zero price is not a price."""
+
+    def ok(d):
+        value = _safe_float(d.get(key)) if isinstance(d, dict) else None
+        return value is not None and 0 < value <= 1
+
+    return (f"an object with a '{key}' price in (0, 1]", ok)
+
+
+_LIST = ("a list", lambda d: isinstance(d, list))
+
+_SHAPES = (
+    ("gamma", re.compile(r"/markets"), _list_or("markets")),
+    ("gamma", re.compile(r"/events"), _list_or("events")),
+    ("gamma", re.compile(r"/series"), _list_or("series")),
+    ("gamma", re.compile(r"/sports"), _LIST),
+    ("gamma", re.compile(r"/sports/market-types"), ("a list or an object", lambda d: isinstance(d, (list, dict)))),
+    # A single market or event: an object. Its callers say "not found" for one without an id.
+    ("gamma", re.compile(r"/markets/[^/]+"), _object_with()),
+    ("gamma", re.compile(r"/events/[^/]+"), _object_with()),
+    ("clob", re.compile(r"/midpoint"), _probability("mid")),
+    ("clob", re.compile(r"/price"), _object_with("price")),
+    ("clob", re.compile(r"/last-trade-price"), _object_with("price")),
+    ("clob", re.compile(r"/books"), _LIST),
+    ("clob", re.compile(r"/book"), _object_with()),
+    ("clob", re.compile(r"/prices-history"), _list_or("history")),
+    ("us", re.compile(r"/v1/markets/[^/]+/bbo"), _object_with("marketData")),
+    ("us", re.compile(r"/v1/events"), _object_with("events")),
+    ("data", re.compile(r"/v2/trades"), _object_with("data")),
+)
+
+
+def _shape_error(api, endpoint, data):
+    """None for a reply of the expected shape, else the error a failed read gives."""
+    if isinstance(data, dict) and data.get("error"):
+        return data
+    for name, pattern, (expected, ok) in _SHAPES:
+        if name == api and pattern.fullmatch(endpoint):
+            if ok(data):
+                return None
+            return {"error": True, "status_code": "unexpected reply", "message": f"Polymarket {endpoint} did not return {expected}"}
+    return {"error": True, "status_code": "unexpected reply", "message": f"No expected shape is known for Polymarket {endpoint}"}
+
+
+def _read(api, request, endpoint, kwargs):
+    response = request(endpoint, **kwargs)
+    return _shape_error(api, endpoint, response) or response
+
+
+def _gamma(endpoint, **kwargs):
+    """A Gamma read checked against the shape it should have (see _SHAPES)."""
+    return _read("gamma", _gamma_request, endpoint, kwargs)
+
+
+def _clob(endpoint, **kwargs):
+    """A CLOB read checked against the shape it should have (see _SHAPES)."""
+    return _read("clob", _clob_request, endpoint, kwargs)
+
+
+def _us(endpoint, **kwargs):
+    """A Polymarket US read checked against the shape it should have (see _SHAPES)."""
+    return _read("us", _us_request, endpoint, kwargs)
+
+
+def _data(endpoint, **kwargs):
+    """A Data API read checked against the shape it should have (see _SHAPES)."""
+    return _read("data", _data_request, endpoint, kwargs)
+
+
+def _get_json(url, rate_limiter, cache_key, ttl, body=None, read=None):
     raw, err = _http_fetch(url, rate_limiter, json.dumps(body).encode() if body else None)
     if err is not None:
         _shared_cache.release(f"polymarket:{cache_key}")
@@ -188,6 +277,11 @@ def _get_json(url, rate_limiter, cache_key, ttl, body=None):
     except Exception as e:
         _shared_cache.release(f"polymarket:{cache_key}")
         return {"error": True, "message": str(e)}
+    # Checked before caching: a reply of the wrong shape is not kept for the next call.
+    shape = _shape_error(*read, data) if read else None
+    if shape:
+        _shared_cache.release(f"polymarket:{cache_key}")
+        return shape
     _cache_set(cache_key, data, ttl=ttl)
     return data
 
@@ -413,7 +507,7 @@ def get_sports_markets(request_data):
         if params.get("game_id"):
             query["game_id"] = params["game_id"]
 
-        response = _gamma_request("/markets", params=query)
+        response = _gamma("/markets", params=query)
         err = _check_error(response)
         if err:
             return err
@@ -482,7 +576,7 @@ def get_sports_events(request_data):
             if "tag_id" not in params:
                 del query["tag_id"]
 
-        response = _gamma_request("/events", params=query)
+        response = _gamma("/events", params=query)
         err = _check_error(response)
         if err:
             return err
@@ -517,7 +611,7 @@ def get_series(request_data):
             "offset": int(params.get("offset", 0)),
         }
 
-        response = _gamma_request("/series", params=query, ttl=600)
+        response = _gamma("/series", params=query, ttl=600)
         err = _check_error(response)
         if err:
             return err
@@ -565,7 +659,7 @@ def get_market_details(request_data):
             return _error("Either market_id or slug is required")
 
         endpoint = f"/markets/{slug}" if slug else f"/markets/{market_id}"
-        response = _gamma_request(endpoint, ttl=60)
+        response = _gamma(endpoint, ttl=60)
         err = _check_error(response)
         if err:
             return err
@@ -599,11 +693,11 @@ def get_event_details(request_data):
         if slug:
             # Gamma resolves slugs via query param, not path (the path
             # segment must be a numeric id).
-            response = _gamma_request("/events", params={"slug": slug}, ttl=60)
+            response = _gamma("/events", params={"slug": slug}, ttl=60)
             if isinstance(response, list):
                 response = response[0] if response else {}
         else:
-            response = _gamma_request(f"/events/{event_id}", ttl=60)
+            response = _gamma(f"/events/{event_id}", ttl=60)
         err = _check_error(response)
         if err:
             return err
@@ -636,13 +730,13 @@ def get_market_prices(request_data):
 
         if token_id and not token_ids:
             # Single price lookup
-            midpoint = _clob_request("/midpoint", params={"token_id": token_id})
+            midpoint = _clob("/midpoint", params={"token_id": token_id})
             err = _check_error(midpoint)
             if err:
                 return err
 
-            buy_price = _clob_request("/price", params={"token_id": token_id, "side": "BUY"})
-            sell_price = _clob_request("/price", params={"token_id": token_id, "side": "SELL"})
+            buy_price = _clob("/price", params={"token_id": token_id, "side": "BUY"})
+            sell_price = _clob("/price", params={"token_id": token_id, "side": "SELL"})
 
             price_data = {
                 "token_id": token_id,
@@ -657,7 +751,7 @@ def get_market_prices(request_data):
             # Batch price lookup
             prices, failed = [], []
             for tid in token_ids[:20]:  # Cap at 20 to avoid rate limits
-                midpoint = _clob_request("/midpoint", params={"token_id": tid})
+                midpoint = _clob("/midpoint", params={"token_id": tid})
                 err = _check_error(midpoint)
                 if err:
                     failed.append({"token_id": tid, "message": err["message"]})
@@ -724,7 +818,7 @@ def market_orderbooks(token_ids):
     """{token id: order book}, up to 100 per request. A token whose request failed, or without a book, is absent."""
     books = {}
     for start in range(0, len(token_ids), 100):
-        response = _clob_request("/books", body=[{"token_id": token_id} for token_id in token_ids[start : start + 100]])
+        response = _clob("/books", body=[{"token_id": token_id} for token_id in token_ids[start : start + 100]])
         if _check_error(response):
             continue
         for entry in response:
@@ -745,7 +839,7 @@ def get_order_book(request_data):
         if not token_id:
             return _error("token_id is required")
 
-        response = _clob_request("/book", params={"token_id": token_id})
+        response = _clob("/book", params={"token_id": token_id})
         err = _check_error(response)
         if err:
             return err
@@ -763,7 +857,7 @@ def get_sports_market_types(request_data):
     No params required.
     """
     try:
-        response = _gamma_request("/sports/market-types", ttl=3600)
+        response = _gamma("/sports/market-types", ttl=3600)
         err = _check_error(response)
         if err:
             return err
@@ -832,7 +926,7 @@ def search_markets(request_data):
                 "order": "volume",
                 "ascending": "false",
             }
-            response = _gamma_request("/events", params=event_params, ttl=60)
+            response = _gamma("/events", params=event_params, ttl=60)
             # Sole source for a league search: a provider error is not "no markets".
             err = _check_error(response)
             if err:
@@ -863,7 +957,7 @@ def search_markets(request_data):
                 market_params["sports_market_types"] = smt
 
             attempted += 1
-            response = _gamma_request("/markets", params=market_params, ttl=60)
+            response = _gamma("/markets", params=market_params, ttl=60)
             err = _check_error(response)
             if err:
                 failed_reads.append({"stage": "markets", "message": err["message"]})
@@ -888,7 +982,7 @@ def search_markets(request_data):
                 "ascending": "false",
             }
             attempted += 1
-            response = _gamma_request("/events", params=event_params, ttl=60)
+            response = _gamma("/events", params=event_params, ttl=60)
             err = _check_error(response)
             if err:
                 failed_reads.append({"stage": "events", "message": err["message"]})
@@ -1016,7 +1110,7 @@ def _get_sports_config():
     if cached is not None:
         return cached
 
-    response = _gamma_request("/sports", ttl=3600)
+    response = _gamma("/sports", ttl=3600)
     err = _check_error(response)
     if err or not isinstance(response, list):
         return _UnreadConfig(err["message"] if err else "Unexpected Polymarket /sports response")
@@ -1205,7 +1299,7 @@ def get_todays_events(request_data):
         if offset:
             event_params["offset"] = offset
 
-        response = _gamma_request("/events", params=event_params, ttl=60)
+        response = _gamma("/events", params=event_params, ttl=60)
         err = _check_error(response)
         if err:
             return err
@@ -1301,7 +1395,7 @@ def get_price_history(request_data):
                 query["endTs"] = int(end_time)
         query["fidelity"] = int(params.get("fidelity", 120))
 
-        response = _clob_request("/prices-history", params=query, ttl=60)
+        response = _clob("/prices-history", params=query, ttl=60)
         err = _check_error(response)
         if err:
             return err
@@ -1332,7 +1426,7 @@ def get_last_trade_price(request_data):
         if not token_id:
             return _error("token_id is required")
 
-        response = _clob_request("/last-trade-price", params={"token_id": token_id}, ttl=15)
+        response = _clob("/last-trade-price", params={"token_id": token_id}, ttl=15)
         err = _check_error(response)
         if err:
             return err
@@ -1368,7 +1462,7 @@ def get_esports_events(request_data):
             "order": "volume",
             "ascending": "false",
         }
-        response = _gamma_request("/events", params=q, ttl=60)
+        response = _gamma("/events", params=q, ttl=60)
         err = _check_error(response)
         if err:
             return err
@@ -1474,7 +1568,7 @@ def _us_sides(market, bid, ask):
 def _us_bbo(market_slug):
     """Live best bid/offer for a US market, or an error dict. Short cache."""
     slug = urllib.parse.quote(market_slug, safe="")
-    response = _us_request(f"/v1/markets/{slug}/bbo", ttl=5)
+    response = _us(f"/v1/markets/{slug}/bbo", ttl=5)
     if isinstance(response, dict) and response.get("error"):
         return None, response
     data = response.get("marketData") if isinstance(response, dict) else None
@@ -1566,7 +1660,7 @@ def _global_event_summary(event):
 
 def _us_events(params):
     """US events for a filter, or an error dict. Never treats an outage as 'no match'."""
-    response = _us_request("/v1/events", params=params, ttl=60)
+    response = _us("/v1/events", params=params, ttl=60)
     if isinstance(response, dict) and response.get("error"):
         return None, response
     events = response.get("events") if isinstance(response, dict) else None
@@ -1591,7 +1685,7 @@ def _load_global_event(params):
     market_slug = str(params.get("market_slug") or "").strip()
 
     if market_slug and not (event_id or event_slug):
-        response = _gamma_request("/markets", params={"slug": market_slug}, ttl=60)
+        response = _gamma("/markets", params={"slug": market_slug}, ttl=60)
         err = _check_error(response)
         if err:
             return None, err
@@ -1603,11 +1697,11 @@ def _load_global_event(params):
         event_id = "" if event_slug else str(events[0].get("id") or "")
 
     if event_slug:
-        response = _gamma_request("/events", params={"slug": event_slug}, ttl=60)
+        response = _gamma("/events", params={"slug": event_slug}, ttl=60)
         if isinstance(response, list):
             response = response[0] if response else {}
     elif event_id:
-        response = _gamma_request(f"/events/{event_id}", ttl=60)
+        response = _gamma(f"/events/{event_id}", ttl=60)
     else:
         return None, _error("One of event_slug, event_id or market_slug is required")
 

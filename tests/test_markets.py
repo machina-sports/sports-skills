@@ -2911,3 +2911,60 @@ def test_search_entity_reports_a_partial_polymarket_listing():
     assert result["status"] is True
     assert "Polymarket partial coverage for 'Denver': HTTP 503" in result["data"]["warnings"]
     assert "Partial listing from Polymarket" in result["message"]
+
+
+def test_the_football_roll_up_keeps_a_keyword_search_answered_only_in_part():
+    from sports_skills import kalshi, polymarket
+    from sports_skills.markets import _connector as markets
+
+    empty = {"status": True, "message": "", "data": {"markets": []}}
+    partial = {"status": True, "message": "", "data": {"markets": [], "warnings": [{"stage": "markets", "message": "API error (503): down"}]}}
+    with (
+        patch.object(kalshi, "search_markets", return_value=empty),
+        patch.object(polymarket, "search_markets", side_effect=lambda **kw: partial if kw.get("query") else empty),
+    ):
+        result = markets.get_sport_markets({"params": {"sport": "football"}})
+    assert result["status"] is True
+    assert result["data"]["warnings"] == ["Polymarket keyword 'FIFA' read only in part: API error (503): down"]
+    assert result["message"].endswith(" reads answered only in part.")
+
+
+def test_a_polymarket_price_of_another_shape_is_not_a_price():
+    from sports_skills.markets import _connector as markets
+    from sports_skills.polymarket import _connector as poly
+
+    with patch.object(poly, "_clob_request", return_value={"unexpected": True}):
+        result = markets.get_market_price({"params": {"venue": "polymarket", "token_id": "123"}})
+    assert result["status"] is False
+    assert "did not return" in result["message"]
+
+
+def test_compare_odds_says_a_venue_listing_read_only_in_part():
+    from sports_skills import prophetx
+    from sports_skills.markets import _connector as markets
+
+    sport_module = MagicMock()
+    sport_module.get_game_summary.return_value = {
+        "status": True,
+        "data": {
+            "game_info": {"start_time": "2026-01-15T00:30Z"},
+            "competitors": [
+                {"team": {"name": "Boston Celtics"}, "home_away": "home"},
+                {"team": {"name": "Los Angeles Lakers"}, "home_away": "away"},
+            ],
+            "odds": {"home_odds": -150, "away_odds": 130},
+        },
+    }
+    gap = "Events for tournament 31 stopped at a failed page: HTTP 503"
+    partial = {"status": True, "message": "", "data": {"events": [], "warnings": [{"stage": "events", "message": gap}]}}
+    with ExitStack() as stack:
+        for label in ("kalshi", "polymarket", "novig", "gemini"):
+            stack.enter_context(patch.object(markets, f"_search_{label}", return_value=[]))
+        stack.enter_context(patch.object(markets, "_load_sport_module", return_value=sport_module))
+        stack.enter_context(patch.object(prophetx, "search_markets", return_value=partial))
+        result = markets.compare_odds({"params": {"sport": "nba", "event_id": "123"}})
+    data = result["data"]
+    assert result["status"] is True
+    assert data["sources"]["prophetx"]["outcome"] == "partial"
+    assert data["warnings"] == [f"prophetx listing read only in part: {gap}"]
+    assert "The comparison is incomplete" in result["message"]
