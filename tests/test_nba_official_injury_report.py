@@ -215,7 +215,10 @@ def test_a_row_that_cannot_be_placed_makes_the_report_unreadable(league, lines):
     pdf = _pdf([TITLE, HEADER, *lines, _footer(1)])
     league({SLOT: pdf, EARLIER: pdf})
     report, error = _injury_report.official_injury_report()
-    assert report is None and error["message"] == "The NBA's injury report is not in the known format"
+    assert report is None and error["message"] == UNREAD
+
+
+UNREAD = "The NBA's injury report published 2026-12-22T11:30Z is not in the known format"
 
 
 def _row(y, name="", status="", reason="", start=()):
@@ -232,6 +235,15 @@ MORANT = _row(110.0, "Morant, Ja", "Questionable", "Illness", [(265, "Memphis"),
 BETA = _row(220, "Beta, Bob", "Questionable")
 
 
+def _wrapped(second, first="Hip"):
+    """Ann Alpha as the real layout wraps her: the team on her first line, her status between two lines."""
+    return [
+        _row(196.5, "Alpha,", reason=first, start=[*GAME, *OKC]),
+        _row(200, status="Out"),
+        _row(203.5, "Ann", reason=second),
+    ]
+
+
 def _players(*pages):
     teams = _injury_report._parse(_pdf([TITLE, HEADER, *pages[0]], *([TITLE, *page] for page in pages[1:])))
     return teams and [player for team in teams for player in team["players"]]
@@ -242,27 +254,35 @@ def _players(*pages):
     [
         # reasons that wrap above and below their row's status, next to each other
         (
-            [[_row(196, reason="Right"), _row(200, "Alpha, Ann", "Out", start=[*GAME, *OKC]),
-              _row(204, reason="Ankle"), _row(216, reason="Left"), BETA, _row(224, reason="Hip")]],
+            [[*_wrapped("Ankle", "Right"), _row(216, reason="Left"), BETA, _row(224, reason="Hip")]],
             [("Ann Alpha", "Right Ankle"), ("Bob Beta", "Left Hip")],
         ),
         # a page that opens with the end of the previous reason, then a row whose reason wraps around it
         (
-            [[ALPHA], [_row(89, reason="Fracture"), _row(96, reason="Right"), _row(100, "Beta, Bob", "Out"),
+            [[ALPHA], [_row(80, reason="Fracture"), _row(96, reason="Right"), _row(100, "Beta, Bob", "Out"),
                        _row(104, reason="Ankle")]],
             [("Ann Alpha", "Hip Fracture"), ("Bob Beta", "Right Ankle")],
         ),
-        # reason lines that read like the report's title and column header
-        ([[ALPHA, _row(207, reason="Game time decision")]], [("Ann Alpha", "Hip Game time decision")]),
-        ([[ALPHA, _row(207, reason="Injury Report: pending")]], [("Ann Alpha", "Hip Injury Report: pending")]),
-        ([[ALPHA, _row(207, reason="Game Time Decision")]], [("Ann Alpha", "Hip Game Time Decision")]),
-        ([[_row(196, reason="Game"), _row(200, "Alpha, Ann", "Out", start=[*GAME, *OKC]), _row(204, reason="Time Decision")]],
-         [("Ann Alpha", "Game Time Decision")]),
+        # ... closer to it than the real 29 points, but above the team's line where that row starts
+        ([[ALPHA], [_row(96, reason="Fracture"), MORANT]], [("Ann Alpha", "Hip Fracture"), ("Ja Morant", "Illness")]),
+        # reason lines that read like the report's title, page number and column header
+        ([_wrapped("Game time decision")], [("Ann Alpha", "Hip Game time decision")]),
+        ([_wrapped("Injury Report: pending")], [("Ann Alpha", "Hip Injury Report: pending")]),
+        ([_wrapped("Page 2 of 5")], [("Ann Alpha", "Hip Page 2 of 5")]),
+        ([[ALPHA, _row(216, reason="Left"), BETA, _row(224, reason="Page 2 of 5")]],
+         [("Ann Alpha", "Hip"), ("Bob Beta", "Left Page 2 of 5")]),
+        ([[ALPHA, _row(216, reason="Injury Report: pending"), BETA, _row(224, reason="Hip")]],
+         [("Ann Alpha", "Hip"), ("Bob Beta", "Injury Report: pending Hip")]),
+        ([_wrapped("Game Time Decision")], [("Ann Alpha", "Hip Game Time Decision")]),
+        ([_wrapped("Time Decision", "Game")], [("Ann Alpha", "Game Time Decision")]),
         # a page that opens with the end of the previous reason above a team that has not filed
         ([[ALPHA], [_row(90, reason="Fracture"), (110, [*CAVS, *NOT_FILED])]], [("Ann Alpha", "Hip Fracture")]),
         # a line under that team is no rest of a reason, even where it could be on a page without it
-        ([[ALPHA], [(88, [*CAVS, *NOT_FILED]), _row(93, reason="Right"), _row(100, "Beta, Bob", "Out", "Ankle", WIZ)]],
+        ([[ALPHA], [(88, [*CAVS, *NOT_FILED]), _row(96.5, "Beta,", reason="Right", start=WIZ), _row(100, status="Out"),
+                    _row(103.5, "Bob", reason="Ankle")]],
          [("Ann Alpha", "Hip"), ("Bob Beta", "Right Ankle")]),
+        # "NOT YET SUBMITTED" a fraction off its team's line still marks that team
+        ([[ALPHA, (230, CAVS), (230.1, NOT_FILED)]], [("Ann Alpha", "Hip")]),
     ],
 )  # fmt: skip
 def test_reason_lines_stay_with_the_row_they_are_centered_on(pages, players):
@@ -303,6 +323,59 @@ def test_reason_lines_stay_with_the_row_they_are_centered_on(pages, players):
         [[_row(196, "Alpha,", start=[*GAME, *OKC]), _row(200, status="Out"), (202, UNFILED[1]), _row(204, "Ann")]],
         # a reason line below a page's only row, a team that has not filed
         [[ALPHA], [(110, [*CAVS, *NOT_FILED]), _row(160, reason="Stray")]],
+        # "NOT YET SUBMITTED" anywhere but as the whole reason cell of a team's row
+        [[ALPHA, (207, [*CAVS, *NOT_FILED, (760, "Wrist")])]],
+        [[ALPHA, (230, [*CAVS, *NOT_FILED[:-1]]), (237, NOT_FILED[-1:])]],
+        [[ALPHA, (230, CAVS), (231, NOT_FILED), _row(260, "Beta, Bob", "Out", "Knee")]],  # a point off its team
+        [[ALPHA, (230, [*CAVS, *NOT_FILED]), (230.1, NOT_FILED)]],
+        [[ALPHA, _row(230, "Beta, Bob", "Out", "NOT YET SUBMITTED", CAVS)]],
+        [[ALPHA, _row(230, reason="NOT YET SUBMITTED")]],
+        # an empty status, or a name with an empty first name
+        [[(200, [*GAME, *OKC, (426, "Alpha, Ann"), (587, ""), (667, "Hip")])]],
+        [[_row(200, "Alpha,  ", "Out", "Hip", [*GAME, *OKC])]],
+        # a name or reason that would join a row across a team's row, or on another team's line
+        [[_row(200, status="Out", start=[*GAME, *OKC]), (203, [*CAVS, (426, "Alpha, Ann"), *NOT_FILED])]],
+        [
+            [
+                _row(196.5, "Alpha,", start=[*GAME, *OKC]),
+                _row(200, status="Out"),
+                _row(203.5, "Ann", start=CAVS),
+                _row(225, "Beta, Bob", "Questionable", "Hip"),
+            ]
+        ],
+        [[ALPHA, _row(206, reason="Wrist", start=CAVS), _row(229, "Beta, Bob", "Out", "Knee")]],
+        [[ALPHA, _row(216, reason="Wrist"), _row(220, "Beta, Bob", "Out", start=CAVS)]],  # above that team's line
+        # a team whose first player does not start on its line
+        [[ALPHA, (220, CAVS), _row(226, "Beta, Bob", "Out", "Knee")]],
+        # a third team in one game
+        [[ALPHA, _row(220, "Morant, Ja", "Out", "Knee", MORANT[1][:2]), _row(240, "Beta, Bob", "Out", "Knee", WIZ)]],
+        # a date or time without the matchup on its row
+        [[ALPHA, _row(230, "Beta, Bob", "Out", "Hip", [(24, "12/23/2026"), *WIZ])]],
+        [[ALPHA], [_row(120, "Beta, Bob", "Out", "Ankle", [(24, "12/23/2026"), *WIZ])]],
+        [[ALPHA, _row(230, "Beta, Bob", "Out", "Hip", [(121, "08:00"), (146, "(ET)"), *WIZ])]],
+        # a header or title with another word, and a line printed twice
+        [[ALPHA, (207, [*HEADER[1], (697, "Ghost")])]],
+        [[ALPHA], [(62, [*TITLE[1], (667, "Ghost")]), MORANT]],
+        [[ALPHA, _row(200, "Jr.")]],
+        # a reason line as near the row below as the centered row above
+        [
+            [
+                ALPHA,
+                _row(220, reason="Left"),
+                _row(230, "Beta, Bob", "Out", "Knee"),
+                _row(240, reason="Wrist"),
+                _row(250, "Gamma, Cy", "Out", "Hip"),
+            ]
+        ],
+        # a title with another word left of the reason column
+        [[ALPHA], [(70, [*TITLE[1], (650, "pending")]), (110, [*CAVS, *NOT_FILED])]],
+        # "NOT YET SUBMITTED" inside a player's reason, or a point off a team without players
+        [_wrapped("NOT YET SUBMITTED today")],
+        [[ALPHA, (230, CAVS), (231, NOT_FILED)]],
+        # a team at the end of a page whose first player is on the next one
+        [[ALPHA, (230, CAVS)], [_row(100, "Beta, Bob", "Out", "Knee")]],
+        # more than one row's height of lines above a page's first row
+        [[ALPHA], [_row(80, reason="Fracture"), _row(115, reason="More"), (200, [*CAVS, *NOT_FILED])]],
     ],
 )
 def test_a_line_the_layout_does_not_place_makes_the_report_unreadable(pages):
@@ -393,3 +466,86 @@ def test_an_unread_report_is_named_and_never_reads_as_on_track(ask, files):
     out = ask("Stephen Curry", GSW, files=files)
     assert out["official_report"] is None and "official injury report" in out["unavailable"]
     assert "Could not read: official injury report." in out["summary"] and "on track" not in out["summary"]
+
+
+#: Where each column starts in the real layout, from the header: a stray word goes just inside one.
+_STARTS = {"date": 18, "time": 115, "matchup": 195, "team": 259, "player": 420, "status": 581, "reason": 661}
+
+
+def _column(x):
+    return next(name for name, start in reversed(_STARTS.items()) if x >= start)
+
+
+def _changed_layouts(name, pages):
+    """Each page set with one line moved, deleted, doubled, or given a stray word in an empty column."""
+    for p, page in enumerate(pages):
+        for i, (y, words) in enumerate(page):
+            at = f"{name} page {p + 1} line {i}"
+            rest = [*page[:i], *page[i + 1 :]]
+            changed = {f"{at} deleted": rest, f"{at} doubled": [*page, (y, words)]}
+            changed |= {f"{at} moved {dy}": [*rest, (y + dy, words)] for dy in (-6, -3, -1, -0.1, 0.1, 1, 3, 6)}
+            for column in _STARTS.keys() - {_column(x) for x, _ in words} - {"reason"}:
+                changed[f"{at} stray {column}"] = [*rest, (y, sorted([*words, (_STARTS[column] + 10, "Ghost")]))]
+            for label, lines in changed.items():
+                yield label, [*pages[:p], sorted(lines), *pages[p + 1 :]]
+
+
+def _fuzzed():
+    for name, pages in (("real", [PAGE_1, PAGE_2]), ("wrapped", [[TITLE, HEADER, *WRAPPED, _footer(1)]])):
+        for label, changed in _changed_layouts(name, pages):
+            yield label, pages, changed
+
+
+#: Lines that are a whole valid row on their own: without them, the rest is still a report we know.
+_WHOLE_ROW = {
+    "real page 1 line 3 deleted",  # Sergio de Larrea
+    "real page 1 line 7 deleted",  # the Golden State Warriors and Jimmy Butler III
+    "real page 2 line 6 deleted",  # the Washington Wizards
+    # the end of a reason cut by the page break: without it, the reason above reads as complete
+    "real page 2 line 1 deleted",
+}
+
+
+def test_a_changed_real_layout_reads_the_same_or_not_at_all():
+    differ = []
+    for label, pages, changed in _fuzzed():
+        before, after = _injury_report._parse(_pdf(*pages)), _injury_report._parse(_pdf(*changed))
+        if after is not None and after != before and label not in _WHOLE_ROW:
+            differ.append(label)
+    assert differ == []
+
+
+def test_a_page_without_text_ends_a_reason_cut_by_the_page_before():
+    assert _injury_report._parse(_pdf([TITLE, HEADER, ALPHA], [], [TITLE, _row(89, reason="Ghost"), MORANT])) is None
+    assert _injury_report._parse(_pdf([TITLE, HEADER, ALPHA], [TITLE, _row(89, reason="Rest"), MORANT]))[0][
+        "players"
+    ] == [{"name": "Ann Alpha", "status": "Out", "reason": "Hip Rest"}]
+
+
+def test_not_yet_submitted_a_fraction_off_its_team_reads_the_same():
+    cleveland = PAGE_2[5]
+    shifted = [*PAGE_2[:5], (cleveland[0], cleveland[1][:-3]), (cleveland[0] + 0.1, NOT_FILED), *PAGE_2[6:]]
+    assert _injury_report._parse(_pdf(PAGE_1, shifted)) == _injury_report._parse(_pdf(PAGE_1, PAGE_2))
+
+
+GOLDEN_STATE = [*GAME[:3], (201, "DAL@GSW"), (265, "Golden"), (297, "State"), (320, "Warriors")]
+GOOD = _pdf([TITLE, HEADER, _row(200, "Curry, Stephen", "Out", "Wrist", GOLDEN_STATE)])
+BAD = _pdf([TITLE, HEADER, ALPHA, UNFILED, _row(270, "Beta, Bob", "Out", "Knee")])
+
+
+def test_an_unreadable_newest_report_is_said_when_the_one_before_is_read(league):
+    league({SLOT: BAD, EARLIER: GOOD})
+    report, error = _injury_report.official_injury_report()
+    assert report["published"] == "2026-12-22T11:15Z"
+    assert error["message"] == UNREAD + "; read the one published 2026-12-22T11:15Z instead"
+    league({SLOT: BAD})
+    assert _injury_report.official_injury_report() == (None, {"error": True, "message": UNREAD})
+
+
+@pytest.mark.parametrize("earlier", [GOOD, _pdf([TITLE, HEADER, ALPHA])])
+def test_an_answer_from_the_report_before_says_the_newest_was_unread(ask, earlier):
+    out = ask("Stephen Curry", GSW, files={SLOT: BAD, EARLIER: earlier})
+    assert "official injury report" in out["unavailable"]
+    assert "Could not read: official injury report." in out["summary"]
+    if earlier is GOOD:
+        assert out["official_report"]["published"] == "Tue, Dec 22, 3:15 AM PST"
