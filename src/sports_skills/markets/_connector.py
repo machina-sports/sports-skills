@@ -19,7 +19,7 @@ import math
 import os
 import re
 import threading
-from collections import Counter
+from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -252,6 +252,7 @@ def _extract_games(sport: str, scoreboard_data: dict) -> list[dict]:
                 "name": team.get("name", ""),
                 "abbreviation": team.get("abbreviation", ""),
                 "id": team.get("id", ""),
+                "location": team.get("location", ""),
                 "score": c.get("score"),
             }
             if c.get("home_away") == "home":
@@ -1230,6 +1231,7 @@ def _game_identity(summary_data: dict) -> dict | None:
             "name": team.get("name", ""),
             "abbreviation": str(team.get("abbreviation", "")).upper(),
             "nickname": _team_nickname(team),
+            "school": str(team.get("location") or ""),
         }
         if competitor.get("home_away") == "home":
             home = entry
@@ -1282,22 +1284,21 @@ def _kalshi_team_code(sport: str, team: dict) -> str:
     return team.get("kalshi_code") or _KALSHI_TEAM_CODES.get(sport, {}).get(abbreviation, abbreviation)
 
 
-#: After a school's name these make it another school: Oklahoma is not Oklahoma State.
-_OTHER_SCHOOL = {"state", "southern", "tech", "a&m", "central"}
-
-
 def _names_school(label: str, team: dict) -> bool:
-    """Whether Kalshi's "Indiana St." is ESPN's "Indiana State Sycamores"."""
+    """Whether Kalshi's "Indiana St." is ESPN's Indiana State: the whole school, never the start of one.
+
+    "Florida" is not Florida Atlantic and "Miami" is not Miami (OH), so a label must
+    name all of ESPN's school (its ``location``) or be the team's exact abbreviation.
+    """
     from sports_skills.kalshi._connector import _plain
 
     def words(name):
         first, *rest = re.sub(r"[.'\u2018\u2019()]", "", _plain(name)).replace("-", " ").split() or [""]
         return [first, *("state" if word == "st" else word for word in rest)]
 
-    said, name = words(label), words(team["name"])
-    if said == name[: len(said)]:
-        return not _OTHER_SCHOOL.intersection(name[len(said) : len(said) + 1])
-    return label.strip().upper() == team["abbreviation"]
+    if label.strip().upper() == team["abbreviation"]:
+        return True
+    return bool(team.get("school")) and words(label) == words(team["school"])
 
 
 def _learn_kalshi_codes(events: list[dict], identity: dict) -> None:
@@ -1681,6 +1682,34 @@ def _odds_cached(name: str, fields: tuple[str, ...]):
     return wrap
 
 
+def _one_game_per_contract(
+    claims: list[tuple[dict, dict, dict]], board: list[dict], warnings: list[str], board_view: bool
+) -> None:
+    """Leave a Kalshi contract on at most one of the day's games.
+
+    Each game reads the listings on its own, so two of them can both take one
+    contract. Then it stays only with the game whose ESPN codes are the ticker's
+    own; a match learned from a school's name alone is never enough to choose.
+    """
+    by_ticker = defaultdict(list)
+    for claim in claims:
+        for side in ("home", "away"):
+            by_ticker[claim[2][f"{side}_ticker"]].append(claim)
+    for ticker, shared in by_ticker.items():
+        if len(shared) < 2:
+            continue
+        exact = [claim for claim in shared if not any(claim[1][side].get("kalshi_code") for side in ("home", "away"))]
+        for game_entry, _, row in shared:
+            if len(exact) == 1 and row is exact[0][2]:
+                continue
+            if any(kept is row for kept in board):
+                board[:] = [kept for kept in board if kept is not row]
+                warnings.append(f"Kalshi contract {ticker} matched more than one game; '{row['name']}' is left without it")
+            game_entry.pop("kalshi_moneyline", None)
+            if board_view:
+                game_entry.pop("kalshi_markets", None)
+
+
 @_odds_cached("get_todays_markets", ("sport", "date", "view"))
 def get_todays_markets(request_data: dict) -> dict:
     """Fetch ESPN schedule, search Kalshi, Polymarket, ProphetX, Novig and Gemini, return unified dashboard.
@@ -1780,6 +1809,7 @@ def get_todays_markets(request_data: dict) -> dict:
     outcomes = iter(_run_parallel(calls))
     dashboard = []
     board = []
+    claims = []
     for game, search_query, reports, identity in plans:
         found = {}
         for name, label, _ in venues:
@@ -1855,8 +1885,10 @@ def get_todays_markets(request_data: dict) -> dict:
                     "gap": moneyline["gap"],
                 }
             )
+            claims.append((game_entry, identity, board[-1]))
         dashboard.append(game_entry)
 
+    _one_game_per_contract(claims, board, warnings, view == "board")
     board.sort(key=lambda row: (row["gap"], row["name"]))
     return _success_partial(
         {

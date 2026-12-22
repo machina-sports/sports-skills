@@ -18,6 +18,22 @@ def _listing(day, away, home, away_name, home_name):
     }
 
 
+# ESPN's school for each team (its ``location``): the whole name a Kalshi title must give.
+_SCHOOL = {
+    "Oklahoma Sooners": "Oklahoma",
+    "Oklahoma State Cowboys": "Oklahoma State",
+    "SMU Mustangs": "SMU",
+    "Indiana State Sycamores": "Indiana State",
+    "Kansas Jayhawks": "Kansas",
+    "St. Thomas Tommies": "St. Thomas",
+    "Hawai'i Rainbow Warriors": "Hawai'i",
+    "Wright State Raiders": "Wright State",
+    "Miami (OH) RedHawks": "Miami (OH)",
+    "Long Island University Sharks": "Long Island University",
+    "San Diego State Aztecs": "San Diego State",
+}
+
+
 def _game(away, away_code, home, home_code, start="2026-12-23T01:00Z"):
     return {
         "sport": "cbb",
@@ -25,8 +41,8 @@ def _game(away, away_code, home, home_code, start="2026-12-23T01:00Z"):
         "name": f"{away} at {home}",
         "start_time": start,
         "status": "not_started",
-        "home": {"name": home, "abbreviation": home_code, "id": "1"},
-        "away": {"name": away, "abbreviation": away_code, "id": "2"},
+        "home": {"name": home, "abbreviation": home_code, "id": "1", "location": _SCHOOL[home]},
+        "away": {"name": away, "abbreviation": away_code, "id": "2", "location": _SCHOOL[away]},
         "espn_odds": {},
     }
 
