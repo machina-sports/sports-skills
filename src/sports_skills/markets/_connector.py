@@ -4041,10 +4041,10 @@ def _scan_ev(request_data: dict) -> dict:
                     "matchup": _matchup(game),
                     "start_time": game["identity"]["start"],
                     **quote,
-                    "fair_prob": fair_prob,
-                    "edge": edge,
+                    "fair_prob": round(fair_prob, 3),
+                    "edge": round(edge, 3),
                     "edge_basis": "fair_prob - (ask + fee_per_contract)",
-                    "ev_per_dollar": round(fair_prob / cost - 1.0, 6),
+                    "ev_per_dollar": round(fair_prob / cost - 1.0, 3),
                     "espn_line": {
                         "home": game["book"]["home_odds"],
                         "away": game["book"]["away_odds"],

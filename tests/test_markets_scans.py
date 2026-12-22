@@ -92,7 +92,7 @@ class TestScanEv:
         assert row["team"] == "Indiana Pacers" and row["ask"] == 0.47
         assert row["fee_per_contract"] == pytest.approx(0.01246, abs=1e-6)
         assert row["cost"] == pytest.approx(0.48246, abs=1e-6)
-        assert row["edge"] == pytest.approx(0.00435, abs=1e-5)
+        assert row["edge"] == 0.004
         assert "docs.polymarket.com/trading/fees" in row["fee_source"]
         assert "not betting" in result["data"]["disclaimer"]
 
@@ -227,3 +227,12 @@ class TestSmartMoney:
         result = _run(smart_money, {"sport": "nba"}, fx)
         assert "kalshi" not in result["data"]["games"][0]["venues"]
         assert any("kalshi trades failed" in w for w in result["data"]["warnings"])
+
+
+def test_a_scan_writes_numbers_a_person_would_say():
+    """An answer copied "39.6715%" and "a 3.6715-point gap" from the scan."""
+    rows = _run(scan_ev, {"sport": "nba", "min_edge": 0, "fee_per_contract": 0})["data"]["opportunities"]
+    assert rows
+    for row in rows:
+        for key in ("fair_prob", "edge", "ev_per_dollar"):
+            assert row[key] == round(row[key], 3), (key, row[key])
