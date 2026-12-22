@@ -2335,6 +2335,95 @@ class TestOneReadOfAPageIsShared:
             assert leader.result(5)["events"][0]["event_ticker"] == "changed"
         assert len(wire.sent) == 1
 
+    def test_a_reader_of_the_call_that_failed_the_page_meanwhile_is_not_sent_again(self, wire, monkeypatch):
+        """The call's failure was looked up, then the read registered, in two steps: another
+        reader of the call failed the page in between, and this one sent it again."""
+        from sports_skills.kalshi import _connector as k
+
+        wire.delay = 0
+        wire.reply = staticmethod(lambda n: 503 if n == 1 else {"events": [], "cursor": ""})
+        paused, go = threading.Event(), threading.Event()
+        real = k._flights_guard
+
+        class Guard:  # the first reader stops right after its first step under the lock
+            def __enter__(self):
+                real.acquire()
+
+            def __exit__(self, *exc):
+                real.release()
+                if threading.current_thread().name == "first" and not paused.is_set():
+                    paused.set()
+                    assert go.wait(5)
+
+        monkeypatch.setattr(k, "_flights_guard", Guard())
+        made = k._Flight.__init__
+
+        def init(self):  # the second reader waiting on the first one's read lets it go on
+            made(self)
+            done = self.done.wait
+
+            def wait(timeout=None):
+                go.set()
+                return done(timeout)
+
+            self.done.wait = wait
+
+        monkeypatch.setattr(k._Flight, "__init__", init)
+        call, out = k._PageBudget(10), {}
+
+        def read(name):
+            out[name] = k._request_page("/events", self.PAGE, 60, call)
+            go.set()
+
+        first = threading.Thread(target=read, args=("first",), name="first")
+        first.start()
+        assert paused.wait(5)
+        second = threading.Thread(target=read, args=("second",))
+        second.start()
+        second.join(5)
+        first.join(5)
+        assert out["first"]["status_code"] == out["second"]["status_code"] == 503
+        assert len(wire.sent) == 1 and call.pages == 9  # one outcome, one send
+
+    @pytest.mark.parametrize(("message", "said"), [(None, "Unknown error"), (3, "3"), ("", "Unknown error")])
+    def test_an_error_reply_whose_message_is_not_text_fails_the_page_for_everyone(
+        self, wire, monkeypatch, message, said
+    ):
+        """A 200 {"error": true, "message": null} raised inside the reader's bookkeeping:
+        the reader's caller got an AttributeError and every waiter waited the full 93 s."""
+        import time
+        from concurrent.futures import ThreadPoolExecutor
+
+        from sports_skills.kalshi import _connector as k
+
+        wire.reply = staticmethod(lambda n: {"error": True, "message": message})
+        monkeypatch.setattr(k, "_FLIGHT_WAIT", 5)
+        began = time.monotonic()
+        out, _ = self._at_once(6, self._search)
+        assert time.monotonic() - began < 2 and len(wire.sent) == 1
+        assert [result["status"] for result, _ in out] == [False] * 6
+        assert all(result["message"] == f"API error (unknown): {said}" for result, _ in out), out
+        with ThreadPoolExecutor(1) as pool:  # nothing raises out of the reader either
+            assert k._check_error(pool.submit(k._request_page, "/events", self.PAGE, 60, None).result(5))
+
+    def test_waiters_are_never_stranded_by_the_readers_bookkeeping(self, wire, monkeypatch):
+        import time
+
+        from sports_skills.kalshi import _connector as k
+
+        def broken(budget, key, flight):
+            raise RuntimeError("bookkeeping")
+
+        monkeypatch.setattr(k, "_settle", broken)
+        monkeypatch.setattr(k, "_FLIGHT_WAIT", 5)
+        began = time.monotonic()
+        out, _ = self._at_once(6, self._search)
+        assert time.monotonic() - began < 2 and len(wire.sent) == 1
+        # The reader's caller has its reply; each waiter the failure, said, not raised.
+        assert sorted(result["status"] for result, _ in out) == [False] * 5 + [True]
+        assert all("Kalshi page not read: bookkeeping" in r["message"] for r, _ in out if not r["status"]), out
+        assert k._flights == {}
+
     def test_each_waiter_gets_its_own_copy_of_the_reply(self, wire, monkeypatch):
         from concurrent.futures import ThreadPoolExecutor
 
