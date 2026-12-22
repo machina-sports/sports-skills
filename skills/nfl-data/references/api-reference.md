@@ -287,10 +287,10 @@ Get this week's fantasy football players by ESPN projected points (PPR), for sta
 - `players` (str, optional): Names to compare, separated by commas. The other options are then not used
 - `position` (str, optional): `QB`, `RB`, `WR`, `TE`, `K`, `DST` or `FLEX` (running backs, receivers and tight ends)
 - `max_rostered` (int, optional): Only players rostered in at most this percent of ESPN leagues, 1-100. Without a `position`, up to 3 for each
-- `injured` (bool, optional): Players questionable, doubtful or out. Those not expected to play (out, doubtful or projected for 0 points) come first, the most rostered on top
+- `injured` (bool, optional): Players questionable, doubtful or out. Those not expected to play (out, doubtful, or projected for 0 points or none) come first, the most rostered on top. `true`/`false`, `1`/`0` or `yes`/`no`; any other value is refused
 - `limit` (int, optional): Players to return, 1-100. Default 10
 
-Returns `season`, `week`, `scoring` and `players[]` with `name`, `position`, `team`, `game` ("vs ..." at home, "at ..." away, or "bye week"), `start_time`, `game_status` (once the game has started), `projected_points`, `season_average`, `rostered_percent` and `injury_status` (when not active). `not_found` lists names that are not among ESPN's 500 most rostered players; `ambiguous` lists names that several players share. Outside the regular season it returns an error.
+Returns `season`, `week`, `scoring` and `players[]` with `name`, `position`, `team`, `game` ("vs ..." at home, "at ..." away, "bye week" when ESPN lists the team on a bye and the week's schedule accounts for every team, or "could not be read"), `start_time`, `game_status` (once the game has started), `projected_points`, `season_average`, `rostered_percent` and `injury_status` (when not active). `not_found` lists names that are not among ESPN's 500 most rostered players; `ambiguous` lists names that several players share. Players are ranked on ESPN's unrounded numbers, a player without a projection last; numbers are rounded to one decimal only where shown. Outside the regular season, or when an ESPN fantasy reply could not be read, it returns an error.
 
 ### get_fantasy_trending
 Get NFL players trending in Sleeper fantasy adds or drops. Public Sleeper API, no key.

@@ -8,9 +8,18 @@ import json
 import math
 import re
 
-from sports_skills._espn_base import _USER_AGENT, _cache_get, _cache_set, _espn_rate_limiter, _http_fetch
+from sports_skills._espn_base import (
+    _USER_AGENT,
+    ESPN_STATUS_MAP,
+    _cache_get,
+    _cache_set,
+    _espn_rate_limiter,
+    _http_fetch,
+    espn_request,
+    scoreboard_coverage,
+)
 from sports_skills._espn_player import _player_key
-from sports_skills.nfl._connector import get_schedule as _get_schedule
+from sports_skills.nfl._connector import SPORT_PATH, _resolve_week_params
 
 _SEASON_URL = "https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons/{season}"
 _STATE_URL = _SEASON_URL + "?view=kona_game_state"
@@ -72,8 +81,8 @@ def _season():
     return now.year if now.month >= 3 else now.year - 1
 
 
-def _read(url, wanted=None):
-    """(ESPN's JSON object, error)."""
+def _read(url, readable, wanted=None):
+    """(ESPN's JSON object, error): a reply ``readable`` refuses is an error, and is not kept."""
     key = f"nfl-projections:{url}"
     data = _cache_get(key)
     if data is None:
@@ -87,8 +96,8 @@ def _read(url, wanted=None):
             data = json.loads(raw.decode())
         except ValueError:
             data = None
-        if not isinstance(data, dict):
-            return {}, {"error": True, "message": "ESPN fantasy returned an unexpected response"}
+        if not isinstance(data, dict) or not readable(data):
+            return {}, {"error": True, "message": "ESPN fantasy's reply could not be read"}
         _cache_set(key, data, ttl=_TTL)
     return data, None
 
@@ -104,6 +113,11 @@ def _rounded(value):
     return None if value is None else round(value, 1)
 
 
+#: Rounded only where shown: cut-offs and order use ESPN's own numbers.
+_ROUNDED = ("projected_points", "season_average", "rostered_percent")
+_NAMED = ("name", "position", "team")
+
+
 def _row(item, season, week):
     """One ESPN player as the numbers we show, or None for a row without a name or a fantasy position."""
     player = item.get("player") if isinstance(item, dict) else None
@@ -113,14 +127,16 @@ def _row(item, season, week):
     if position is None:
         return None
     # ESPN's line ids: 00 + season is the season played, 11 + season + week the week projected.
-    lines = {line.get("id"): line for line in player.get("stats") or [] if isinstance(line, dict)}
+    stats = player.get("stats")
+    lines = {line.get("id"): line for line in stats if isinstance(line, dict)} if isinstance(stats, list) else {}
+    ownership = player.get("ownership")
     row = {
         "name": player["fullName"],
         "position": position,
         "team": _TEAMS.get(player.get("proTeamId"), ""),
-        "projected_points": _rounded(_number(lines.get(f"11{season}{week}", {}).get("appliedTotal"))),
-        "season_average": _rounded(_number(lines.get(f"00{season}", {}).get("appliedAverage"))),
-        "rostered_percent": _rounded(_number((player.get("ownership") or {}).get("percentOwned"))),
+        "projected_points": _number(lines.get(f"11{season}{week}", {}).get("appliedTotal")),
+        "season_average": _number(lines.get(f"00{season}", {}).get("appliedAverage")),
+        "rostered_percent": _number(ownership.get("percentOwned") if isinstance(ownership, dict) else None),
     }
     injury = player.get("injuryStatus")
     if isinstance(injury, str) and injury != "ACTIVE":
@@ -128,21 +144,42 @@ def _row(item, season, week):
     return row
 
 
+def _dict(value):
+    return value if isinstance(value, dict) else {}
+
+
 def _games(season, week):
-    """({team name: its game this week}, whether the games could be read)."""
-    schedule = _get_schedule({"params": {"season": season, "week": week}})
-    events = schedule.get("events")
-    if schedule.get("error") or not events:
-        return {}, False
-    games = {}
-    for event in events:
-        sides = {side.get("home_away"): (side.get("team") or {}).get("name") for side in event.get("competitors") or []}
+    """({team name: its game this week}, ESPN's teams on a bye, whether the games were read, whether all 32 were).
+
+    A bye is only known when the games and ESPN's bye list account for every team once.
+    """
+    key = f"nfl-projections:scoreboard:{season}:{week}"
+    board = _cache_get(key)
+    if board is None:
+        params = {"dates": str(season), "seasontype": 2, **_resolve_week_params(week)}
+        board = espn_request(SPORT_PATH, "scoreboard", params, cache=False)
+        if not isinstance(board, dict) or board.get("error") or not isinstance(board.get("events"), list) or not board["events"]:
+            return {}, set(), False, False
+        _cache_set(key, board, ttl=120)
+    byes = _dict(board.get("week")).get("teamsOnBye", [])  # ESPN leaves the list out of a week without byes
+    byes = [_dict(team).get("displayName") for team in byes] if isinstance(byes, list) else [None]
+    games, teams = {}, list(byes)
+    for event in board["events"]:
+        competitions = _dict(event).get("competitions")
+        comp = _dict(competitions[0]) if isinstance(competitions, list) and len(competitions) == 1 else {}
+        competitors = comp.get("competitors") if isinstance(comp.get("competitors"), list) else []
+        sides = {_dict(side).get("homeAway"): _dict(_dict(side).get("team")).get("displayName") for side in competitors}
+        teams += [sides.get("home"), sides.get("away")] if len(competitors) == 2 else [None]
+        status = _dict(_dict(comp.get("status") or _dict(event).get("status")).get("type")).get("name", "")
+        status = ESPN_STATUS_MAP.get(status, status)
         for own, other, word in (("home", "away", "vs"), ("away", "home", "at")):
-            game = {"game": f"{word} {sides.get(other)}", "start_time": event.get("start_time")}
-            if event.get("status") != "not_started":
-                game["game_status"] = event.get("status")
-            games[sides.get(own)] = game
-    return games, True
+            if isinstance(sides.get(own), str) and isinstance(sides.get(other), str):
+                game = {"game": f"{word} {sides[other]}", "start_time": comp.get("date", _dict(event).get("date"))}
+                if status != "not_started":
+                    game["game_status"] = status
+                games[sides[own]] = game
+    whole = sorted(teams, key=str) == sorted(_TEAMS.values()) and not scoreboard_coverage(board)
+    return games, set(byes) if whole else set(), True, whole
 
 
 def _named(rows, asked):
@@ -154,7 +191,7 @@ def _named(rows, asked):
         words = set(base.split())
         matches = (
             [row for key, row in keys if key == (base, suffix)]
-            or [row for key, row in keys if key[0] == base]
+            or [row for key, row in keys if key[0] == base and suffix in ("", key[1])]
             or [row for key, row in keys if words and words <= set(key[0].split()) and suffix in ("", key[1])]
         )
         if len(matches) == 1:
@@ -197,11 +234,18 @@ def get_fantasy_projections(request_data):
             "error": True,
             "message": f"position must be QB, RB, WR, TE, K, DST or FLEX, got {_shown(params['position'])}.",
         }
-    injured = str(params.get("injured", "false")).strip().lower() == "true"
+    injured = params.get("injured", False)
+    if not isinstance(injured, bool):
+        injured = {"true": True, "1": True, "yes": True, "false": False, "0": False, "no": False}.get(str(injured).strip().lower())
+    if injured is None:
+        return {"error": True, "message": f"injured must be true or false, got {_shown(params['injured'])}."}
     asked = [name.strip() for name in str(params.get("players", "")).split(",") if name.strip()]
 
     season = _season()
-    state, err = _read(_STATE_URL.format(season=season))
+    state, err = _read(
+        _STATE_URL.format(season=season),
+        lambda reply: "currentScoringPeriod" in reply and isinstance(reply["currentScoringPeriod"], (dict, type(None))),
+    )
     if err:
         return err
     week = (state.get("currentScoringPeriod") or {}).get("id")
@@ -215,10 +259,20 @@ def get_fantasy_projections(request_data):
             "limit": _PLAYERS,
         }
     }
-    listed, err = _read(_PLAYERS_URL.format(season=season, week=week), wanted)
+    listed, err = _read(
+        _PLAYERS_URL.format(season=season, week=week),
+        lambda reply: isinstance(reply.get("players"), list) and bool(reply["players"]),
+        wanted,
+    )
     if err:
         return err
-    rows = [row for row in (_row(item, season, week) for item in listed.get("players") or []) if row]
+    seen, items = set(), []
+    for item in listed["players"]:
+        player_id = _dict(_dict(item).get("player")).get("id")
+        if not isinstance(player_id, (int, str)) or player_id not in seen:  # a player ESPN lists twice is shown once
+            seen.add(player_id)
+            items.append(item)
+    rows = [row for row in (_row(item, season, week) for item in items) if row]
     if not rows:
         return {"error": True, "message": "ESPN fantasy returned no players"}
 
@@ -226,7 +280,8 @@ def get_fantasy_projections(request_data):
     message = f"ESPN's projected fantasy points (PPR) for week {week}, most first"
 
     def projection(row):
-        return -1 if row["projected_points"] is None else row["projected_points"]
+        """No projection is below every projection, a negative one included."""
+        return (row["projected_points"] is not None, row["projected_points"] or 0)
 
     if asked:
         found, missing, shared = _named(rows, asked)
@@ -248,7 +303,7 @@ def get_fantasy_projections(request_data):
             shown = sorted(
                 rows,
                 key=lambda row: (
-                    row["injury_status"] == "questionable" and row["projected_points"] != 0,
+                    row["injury_status"] == "questionable" and bool(row["projected_points"]),
                     -(row["rostered_percent"] or 0),
                 ),
             )[:limit]
@@ -276,14 +331,17 @@ def get_fantasy_projections(request_data):
         if most < 100:
             message += f" Only players rostered in at most {most}% of ESPN leagues."
 
-    games, read = _games(season, week)
+    games, byes, read, whole = _games(season, week)
+    unknown = sorted({row["team"] for row in shown if row["team"] and row["team"] not in games} - byes)
     if not read:
         message += " The week's games could not be read."
+    elif unknown and not whole:
+        message += f" ESPN's schedule for week {week} does not account for every team: games of {', '.join(unknown)} could not be read."
     data["players"] = [
         {
-            **{key: row[key] for key in ("name", "position", "team")},
-            **((games.get(row["team"]) or {"game": "bye week"}) if read and row["team"] else {}),
-            **{key: value for key, value in row.items() if key not in ("name", "position", "team")},
+            **{key: row[key] for key in _NAMED},
+            **(games.get(row["team"]) or {"game": "bye week" if row["team"] in byes else "could not be read"} if row["team"] else {}),
+            **{key: _rounded(row[key]) if key in _ROUNDED else row[key] for key in row if key not in _NAMED},
         }
         for row in shown
     ]
