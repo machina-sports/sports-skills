@@ -5008,7 +5008,8 @@ def _games_of(query: str, games: list[dict], sport: str = "") -> list[dict]:
 
     When the last word is all that matched but every word asked names one club of the
     league ("the Red Sox", "Chicago White Sox"), only that club's games are kept: Boston
-    is not the White Sox because both are "Sox".
+    is not the White Sox because both are "Sox". Every club asked by its nickname must be
+    a side ("Thunder vs Lakers" is no game unless they play each other).
     """
     from sports_skills.kalshi._connector import KALSHI_TEAMS
 
@@ -5025,24 +5026,33 @@ def _games_of(query: str, games: list[dict], sport: str = "") -> list[dict]:
     if found:
         return found
     found = of(words[-1:])
-    asked = set(words[1:] if words[:1] == ["the"] else words)
 
     def club_of(team, nicknames):
         return any(f" {_normalize_name(nick)} " in f" {_normalize_name(team.get('name') or '')} " for nick in nicknames)
 
-    clubs = []
-    for city, nicknames in KALSHI_TEAMS.get(sport, {}).items():
-        codes = {
-            _normalize_name(team.get("abbreviation") or "")
-            for game in games
-            for team in (game.get("home") or {}, game.get("away") or {})
-            if club_of(team, nicknames)
-        }
-        if asked and asked <= set(_normalize_name(" ".join((city, *nicknames))).split()) | codes:
-            clubs.append(nicknames)
-    if len(clubs) != 1:
-        return found
-    return [game for game in found if any(club_of(game.get(side) or {}, clubs[0]) for side in ("home", "away"))]
+    # The clubs asked by nickname ("CHW White Sox", "Thunder vs Lakers"); else the one
+    # club every word asked belongs to ("the Red Sox", "BOS Red Sox").
+    table = KALSHI_TEAMS.get(sport, {})
+    asked = f" {' '.join(words)} "
+    clubs = [nicknames for nicknames in table.values() if any(f" {_normalize_name(n)} " in asked for n in nicknames)]
+    if not clubs:
+        rest = set(words[1:] if words[:1] == ["the"] else words)
+        for city, nicknames in table.items():
+            codes = {
+                _normalize_name(team.get("abbreviation") or "")
+                for game in games
+                for team in (game.get("home") or {}, game.get("away") or {})
+                if club_of(team, nicknames)
+            }
+            if rest and rest <= set(_normalize_name(" ".join((city, *nicknames))).split()) | codes:
+                clubs.append(nicknames)
+        if len(clubs) != 1:
+            return found
+    return [
+        game
+        for game in found
+        if all(any(club_of(game.get(side) or {}, nicknames) for side in ("home", "away")) for nicknames in clubs)
+    ]
 
 
 def _slate_contracts(

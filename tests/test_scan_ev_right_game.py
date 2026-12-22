@@ -105,6 +105,8 @@ def test_a_scan_for_the_white_sox_is_not_the_red_sox(venues):
     other = _scan(sport="mlb", date="2026-07-17", query="Chicago White Sox")
     assert other["data"]["opportunities"] == [] and other["data"]["closest"] == []
     assert other["message"].startswith("No game of Chicago White Sox")
+    for query in ("CHW White Sox", "Chicago's White Sox"):
+        assert _scan(sport="mlb", date="2026-07-17", query=query)["message"].startswith(f"No game of {query}")
     boston = _scan(sport="mlb", date="2026-07-17", query="Red Sox")["data"]["opportunities"]
     assert [row["identifier"] for row in boston] == ["KXMLBGAME-26JUL171335TBBOSG1-BOS"]
 
@@ -342,6 +344,22 @@ def test_both_teams_of_the_game_are_its_game(venues, sport, date, query, pair, t
     )
     rows = _scan(sport=sport, date=date, query=query)["data"]["opportunities"]
     assert sorted(row["identifier"] for row in rows) == [f"KX{sport.upper()}GAME-{ticker}-{away}"]
+
+
+@pytest.mark.parametrize("query", ["Thunder vs Lakers", "Lakers vs Thunder"])
+def test_two_clubs_that_do_not_meet_are_no_game(venues, query):
+    """'Thunder vs Lakers' priced the Lakers' game against Philadelphia, by its last word."""
+    venues.update(
+        games=[
+            _espn_game(*LAKERS, "2026-12-25T22:00Z"),
+            dict(_espn_game(("Minnesota Timberwolves", "MIN"), ("Oklahoma City Thunder", "OKC"), "2026-12-26T01:00Z"), id="2"),
+        ],
+        more=[_listing("26DEC25PHILAL", ("LAL", "PHI"), "NBA"), _listing("26DEC25OKCMIN", ("MIN", "OKC"), "NBA")],
+        bids={"LAL": ".55", "PHI": ".42", "MIN": ".55", "OKC": ".42"},
+    )
+    result = _scan(sport="nba", date="2026-12-25", query=query)
+    assert result["data"]["opportunities"] == [] and result["data"]["closest"] == []
+    assert result["message"].startswith(f"No game of {query}")
 
 
 def test_la_lakers_is_the_los_angeles_lakers(venues):

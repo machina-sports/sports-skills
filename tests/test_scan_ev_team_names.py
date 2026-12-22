@@ -2,13 +2,12 @@
 
 The scan keeps the base rule: the teams with every word asked, or else the teams with
 its last word ("Indy Pacers" is the Pacers). The last word alone may name two clubs
-("Sox"), so when every word asked names one club of the league ("the Red Sox", "Chicago
-White Sox"), only that club's games are kept. The result is never more than the base rule.
+("Sox"), so the clubs a query names by nickname ("CHW White Sox", "Thunder vs Lakers")
+must each be a side of a game kept. The result is never more than the base rule.
 """
 
 import pytest
 
-from sports_skills.kalshi._connector import KALSHI_TEAMS
 from sports_skills.markets._connector import _games_of, _normalize_name
 
 # ESPN's teams of the five pro leagues: sport|displayName|abbreviation|location|name.
@@ -189,13 +188,6 @@ def _league(sport):
 
 
 def _forms(name, abbreviation, location, nickname):
-    forms = [name, f"{location} {nickname}", nickname, abbreviation, f"{abbreviation} {nickname}"]
-    if location in SHORT:
-        forms.append(f"{SHORT[location]} {nickname}")
-    return forms
-
-
-def _forms(name, abbreviation, location, nickname):
     forms = [name, f"{location} {nickname}", nickname, abbreviation, f"{abbreviation} {nickname}", f"the {nickname}"]
     forms.append(f"{location}'s {nickname}")
     if location in SHORT:
@@ -203,8 +195,38 @@ def _forms(name, abbreviation, location, nickname):
     return forms
 
 
-def _base(query, games):
-    """The rule before the guard: every word, or else the last word."""
+# The other nicknames fans use, written out here rather than read from the code under test.
+ALIASES = {
+    "nba": {
+        "cavs": "Cleveland Cavaliers",
+        "mavs": "Dallas Mavericks",
+        "wolves": "Minnesota Timberwolves",
+        "okc": "Oklahoma City Thunder",
+        "sixers": "Philadelphia 76ers",
+        "blazers": "Portland Trail Blazers",
+    },
+    "nfl": {
+        "jags": "Jacksonville Jaguars",
+        "pats": "New England Patriots",
+        "niners": "San Francisco 49ers",
+        "bucs": "Tampa Bay Buccaneers",
+    },
+    "nhl": {
+        "canes": "Carolina Hurricanes",
+        "avs": "Colorado Avalanche",
+        "habs": "Montreal Canadiens",
+        "preds": "Nashville Predators",
+        "pens": "Pittsburgh Penguins",
+        "leafs": "Toronto Maple Leafs",
+        "knights": "Vegas Golden Knights",
+        "caps": "Washington Capitals",
+    },
+    "mlb": {"dbacks": "Arizona Diamondbacks", "jays": "Toronto Blue Jays", "nats": "Washington Nationals"},
+}
+
+
+def _base(query, games, last=True):
+    """The rule before the guard: every word, or else (``last``) the last word."""
     words = _normalize_name(query).split()
 
     def named(team, asked):
@@ -214,50 +236,45 @@ def _base(query, games):
     def of(asked):
         return [game for game in games if any(named(game[side], asked) for side in ("home", "away"))]
 
-    return of(words) or of(words[-1:])
-
-
-def _one_club(query, games, sport):
-    """Whether every word asked (but a leading "the") is a word or code of one club only."""
-    words = _normalize_name(query).split()
-    asked = set(words[1:] if words[:1] == ["the"] else words)
-    clubs = 0
-    for city, nicknames in KALSHI_TEAMS.get(sport, {}).items():
-        own = set(_normalize_name(" ".join((city, *nicknames))).split())
-        own |= {
-            _normalize_name(game[side]["abbreviation"])
-            for game in games
-            for side in ("home", "away")
-            if any(f" {_normalize_name(n)} " in f" {_normalize_name(game[side]['name'])} " for n in nicknames)
-        }
-        clubs += asked <= own
-    return clubs == 1
+    return of(words) or (of(words[-1:]) if last else [])
 
 
 def _queries(sport):
+    """Every form of every team, and both teams of each game (and of two games that do not meet)."""
     teams, games = _league(sport)
     forms = {team[0]: _forms(*team) for team in teams}
     for team in teams:
         yield from forms[team[0]]
-    for game in games:
+    for n, game in enumerate(games):
         home, away = forms[game["home"]["name"]], forms[game["away"]["name"]]
-        for first, second in ((away, home), (home, away)):
+        rival = forms[games[(n + 1) % len(games)]["home"]["name"]]
+        for first, second in ((away, home), (home, away), (home, rival)):
             for kind in range(4):
                 for between in (" ", " vs ", " at ", " @ "):
                     yield f"{first[kind]}{between}{second[kind]}"
 
 
 @pytest.mark.parametrize("sport", ["nba", "nfl", "nhl", "mlb", "wnba"])
-def test_a_query_names_no_more_than_the_base_rule_and_loses_no_game_it_found(sport):
-    _teams, games = _league(sport)
-    wider, narrowed = [], []
+def test_a_query_drops_from_the_base_rule_only_games_a_club_it_names_is_not_in(sport):
+    """The clubs a query names are those whose ESPN nickname it has as whole words.
+
+    Each game the base rule found is kept when every such club is one of its sides,
+    and dropped otherwise; with no such club the base rule stands.
+    """
+    teams, games = _league(sport)
+    nicknames = [(_normalize_name(team[3]), team[0]) for team in teams] + list(ALIASES.get(sport, {}).items())
+    wrong = []
     for query in _queries(sport):
-        base, got = _base(query, games), _games_of(query, games, sport)
-        if any(game not in base for game in got):
-            wider.append(query)
-        if got != base and not _one_club(query, games, sport):
-            narrowed.append(query)
-    assert wider == [] and narrowed == []
+        asked = f" {_normalize_name(query)} "
+        clubs = {team for nickname, team in nicknames if f" {nickname} " in asked}
+        base = _base(query, games)
+        expected = base
+        if clubs and not _base(query, games, last=False):
+            expected = [g for g in base if all(team in (g["home"]["name"], g["away"]["name"]) for team in clubs)]
+        got = _games_of(query, games, sport)
+        if got != expected:
+            wrong.append((query, [g["event_id"] for g in base], [g["event_id"] for g in got]))
+    assert wrong == []
 
 
 def _slate(*pairs):
@@ -286,6 +303,47 @@ RAMS = (("Los Angeles Rams", "LAR"), ("Seattle Seahawks", "SEA"))
         ("mlb", "Chicago White Sox", [RED], []),
         ("mlb", "Boston Red Sox", [WHITE], []),
         ("mlb", "the Sox", [RED, WHITE], ["1", "2"]),
+        # A club asked by its nickname must be a side, whatever its city or code.
+        ("mlb", "CHW White Sox", [RED], []),
+        ("mlb", "Chicago's White Sox", [RED], []),
+        ("mlb", "CHW Sox", [RED], ["1"]),
+        # With no nickname asked, the one club every word belongs to.
+        ("mlb", "BOS Sox", [RED, WHITE], ["1"]),
+        ("mlb", "the Chicago Sox", [RED, WHITE], ["2"]),
+        # A club asked by another nickname fans use must be a side too.
+        ("nba", "Cavs vs Celtics", [(("Cleveland Cavaliers", "CLE"), ("Boston Celtics", "BOS"))], ["1"]),
+        (
+            "nba",
+            "Cavs vs Celtics",
+            [
+                (("Chicago Bulls", "CHI"), ("Cleveland Cavaliers", "CLE")),
+                (("Miami Heat", "MIA"), ("Boston Celtics", "BOS")),
+            ],
+            [],
+        ),
+        ("nba", "Mavs at Warriors", [(("Dallas Mavericks", "DAL"), ("Golden State Warriors", "GS"))], ["1"]),
+        ("nba", "Mavs at Warriors", [(("Denver Nuggets", "DEN"), ("Golden State Warriors", "GS"))], []),
+        ("mlb", "D-backs Padres", [(("Arizona Diamondbacks", "ARI"), ("San Diego Padres", "SD"))], ["1"]),
+        ("mlb", "D-backs Padres", [(("Colorado Rockies", "COL"), ("San Diego Padres", "SD"))], []),
+        # Two clubs that both play, but not each other, are no game.
+        ("nba", "Thunder vs Lakers", [THUNDER, LAKERS], []),
+        ("nba", "Lakers vs Thunder", [THUNDER, LAKERS], []),
+        ("nba", "Lakers vs Knicks", [LAKERS, WIZARDS], []),
+        ("nba", "Knicks vs Lakers", [LAKERS, WIZARDS], []),
+        (
+            "nfl",
+            "Chicago Bears vs Los Angeles Rams",
+            [(("Green Bay Packers", "GB"), ("Chicago Bears", "CHI")), RAMS],
+            [],
+        ),
+        (
+            "nfl",
+            "Los Angeles Rams vs Chicago Bears",
+            [(("Green Bay Packers", "GB"), ("Chicago Bears", "CHI")), RAMS],
+            [],
+        ),
+        ("nba", "Lakers Clippers", [LAKERS, (("Denver Nuggets", "DEN"), ("LA Clippers", "LAC"))], []),
+        ("nba", "Lakers Clippers", [LAKERS, CLIPPERS], ["2"]),
         # A name every word matches is kept, even when the club's table name is newer.
         ("nhl", "Utah", [(("Vegas Golden Knights", "VGK"), ("Utah Hockey Club", "UTA"))], ["1"]),
         # The forms fans type, both teams of a game in either order, as before.
@@ -314,3 +372,10 @@ RAMS = (("Los Angeles Rams", "LAR"), ("Seattle Seahawks", "SEA"))
 )
 def test_the_games_a_query_names(sport, query, pairs, named):
     assert [game["event_id"] for game in _games_of(query, _slate(*pairs), sport)] == named
+
+
+@pytest.mark.parametrize("between", [" ", " vs ", " at ", " @ "])
+@pytest.mark.parametrize("first, second", [("Pistons", "Thunder"), ("Thunder", "Pistons")])
+def test_two_clubs_that_meet_name_their_game(first, second, between):
+    games = _slate(THUNDER, LAKERS, CLIPPERS)
+    assert [game["event_id"] for game in _games_of(f"{first}{between}{second}", games, "nba")] == ["1"]
