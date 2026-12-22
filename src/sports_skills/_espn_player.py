@@ -144,7 +144,7 @@ def _when(game):
     return ", ".join(part for part in (game["day"], game["local_start"]) if part)
 
 
-def _summary(out):
+def _summary(out, zone):
     name, team, last, nxt = out["player"]["name"], out["team"], out["last_game"], out["next_game"]
     said = [f"{name} plays for the {team['name']}." if team else f"ESPN lists no current team for {name}."]
     if last:
@@ -157,6 +157,9 @@ def _summary(out):
         said.append(text + ".")
     if out["last_played"]:
         said.append(f"{name} last played {out['last_played']['local_start']}.")
+    if (last or nxt) and "today" not in [g["day"] for g in (last, nxt) if g] and (not nxt or nxt["status"] != "live"):
+        today = _now().astimezone(zone)
+        said.append(f"No game today ({today:%a}, {today:%b} {today.day}).")
     if nxt and nxt["status"] == "not_started":
         said.append(f"Next game: {_when(nxt)}, {nxt['home_away']} against the {nxt['opponent']}.")
     elif nxt:
@@ -170,7 +173,7 @@ def _summary(out):
         back = f", listed return {injury['return_date']}" if injury["return_date"] else ""
         said.append(f"Injury listing: {injury['status']}{kind}{back}.")
     elif team and "injury listing" not in out["unavailable"]:
-        said.append("ESPN lists no injury, which does not confirm that a player will play.")
+        said.append(f"ESPN lists no injury, so nothing rules {name} out; teams confirm lineups on game day.")
     if out["unavailable"]:
         said.append(f"Could not read: {', '.join(out['unavailable'])}.")
     return " ".join(said)
@@ -252,5 +255,5 @@ def espn_player_status(sport_path, params, get_team_schedule):
         "timezone": timezone,
         "unavailable": unavailable,
     }
-    out["summary"] = _summary(out)
+    out["summary"] = _summary(out, zone)
     return out

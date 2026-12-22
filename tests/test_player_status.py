@@ -100,8 +100,19 @@ def test_names_the_current_team_and_both_games_in_the_callers_day(ask):
     assert out["summary"] == (
         "Patrick Mahomes plays for the Kansas City Chiefs. Last game: today, Mon, Dec 21, 5:15 PM PST, home against the"
         " New England Patriots, lost 20-23; Patrick Mahomes played in it. Next game: Sun, Dec 27, 1:25 PM PST, home"
-        " against the San Francisco 49ers. ESPN lists no injury, which does not confirm that a player will play."
+        " against the San Francisco 49ers. ESPN lists no injury, so nothing rules Patrick Mahomes out; teams confirm"
+        " lineups on game day."
     )
+
+
+def test_a_day_without_a_game_is_said_outright(ask):
+    yesterday = _event("400", KC, NE, "2026-12-21T01:15Z", "closed", "Final", ("20", "23"))
+    assert "No game today (Mon, Dec 21)." in ask([MAHOMES], last=yesterday)["summary"]
+    assert "No game today" not in ask([MAHOMES])["summary"]
+    # A game that started before midnight and is still on is not a day without a game.
+    live = _event("402", SF, KC, "2026-12-21T07:30Z", "live", "3:10 - 4th", ("7", "10"))
+    assert "No game today" not in ask([MAHOMES], last=yesterday, nxt=live)["summary"]
+    assert "No game today" not in ask([MAHOMES], last="down")["summary"]
 
 
 def test_the_day_follows_the_callers_zone(ask):
