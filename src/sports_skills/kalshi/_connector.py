@@ -186,11 +186,12 @@ def _share_page(key, endpoint, params, ttl, budget):
         return _send_page(endpoint, params, ttl, budget)
     deadline = time.monotonic() + _FLIGHT_WAIT  # the whole wait, across hand-overs
     while True:
+        # One step: the call's failure, the cache, a read under way, else this caller reads.
+        # Split, another reader of the call could fail the page in between and this one send again.
         with _flights_guard:
             failed = budget.failed.get(key) if budget is not None else None
-        if failed is not None and _cache_get(key) is None:  # a page read since is read from the cache
-            return _json_copy(failed)
-        with _flights_guard:
+            if failed is not None and _cache_get(key) is None:  # a page read since is read from the cache
+                return _json_copy(failed)
             flight = _flights.get(key)
             lead = flight is None
             if lead:
@@ -207,17 +208,21 @@ def _share_page(key, endpoint, params, ttl, budget):
                 raise
             finally:
                 leading.discard(key)
-                with _flights_guard:
-                    if _flights.get(key) is flight:
-                        del _flights[key]
-                    _settle(budget, key, flight)
-                flight.done.set()
+                try:
+                    with _flights_guard:
+                        if _flights.get(key) is flight:
+                            del _flights[key]
+                        _settle(budget, key, flight)
+                except Exception as e:  # never strand the waiters: they get a failure at once
+                    flight.result, flight.unsent = {"error": True, "message": f"Kalshi page not read: {e}"}, False
+                finally:
+                    flight.done.set()
         if not flight.done.wait(max(0.0, deadline - time.monotonic())):
             return {"error": True, "message": f"no reply within {_FLIGHT_WAIT} seconds"}
         if flight.error is not None:
             raise flight.error
         if not flight.unsent:
-            with _flights_guard:
+            with contextlib.suppress(Exception), _flights_guard:
                 _settle(budget, key, flight)
             return _json_copy(flight.result)
         # The reader ran out of its own budget: this caller reads the page on its own.
@@ -327,7 +332,9 @@ def _error(message, data=None):
 
 def _check_error(response):
     if isinstance(response, dict) and response.get("error"):
-        msg = response.get("message", "Unknown error")
+        msg = response.get("message")
+        if not isinstance(msg, str) or not msg:  # null, a number: still an error, said as text
+            msg = "Unknown error" if msg in (None, "") else str(msg)
         # Transport-level messages already name the status and host; only
         # annotate the ones that don't.
         if not msg.startswith("HTTP "):
