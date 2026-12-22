@@ -66,7 +66,7 @@ def test_a_night_gives_each_games_total_and_spread_nearest_even(venue):
 
 def test_a_slate_says_that_no_game_is_missing(venue):
     """"16 of 407 lines" read as a part of the slate, and a right "biggest spread" was refused."""
-    result = markets.get_game_lines(sport="nba", date="2026-12-22")
+    result = markets.get_game_lines(sport="nba", date="2026-12-23")
     assert result["message"].startswith("The main line of every game listed")
     assert result["message"].endswith("so no game is missing.")
 
