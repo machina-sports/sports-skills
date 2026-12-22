@@ -2931,6 +2931,1012 @@
 "shortDisplayName": "Servette"
 }
 }
+],
+"uefa.europa": [
+{
+"team": {
+"id": "104",
+"location": "AS Roma",
+"name": "AS Roma",
+"abbreviation": "ROMA",
+"displayName": "AS Roma",
+"shortDisplayName": "AS Roma"
+}
+},
+{
+"team": {
+"id": "362",
+"location": "Aston Villa",
+"name": "Aston Villa",
+"abbreviation": "AVL",
+"displayName": "Aston Villa",
+"shortDisplayName": "Aston Villa"
+}
+},
+{
+"team": {
+"id": "107",
+"location": "Bologna",
+"name": "Bologna",
+"abbreviation": "BOL",
+"displayName": "Bologna",
+"shortDisplayName": "Bologna"
+}
+},
+{
+"team": {
+"id": "2994",
+"location": "Braga",
+"name": "Braga",
+"abbreviation": "SCB",
+"displayName": "Braga",
+"shortDisplayName": "Braga"
+}
+},
+{
+"team": {
+"id": "85",
+"location": "Celta Vigo",
+"name": "Celta Vigo",
+"abbreviation": "CEL",
+"displayName": "Celta Vigo",
+"shortDisplayName": "Celta Vigo"
+}
+},
+{
+"team": {
+"id": "256",
+"location": "Celtic",
+"name": "Celtic",
+"abbreviation": "CEL",
+"displayName": "Celtic",
+"shortDisplayName": "Celtic"
+}
+},
+{
+"team": {
+"id": "597",
+"location": "Dinamo Zagreb",
+"name": "Dinamo Zagreb",
+"abbreviation": "DZG",
+"displayName": "Dinamo Zagreb",
+"shortDisplayName": "Dinamo Zagreb"
+}
+},
+{
+"team": {
+"id": "989",
+"location": "FC Basel",
+"name": "FC Basel",
+"abbreviation": "FCB",
+"displayName": "FC Basel",
+"shortDisplayName": "FC Basel"
+}
+},
+{
+"team": {
+"id": "572",
+"location": "FC Midtjylland",
+"name": "FC Midtjylland",
+"abbreviation": "MID",
+"displayName": "FC Midtjylland",
+"shortDisplayName": "Midtjylland"
+}
+},
+{
+"team": {
+"id": "437",
+"location": "FC Porto",
+"name": "FC Porto",
+"abbreviation": "FCP",
+"displayName": "FC Porto",
+"shortDisplayName": "FC Porto"
+}
+},
+{
+"team": {
+"id": "153",
+"location": "FC Utrecht",
+"name": "FC Utrecht",
+"abbreviation": "UTR",
+"displayName": "FC Utrecht",
+"shortDisplayName": "FC Utrecht"
+}
+},
+{
+"team": {
+"id": "484",
+"location": "FCSB",
+"name": "FCSB",
+"abbreviation": "FCSB",
+"displayName": "FCSB",
+"shortDisplayName": "FCSB"
+}
+},
+{
+"team": {
+"id": "436",
+"location": "Fenerbahce",
+"name": "Fenerbahce",
+"abbreviation": "FEN",
+"displayName": "Fenerbahce",
+"shortDisplayName": "Fenerbahce"
+}
+},
+{
+"team": {
+"id": "622",
+"location": "Ferencvaros",
+"name": "Ferencvaros",
+"abbreviation": "FER",
+"displayName": "Ferencvaros",
+"shortDisplayName": "Ferencvaros"
+}
+},
+{
+"team": {
+"id": "142",
+"location": "Feyenoord Rotterdam",
+"name": "Feyenoord Rotterdam",
+"abbreviation": "FEY",
+"displayName": "Feyenoord Rotterdam",
+"shortDisplayName": "Feyenoord"
+}
+},
+{
+"team": {
+"id": "3706",
+"location": "Go Ahead Eagles",
+"name": "Go Ahead Eagles",
+"abbreviation": "GAE",
+"displayName": "Go Ahead Eagles",
+"shortDisplayName": "Go Ahead Eagles"
+}
+},
+{
+"team": {
+"id": "166",
+"location": "Lille",
+"name": "Lille",
+"abbreviation": "LILL",
+"displayName": "Lille",
+"shortDisplayName": "Lille"
+}
+},
+{
+"team": {
+"id": "13018",
+"location": "Ludogorets Razgrad",
+"name": "Ludogorets Razgrad",
+"abbreviation": "LUD",
+"displayName": "Ludogorets Razgrad",
+"shortDisplayName": "Ludogorets"
+}
+},
+{
+"team": {
+"id": "167",
+"location": "Lyon",
+"name": "Lyon",
+"abbreviation": "LYON",
+"displayName": "Lyon",
+"shortDisplayName": "Lyon"
+}
+},
+{
+"team": {
+"id": "524",
+"location": "Maccabi Tel-Aviv",
+"name": "Maccabi Tel-Aviv",
+"abbreviation": "MTA",
+"displayName": "Maccabi Tel-Aviv",
+"shortDisplayName": "Maccabi Tel-Aviv"
+}
+},
+{
+"team": {
+"id": "2720",
+"location": "Malmö FF",
+"name": "Malmö FF",
+"abbreviation": "MAL",
+"displayName": "Malmö FF",
+"shortDisplayName": "Malmö"
+}
+},
+{
+"team": {
+"id": "2502",
+"location": "Nice",
+"name": "Nice",
+"abbreviation": "NICE",
+"displayName": "Nice",
+"shortDisplayName": "Nice"
+}
+},
+{
+"team": {
+"id": "393",
+"location": "Nottingham Forest",
+"name": "Nottingham Forest",
+"abbreviation": "NFO",
+"displayName": "Nottingham Forest",
+"shortDisplayName": "Nottm Forest"
+}
+},
+{
+"team": {
+"id": "605",
+"location": "PAOK",
+"name": "PAOK",
+"abbreviation": "PAOK",
+"displayName": "PAOK",
+"shortDisplayName": "PAOK"
+}
+},
+{
+"team": {
+"id": "443",
+"location": "Panathinaikos",
+"name": "Panathinaikos",
+"abbreviation": "PAO",
+"displayName": "Panathinaikos",
+"shortDisplayName": "Panathinaikos"
+}
+},
+{
+"team": {
+"id": "2790",
+"location": "RB Salzburg",
+"name": "RB Salzburg",
+"abbreviation": "SLZ",
+"displayName": "RB Salzburg",
+"shortDisplayName": "RB Salzburg"
+}
+},
+{
+"team": {
+"id": "938",
+"location": "Racing Genk",
+"name": "Racing Genk",
+"abbreviation": "GENK",
+"displayName": "Racing Genk",
+"shortDisplayName": "Genk"
+}
+},
+{
+"team": {
+"id": "257",
+"location": "Rangers",
+"name": "Rangers",
+"abbreviation": "RAN",
+"displayName": "Rangers",
+"shortDisplayName": "Rangers"
+}
+},
+{
+"team": {
+"id": "244",
+"location": "Real Betis",
+"name": "Real Betis",
+"abbreviation": "BET",
+"displayName": "Real Betis",
+"shortDisplayName": "Betis"
+}
+},
+{
+"team": {
+"id": "2290",
+"location": "Red Star Belgrade",
+"name": "Red Star Belgrade",
+"abbreviation": "RSB",
+"displayName": "Red Star Belgrade",
+"shortDisplayName": "Red Star"
+}
+},
+{
+"team": {
+"id": "126",
+"location": "SC Freiburg",
+"name": "SC Freiburg",
+"abbreviation": "SCF",
+"displayName": "SC Freiburg",
+"shortDisplayName": "Freiburg"
+}
+},
+{
+"team": {
+"id": "620",
+"location": "SK Brann",
+"name": "SK Brann",
+"abbreviation": "SKBR",
+"displayName": "SK Brann",
+"shortDisplayName": "SK Brann"
+}
+},
+{
+"team": {
+"id": "3746",
+"location": "SK Sturm Graz",
+"name": "SK Sturm Graz",
+"abbreviation": "STG",
+"displayName": "SK Sturm Graz",
+"shortDisplayName": "Sturm Graz"
+}
+},
+{
+"team": {
+"id": "134",
+"location": "VfB Stuttgart",
+"name": "VfB Stuttgart",
+"abbreviation": "VFB",
+"displayName": "VfB Stuttgart",
+"shortDisplayName": "Stuttgart"
+}
+},
+{
+"team": {
+"id": "11706",
+"location": "Viktoria Plzen",
+"name": "Viktoria Plzen",
+"abbreviation": "PLZ",
+"displayName": "Viktoria Plzen",
+"shortDisplayName": "Viktoria Plzen"
+}
+},
+{
+"team": {
+"id": "2722",
+"location": "Young Boys",
+"name": "Young Boys",
+"abbreviation": "YB",
+"displayName": "Young Boys",
+"shortDisplayName": "Young Boys"
+}
+}
+],
+"ita.1": [
+{
+"team": {
+"id": "103",
+"location": "AC Milan",
+"name": "AC Milan",
+"abbreviation": "MIL",
+"displayName": "AC Milan",
+"shortDisplayName": "Milan"
+}
+},
+{
+"team": {
+"id": "104",
+"location": "AS Roma",
+"name": "AS Roma",
+"abbreviation": "ROMA",
+"displayName": "AS Roma",
+"shortDisplayName": "AS Roma"
+}
+},
+{
+"team": {
+"id": "105",
+"location": "Atalanta",
+"name": "Atalanta",
+"abbreviation": "ATA",
+"displayName": "Atalanta",
+"shortDisplayName": "Atalanta"
+}
+},
+{
+"team": {
+"id": "107",
+"location": "Bologna",
+"name": "Bologna",
+"abbreviation": "BOL",
+"displayName": "Bologna",
+"shortDisplayName": "Bologna"
+}
+},
+{
+"team": {
+"id": "2925",
+"location": "Cagliari",
+"name": "Cagliari",
+"abbreviation": "CAG",
+"displayName": "Cagliari",
+"shortDisplayName": "Cagliari"
+}
+},
+{
+"team": {
+"id": "2572",
+"location": "Como",
+"name": "Como",
+"abbreviation": "COMO",
+"displayName": "Como",
+"shortDisplayName": "Como"
+}
+},
+{
+"team": {
+"id": "109",
+"location": "Fiorentina",
+"name": "Fiorentina",
+"abbreviation": "FIO",
+"displayName": "Fiorentina",
+"shortDisplayName": "Fiorentina"
+}
+},
+{
+"team": {
+"id": "4057",
+"location": "Frosinone",
+"name": "Frosinone",
+"abbreviation": "FRO",
+"displayName": "Frosinone",
+"shortDisplayName": "Frosinone"
+}
+},
+{
+"team": {
+"id": "3263",
+"location": "Genoa",
+"name": "Genoa",
+"abbreviation": "GEN",
+"displayName": "Genoa",
+"shortDisplayName": "Genoa"
+}
+},
+{
+"team": {
+"id": "110",
+"location": "Internazionale",
+"name": "Internazionale",
+"abbreviation": "INT",
+"displayName": "Internazionale",
+"shortDisplayName": "Inter Milan"
+}
+},
+{
+"team": {
+"id": "111",
+"location": "Juventus",
+"name": "Juventus",
+"abbreviation": "JUV",
+"displayName": "Juventus",
+"shortDisplayName": "Juventus"
+}
+},
+{
+"team": {
+"id": "112",
+"location": "Lazio",
+"name": "Lazio",
+"abbreviation": "LAZ",
+"displayName": "Lazio",
+"shortDisplayName": "Lazio"
+}
+},
+{
+"team": {
+"id": "113",
+"location": "Lecce",
+"name": "Lecce",
+"abbreviation": "LEC",
+"displayName": "Lecce",
+"shortDisplayName": "Lecce"
+}
+},
+{
+"team": {
+"id": "4007",
+"location": "Monza",
+"name": "Monza",
+"abbreviation": "MON",
+"displayName": "Monza",
+"shortDisplayName": "Monza"
+}
+},
+{
+"team": {
+"id": "114",
+"location": "Napoli",
+"name": "Napoli",
+"abbreviation": "NAP",
+"displayName": "Napoli",
+"shortDisplayName": "Napoli"
+}
+},
+{
+"team": {
+"id": "115",
+"location": "Parma",
+"name": "Parma",
+"abbreviation": "PAR",
+"displayName": "Parma",
+"shortDisplayName": "Parma"
+}
+},
+{
+"team": {
+"id": "3997",
+"location": "Sassuolo",
+"name": "Sassuolo",
+"abbreviation": "SAS",
+"displayName": "Sassuolo",
+"shortDisplayName": "Sassuolo"
+}
+},
+{
+"team": {
+"id": "239",
+"location": "Torino",
+"name": "Torino",
+"abbreviation": "TOR",
+"displayName": "Torino",
+"shortDisplayName": "Torino"
+}
+},
+{
+"team": {
+"id": "118",
+"location": "Udinese",
+"name": "Udinese",
+"abbreviation": "UDI",
+"displayName": "Udinese",
+"shortDisplayName": "Udinese"
+}
+},
+{
+"team": {
+"id": "17530",
+"location": "Venezia",
+"name": "Venezia",
+"abbreviation": "VEN",
+"displayName": "Venezia",
+"shortDisplayName": "Venezia"
+}
+}
+],
+"conmebol.libertadores": [
+{
+"team": {
+"id": "6097",
+"location": "2 de Mayo",
+"name": "2 de Mayo",
+"abbreviation": "MAY",
+"displayName": "2 de Mayo",
+"shortDisplayName": "2 de Mayo"
+}
+},
+{
+"team": {
+"id": "19425",
+"location": "Always Ready",
+"name": "Always Ready",
+"abbreviation": "CAR",
+"displayName": "Always Ready",
+"shortDisplayName": "Always Ready"
+}
+},
+{
+"team": {
+"id": "3",
+"location": "Argentinos Juniors",
+"name": "Argentinos Juniors",
+"abbreviation": "ARGJ",
+"displayName": "Argentinos Juniors",
+"shortDisplayName": "Argentinos "
+}
+},
+{
+"team": {
+"id": "4815",
+"location": "Atlético Junior",
+"name": "Atlético Junior",
+"abbreviation": "JUN",
+"displayName": "Atlético Junior",
+"shortDisplayName": "Atl. Junior"
+}
+},
+{
+"team": {
+"id": "9967",
+"location": "Bahia",
+"name": "Bahia",
+"abbreviation": "BAH",
+"displayName": "Bahia",
+"shortDisplayName": "Bahia"
+}
+},
+{
+"team": {
+"id": "2686",
+"location": "Barcelona SC",
+"name": "Barcelona SC",
+"abbreviation": "BAR",
+"displayName": "Barcelona SC",
+"shortDisplayName": "Barcelona"
+}
+},
+{
+"team": {
+"id": "5",
+"location": "Boca Juniors",
+"name": "Boca Juniors",
+"abbreviation": "CABJ",
+"displayName": "Boca Juniors",
+"shortDisplayName": "Boca "
+}
+},
+{
+"team": {
+"id": "2681",
+"location": "Bolívar",
+"name": "Bolívar",
+"abbreviation": "BOL",
+"displayName": "Bolívar",
+"shortDisplayName": "Bolívar"
+}
+},
+{
+"team": {
+"id": "6086",
+"location": "Botafogo",
+"name": "Botafogo",
+"abbreviation": "BOT",
+"displayName": "Botafogo",
+"shortDisplayName": "Botafogo"
+}
+},
+{
+"team": {
+"id": "6037",
+"location": "Carabobo",
+"name": "Carabobo",
+"abbreviation": "CAR",
+"displayName": "Carabobo",
+"shortDisplayName": "Carabobo"
+}
+},
+{
+"team": {
+"id": "2671",
+"location": "Cerro Porteño",
+"name": "Cerro Porteño",
+"abbreviation": "CPT",
+"displayName": "Cerro Porteño",
+"shortDisplayName": "Cerro Porteño"
+}
+},
+{
+"team": {
+"id": "8186",
+"location": "Coquimbo Unido",
+"name": "Coquimbo Unido",
+"abbreviation": "COQ",
+"displayName": "Coquimbo Unido",
+"shortDisplayName": "Coquimbo"
+}
+},
+{
+"team": {
+"id": "874",
+"location": "Corinthians",
+"name": "Corinthians",
+"abbreviation": "COR",
+"displayName": "Corinthians",
+"shortDisplayName": "Corinthians"
+}
+},
+{
+"team": {
+"id": "2022",
+"location": "Cruzeiro",
+"name": "Cruzeiro",
+"abbreviation": "CRU",
+"displayName": "Cruzeiro",
+"shortDisplayName": "Cruzeiro"
+}
+},
+{
+"team": {
+"id": "11995",
+"location": "Cusco FC",
+"name": "Cusco FC",
+"abbreviation": "CFC",
+"displayName": "Cusco FC",
+"shortDisplayName": "Cusco"
+}
+},
+{
+"team": {
+"id": "5489",
+"location": "Deportes Tolima",
+"name": "Deportes Tolima",
+"abbreviation": "TOL",
+"displayName": "Deportes Tolima",
+"shortDisplayName": "Tolima"
+}
+},
+{
+"team": {
+"id": "17090",
+"location": "Deportivo La Guaira",
+"name": "Deportivo La Guaira",
+"abbreviation": "LGA",
+"displayName": "Deportivo La Guaira",
+"shortDisplayName": "La Guaira"
+}
+},
+{
+"team": {
+"id": "4818",
+"location": "Deportivo Táchira",
+"name": "Deportivo Táchira",
+"abbreviation": "TAC",
+"displayName": "Deportivo Táchira",
+"shortDisplayName": "Táchira"
+}
+},
+{
+"team": {
+"id": "8",
+"location": "Estudiantes de La Plata",
+"name": "Estudiantes de La Plata",
+"abbreviation": "EST",
+"displayName": "Estudiantes de La Plata",
+"shortDisplayName": "Estudiantes"
+}
+},
+{
+"team": {
+"id": "819",
+"location": "Flamengo",
+"name": "Flamengo",
+"abbreviation": "FLA",
+"displayName": "Flamengo",
+"shortDisplayName": "Flamengo"
+}
+},
+{
+"team": {
+"id": "3445",
+"location": "Fluminense",
+"name": "Fluminense",
+"abbreviation": "FLU",
+"displayName": "Fluminense",
+"shortDisplayName": "Fluminense"
+}
+},
+{
+"team": {
+"id": "7385",
+"location": "Guaraní",
+"name": "Guaraní",
+"abbreviation": "GUA",
+"displayName": "Guaraní",
+"shortDisplayName": "Guaraní"
+}
+},
+{
+"team": {
+"id": "4134",
+"location": "Huachipato",
+"name": "Huachipato",
+"abbreviation": "HUA",
+"displayName": "Huachipato",
+"shortDisplayName": "Huachipato"
+}
+},
+{
+"team": {
+"id": "2690",
+"location": "Independiente Medellín",
+"name": "Independiente Medellín",
+"abbreviation": "DIM",
+"displayName": "Independiente Medellín",
+"shortDisplayName": "Ind. Medellín"
+}
+},
+{
+"team": {
+"id": "9744",
+"location": "Independiente Rivadavia",
+"name": "Independiente Rivadavia",
+"abbreviation": "RIV",
+"displayName": "Independiente Rivadavia",
+"shortDisplayName": "Ind. Rivadavia"
+}
+},
+{
+"team": {
+"id": "5488",
+"location": "Independiente Santa Fe",
+"name": "Independiente Santa Fe",
+"abbreviation": "SFE",
+"displayName": "Independiente Santa Fe",
+"shortDisplayName": "Santa Fe"
+}
+},
+{
+"team": {
+"id": "17086",
+"location": "Independiente del Valle",
+"name": "Independiente del Valle",
+"abbreviation": "IDV",
+"displayName": "Independiente del Valle",
+"shortDisplayName": "Ind. del Valle"
+}
+},
+{
+"team": {
+"id": "8416",
+"location": "Juventud",
+"name": "Juventud",
+"abbreviation": "JUV",
+"displayName": "Juventud",
+"shortDisplayName": "Juventud"
+}
+},
+{
+"team": {
+"id": "12",
+"location": "Lanús",
+"name": "Lanús",
+"abbreviation": "LAN",
+"displayName": "Lanús",
+"shortDisplayName": "Lanús "
+}
+},
+{
+"team": {
+"id": "2670",
+"location": "Libertad",
+"name": "Libertad",
+"abbreviation": "LIB",
+"displayName": "Libertad",
+"shortDisplayName": "Libertad"
+}
+},
+{
+"team": {
+"id": "4816",
+"location": "Liga de Quito",
+"name": "Liga de Quito",
+"abbreviation": "LDU",
+"displayName": "Liga de Quito",
+"shortDisplayName": "LDU"
+}
+},
+{
+"team": {
+"id": "5492",
+"location": "Liverpool",
+"name": "Liverpool",
+"abbreviation": "LIV",
+"displayName": "Liverpool",
+"shortDisplayName": "Liverpool"
+}
+},
+{
+"team": {
+"id": "9169",
+"location": "Mirassol",
+"name": "Mirassol",
+"abbreviation": "MIR",
+"displayName": "Mirassol",
+"shortDisplayName": "Mirassol"
+}
+},
+{
+"team": {
+"id": "2684",
+"location": "Nacional",
+"name": "Nacional",
+"abbreviation": "NAC",
+"displayName": "Nacional",
+"shortDisplayName": "Nacional"
+}
+},
+{
+"team": {
+"id": "10311",
+"location": "Nacional Potosí",
+"name": "Nacional Potosí",
+"abbreviation": "POT",
+"displayName": "Nacional Potosí",
+"shortDisplayName": "N Potosí"
+}
+},
+{
+"team": {
+"id": "6072",
+"location": "O'Higgins",
+"name": "O'Higgins",
+"abbreviation": "OHI",
+"displayName": "O'Higgins",
+"shortDisplayName": "O'Higgins"
+}
+},
+{
+"team": {
+"id": "2029",
+"location": "Palmeiras",
+"name": "Palmeiras",
+"abbreviation": "PAL",
+"displayName": "Palmeiras",
+"shortDisplayName": "Palmeiras"
+}
+},
+{
+"team": {
+"id": "2683",
+"location": "Peñarol",
+"name": "Peñarol",
+"abbreviation": "PEN",
+"displayName": "Peñarol",
+"shortDisplayName": "Peñarol"
+}
+},
+{
+"team": {
+"id": "7764",
+"location": "Platense",
+"name": "Platense",
+"abbreviation": "PLA",
+"displayName": "Platense",
+"shortDisplayName": "Platense"
+}
+},
+{
+"team": {
+"id": "17",
+"location": "Rosario Central",
+"name": "Rosario Central",
+"abbreviation": "ROS",
+"displayName": "Rosario Central",
+"shortDisplayName": "Rosario Central"
+}
+},
+{
+"team": {
+"id": "2673",
+"location": "Sporting Cristal",
+"name": "Sporting Cristal",
+"abbreviation": "SCR",
+"displayName": "Sporting Cristal",
+"shortDisplayName": "Sporting Cristal"
+}
+},
+{
+"team": {
+"id": "10094",
+"location": "UCV FC",
+"name": "UCV FC",
+"abbreviation": "UCV",
+"displayName": "UCV FC",
+"shortDisplayName": "UCV FC"
+}
+},
+{
+"team": {
+"id": "885",
+"location": "Universidad Católica",
+"name": "Universidad Católica",
+"abbreviation": "CDUC",
+"displayName": "Universidad Católica",
+"shortDisplayName": "U Católica"
+}
+},
+{
+"team": {
+"id": "2685",
+"location": "Universitario",
+"name": "Universitario",
+"abbreviation": "UNI",
+"displayName": "Universitario",
+"shortDisplayName": "Universitario"
+}
+}
 ]
 }
 }

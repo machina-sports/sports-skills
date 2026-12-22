@@ -152,6 +152,7 @@ def test_a_short_or_shared_name_takes_the_team_that_clearly_fits_and_says_so(esp
     ("Arsenal Ladies", "premier-league", "Arsenal (359, premier-league)"),
     ("Chelsea Women", "premier-league", "Chelsea (363, premier-league)"),
     ("Manchester City WFC", "premier-league", "Manchester City (382, premier-league)"),
+    ("Arsenal W.F.C.", "premier-league", "Arsenal (359, premier-league)"),
     ("England Women", "world-cup", "England (448, world-cup)"),
     ("United States Women", "world-cup", "United States (660, world-cup)"),
     ("Barcelona Femenino", "la-liga", "Barcelona (83, la-liga)"),
@@ -200,6 +201,11 @@ def test_a_near_name_in_a_competition_is_the_team_the_near_match_finds(espn, nam
     ("The Netherlands", "world-cup", "449"),
     ("IR Iran", "world-cup", "469"),
     ("Bosnia and Herzegovina", "world-cup", "452"),  # ESPN: "Bosnia-Herzegovina"
+    ("BSC Young Boys", "europa-league", "2722"),  # "BSC" is no "B" side
+    ("BFC Bologna", "serie-a", "107"),
+    ("BFC Brentford", "premier-league", "337"),
+    ("BSC Barcelona", "copa-libertadores", "2686"),
+    ("Willem II", "eredivisie", "156"),  # an exact name is its team, side word or not
 ])
 def test_a_fuller_name_no_team_carries_is_the_near_match(espn, name, competition, tid):
     _schedule(name, competition_id=competition)

@@ -3203,9 +3203,9 @@ _SIDE_WORDS = _GENDER_WORDS | {"youth", "reserves", "jong", "b", "ii"} | {f"u{n}
 
 
 def _name_words(value):
-    """A name's words, folded and normalized, with "U-21" read as "u21"."""
+    """A name's whole words, folded, with "U-21" read as "u21" ("BSC Young Boys" has no "b")."""
     folded = re.sub(r"\bu[- ]?(\d\d)\b", r"u\1", _fold_team_name(value)) if isinstance(value, str) else ""
-    return set(_normalize_name(folded).split())
+    return set(re.findall(r"[^\W_]+", re.sub(r"[.'’]", "", folded)))
 
 
 def _schedule_team(team_id, competition_id, league_slug):
