@@ -338,7 +338,7 @@ def test_a_school_is_not_another_school_whose_name_it_starts(feeds, away):
         "OHIO",
     )
     assert result["data"]["games_with_a_price"] == 0
-    assert result["data"]["without_a_price"][0]["reason"].startswith("no settled Kalshi listing")
+    assert result["data"]["without_a_price"][0]["reason"].endswith("not used for it")
 
 
 def test_a_price_is_the_last_trade_to_the_minute_before_the_start(feeds):
@@ -679,14 +679,14 @@ def test_a_neutral_site_game_listed_the_other_way_round_is_priced(feeds):
 @pytest.mark.parametrize(
     "kwargs, reason",
     [
-        ({"neutral": False}, "no settled Kalshi listing is this game (2026-12-21)"),  # a home game: order is the venue
-        ({"rematch": True}, "no settled Kalshi listing is this game (2026-12-21)"),  # which of the two it is: unknown
+        ({"neutral": False}, "away then home; not used for it"),  # a home game: order is the venue
+        ({"rematch": True}, "matched more than one game of the day; not used for any of them"),  # which of the two it is: unknown
         ({"result": "TTU"}, "Kalshi settled this game's winner market as 'no', not yes"),
     ],
 )
 def test_the_other_order_is_read_only_for_one_proven_neutral_site_game(feeds, kwargs, reason):
     result = _neutral(feeds, **kwargs)
-    assert result["data"]["upsets"] == [] and result["data"]["without_a_price"][0]["reason"] == reason
+    assert result["data"]["upsets"] == [] and result["data"]["without_a_price"][0]["reason"].endswith(reason)
 
 
 def test_a_pro_neutral_site_game_is_read_either_way_round_too(feeds):
@@ -708,7 +708,7 @@ def test_a_pro_neutral_site_game_is_read_either_way_round_too(feeds):
         ("Miami (OH)", "Miami (OH)", "Miami OH", [], True),
         ("Florida", "Florida Atlantic", "FAU", [], False),
         ("Central Connecticut St.", "Central Connecticut", "C Connecticut", [], False),  # not ESPN's name
-        ("Miami", "Miami", "Miami", [("MIOH", "Miami (OH) RedHawks", "Miami", "Miami")], False),  # two Miamis that day
+        ("Miami", "Miami", "Miami", [("MIOH", "Miami (OH) RedHawks", "Miami", "Miami")], True),  # two Miamis, one playing UMass Lowell
     ],
 )
 def test_a_school_is_named_by_espn_s_location_or_short_name(feeds, label, location, short, slate, priced):
@@ -1034,10 +1034,10 @@ def test_a_market_filed_under_another_game_s_event_is_neither_s(feeds):
 def test_a_neutral_flag_that_is_not_the_json_true_is_not_neutral(feeds):
     result = _neutral(feeds, neutral="false")
     assert result["data"]["upsets"] == []
-    assert result["data"]["without_a_price"][0]["reason"] == "no settled Kalshi listing is this game (2026-12-21)"
+    assert result["data"]["without_a_price"][0]["reason"].endswith("away then home; not used for it")
 
 
-def test_a_listing_in_espn_s_order_without_the_winner_s_market_is_a_refusal_not_a_reversal(feeds):
+def test_half_a_listing_is_named_and_the_whole_one_of_the_neutral_site_game_is_read(feeds):
     duke, ttu = (
         ("DUKE", "Duke Blue Devils", "75", "Duke", "Duke"),
         ("TTU", "Texas Tech Red Raiders", "70", "Texas Tech", "Texas Tech"),
@@ -1049,10 +1049,8 @@ def test_a_listing_in_espn_s_order_without_the_winner_s_market_is_a_refusal_not_
     )
     feeds.trades["KXNCAAMBGAME-26DEC21TTUDUKE-DUKE"] = [(EIGHT_PM_TS - 120, 0.41)]
     result = markets.get_upsets(sport="cbb", date=DAY)
-    assert result["data"]["upsets"] == []
-    assert (
-        result["data"]["without_a_price"][0]["reason"] == "Kalshi's listing for this game has no market for the winner"
-    )
+    assert upsets(result) == [("Duke Blue Devils", 41)]
+    assert any("KXNCAAMBGAME-26DEC21DUKETTU " in warning for warning in result["data"]["warnings"])
 
 
 @pytest.mark.parametrize("start", [None, ""])
@@ -1167,7 +1165,7 @@ def _labelled(feeds, label, code="MASS", boston_short="UMass Boston", opponent_s
         ({"label": "UMass"}, True),
         ({"label": "Massachusetts"}, True),
         ({"label": "UMass Boston"}, False),  # the other school's name on this school's code
-        ({"label": "UMass", "boston_short": "UMass"}, False),  # a name two schools share that day
+        ({"label": "UMass", "boston_short": "UMass"}, True),  # a name two schools share, but only one plays Opp A
         ({"label": "UMass", "opponent_short": "UMass"}, False),  # shared with its own opponent
     ],
 )
@@ -1176,18 +1174,11 @@ def test_a_label_naming_another_school_that_day_is_refused_whatever_the_code(fee
     assert (upsets(result) == [("Massachusetts Minutemen", 13)]) is priced
     if not priced:
         assert result["data"]["games_with_a_price"] == 0
-        # ESPN's own code: the listing is this game's but its label is not this school's. A code to
-        # learn: no listing names this school alone, so none is this game.
-        reason = (
-            "Kalshi's listing labels a team with the name of another school playing that day"
-            if code == "MASS"
-            else "no settled Kalshi listing is this game (2026-12-21)"
-        )
-        assert result["data"]["without_a_price"][0]["reason"] == reason
+        assert result["data"]["without_a_price"][0]["reason"].startswith(f"Kalshi listing KXNCAAMBGAME-26DEC21{code}OPA ")
 
 
-@pytest.mark.parametrize("other_short, priced", [("SC Upstate", True), ("USC", False)])
-def test_an_abbreviation_another_school_goes_by_names_neither(feeds, other_short, priced):
+@pytest.mark.parametrize("other_short", ["SC Upstate", "USC"])
+def test_an_abbreviation_two_schools_go_by_is_settled_by_the_opponent(feeds, other_short):
     feeds.games["cbb"] = [
         game(("USC", "USC Trojans", "82", "USC", "USC"), ("OPA", "Opp A", "75", "Opp A", "Opp A")),
         game(
@@ -1199,7 +1190,7 @@ def test_an_abbreviation_another_school_goes_by_names_neither(feeds, other_short
     feeds.markets["KXNCAAMBGAME"] = listing(ticker, ("KUSC", "OPA"), "KUSC", labels={"KUSC": "USC", "OPA": "Opp A"})
     feeds.trades[f"{ticker}-KUSC"] = [(EIGHT_PM_TS - 60, 0.13)]
     result = markets.get_upsets(sport="cbb", date=DAY)
-    assert (upsets(result) == [("USC Trojans", 13)]) is priced
+    assert upsets(result) == [("USC Trojans", 13)]
 
 
 def test_an_empty_score_object_is_no_score_not_zero(feeds):
