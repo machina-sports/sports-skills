@@ -385,6 +385,42 @@ def test_the_last_minutes_of_a_won_playoff_overtime_reach_back_into_regulation(e
     assert (data["plays"][0]["period"], data["plays"][0]["clock"]) == (4, "0:32")
     assert (data["plays"][-1]["period"], data["plays"][-1]["clock"]) == (5, "10:45")
     assert data["score_before"] == {"KC": 33, "BUF": 29} and data["score_after"] == {"KC": 42, "BUF": 36}
+    fourth = nfl.get_game_part(event_id="401326633", period=4, last_minutes=1)["data"]
+    assert [p["clock"] for p in fourth["plays"]][:2] == ["0:57", "0:49"] and fourth["plays"][-1]["clock"] == "0:00"
+
+
+@pytest.mark.parametrize(
+    "event_id, minutes, clocks",
+    [
+        # Won by a touchdown, then the other team's drive ends on downs at 4:19.
+        ("401772888", 1, ["5:16", "5:11", "4:26"]),
+        ("401772888", 2, ["5:57", "5:16", "5:11", "4:26"]),
+        # Ends on an interception at 1:12.
+        ("401437833", 1, ["2:11", "2:00", "2:00", "1:25", "1:12"]),
+        # A touchdown and a failed two-point try, then a timeout at 0:16.
+        ("401772873", 3, ["3:16", "2:35", "2:00", "2:00", "1:21", "1:17", "0:40", "0:35", "0:25", "0:20", "0:16", "0:16"]),
+    ],
+    ids=["downs-1", "downs-2", "interception", "two-point-try"],
+)
+def test_a_won_overtime_ends_with_its_last_drive(espn, event_id, minutes, clocks):
+    espn[0][event_id] = ESPN[f"nfl_{event_id}"]
+    for params in ({}, {"period": 5}):
+        data = nfl.get_game_part(event_id=event_id, last_minutes=minutes, **params)["data"]
+        assert [p["clock"] for p in data["plays"]] == clocks
+
+
+def test_a_won_overtime_ends_when_its_last_drive_does_not_at_its_last_play(espn):
+    """The safety is at 6:42 and the drive ends at 6:38, so the last 6 minutes start after 12:40."""
+    espn[0]["331031015"] = ESPN["nfl_331031015"]
+    data = nfl.get_game_part(event_id="331031015", period=5, last_minutes=6)["data"]
+    assert data["plays"][0]["clock"] == "12:00" and data["plays"][-1]["clock"] == "6:42"
+
+
+def test_a_tied_overtime_ends_at_0_00(espn):
+    """The last snap is at 0:03, but a tie plays the clock out, so a play at 7:03 is not in the last 7 minutes."""
+    espn[0]["401873128"] = ESPN["nfl_401873128"]
+    data = nfl.get_game_part(event_id="401873128", period=5, last_minutes=7)["data"]
+    assert data["plays"][0]["clock"] == "6:25"
 
 
 def test_a_defensive_touchdown_is_scored_by_the_defense(espn):
