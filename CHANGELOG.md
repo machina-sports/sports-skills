@@ -1,3 +1,14 @@
+## [0.45.17]
+
+0.45.10 to 0.45.16 were tagged but not published. Their changes, listed below, are first published in 0.45.17.
+
+### Added
+- **nba: `get_hot_players`.** Players ranked by their averages over the last 7, 15 or 30 days, next to their season averages, with the biggest rises. `max_rostered` finds fantasy waiver pickups. It takes one request to ESPN, and works where the NBA's own stats service does not answer.
+
+### Fixed
+- **football: a player's league.** `get_player_profile` named the Premier League for players in other leagues, and `get_player_season_stats` without a league looked for a Premier League season. Both read the player's own league.
+- **nba, wnba: total points.** `get_leaders` names the season's sum "Total Points", so it is not read as the scoring leader, who is first in "Points Per Game".
+
 ## [0.45.16]
 
 0.45.10 to 0.45.15 were tagged but not published. Their changes, listed below, are first published in 0.45.16.

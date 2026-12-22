@@ -18,7 +18,7 @@ import unicodedata
 import urllib.parse
 from pathlib import Path
 
-VERSION = "0.45.16"
+VERSION = "0.45.17"
 SCOREBOARD_SPORTS = ("nba", "nfl", "mlb", "nhl", "wnba", "cfb", "cbb")
 POLYMARKET_TODAYS_PARAMS = ("offset", "date", "timezone", "sports_market_types", "compact")
 GLEAGUE_SOURCES = ("__init__.py", "_cdn.py", "_connector.py", "_stats.py")
@@ -155,6 +155,10 @@ nba_package.__path__ = [str(root / "sports_skills/nba")]
 nba_package.__package__ = "sports_skills.nba"
 sys.modules["sports_skills.nba"] = nba_package
 nba = importlib.import_module("sports_skills.nba._connector")
+# 0.45.17: the players' recent form is refused before any request when the window is unknown.
+form = importlib.import_module("sports_skills.nba._form")
+if form.get_hot_players({"params": {"days": 5}})["message"] != "days must be 7, 15 or 30, got 5.":
+    raise SystemExit("hot players window drift")
 if Path(nba.__file__).resolve() != root / "sports_skills/nba/_connector.py":
     raise SystemExit(f"nba connector not installed: {nba.__file__}")
 if (nba._league_date("2026-11-03T00:30Z"), nba._league_date("2026-11-03T17:00Z"), nba._league_date("")) != (
