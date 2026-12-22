@@ -3196,14 +3196,23 @@ def _fold_team_name(name):
 _YOUTH_SIDE = re.compile(r"\b(?:U-?\d\d|II|B|2)$")
 
 
+def _owns_words(team, query):
+    """True when every word of ``query`` is in the team's own name, short name, code or location."""
+    def words(value):
+        return set(_normalize_name(_fold_team_name(value)).split()) if isinstance(value, str) else set()
+
+    own = set().union(*(words(team.get(k)) for k in ("displayName", "shortDisplayName", "name", "location", "abbreviation")))
+    return all(w in own or _ABBREV.get(w) in own for w in words(query))
+
+
 def _schedule_team(team_id, competition_id, league_slug):
     """get_team_schedule's team: (ESPN id, note), or (None, error) for a name it can't settle.
 
     An id passes through. A name is looked up in the named competition's team list when
     one is given, otherwise in ESPN's team search, where a club's or country's women's
     side gives way to its men's side. A shared name ("Liverpool") or a short one
-    ("Tottenham") is taken when one team clearly fits, and the note says which and what
-    else it can mean. A name that fits several ("Inter") is an error whose message lists
+    ("Tottenham") is taken when one team clearly fits and carries every word of it, and the
+    note says which and what else it can mean. A name that fits several ("Inter") is an error whose message lists
     the candidates (name, id, league), so the caller can pass an id; a search that
     failed says so rather than that no team exists.
     """
@@ -3259,11 +3268,16 @@ def _schedule_team(team_id, competition_id, league_slug):
     if len(mens) == 1:
         return mens[0]["id"], note
     # Several share the name, or it is a short form ("Tottenham"): senior men's sides whose name fits, and
-    # of those the only one in a competition we cover. For a shared exact name ESPN's first is taken.
+    # of those the only one in a competition we cover. A shared exact name in none we cover is ESPN's first.
     senior = mens or [t for t in near if not t.get("womens") and not _YOUTH_SIDE.search(t["name"])]
     fits = mens or [t for t in senior if _teams_match(tid, t["name"])] or senior
     covered = [t for t in fits if _resolve_competition(t["league"])[0]]
-    chosen = fits[0] if len(fits) == 1 else covered[0] if len(covered) == 1 else mens[0] if mens else None
+    # An exact name shared in two we cover ("Santos") is not settled. A near one is taken only in one we
+    # cover, and only when the team carries every word of it ("Arsenal Women" is not Arsenal).
+    if mens:
+        chosen = covered[0] if len(covered) == 1 else None if covered else mens[0]
+    else:
+        chosen = covered[0] if len(covered) == 1 and _owns_words(covered[0]["raw"], tid) else None
     if chosen:
         others = [t for t in (exact or near) if t is not chosen]
         note = f"'{tid}' is read as {listing([chosen])}." + (f" Others it can mean: {listing(others)}." if others else "")
@@ -3273,7 +3287,7 @@ def _schedule_team(team_id, competition_id, league_slug):
         message = f"No soccer team found for '{tid}'{where}."
     else:
         listed = "; ".join(f"{c['name']} ({c['id']}, {c['league']})" for c in candidates)
-        lead = f"No team is named exactly '{tid}'"
+        lead = f"Several teams are named '{tid}'" if len(exact) > 1 else f"No team is named exactly '{tid}'"
         message = f"{lead}{where}: {listed}. Pass one's id as team_id."
     return None, {"team": {}, "events": [], "error": True, "message": message}
 

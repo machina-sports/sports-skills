@@ -132,8 +132,6 @@ def _item(tid, name, league):
 @pytest.mark.parametrize("name, items, tid", [
     ("Tottenham", [("367", "Tottenham Hotspur", "eng.1"), ("20062", "Tottenham Hotspur", "eng.w.1"),
                    ("18787", "Tottenham Hotspur U21", "eng.trophy")], "367"),
-    ("Inter Milan", [("110", "Internazionale", "ita.1"), ("131635", "Internazionale", "uefa.wchampions"),
-                     ("132511", "Internazionale U23", "club.friendly")], "110"),
     ("Man United", [("360", "Manchester United", "eng.1"), ("20061", "Manchester United", "eng.w.1"),
                     ("21088", "FC United of Manchester", "eng.fa_qual")], "360"),
     # Neither league is covered: ESPN's first is taken, and the note names the other.
@@ -145,6 +143,69 @@ def test_a_short_or_shared_name_takes_the_team_that_clearly_fits_and_says_so(esp
     assert _team_asked(espn) == [tid]
     assert result["name_note"].startswith(f"'{name}' is read as {items[0][1]} ({tid}, ")
     assert all(f"({other}, " in result["name_note"] for other, _, _ in items[1:])
+
+
+@pytest.mark.parametrize("name, competition, nearest", [
+    ("Arsenal Women", "premier-league", "Arsenal (359, premier-league)"),
+    ("Arsenal Ladies", "premier-league", "Arsenal (359, premier-league)"),
+    ("Chelsea Women", "premier-league", "Chelsea (363, premier-league)"),
+    ("Manchester City WFC", "premier-league", "Manchester City (382, premier-league)"),
+    ("England Women", "world-cup", "England (448, world-cup)"),
+    ("Japan Women", "world-cup", "Japan (627, world-cup)"),
+    ("D.C. United", "world-cup", "United States (660, world-cup)"),
+])
+def test_a_name_with_a_word_the_team_does_not_carry_is_not_that_team(espn, name, competition, nearest):
+    """These read as the men's or national side, whose name, code and place carry no "Women" or "D.C."."""
+    result = _schedule(name, competition_id=competition)
+    assert result["error"] is True and _team_asked(espn) == []
+    assert result["message"] == f"No team is named exactly '{name}' in {competition}: {nearest}. Pass one's id as team_id."
+
+
+def test_a_word_no_candidate_carries_is_not_dropped_from_a_search(espn, monkeypatch):
+    """"Milan" is in none of Internazionale's fields; ESPN's search lists it for "Inter Milan" all the same."""
+    items = [{**_item("110", "Internazionale", "ita.1"), "location": "Internazionale", "name": "Internazionale",
+              "abbreviation": "INT"},
+             _item("131635", "Internazionale", "uefa.wchampions"), _item("132511", "Internazionale U23", "club.friendly")]
+    monkeypatch.setitem(NAMES["search"], "Inter Milan", items)
+    result = _schedule("Inter Milan")
+    assert result["error"] is True and _team_asked(espn) == []
+    assert result["message"].startswith("No team is named exactly 'Inter Milan': Internazionale (110, serie-a); ")
+
+
+def test_a_name_two_covered_competitions_share_is_not_settled(espn, monkeypatch):
+    """ESPN lists Brazil's Santos first; Mexico's Santos is as exact and as covered."""
+    items = [("2674", "Santos", "bra.1"), ("225", "Santos", "mex.1"), ("913", "Santos", "crc.1"),
+             ("133985", "Santos", "mex.w.1"), ("18481", "Santos U20", "bra.brasileiro_u20")]
+    monkeypatch.setitem(NAMES["search"], "Santos", [_item(*item) for item in items])
+    result = _schedule("Santos")
+    assert result["error"] is True and _team_asked(espn) == []
+    assert result["message"].startswith("Several teams are named 'Santos': Santos (2674, serie-a-brazil); "
+                                        "Santos (225, liga-mx); ")
+
+
+@pytest.mark.parametrize("name, items", [
+    ("Köln", [("17492", "Viktoria Köln", "ger.dfb_pokal")]),
+    ("London", [("21053", "London City Lionesses", "eng.w.1"), ("21235", "London Seaward", "eng.w.fa"),
+                ("21047", "London Bees", "eng.w.fa"), ("22462", "South London", "eng.w.fa"),
+                ("132078", "London Lions", "eng.fa_qual")]),
+])
+def test_a_near_name_is_not_taken_outside_a_covered_competition(espn, monkeypatch, name, items):
+    """"Köln" was Viktoria Köln of the cup, "London" the London Lions of a qualifying round."""
+    monkeypatch.setitem(NAMES["search"], name, [_item(*item) for item in items])
+    result = _schedule(name)
+    assert result["error"] is True and _team_asked(espn) == []
+    assert result["message"].startswith(f"No team is named exactly '{name}': {items[0][1]} ({items[0][0]}, ")
+    assert all(f"({tid}, " in result["message"] for tid, _, _ in items)
+
+
+def test_a_near_name_with_one_fit_in_a_covered_competition_is_taken(espn, monkeypatch):
+    items = [("129", "Hertha Berlin", "ger.2"), ("598", "1. FC Union Berlin", "ger.1"),
+             ("6396", "BFC Dynamo Berlin", "ger.dfb_pokal"), ("132563", "SV Tasmania Berlin", "club.friendly")]
+    monkeypatch.setitem(NAMES["search"], "Berlin", [_item(*item) for item in items])
+    result = _schedule("Berlin")
+    assert _team_asked(espn) == ["598"]
+    assert result["name_note"].startswith("'Berlin' is read as 1. FC Union Berlin (598, bundesliga). Others it can mean: ")
+    assert "Hertha Berlin (129, " in result["name_note"]
 
 
 def test_the_competition_is_named_only_when_the_lookup_was_in_it(espn):
