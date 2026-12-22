@@ -2968,8 +2968,9 @@ def _schools_by_full_name(sport: str, query: str) -> list[set[str]]:
     asked = _SCHOOL_PAIR.split(query)[::2]
     if not any(" " in name.strip() for name in asked):
         return []
-    # Asked once: this only widens a search that found nothing, and must not hold its reply up.
-    listed = _espn_base.espn_request(_ESPN_SPORT_PATHS[sport], "teams", {"limit": 1000}, max_retries=0)
+    # Asked once: this only widens a search that found nothing, and must not hold its reply up. Not kept
+    # either: the cache is shared with get_teams, and a list that cannot be read would stay there.
+    listed = _espn_base.espn_request(_ESPN_SPORT_PATHS[sport], "teams", {"limit": 1000}, max_retries=0, cache=False)
     listed = _espn_base._team_list(listed)
     places = Counter(_folded(team.get("location")) for team in listed)
     teams = defaultdict(set)

@@ -13,7 +13,7 @@ from urllib.parse import parse_qs, urlparse
 
 import pytest
 
-from sports_skills import _espn_base, markets
+from sports_skills import _espn_base, cfb, markets
 from sports_skills.kalshi import _connector as kalshi
 from sports_skills.markets import _connector as markets_connector
 
@@ -325,6 +325,8 @@ def test_a_pair_names_two_schools(board):
         ("cfb", "washington huskies", ["26DEC22ASUWASH"]),
         ("cfb", "Arizona State Sun Devils", ["26DEC22ASUWASH"]),
         ("cfb", "Arizona Wildcats", ["26DEC28DUKEARIZ"]),
+        # Kalshi has ESPN's place name here, not its nickname "C Michigan".
+        ("cfb", "Central Michigan Chippewas", ["26DEC26MRSHCMU"]),
         ("cbb", "San Diego State Aztecs", ["26DEC22LIUSDSU"]),
         ("cbb", "San Jose State Spartans", ["26DEC22UCSDSJSU"]),
         ("cbb", "USC Trojans", ["26DEC22WMUUSC"]),
@@ -401,6 +403,16 @@ def test_espns_team_list_is_tried_once(board, error):
 )
 def test_an_unreadable_team_list_leaves_the_reply_as_before(board, reply):
     board[0]["espn"] = reply
-    for _ in range(2):  # the reply is cached, and the second read must hold up too
+    for _ in range(2):
         found, result = games("cfb", "Washington Huskies")
         assert found == [] and result["message"].startswith(NOT_OPEN)
+    # The list is read well a moment later: a reply that could not be read was not kept, for anyone.
+    del board[0]["espn"]
+    assert len(cfb.get_teams()["data"]["teams"]) == len(ESPN_TEAMS)
+    assert games("cfb", "Washington Huskies")[0] != []
+
+
+def test_espns_nickname_finds_a_game_its_place_name_does_not(board):
+    event = board[0]["KXNCAAFTOTAL"]["events"][0]
+    event["title"] = "Penn vs Brown: Total Points"
+    assert games("cfb", "Pennsylvania Quakers")[0] == [event["event_ticker"].partition("-")[2]]
