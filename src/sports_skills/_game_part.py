@@ -300,9 +300,12 @@ def game_part(sport_path, request_data, get_team_schedule):
             return _error("College football overtime has no game clock. Give period without last_minutes")
         end = _seconds(clock.get("displayClock", 0)) if live else 0
         final = plays[-1]
-        if status.get("state") == "post" and not basketball and final["scoring"] and final["period"] == last > _PERIODS[sport_path][0]:
-            # A score in overtime ends the game with time left on the clock.
-            end = _seconds(final["clock"])
+        level = _whole(sides["home"].get("score")) == _whole(sides["away"].get("score"))
+        if status.get("state") == "post" and not basketball and not level and final["period"] == last > _PERIODS[sport_path][0]:
+            # An overtime that is won ends with time left: when its last drive ends, or else at its last play.
+            drive = (normalize_football_drives(summary)["drives"] or [{}])[-1].get("end") or {}
+            stop = _seconds(drive.get("clock")) if drive.get("period") == last else 0
+            end = stop if stop > 0 else _seconds(final["clock"])
 
         def left(play):
             later = sum(lengths[number] for number in range(play["period"] + 1, last + 1))
