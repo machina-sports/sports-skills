@@ -185,6 +185,18 @@ class TestScanEv:
         none = _run(scan_ev, {"sport": "all"})["data"]
         assert none["opportunities"] == [] and none["closest"][0]["sport"] == "nba"
 
+    @pytest.mark.parametrize("sport", ["nba", "all"])
+    def test_a_long_list_keeps_its_largest_and_says_how_many_there_were(self, monkeypatch, sport):
+        """31 rows took a reader eleven seconds to weigh, for an answer that named three."""
+        params = {"sport": sport, "min_edge": 0, "fee_per_contract": 0}
+        every = _run(scan_ev, params)["data"]
+        assert every["count"] == len(every["opportunities"]) > 1
+        monkeypatch.setattr("sports_skills.markets._connector._MAX_LISTED_SIDES", 1)
+        result = _run(scan_ev, params)
+        assert [row["edge"] for row in result["data"]["opportunities"]] == [every["opportunities"][0]["edge"]]
+        assert result["data"]["count"] == every["count"]
+        assert result["message"].endswith("Only the largest 1 are listed.")
+
     def test_the_default_minimum_edge_uses_the_shared_cache(self, monkeypatch):
         """A caller that spells out the default got a new scan every time."""
         monkeypatch.setenv("SPORTS_SKILLS_ODDS_CACHE_SECONDS", "60")

@@ -490,9 +490,10 @@ def scan_ev(
 
     Only pregame games with an ESPN moneyline, and only contracts verified to be
     that game's full-game winner market (as evaluate_market checks). Lists the
-    sides whose edge (fair probability minus ask, minus fee when given) is
-    positive; when there are none, ``closest`` names up to three sides nearest
-    to a fair price. Informational only, not betting advice.
+    eight sides with the largest positive edge (fair probability minus ask, minus
+    fee when given), with ``count`` for all of them; when there are none,
+    ``closest`` names up to three sides nearest to a fair price. Informational
+    only, not betting advice.
 
     Args:
         sport: Sport key (nba, nfl, mlb, nhl, wnba, cfb, cbb), or "all" for

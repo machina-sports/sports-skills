@@ -4519,10 +4519,15 @@ def scan_ev(request_data: dict) -> dict:
     return _with_quote_ages(_scan_ev({"params": params}))
 
 
+# The rows a value scan lists. ``count`` is still every side it found.
+_MAX_LISTED_SIDES = 8
+
+
 def _scan_message(found: int, min_edge: float, games: int) -> str:
+    listed = f" Only the largest {_MAX_LISTED_SIDES} are listed." if found > _MAX_LISTED_SIDES else ""
     return (
         f"{found} side(s) priced at least {round(min_edge * 100, 2):g} point(s) below ESPN's fair probability"
-        f" after fees, across {games} pregame game(s)."
+        f" after fees, across {games} pregame game(s).{listed}"
     )
 
 
@@ -4546,19 +4551,20 @@ def _scan_ev_all(params: dict) -> dict:
     if not params.get("query"):
         closest = [] if opportunities else closest[:3]
     games = sum(data["games_priced"] for data in done)
+    found = sum(data["count"] for data in done)
     return _success_partial(
         {
             **done[0],
             "sport": "all",
-            "opportunities": opportunities,
+            "opportunities": opportunities[:_MAX_LISTED_SIDES],
             "closest": closest,
-            "count": len(opportunities),
+            "count": found,
             "longshots_left_out": sum(data["longshots_left_out"] for data in done),
             "games_priced": games,
             "skipped": [row for data in done for row in data["skipped"]],
         },
         warnings,
-        _scan_message(len(opportunities), done[0]["min_edge"], games),
+        _scan_message(found, done[0]["min_edge"], games),
     )
 
 
@@ -4666,7 +4672,7 @@ def _scan_ev(request_data: dict) -> dict:
     return _success_partial(
         {
             "sport": params.get("sport", "").lower(),
-            "opportunities": opportunities,
+            "opportunities": opportunities[:_MAX_LISTED_SIDES],
             "closest": closest if query else closest[:3],
             "count": len(opportunities),
             "longshots_left_out": longshots,
