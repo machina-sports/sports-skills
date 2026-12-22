@@ -1,0 +1,275 @@
+"""get_game_lines for a college school: "State" spelled as Kalshi writes it, and the school named, not its namesake.
+
+The Kalshi replies are the public line boards of Dec 22, 2026, cut to a few games and to the market
+fields read, and served at the real transport.
+"""
+
+import copy
+import io
+import json
+import urllib.error
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+import pytest
+
+from sports_skills import markets
+from sports_skills.kalshi import _connector as kalshi
+from sports_skills.markets import _connector as markets_connector
+
+REPLIES = json.loads((Path(__file__).parent / "fixtures" / "kalshi_college_line_schools.json").read_text())
+NOT_OPEN = "Kalshi's line for this request is not open yet, and no other lookup has it: say so."
+
+
+class Page(io.BytesIO):
+    headers = {}
+
+
+@pytest.fixture
+def board(monkeypatch):
+    """Serve the saved reply for each series at the real transport; the dict may be edited, the series asked are kept."""
+    replies = copy.deepcopy(REPLIES)
+    asked = []
+
+    def urlopen(request, timeout=None, context=None):
+        assert request.get_method() == "GET"
+        series = parse_qs(urlparse(request.full_url).query)["series_ticker"][0]
+        asked.append(series)
+        return Page(json.dumps(replies.get(series, {"cursor": "", "events": []})).encode())
+
+    monkeypatch.setattr("urllib.request.urlopen", urlopen)
+    monkeypatch.setattr(kalshi._rate_limiter, "acquire", lambda: None)
+    monkeypatch.delenv("SPORTS_SKILLS_REPLAY", raising=False)
+    monkeypatch.setenv("SPORTS_SKILLS_SHARED_CACHE", "off")
+    monkeypatch.setenv("SPORTS_SKILLS_ODDS_CACHE_SECONDS", "0")
+    kalshi._cache.clear()
+    yield replies, asked
+    kalshi._cache.clear()
+
+
+def games(sport, query, **params):
+    result = markets.get_game_lines(sport=sport, query=query, line="total", **params)
+    return [event["event_ticker"].partition("-")[2] for event in result["data"]["kalshi"]], result
+
+
+@pytest.mark.parametrize(
+    "sport, query, expected",
+    [
+        # Kalshi writes "St.": "Arizona State" found no line while "Arizona St." had one.
+        ("cfb", "Arizona State", ["26DEC22ASUWASH"]),
+        ("cfb", "arizona state", ["26DEC22ASUWASH"]),
+        ("cfb", "Arizona St.", ["26DEC22ASUWASH"]),
+        ("cfb", "Arizona St", ["26DEC22ASUWASH"]),
+        ("cfb", "Arizona State vs Washington", ["26DEC22ASUWASH"]),
+        ("cbb", "Ohio State", ["26DEC22MVSUOSU"]),
+        ("cbb", "Mississippi Valley State", ["26DEC22MVSUOSU"]),
+        ("cbb", "Michigan State", ["26DEC22OAKMSU"]),
+        # "San Diego State" matched Cal State Bakersfield vs San Diego, on the "State" of Cal State.
+        ("cbb", "San Diego State", ["26DEC22LIUSDSU"]),
+        # Kalshi's own "State" is not rewritten.
+        ("cbb", "Cal State Bakersfield", ["26DEC22CSBUSD"]),
+    ],
+)
+def test_state_is_read_as_kalshi_writes_it(board, sport, query, expected):
+    found, _ = games(sport, query)
+    assert found == expected
+    assert len(board[1]) == 1
+
+
+@pytest.mark.parametrize(
+    "sport, query, expected",
+    [
+        # "Arizona" gave Arizona St. vs Washington too, and "Ohio" gave Ohio St.'s game.
+        ("cfb", "Arizona", ["26DEC28DUKEARIZ"]),
+        ("cbb", "Ohio", ["26DEC23OHIORMU"]),
+        ("cbb", "ohio", ["26DEC23OHIORMU"]),
+        ("cbb", "San Diego", ["26DEC22CSBUSD"]),
+        # "UC San Diego vs San Jose St." has every word of "San Diego St." too.
+        ("cbb", "San Diego St.", ["26DEC22LIUSDSU"]),
+        ("cbb", "San Diego St", ["26DEC22LIUSDSU"]),
+        # No Washington game: Washington St. is another school, but Eastern Washington is still matched.
+        ("cbb", "Washington", ["26DEC22EWUWSU"]),
+        # No Michigan game: Michigan St. is another school; Central and Western Michigan are still matched.
+        ("cbb", "Michigan", ["26DEC22CMUARK", "26DEC22WMUUSC"]),
+        ("cfb", "Central Michigan", ["26DEC26MRSHCMU"]),
+    ],
+)
+def test_the_school_named_is_the_one_given(board, sport, query, expected):
+    found, _ = games(sport, query)
+    assert found == expected
+
+
+def test_the_school_named_has_its_own_dates(board):
+    """Arizona's line is Dec 28's: Dec 22, Arizona St.'s day, has none for Arizona."""
+    found, result = games("cfb", "Arizona", date="2026-12-22")
+    assert found == [] and result["data"]["dates_listed"] == ["2026-12-28"]
+    assert result["message"].startswith(NOT_OPEN)
+
+
+def test_a_state_school_alone_is_not_the_line_of_its_namesake(board):
+    replies, _ = board
+    replies["KXNCAAFTOTAL"]["events"] = [e for e in replies["KXNCAAFTOTAL"]["events"] if "DUKEARIZ" not in e["event_ticker"]]
+    found, result = games("cfb", "Arizona")
+    assert found == [] and result["data"]["dates_listed"] == []
+    assert result["message"].startswith(NOT_OPEN)
+
+
+@pytest.mark.parametrize(
+    "sport, query, expected",
+    [
+        ("nfl", "Arizona", ["26DEC27ARINO"]),
+        ("nfl", "Arizona State", []),
+        # Kalshi writes "Golden State" in full for the NBA.
+        ("nba", "Golden State", ["26DEC22DALGSW", "26DEC25DENGSW"]),
+    ],
+)
+def test_a_pro_team_is_matched_as_before(board, sport, query, expected):
+    assert games(sport, query)[0] == expected
+
+
+def test_without_a_name_every_game_is_given(board):
+    found, _ = games("cbb", None)
+    assert len(found) == len(REPLIES["KXNCAAMBTOTAL"]["events"])
+
+
+NO_LINE = {
+    "status": True,
+    "message": NOT_OPEN + " dates_listed has the game dates that have lines; the others open a few days ahead at most.",
+}
+
+
+@pytest.mark.parametrize(
+    "sport, query, date",
+    [
+        # Each named another school's game, made of words from both sides, where "State" alone found none.
+        ("cfb", "Washington State", None),  # Arizona St. vs Washington
+        ("cfb", "Washington State", "2026-12-22"),
+        ("cfb", "Louisiana State", None),  # Louisiana vs Jacksonville St.
+        ("cbb", "Kansas State", None),  # Indiana St. vs Kansas
+        ("cbb", "Missouri State", None),  # Chicago St. vs Missouri
+        ("cbb", "Idaho State", None),  # Idaho vs Arizona St.
+        ("cbb", "New Mexico State", None),  # New Mexico vs Boise St.
+        ("cbb", "Tennessee State", None),  # Furman vs East Tennessee St.
+        ("cbb", "Louisiana State", None),  # Jackson St. vs Louisiana Tech
+    ],
+)
+def test_a_state_school_not_listed_is_not_found_in_another_game(board, sport, query, date):
+    result = markets.get_game_lines(sport=sport, query=query, line="total", date=date)
+    lines = {"sport": sport, "kalshi": [], "lines_shown": 0, "lines_listed": 0, "dates_listed": []}
+    assert result == {**NO_LINE, "data": lines}
+    assert len(board[1]) == 1
+
+
+@pytest.mark.parametrize(
+    "sport, query, expected",
+    [
+        ("cbb", "East Tennessee State", ["26DEC22FURETSU"]),
+        ("cfb", "Washington at Arizona State", ["26DEC22ASUWASH"]),
+        ("cfb", "Washington @ Arizona State", ["26DEC22ASUWASH"]),
+        ("cfb", "Arizona State @ Washington", ["26DEC22ASUWASH"]),
+        ("cfb", "Washington@Arizona State", ["26DEC22ASUWASH"]),
+        # Washington St. does not play Arizona: each side asked is a whole side.
+        ("cfb", "Washington State vs Arizona", []),
+        ("cfb", "Washington State @ Arizona", []),
+    ],
+)
+def test_a_state_school_is_a_whole_side_of_its_game(board, sport, query, expected):
+    found, _ = games(sport, query)
+    assert found == expected
+    assert len(board[1]) == 1
+
+
+def test_state_alone_is_read_as_written(board):
+    """No school is named: the games with "State" in them, Kalshi's Cal State ones, not every "St." school."""
+    found, result = games("cbb", "State")
+    assert found == ["26DEC22CSBUSD", "26DEC22GRAUNCSF", "26DEC22NDSUCSN"]
+    assert result["data"]["lines_listed"] == 48 and result["data"]["dates_listed"] == ["2026-12-22"]
+    assert len(board[1]) == 1
+
+
+def test_two_state_schools_are_both_sides(board):
+    """Mississippi Valley St. vs Ohio St. is that game, not one of Ohio St. against San Diego St."""
+    assert games("cbb", "Mississippi Valley State vs Ohio State")[0] == ["26DEC22MVSUOSU"]
+    assert games("cbb", "San Diego State vs Ohio State")[0] == []
+    assert games("cbb", "Valley State vs Ohio State")[0] == []
+
+
+def test_a_state_school_not_listed_gives_the_words_as_written(board):
+    """Without San Diego St.'s game, "San Diego State" is answered as before: the game of San Diego."""
+    replies, asked = board
+    replies["KXNCAAMBTOTAL"]["events"] = [e for e in replies["KXNCAAMBTOTAL"]["events"] if "LIUSDSU" not in e["event_ticker"]]
+    found, result = games("cbb", "San Diego State")
+    assert found == ["26DEC22CSBUSD"] and result["data"]["dates_listed"] == ["2026-12-22"]
+    assert len(asked) == 1
+
+
+def test_a_list_not_read_is_not_asked_again(board, monkeypatch):
+    asked = []
+
+    def urlopen(request, timeout=None, context=None):
+        asked.append(request.full_url)
+        raise urllib.error.HTTPError(request.full_url, 500, "Server Error", {}, io.BytesIO(b""))
+
+    monkeypatch.setattr("urllib.request.urlopen", urlopen)
+    result = markets.get_game_lines(sport="cbb", query="Kansas State", line="total")
+    assert result["status"] is False and result["data"]["listing_gaps"] == {"failed": ["HTTP 500 from api.elections.kalshi.com"]}
+    assert len(asked) == 1
+
+
+@pytest.mark.parametrize(
+    "sport, query, expected",
+    [
+        # One school is not both names: each gave the "St." school's game, against a third school.
+        ("cfb", "Arizona State vs Arizona", []),
+        ("cfb", "Arizona vs Arizona State", []),
+        ("cfb", "Arizona at Arizona State", []),
+        ("cfb", "Arizona State at Arizona", []),
+        ("cfb", "Arizona @ Arizona State", []),
+        ("cfb", "Arizona State @ Arizona", []),
+        ("cbb", "Michigan State vs Michigan", []),
+        ("cbb", "Michigan at Michigan State", []),
+        ("cbb", "Michigan State @ Michigan", []),
+        ("cbb", "Ohio State vs Ohio", []),
+        ("cbb", "Ohio @ Ohio State", []),
+        ("cbb", "Florida State vs Florida", []),
+        ("cbb", "Florida at Florida State", []),
+        ("cbb", "Washington State vs Washington", []),
+        ("cbb", "Washington @ Washington State", []),
+        ("cbb", "Penn State vs Penn", []),
+        ("cbb", "Penn at Penn State", []),
+        # Answered from the words as written: San Diego's game, as before.
+        ("cbb", "San Diego State vs San Diego", ["26DEC22CSBUSD"]),
+        ("cbb", "San Diego @ San Diego State", ["26DEC22CSBUSD"]),
+        # A word of the other side is not that side.
+        ("cbb", "Ohio State vs Valley", []),
+        ("cbb", "Valley at Ohio State", []),
+        ("cbb", "Ohio State vs Mississippi", []),
+        ("cbb", "Mississippi @ Ohio State", []),
+        # One school named twice is not a game of two.
+        ("cbb", "Ohio State vs Ohio State", []),
+        ("cbb", "Ohio State @ Ohio St.", []),
+        ("cbb", "Michigan State vs Oak", []),
+        ("cbb", "Oak @ Michigan State", []),
+    ],
+)
+def test_a_pair_with_a_state_school_is_the_two_schools_of_the_game(board, sport, query, expected):
+    found, result = games(sport, query)
+    assert found == expected
+    if not expected:
+        assert result == {**NO_LINE, "data": {"sport": sport, "kalshi": [], "lines_shown": 0, "lines_listed": 0, "dates_listed": []}}
+    assert len(board[1]) == 1
+
+
+def test_state_alone_is_not_rewritten():
+    assert markets_connector._kalshi_school_spelling("State") == ("State", [])
+    assert markets_connector._kalshi_school_spelling("Ohio State @ State") == ("Ohio St. @ State", ["Ohio St."])
+
+
+def test_a_pair_names_two_schools(board):
+    """A title naming one school on both sides is no game of that school against itself."""
+    replies, _ = board
+    for event in replies["KXNCAAMBTOTAL"]["events"]:
+        if event["event_ticker"].endswith("EWUWSU"):
+            event["title"] = "Washington St. vs Washington St.: Point Total"
+    assert games("cbb", "Washington State vs Washington State")[0] == []
+    assert games("cbb", "Washington State vs Eastern Washington")[0] == []

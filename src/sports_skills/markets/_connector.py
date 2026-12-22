@@ -2888,6 +2888,67 @@ def _kalshi_lines(sport: str, query: str, date: str, series: dict[str, str], key
     return events, sorted(day for day in dates if day), warnings
 
 
+#: Leagues whose line titles name schools the way Kalshi writes them ("Arizona St. vs Washington").
+_COLLEGE_LINE_SPORTS = ("cfb", "cbb")
+
+
+#: "A vs B", "A at B", "A @ B": the joins of a two-school query, kept by ``split``.
+_SCHOOL_PAIR = re.compile(r"(\s+(?:vs\.?|at)\s+|\s*@\s*)", re.IGNORECASE)
+
+
+def _kalshi_school_spelling(query: str) -> tuple[str, list[str]]:
+    """``("Arizona St. vs Washington", ["Arizona St."])``: each school of the query whose name ends in "State",
+    as Kalshi writes it, and the names so rewritten. "Cal State Northridge" is Kalshi's own spelling, and
+    "State" alone names no school."""
+    parts = _SCHOOL_PAIR.split(query)
+    schools = []
+    for i in range(0, len(parts), 2):
+        spelled = re.sub(r"(?i)(?<=\w)\s+state\s*$", " St.", parts[i].strip())
+        if spelled != parts[i].strip():
+            parts[i] = spelled
+            schools.append(spelled)
+    return "".join(parts), schools
+
+
+def _school_sides(event: dict) -> list[str]:
+    """The two schools of a Kalshi game, from its title ("Duke vs Arizona: Total Points"), as ``_school_key``."""
+    return [_school_key(side) for side in re.split(r" (?:vs\.?|at|@) ", str(event.get("title") or "").partition(":")[0])]
+
+
+def _is_the_game_named(event: dict, spelled: str) -> bool:
+    """A query with a "State" name rewritten names the game exactly: one school is one side, and a pair is
+    the game's two schools, either way round, so "Arizona St. vs Arizona" is no game of Arizona St.'s."""
+    asked = [_school_key(name) for name in _SCHOOL_PAIR.split(spelled)[::2]]
+    sides = _school_sides(event)
+    if len(asked) == 1:
+        return asked[0] in sides
+    return len(asked) == 2 and asked[0] != asked[1] and sorted(asked) == sorted(sides)
+
+
+def _school_key(name: str) -> str:
+    """A school's name with case and dots aside: "Arizona St." and "arizona st" are "arizona st"."""
+    return " ".join(re.findall(r"\w+(?:'\w+)?", str(name or "").lower()))
+
+
+def _the_school_asked(events: list[dict], query: str) -> list[dict]:
+    """The games of the school named, when a name matched more than one.
+
+    A game with a side named exactly as asked wins: "Arizona" is Duke vs Arizona, not Arizona St. vs
+    Washington. Without one, a game matched only through "<query> St." is another school's and is dropped.
+    """
+    asked = _school_key(query)
+    sides = _school_sides
+    exact = [event for event in events if asked in sides(event)]
+    if exact:
+        return exact
+    sibling = f"{asked} st"
+
+    def named_otherwise(side):
+        return side != sibling and re.search(rf"(?<!\w){re.escape(asked)}(?!\w)", side) is not None
+
+    return [event for event in events if sibling not in sides(event) or any(map(named_otherwise, sides(event)))]
+
+
 def _lines_counted(shown: int, listed: int, kind: str, warnings: list[str]) -> tuple[str, str]:
     """``("3 of 9 open Kalshi lines", "")``; with a list read in part, the count is of the lines returned and says so."""
     if not warnings:
@@ -3009,7 +3070,21 @@ def get_game_lines(request_data: dict) -> dict:
         return _error(f"Invalid date {params.get('date')!r}. Use YYYY-MM-DD.")
     if line:
         series = {line: series[line]}
-    events, dates, warnings = _kalshi_lines(sport, query, date, series, "line")
+    if sport in _COLLEGE_LINE_SPORTS and query:
+        spelled, schools = _kalshi_school_spelling(query)
+        every, dates, warnings = _kalshi_lines(sport, spelled, "", series, "line")
+        if schools:
+            # "Washington State" is one school: a game of Washington and Arizona St. has its words, not it.
+            every = [event for event in every if _is_the_game_named(event, spelled)]
+        else:
+            every = _the_school_asked(every, query)
+        events = [event for event in every if not date or event["game_date"] == date]
+        dates = sorted({event["game_date"] for event in every if event["game_date"]})
+        if schools and not every:
+            # No such school listed: the words asked, read as they are written.
+            events, dates, warnings = _kalshi_lines(sport, query, date, series, "line")
+    else:
+        events, dates, warnings = _kalshi_lines(sport, query, date, series, "line")
     # Every list failed outright. A list read in part still has its dates and lines.
     if len(warnings) == len(series) and not dates:
         return _error("; ".join(warnings))
