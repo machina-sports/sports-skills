@@ -287,8 +287,9 @@ def get_injuries() -> dict:
     """Get current NBA injury report for all teams.
 
     ``teams`` is ESPN's listing. ``official_report`` is the league's own report for the games of
-    today and tomorrow (null when it could not be read): for those games it wins over ESPN's
-    listing, and a team with ``submitted`` false has not filed yet.
+    today and tomorrow: for those games it wins over ESPN's listing, and a team with ``submitted``
+    false has not filed yet. When the report could not be read, ``official_report`` is null and
+    ``warnings`` says why.
     """
     return wrap(_get_injuries(_params()))
 

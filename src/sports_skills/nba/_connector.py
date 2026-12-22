@@ -991,7 +991,13 @@ def get_injuries(request_data=None):
     data = espn_request(SPORT_PATH, "injuries")
     if data.get("error"):
         return data
-    return {**normalize_injuries(data), "official_report": official_injury_report()[0]}
+    report, error = official_injury_report()
+    result = {**normalize_injuries(data), "official_report": report}
+    if error:
+        result["warnings"] = [
+            f"Could not read the NBA's official injury report: {error.get('message') or 'unknown error'}"
+        ]
+    return result
 
 
 def get_transactions(request_data=None):
