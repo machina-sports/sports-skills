@@ -14,6 +14,7 @@ from decimal import Decimal, InvalidOperation
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sports_skills import _replay, _shared_cache, _tls
+from sports_skills._two_way_book import buy_prices
 
 # ============================================================
 # Configuration
@@ -554,8 +555,19 @@ def _parse_json_field(value):
     return []
 
 
+def _listed_buy_prices(market, outcomes):
+    """``buy_prices`` from an open two-way listing's own quotes, which are its first outcome's."""
+    if len(outcomes) != 2 or market.get("active") is not True or market.get("closed") is not False:
+        return None
+    return buy_prices(_unit(market.get("bestBid")), _unit(market.get("bestAsk")))
+
+
 def _normalize_market(market):
-    """Normalize a Gamma API market response to a consistent format."""
+    """Normalize a Gamma API market response to a consistent format.
+
+    An outcome's ``price`` is Gamma's, the middle of the book. ``buy_price`` is what a buyer pays; without
+    a price to buy at (``buy_prices``) the outcomes have none.
+    """
     # Extract CLOB token IDs for price lookups — fields may be JSON strings
     clob_token_ids = _parse_json_field(market.get("clobTokenIds", []))
     outcomes = _parse_json_field(market.get("outcomes", []))
@@ -565,12 +577,16 @@ def _normalize_market(market):
     # The same price reader as every other Polymarket price (a bad one was refused with the reply).
     parsed_prices = [_unit(p) for p in outcome_prices]
 
+    buy_prices = _listed_buy_prices(market, outcomes)
+
     # Build outcomes list
     normalized_outcomes = []
     for i, outcome in enumerate(outcomes):
         entry = {"name": outcome}
         if i < len(parsed_prices) and parsed_prices[i] is not None:
             entry["price"] = round(parsed_prices[i], 4)
+        if buy_prices:
+            entry["buy_price"] = buy_prices[i]
         if i < len(clob_token_ids):
             entry["clob_token_id"] = clob_token_ids[i]
         normalized_outcomes.append(entry)

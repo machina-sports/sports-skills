@@ -32,6 +32,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sports_skills import _espn_base, _shared_cache
 from sports_skills._espn_base import ESPN_STATUS_MAP, incomplete_page, plain_score, play_began
+from sports_skills._two_way_book import buy_prices
 
 logger = logging.getLogger("sports_skills.markets")
 
@@ -751,8 +752,14 @@ def _search_kalshi(
     return list(events_map.values())
 
 
-def _search_polymarket(entity: str, sport: str | None = None, report: dict | None = None) -> list[dict]:
-    """Use polymarket.search_markets with sport filtering when available."""
+def _search_polymarket(
+    entity: str, sport: str | None = None, report: dict | None = None, at_buy_prices: bool = False
+) -> list[dict]:
+    """Use polymarket.search_markets with sport filtering when available.
+
+    ``at_buy_prices`` gives what a buyer pays, for a list shown as it is, and says so in ``price_kind``.
+    Without it each price is the listing's own: a game's caller prices it from the live book.
+    """
     try:
         from sports_skills import polymarket
     except ImportError:
@@ -784,6 +791,7 @@ def _search_polymarket(entity: str, sport: str | None = None, report: dict | Non
 
     results = []
     for market in markets:
+        buyable = at_buy_prices and bool(market.get("outcomes")) and all(o.get("buy_price") for o in market["outcomes"])
         # Outcomes come from the normalized market structure
         outcomes = []
         for o in market.get("outcomes", []):
@@ -791,7 +799,7 @@ def _search_polymarket(entity: str, sport: str | None = None, report: dict | Non
                 {
                     "token_id": o.get("clob_token_id", ""),
                     "outcome": o.get("name", ""),
-                    "price": o.get("price", 0),
+                    "price": o["buy_price"] if buyable else o.get("price", 0),
                 }
             )
 
@@ -805,6 +813,7 @@ def _search_polymarket(entity: str, sport: str | None = None, report: dict | Non
                 "volume": market.get("volume", 0),
                 "game_start_time": market.get("game_start_time"),
                 "sports_market_type": market.get("sports_market_type", ""),
+                **({"price_kind": "book_ask" if buyable else "outcome_price"} if at_buy_prices else {}),
                 "outcomes": outcomes,
             }
         )
@@ -1204,9 +1213,6 @@ def _normalize_price(price: float, source: str) -> dict:
 # ============================================================
 # 2E-bis. Executable prices, game identity, validated discovery
 # ============================================================
-
-# Past this spread a midpoint says little about the price.
-_MAX_BOOK_SPREAD = 0.10
 
 # Prices you can actually transact at come from the top of an order book. A
 # last trade or a midpoint is neither side of that book: it is a reference.
@@ -4168,7 +4174,7 @@ def search_entity(request_data: dict) -> dict:
     ) = _run_parallel(
         [
             lambda: _search_kalshi(query, sport, report=kalshi_report),
-            lambda: _search_polymarket(query, sport, report=poly_report),
+            lambda: _search_polymarket(query, sport, report=poly_report, at_buy_prices=True),
             lambda: _search_prophetx(query, prophetx_sport, report=prophetx_report),
             lambda: _search_novig(query, novig_sport, report=novig_report),
             lambda: _search_gemini(query, sport, report=gemini_report),
@@ -4326,16 +4332,7 @@ def _poly_buy_prices(token_id: str) -> tuple[float, float] | None:
     from sports_skills import polymarket
 
     book = polymarket.get_order_book(token_id=token_id).get("data") or {}
-    levels = [book.get("best_bid"), book.get("best_ask")]
-    # get_order_book returns float levels (0 for an empty side). Anything else is not a price.
-    if any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) for v in levels):
-        return None
-    bid, ask = levels
-    # Compare in cents, so a spread of exactly the limit is not lost to float error (0.40 - 0.30).
-    if not 0 < bid <= ask < 1 or round((ask - bid) * 100, 6) > round(_MAX_BOOK_SPREAD * 100, 6):
-        return None
-    prices = round(ask, 4), round(1 - bid, 4)
-    return prices if all(0 < price < 1 for price in prices) else None
+    return buy_prices(book.get("best_bid"), book.get("best_ask"))
 
 
 def _poly_us_legs(us_event: dict, identity: dict, side_for_label) -> tuple[list, dict | None, str]:
