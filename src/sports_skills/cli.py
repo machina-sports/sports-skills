@@ -382,6 +382,7 @@ _REGISTRY = {
     "nfl": {
         "get_scoreboard": {"optional": ["date", "week", "season"]},
         "get_standings": {"optional": ["season"]},
+        "get_schedule_strength": {"optional": ["conference"]},
         "get_teams": {},
         "get_team_roster": {"required": ["team_id"]},
         "get_team_schedule": {"required": ["team_id"], "optional": ["season"]},
@@ -419,6 +420,7 @@ _REGISTRY = {
     "nba": {
         "get_scoreboard": {"optional": ["date"]},
         "get_standings": {"optional": ["season"]},
+        "get_schedule_strength": {"optional": ["conference"]},
         "get_teams": {},
         "get_team_roster": {"required": ["team_id"]},
         "get_team_schedule": {"required": ["team_id"], "optional": ["season", "season_type"]},
@@ -518,6 +520,7 @@ _REGISTRY = {
         "get_player_game_log": {"required": ["player_id"], "optional": ["season", "season_type", *_SHAPING]},
         "get_scoreboard": {"optional": ["date"]},
         "get_standings": {"optional": ["season"]},
+        "get_schedule_strength": {"optional": ["conference"]},
         "get_teams": {},
         "get_team_roster": {"required": ["team_id"]},
         "get_team_schedule": {"required": ["team_id"], "optional": ["season"]},

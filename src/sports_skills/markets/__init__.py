@@ -218,7 +218,7 @@ def get_sport_schedule(*, sport: str | None = None, date: str | None = None) -> 
     """Unified ESPN schedule across one or all sports.
 
     Args:
-        sport: Sport key. Omit for all sports.
+        sport: Sport key. Omit, or "all", for all sports.
         date: Date in YYYY-MM-DD format. Defaults to today.
     """
     return _get_sport_schedule(_req(sport=sport, date=date))
