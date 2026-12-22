@@ -36,11 +36,18 @@ ESPN_TEAMS = [
     ("Miami Hurricanes", "Miami", "Miami"),
     ("Miami (OH) RedHawks", "Miami (OH)", "Miami OH"),
     ("Pennsylvania Quakers", "Pennsylvania", "Penn"),
+    # ESPN gives two schools the place name "Troy", and two "Charlotte".
+    ("Troy Trojans", "Troy", "Troy"),
+    ("Troy Vikings", "Troy", "Troy Vkgs"),
 ]
 
 
 class Page(io.BytesIO):
     headers = {}
+
+
+#: The team lists read from ESPN by the test that runs.
+espn_reads = []
 
 
 def espn_teams():
@@ -56,13 +63,15 @@ def board(monkeypatch):
     """Serve the saved reply for each series at the real transport; the dict may be edited, the series asked are kept."""
     replies = copy.deepcopy(REPLIES)
     asked = []
+    espn_reads.clear()
 
     def urlopen(request, timeout=None, context=None):
         assert request.get_method() == "GET"
-        if urlparse(request.full_url).hostname == "site.api.espn.com":
-            if "espn" in replies:
-                raise urllib.error.URLError(replies["espn"])
-            return Page(json.dumps(espn_teams()).encode())
+        if urlparse(request.full_url).hostname in _espn_base._SITE_API_HOSTS:
+            espn_reads.append(request.full_url)
+            if isinstance(replies.get("espn"), Exception):
+                raise replies["espn"]
+            return Page(json.dumps(replies["espn"] if "espn" in replies else espn_teams()).encode())
         series = parse_qs(urlparse(request.full_url).query)["series_ticker"][0]
         asked.append(series)
         return Page(json.dumps(replies.get(series, {"cursor": "", "events": []})).encode())
@@ -350,7 +359,48 @@ def test_a_date_still_applies_to_a_school_asked_with_its_mascot(board):
     assert found == [] and result["data"]["dates_listed"] == ["2026-12-22"]
 
 
-def test_without_espns_team_list_the_reply_is_as_before(board):
-    board[0]["espn"] = "timed out"
+def test_two_schools_of_one_place_are_told_apart(board):
+    replies, _ = board
+    event = replies["KXNCAAFTOTAL"]["events"][0]
+    event["title"] = "Troy vs Arkansas St.: Total Points"
+    assert games("cfb", "Troy Trojans")[0] == [event["event_ticker"].partition("-")[2]]
+    assert games("cfb", "Troy Vikings")[0] == []
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        TimeoutError("timed out"),
+        urllib.error.URLError("no route"),
+        urllib.error.HTTPError("https://site.api.espn.com", 500, "Server Error", {}, io.BytesIO(b"{}")),
+        urllib.error.HTTPError("https://site.api.espn.com", 429, "Too Many Requests", {}, io.BytesIO(b"{}")),
+    ],
+    ids=["timeout", "no route", "500", "429"],
+)
+def test_espns_team_list_is_tried_once(board, error):
+    board[0]["espn"] = error
     found, result = games("cfb", "Washington Huskies")
     assert found == [] and result["message"].startswith(NOT_OPEN)
+    assert len(espn_reads) == 1
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        None,
+        [],
+        {},
+        {"sports": None},
+        {"sports": [None]},
+        {"sports": [{"leagues": [None]}]},
+        {"sports": [{"leagues": [{"teams": [None, {"team": None}, {"team": {"id": "1"}}]}]}]},
+        {"sports": [{"leagues": [{"teams": [{"team": {"id": "1", "displayName": "Washington Huskies", "location": None}}]}]}]},
+        {"sports": [{"leagues": [{"teams": [{"team": {"id": "1", "displayName": "Washington Huskies", "location": {}, "nickname": 7}}]}]}]},
+    ],
+    ids=["null", "list", "empty", "no sports", "null sport", "null league", "null teams", "no school name", "odd school name"],
+)
+def test_an_unreadable_team_list_leaves_the_reply_as_before(board, reply):
+    board[0]["espn"] = reply
+    for _ in range(2):  # the reply is cached, and the second read must hold up too
+        found, result = games("cfb", "Washington Huskies")
+        assert found == [] and result["message"].startswith(NOT_OPEN)

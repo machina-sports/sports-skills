@@ -2968,11 +2968,19 @@ def _schools_by_full_name(sport: str, query: str) -> list[set[str]]:
     asked = _SCHOOL_PAIR.split(query)[::2]
     if not any(" " in name.strip() for name in asked):
         return []
+    # Asked once: this only widens a search that found nothing, and must not hold its reply up.
+    listed = _espn_base.espn_request(_ESPN_SPORT_PATHS[sport], "teams", {"limit": 1000}, max_retries=0)
+    listed = _espn_base._team_list(listed)
+    places = Counter(_folded(team.get("location")) for team in listed)
     teams = defaultdict(set)
-    for team in ((_load_sport_module(sport).get_teams() or {}).get("data") or {}).get("teams") or []:
-        school = str(team.get("location") or "")
-        names = (school, team.get("nickname"), _KALSHI_SCHOOLS.get(school))
-        teams[_folded(team.get("name"))] |= {_school_key(_kalshi_school_spelling(_plain(name))[0]) for name in names if name}
+    for team in listed:
+        place, nickname = team.get("location"), team.get("nickname")
+        # Of two schools in one place ("Troy Trojans", "Troy Vikings"), its name is the one that goes by it.
+        shared = places[_folded(place)] > 1 and _folded(nickname) != _folded(place)
+        names = (None if shared else place, nickname, _KALSHI_SCHOOLS.get(str(place)))
+        teams[_folded(team.get("displayName"))] |= {
+            _school_key(_kalshi_school_spelling(_plain(name))[0]) for name in names if name and isinstance(name, str)
+        }
     found = [teams.get(_folded(name)) for name in asked]
     if not any(found):
         return []
