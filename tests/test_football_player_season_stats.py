@@ -131,6 +131,82 @@ def test_the_missing_league_warning_names_the_leagues_the_player_is_in(espn):
     assert "2026 Futebol Brasileiro" in data["warnings"][0]
 
 
+def test_own_league_does_not_fill_an_explicit_premier_league_request(espn):
+    routes, calls = espn
+    url = OVERVIEW.replace("bra.1", "eng.1")
+    routes[url] = "overview_bra.1_347456.json"
+    routes[CORE] = "core_bra.1_2026_347456.json"
+    own = football.get_player_season_stats(player_id="347456")["data"]
+    explicit = football.get_player_season_stats(player_id="347456", league_slug="eng.1")["data"]
+    assert calls == [url, CORE, url]
+    assert own["league"] == "bra.1" and own["league_totals"]["stats"]["totalGoals"] == 9
+    assert explicit["league"] == "eng.1" and explicit["league_totals"] is None
+
+
+def _season(monkeypatch, leagues, *, current=None, team=None):
+    splits = [
+        {"displayName": f"2025-26 {league}", "teamId": str(i), "leagueSlug": league, "stats": ["11"]}
+        for i, league in enumerate(leagues, 1)
+    ]
+    overview = {"statistics": {"names": ["totalGoals"], "splits": splits}}
+    if current:
+        overview["league"] = {"slug": current}
+    if team:
+        overview["athlete"] = {"team": {"id": team}}
+    calls = []
+
+    def fetch(url, **kwargs):
+        if url.endswith("/overview"):
+            return json.dumps(overview).encode(), None
+        calls.append(url)
+        return b'{"splits":{"categories":[{"stats":[{"name":"totalGoals","value":11}]}]}}', None
+
+    monkeypatch.setattr(_connector, "_http_fetch", fetch)
+    monkeypatch.setattr(_connector, "_cache", {})
+    return football.get_player_season_stats(player_id="123")["data"], calls
+
+
+@pytest.mark.parametrize("code", ["eng.2", "ita.2", "usa.nwsl", "eng.w.1", "esp.w.1", "fra.w.1", "aus.w.1"])
+def test_domestic_league_includes_second_divisions_and_womens_leagues(monkeypatch, code):
+    data, calls = _season(monkeypatch, ["uefa.champions", code])
+    assert data["league"] == code
+    assert data["league_totals"] == {"league": code, "season": 2025, "stats": {"totalGoals": 11}}
+    assert len(calls) == 1 and f"/leagues/{code}/seasons/2025/" in calls[0]
+    assert "warnings" not in data
+
+
+@pytest.mark.parametrize("metadata", [{"current": "ita.1"}, {"team": 2}])
+def test_transfer_uses_current_league_or_team_not_first_split(monkeypatch, metadata):
+    data, calls = _season(monkeypatch, ["esp.1", "ita.1"], **metadata)
+    assert data["league"] == data["league_totals"]["league"] == "ita.1"
+    assert len(calls) == 1 and "/leagues/ita.1/" in calls[0]
+    assert "warnings" not in data
+
+
+def test_unknown_current_club_names_the_league_chosen_and_the_alternative(monkeypatch):
+    data, _ = _season(monkeypatch, ["esp.1", "ita.1"])
+    assert data["league"] == data["league_totals"]["league"] == "esp.1"
+    assert "esp.1" in data["warnings"][0] and "ita.1" in data["warnings"][0]
+
+
+def test_no_domestic_split_does_not_turn_the_overview_address_into_a_league(monkeypatch):
+    data, calls = _season(monkeypatch, ["fifa.world", "uefa.champions", "conmebol.libertadores"])
+    assert data["league"] is None and data["league_totals"] is None
+    assert not calls and "domestic league" in data["warnings"][0]
+
+
+def test_no_split_yet_for_current_league_does_not_substitute_previous_one(monkeypatch):
+    data, calls = _season(monkeypatch, ["esp.1"], current="ita.1")
+    assert data["league"] == "ita.1" and data["league_totals"] is None
+    assert not calls and "no ita.1 season" in data["warnings"][0]
+
+
+def test_only_previous_club_has_a_split(monkeypatch):
+    data, _ = _season(monkeypatch, ["esp.1"], team=2)
+    assert data["league"] == "esp.1"
+    assert "esp.1" in data["warnings"][0] and "current team" in data["warnings"][0]
+
+
 def test_the_profile_s_league_is_the_player_s_not_the_page_s(monkeypatch):
     """ESPN serves any player under any league's address and names the player's own league."""
     page = {

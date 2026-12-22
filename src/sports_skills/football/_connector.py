@@ -388,6 +388,11 @@ LEAGUES = {
 }
 
 ESPN_TO_SLUG = {v["espn"]: k for k, v in LEAGUES.items() if v.get("espn")}
+_DOMESTIC_LEAGUES = {
+    league["espn"]
+    for league in LEAGUES.values()
+    if league.get("espn") and league["country"] not in ("Europe", "South America", "International")
+}
 
 STATUS_MAP = {
     "SCHEDULED": "not_started",
@@ -5053,6 +5058,36 @@ def _league_totals(player_id, league, season):
     return {"league": league, "season": season, "stats": {n: found[n] for n in _LEAGUE_TOTAL_STATS if n in found}}, None
 
 
+def _player_league(overview, competitions):
+    """Pick a domestic league, noting when ESPN lists more than one without identifying the current one."""
+    current = _as_dict(overview.get("league")).get("slug")
+    if isinstance(current, str) and current in _DOMESTIC_LEAGUES:
+        return current, None
+    team = _as_dict(_as_dict(overview.get("athlete")).get("team")).get("id")
+    leagues = []
+    team_leagues = []
+    for split in competitions:
+        code = split["league"]
+        if not isinstance(code, str) or code not in _DOMESTIC_LEAGUES:
+            continue
+        if code not in leagues:
+            leagues.append(code)
+        if team and split["team_id"] == str(team) and code not in team_leagues:
+            team_leagues.append(code)
+    if team_leagues:
+        leagues = team_leagues
+    if not leagues:
+        return None, None
+    if len(leagues) > 1:
+        return leagues[0], (
+            f"Current league unclear. Using {leagues[0]}; ESPN also lists {', '.join(leagues[1:])}. "
+            "Pass league_slug to select a league."
+        )
+    if team and not team_leagues:
+        return leagues[0], f"Using {leagues[0]} from ESPN's overview; no domestic split matched the current team."
+    return leagues[0], None
+
+
 def get_player_season_stats(request_data):
     """A player's season: totals per competition, league totals, and the last ~5 matches.
 
@@ -5099,24 +5134,25 @@ def get_player_season_stats(request_data):
         return {"error": True, "message": "ESPN returned invalid JSON"}
 
     season_totals = _season_totals(data.get("statistics"))
-    if not asked_league:
-        leagues = [c["league"] for c in season_totals["competitions"]]
-        # ESPN's code for a country's first division is "bra.1".
-        league_slug = next((code for code in leagues if re.fullmatch(r"[a-z]{3}\.1", code)), league_slug)
     warnings = []
+    if not asked_league:
+        league_slug, warning = _player_league(data, season_totals["competitions"])
+        if warning:
+            warnings.append(warning)
     # The league's split is named for its season ("2026 Futebol Brasileiro",
     # "2025-26 English Premier League"); ESPN's core API files it under the first year.
     season = None
     for competition in season_totals["competitions"]:
-        found = re.match(r"(\d{4})", competition["competition"])
-        if competition["league"] == league_slug and found:
+        found = re.match(r"(\d{4})", competition["competition"] or "")
+        if league_slug and competition["league"] == league_slug and found:
             season = int(found.group(1))
             break
     if season is None:
         league_totals = None
-        listed = ", ".join(c["competition"] for c in season_totals["competitions"]) or "none"
+        listed = ", ".join(c["competition"] or "" for c in season_totals["competitions"]) or "none"
+        reason = f"the player has no {league_slug} season" if league_slug else "no supported domestic league identified"
         warnings.append(
-            f"league_totals unavailable: the player has no {league_slug} season in ESPN's overview. "
+            f"league_totals unavailable: {reason} in ESPN's overview. "
             f"Competitions listed: {listed}."
         )
     else:
