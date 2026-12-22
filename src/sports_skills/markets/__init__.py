@@ -52,6 +52,9 @@ from sports_skills.markets._connector import (
     get_todays_markets as _get_todays_markets,
 )
 from sports_skills.markets._connector import (
+    get_upsets as _get_upsets,
+)
+from sports_skills.markets._connector import (
     match_markets as _match_markets,
 )
 from sports_skills.markets._connector import (
@@ -144,6 +147,19 @@ def get_game_lines(
     lines; Kalshi opens them a few days ahead at most.
     """
     return _get_game_lines(_req(sport=sport, query=query, line=line, date=date))
+
+
+def get_upsets(*, sport: str | None = None, date: str | None = None) -> dict:
+    """Biggest upsets of a day ("last night's upsets"): finished games won by the underdog, by its price before the start.
+
+    Covers the NBA, NFL, NHL, MLB, WNBA and college football and basketball in one call. A finished game
+    without a listed price is counted and named, not judged.
+
+    Args:
+        sport: "nba", "nfl", "nhl", "mlb", "wnba", "cfb" or "cbb". Omit, or "all", for all of them.
+        date: YYYY-MM-DD, the day the games were played in US Eastern time. Defaults to yesterday.
+    """
+    return _get_upsets(_req(sport=sport, date=date))
 
 
 def get_season_odds(*, sport: str, market: str | None = None) -> dict:

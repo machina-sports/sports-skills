@@ -2072,6 +2072,138 @@ def get_game_lines(request_data: dict) -> dict:
     )
 
 
+def _yesterday() -> str:
+    return (datetime.now(ZoneInfo("America/New_York")).date() - timedelta(days=1)).isoformat()
+
+
+_UPSETS_SHOWN = 10
+
+
+@_odds_cached("get_upsets", ("sport", "date"))
+def get_upsets(request_data: dict) -> dict:
+    """A day's finished games won by the underdog, by Kalshi's last price before the start.
+
+    Params:
+        sport (str): One of SCOREBOARD_SPORTS, or "all" (default).
+        date (str): YYYY-MM-DD. Defaults to yesterday, US Eastern.
+    """
+    from sports_skills.kalshi import _connector as kalshi
+
+    params = request_data.get("params", {})
+    sport = str(params.get("sport") or "all").lower()
+    if sport != "all" and sport not in SCOREBOARD_SPORTS:
+        return _error(f"Unknown sport '{sport}'. Available: all, {', '.join(sorted(SCOREBOARD_SPORTS))}")
+    date = params.get("date") or _yesterday()
+    try:
+        day_start = int(datetime.fromisoformat(date).replace(tzinfo=ZoneInfo("America/New_York")).timestamp())
+    except ValueError:
+        return _error(f"Invalid date {date!r}. Use YYYY-MM-DD.")
+
+    games, warnings = _fetch_all_schedules(sorted(SCOREBOARD_SPORTS) if sport == "all" else [sport], date)
+    finished = []
+    for game in games:
+        identity = _scheduled_game_identity(game) if game["status"] == "closed" else None
+        scores = {side: _finite(game[side].get("score")) for side in ("home", "away")} if identity else {}
+        if not identity or not identity["start_utc"] or None in scores.values() or scores["home"] == scores["away"]:
+            continue
+        won, lost = ("home", "away") if scores["home"] > scores["away"] else ("away", "home")
+        finished.append({"game": game, "identity": identity, "won": won, "lost": lost})
+    if not finished:
+        return _success_partial(
+            {"date": date, "upsets": [], "finished_games": 0, "games_with_a_price": 0},
+            warnings,
+            f"No finished games found for {date}.",
+        )
+
+    leagues = sorted({row["game"]["sport"] for row in finished})
+    query = {"status": "settled", "with_nested_markets": "true", "min_close_ts": day_start}
+    reads = _run_parallel(
+        [
+            functools.partial(
+                kalshi._fetch_events_paged, {**query, "series_ticker": f"{KALSHI_SERIES[league]}GAME"}, 1000
+            )
+            for league in leagues
+        ]
+    )
+    settled: dict[str, list[dict]] = {}
+    failed = []
+    for league, (read, exc) in zip(leagues, reads):
+        events, err = read or ([], None)
+        if exc is not None or err:
+            failed.append(f"{league} prices could not be read: {exc or err.get('message')}")
+            continue
+        settled[league] = events
+
+    def winner_ticker(row):
+        league = row["game"]["sport"]
+        tickers = (m["ticker"] for event in settled.get(league, []) for m in event.get("markets") or [])
+        return next((t for t in tickers if not _kalshi_ticker_identity(t, league, row["identity"], row["won"])), None)
+
+    for row in finished:
+        row["ticker"] = winner_ticker(row)
+        if not row["ticker"] and row["game"]["sport"] in ("cbb", "cfb"):
+            _learn_kalshi_codes(settled.get(row["game"]["sport"], []), row["identity"])
+            row["ticker"] = winner_ticker(row)
+        row["start"] = int(row["identity"]["start_utc"].timestamp())
+
+    listed = [row for row in finished if row["ticker"]]
+    candles: dict[str, list] = {}
+    for i in range(0, len(listed), 100):
+        batch = listed[i : i + 100]
+        response = kalshi._request(
+            "/markets/candlesticks",
+            params={
+                "market_tickers": ",".join(row["ticker"] for row in batch),
+                "start_ts": min(row["start"] for row in batch) - 86400,
+                "end_ts": max(row["start"] for row in batch),
+                "period_interval": 60,
+            },
+            ttl=3600,
+        )
+        err = kalshi._check_error(response)
+        if err:
+            failed.append(f"prices before the start could not be read: {err.get('message')}")
+            continue
+        candles.update({market["market_ticker"]: market.get("candlesticks") for market in response.get("markets") or []})
+    if failed and not candles:
+        return _error("; ".join(failed))
+
+    upsets, unpriced = [], []
+    for row in finished:
+        game, start = row["game"], row["start"]
+        points = _kalshi_candle_points(candles.get(row["ticker"]), start - 86400, start)
+        if not points:
+            unpriced.append(game["name"])
+            continue
+        chance = round(points[-1][1] * 100)
+        if chance < 50:
+            upsets.append(
+                {
+                    "sport": game["sport"],
+                    "winner": game[row["won"]]["name"],
+                    "loser": game[row["lost"]]["name"],
+                    "score": f"{game[row['won']]['score']}-{game[row['lost']]['score']}",
+                    "winner_chance_before": chance,
+                    "start_time": game["start_time"],
+                    "ticker": row["ticker"],
+                }
+            )
+    upsets.sort(key=lambda upset: (upset["winner_chance_before"], upset["winner"]))
+    priced = len(finished) - len(unpriced)
+    return _success_partial(
+        {
+            "date": date,
+            "upsets": upsets[:_UPSETS_SHOWN],
+            "finished_games": len(finished),
+            "games_with_a_price": priced,
+            "without_a_price": unpriced,
+        },
+        warnings + failed,
+        f"{len(upsets)} of {priced} finished games with a price were won by the underdog, biggest upset first."
+        " winner_chance_before is Kalshi's last price before the start, the market's chance in percent.",
+    )
+
+
 #: Kalshi's season-long markets: sport -> what is won -> its series.
 SEASON_ODDS_SERIES = {
     "nba": {
