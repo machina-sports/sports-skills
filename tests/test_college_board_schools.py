@@ -71,6 +71,7 @@ FLORIDA = ("Florida", "Gators", "FLA")
 MIAMI_OH = ("Miami (OH)", "RedHawks", "M-OH")
 MIAMI = ("Miami", "Hurricanes", "MIA")
 FLORIDA_MIAMI = _listing(("Florida", "FLA"), ("Miami", "MIA"))
+SILENT = "Game winner"
 
 
 @pytest.mark.parametrize("sport, series", [("cbb", "KXNCAAMBGAME"), ("cfb", "KXNCAAFGAME")])
@@ -120,11 +121,12 @@ def test_a_contract_two_games_claim_by_name_goes_to_neither(board):
     assert "Kalshi listing KXNCAAMBGAME-26DEC22FLAMIA matched more than one game" in warning
 
 
-def test_a_contract_two_games_claim_stays_with_the_exact_match(board):
+def test_a_contract_two_games_claim_prices_neither_even_the_exact_match(board):
     games = [_game(1, ("Florida", "Gators", "UF"), ("Miami", "Hurricanes", "UM")), _game(2, FLORIDA, MIAMI)]
     rows, warnings = board(games, [FLORIDA_MIAMI])
-    assert rows == [("2", "KXNCAAMBGAME-26DEC22FLAMIA-FLA")]
-    assert any("more than one game" in w for w in warnings)
+    assert rows == []
+    (warning,) = [w for w in warnings if "FLAMIA" in w]
+    assert "matched more than one game" in warning
 
 
 KENT_STATE = ("Kent State", "Golden Flashes", "KENT")
@@ -182,6 +184,24 @@ def test_compare_odds_and_the_value_scan_follow_the_title_too(venues):
     assert {row["event_id"] for row in scan["opportunities"]} == {"1"}
 
 
+@pytest.mark.parametrize("entry", ["compare_odds", "resolve_game_market"])
+def test_a_listing_tied_by_codes_alone_is_refused_when_the_day_cannot_be_read(venues, monkeypatch, entry):
+    # One game is asked for and ESPN's schedule of the day fails, so no other game can be ruled out.
+    from sports_skills import _replay
+
+    venues.update(games=[_game(1, FLORIDA, MIAMI)], listings=[_variant(title="College game", labels=[SILENT, SILENT])])
+    answer = _replay.fetch
+    monkeypatch.setattr(
+        _replay,
+        "fetch",
+        lambda url, live_fetch, recordable=None: (None, "HTTP 503") if "espn" in url and "summary" not in url else answer(url, live_fetch, recordable),
+    )
+    priced, warnings = _priced(entry, "cbb")
+    assert priced == set()
+    (warning,) = [w for w in warnings if "FLAMIA" in w]
+    assert "by its codes alone" in warning
+
+
 def test_the_value_scan_prices_one_game_per_contract(venues):
     venues.update(
         games=[
@@ -208,11 +228,10 @@ def test_without_espns_location_the_school_is_the_display_name_less_the_mascot(b
     listing = _listing(("Oklahoma", "OKLA"), ("SMU", "SMU"))
     rows, _ = board([_without(_game(1, oklahoma, smu), "location")], [listing])
     assert rows == [("1", "KXNCAAMBGAME-26DEC22OKLASMU-OKLA")]
-    # With only the display name, a whole-word start of it is the school; any other start is not.
-    rows, _ = board([_without(_game(1, oklahoma, smu), "location", "name")], [listing])
-    assert rows == [("1", "KXNCAAMBGAME-26DEC22OKLASMU-OKLA")]
-    other = _listing(("Oklahoma St.", "OKLA"), ("SMU", "SMU"))
-    assert board([_without(_game(1, oklahoma, smu), "location", "name")], [other])[0] == []
+    # With only the display name, ESPN does not say where the school ends: "Oklahoma" is not read as it.
+    rows, warnings = board([_without(_game(1, oklahoma, smu), "location", "name")], [listing])
+    assert rows == []
+    assert len([w for w in warnings if "OKLASMU" in w]) == 1
 
 
 def test_a_football_school_is_matched_by_name_when_the_codes_differ(board):
@@ -283,7 +302,8 @@ def test_a_listing_of_only_codes_two_games_share_prices_neither(venues):
     for event_id in ("1", "2"):
         compared = markets.compare_odds(sport="cbb", event_id=event_id)["data"]
         assert compared["sources"]["kalshi"]["outcome"] != "ok"
-        assert any("by its codes alone" in w for w in compared.get("warnings") or [])
+        (warning,) = [w for w in compared.get("warnings") or [] if "KSUOSU" in w]
+        assert "matched more than one game" in warning
     for query in (None, "Kent State", "Kansas State"):
         scan = markets.scan_ev(sport="cbb", date="2026-12-22", fee_per_contract=0, query=query)["data"]
         assert scan["opportunities"] == []
@@ -302,11 +322,18 @@ def test_a_game_espn_lists_twice_keeps_its_price_in_the_value_scan(venues):
     assert len(warnings) == len(set(warnings))
 
 
-def test_the_value_scan_names_each_listing_it_sets_aside(venues):
-    venues.update(games=[_game(1, KENT_STATE, OREGON_STATE), _game(2, KANSAS_STATE, OHIO_STATE)], listings=[KENT_OREGON])
+def test_the_value_scan_names_each_listing_it_sets_aside(venues, monkeypatch):
+    venues.update(games=[_game(2, KANSAS_STATE, OHIO_STATE)], listings=[KENT_OREGON])
     scan = markets.scan_ev(sport="cbb", date="2026-12-22", fee_per_contract=0, query="Kansas State")["data"]
     assert scan["opportunities"] == []
-    assert any("KXNCAAMBGAME-26DEC22KSUOSU" in w and "is not a name ESPN gives" in w for w in scan.get("warnings") or [])
+    (warning,) = [w for w in scan.get("warnings") or [] if "KXNCAAMBGAME-26DEC22KSUOSU" in w]
+    assert "is not a name ESPN gives" in warning
+    # Kent State's game on the slate prices it: it is that game's, and nothing is said for Kansas State.
+    venues.update(games=[_game(1, KENT_STATE, OREGON_STATE), _game(2, KANSAS_STATE, OHIO_STATE)])
+    monkeypatch.setattr(_espn_base, "_cache", {})
+    scan = markets.scan_ev(sport="cbb", date="2026-12-22", fee_per_contract=0, query="Kansas State")["data"]
+    assert scan["opportunities"] == []
+    assert not any("KSUOSU" in w for w in scan.get("warnings") or [])
 
 
 def test_st_is_saint_in_a_whole_name(board):
@@ -317,20 +344,24 @@ def test_st_is_saint_in_a_whole_name(board):
 
 
 def test_a_listing_naming_a_team_of_the_game_under_other_codes_is_reported_once(board):
-    """Kalshi's "Miami (FL)" is not a name ESPN gives Miami, so its codes cannot be learned: one warning, no price."""
+    """Kalshi's "Miami (FL)" is not a name ESPN gives Miami: one warning, no price."""
     rows, warnings = board([_game(*FLORIDA_GAME)], [_listing(("Florida", "UF"), ("Miami (FL)", "UMIA"))])
     assert rows == []
     (warning,) = _set_aside(warnings, "UFUMIA")
-    assert "names a team of 'Florida Gators @ Miami Hurricanes' but carries other codes" in warning
+    assert "'Florida vs Miami (FL)' is not a name ESPN gives its teams" in warning
 
 
-def test_without_any_school_name_exact_codes_still_price_and_nothing_false_is_said(board):
+def test_without_any_school_name_a_school_label_is_not_guessed_from_the_display_name(board):
     game = _game(2, (None, None, "FLA"), (None, None, "MIA"))
     for competitor, name in zip(game["competitions"][0]["competitors"], ("Florida Gators", "Miami Hurricanes")):
         competitor["team"]["displayName"] = name
     rows, warnings = board([game], [_listing(("Florida", "FLA"), ("Miami", "MIA"))])
+    assert rows == []
+    assert len(_set_aside(warnings, "FLAMIA")) == 1
+    # ESPN's display names as labels still price.
+    rows, warnings = board([game], [_listing(("Florida Gators", "FLA"), ("Miami Hurricanes", "MIA"))])
     assert rows == [("2", "KXNCAAMBGAME-26DEC22FLAMIA-FLA")]
-    assert not any("not used for it" in w for w in warnings)
+    assert _set_aside(warnings, "FLAMIA") == []
 
 
 def test_a_football_school_with_no_team_name_is_matched_by_its_location(board):
@@ -405,8 +436,9 @@ def test_a_school_on_the_slate_is_not_found_inside_a_longer_label(board):
         competitor["team"]["displayName"] = name
     kansas = _game(2, ("Kansas", "Jayhawks", "KU"), ("Baylor", "Bears", "BAY"))
     rows, warnings = board([unnamed, kansas], [_listing(("Kansas State", "KSU"), ("Texas", "TEX"))])
-    assert rows == [("1", "KXNCAAMBGAME-26DEC22KSUTEX-KSU")]
-    assert _set_aside(warnings, "KSUTEX") == []
+    # Without a school ESPN names, "Kansas State" is not read as this game's; it is never Kansas's either.
+    assert rows == []
+    assert len(_set_aside(warnings, "KSUTEX")) == 1
 
 
 def test_compare_odds_reads_a_full_team_name_without_the_slate(venues):
@@ -424,73 +456,6 @@ def test_a_listing_set_aside_is_named_once(board):
     assert len(_set_aside(warnings, "FLAMIA")) == 1
 
 
-# --- The verdict itself: label x title x ESPN payload shape -> price / refuse / reason ---
-
-SHAPES = {
-    "location and mascot": lambda school, mascot, code: {"location": school, "mascot": mascot, "name": f"{school} {mascot}", "short_name": school, "abbreviation": code},
-    "location only": lambda school, mascot, code: {"location": school, "name": f"{school} {mascot}", "abbreviation": code},
-    "display name and code only": lambda school, mascot, code: {"name": f"{school} {mascot}", "abbreviation": code},
-}
-
-
-def _identity(shape, away, home):
-    competitors = [{"home_away": side, "team": SHAPES[shape](*team)} for side, team in (("away", away), ("home", home))]
-    return connector._game_identity({"competitors": competitors, "game_info": {"start_time": "2026-12-23T01:00Z"}})
-
-
-SILENT = "Game winner"
-VERDICTS = [
-    # (title, away contract's label, home contract's label, subtitle of both, reason; "" prices)
-    # A side label: one name of that side, and the side the ticker's code gives.
-    ("Florida vs Miami", "Florida wins", "Miami wins", "", ""),
-    ("Florida vs Miami", "Florida Gators", "Miami Hurricanes", "", ""),
-    ("FLA vs MIA", "FLA", "MIA", "", ""),
-    ("Florida vs Miami", "Miami wins", "Florida wins", "", "unconfirmed"),
-    ("College game", "Florida wins", SILENT, "", "unconfirmed"),
-    # A game label: one name of each side and nothing else, either order; the code gives the side.
-    ("Florida at Miami Winner?", "Florida at Miami Winner?", "Florida at Miami Winner?", "", ""),
-    ("Miami vs Florida", "Miami vs Florida", "Miami vs Florida", "", ""),
-    ("Florida vs Miami", "Florida vs Miami (OH)", "Florida vs Miami (OH)", "", "other"),
-    # A silent label: the title decides, with its separators, ranking and prefix ignored.
-    ("#5 Florida @ Miami", SILENT, SILENT, "", ""),
-    ("Men's Basketball: Florida VS. Miami", SILENT, SILENT, "", ""),
-    ("College game", SILENT, SILENT, "", "code_only"),
-    # Anything else refuses, whatever else agrees.
-    ("Florida State vs Miami", SILENT, SILENT, "", "other"),
-    ("Florida Atlantic vs Miami (OH)", "Florida", "Miami", "", "other"),
-    ("Florida vs Miami vs Duke", "Florida", "Miami", "", "other"),
-    ("Florida vs Miami (FL)", "Florida", "Miami (FL)", "", "other"),
-    ("Florida vs Miami Winner?", "Florida State", "Miami (OH)", "Gators Hurricanes", "other"),
-    ("Florida vs Miami", "Florida", "Miami", "Florida State", "other"),
-    ("Florida vs Miami", "North Florida", "Miami", "", "other"),
-]
-
-
-@pytest.mark.parametrize("shape", SHAPES)
-@pytest.mark.parametrize("title, away_label, home_label, subtitle, reason", VERDICTS)
-def test_the_listing_verdict(shape, title, away_label, home_label, subtitle, reason):
-    identity = _identity(shape, ("Florida", "Gators", "FLA"), ("Miami", "Hurricanes", "MIA"))
-    coded = {side: [{"title": label, "subtitle": subtitle}] for side, label in (("away", away_label), ("home", home_label))}
-    assert connector._college_listing_verdict({"title": title}, identity, coded)[0] == reason
-
-
-@pytest.mark.parametrize("shape", SHAPES)
-@pytest.mark.parametrize(
-    "away, home, labels, reason",
-    [
-        (KANSAS_STATE, OHIO_STATE, ("Kent State", "Oregon State"), "other"),
-        (KANSAS_STATE, OHIO_STATE, ("Kansas St.", "Ohio St."), ""),
-        (("Saint Louis", "Billikens", "SLU"), OHIO_STATE, ("St. Louis", "Ohio State"), ""),
-        (("Hawai'i", "Rainbow Warriors", "HAW"), ("Texas A&M-Corpus Christi", "Islanders", "AMCC"), ("Hawaii", "Texas A&M-Corpus Christi"), ""),
-        (("Oklahoma", "Sooners", "OU"), ("SMU", "Mustangs", "SMU"), ("Oklahoma St.", "SMU"), "other"),
-    ],
-)
-def test_the_listing_verdict_for_other_schools(shape, away, home, labels, reason):
-    identity = _identity(shape, away, home)
-    coded = {"away": [{"title": f"{labels[0]} wins"}], "home": [{"title": f"{labels[1]} wins"}]}
-    assert connector._college_listing_verdict({"title": " vs ".join(labels)}, identity, coded)[0] == reason
-
-
 def test_a_game_label_never_prices_a_contract_whose_code_is_neither_team(board):
     """Both contracts say "Florida at Miami Winner?"; only the code gives the side, and one code is nobody's."""
     listing = _listing(("Florida", "FLA"), ("Miami", "MIA"))
@@ -500,7 +465,7 @@ def test_a_game_label_never_prices_a_contract_whose_code_is_neither_team(board):
     rows, warnings = board([_game(*FLORIDA_GAME)], [listing])
     assert rows == []
     (warning,) = _set_aside(warnings, "FLAMIA")
-    assert "on one contract only" in warning
+    assert "its codes and labels do not place both teams" in warning
 
 
 def test_a_subtitle_naming_another_school_refuses_the_listing(board):
@@ -569,3 +534,157 @@ def test_a_contract_two_games_share_is_named_once(board):
     assert rows == []
     (shared,) = [w for w in warnings if "KSUOSU" in w]
     assert "matched more than one game" in shared
+
+
+# --- One table: every listing x the three ESPN payload shapes x the five entry points ---
+
+SHAPES = {
+    "location and mascot": (),  # ESPN's location, team name (the mascot) and display name
+    "location only": ("name",),
+    "display name only": ("name", "location"),
+}
+ENTRY_POINTS = ("board", "compare_odds", "scan_ev", "scan_arbitrage", "resolve_game_market")
+
+
+def _variant(listing=FLORIDA_MIAMI, title=None, labels=None, subtitle=None, stamp=""):
+    """``listing`` with another title, contract labels, a subtitle on both contracts, or a start time in its ticker."""
+    listing = json.loads(json.dumps(listing).replace(DAY, DAY + stamp))
+    if title is not None:
+        listing["title"] = title
+    for market, label in zip(listing["markets"], labels or [None, None]):
+        if label is not None:
+            market["title"] = label
+        if subtitle is not None:
+            market["subtitle"] = subtitle
+    return listing
+
+
+def _priced(entry, sport):
+    """What one entry point prices for game "1": the Kalshi listings, and every warning it gives."""
+    if entry == "board":
+        data = markets.get_todays_markets(sport=sport, date="2026-12-22", view="board")["data"]
+        tickers = {row[f"{side}_ticker"] for row in data["moneyline_board"] if row["event_id"] == "1" for side in ("away", "home")}
+    elif entry == "compare_odds":
+        data = markets.compare_odds(sport=sport, event_id="1")["data"]
+        quotes = [q for side in (data.get("side_prices") or {}).values() for q in side["quotes"] if q["venue"] == "kalshi"]
+        tickers = {q["contract_id"] for q in quotes}
+    elif entry == "scan_ev":
+        data = markets.scan_ev(sport=sport, date="2026-12-22", fee_per_contract=0)["data"]
+        rows = [row for row in data["opportunities"] if row["event_id"] == "1" and row["venue"] == "kalshi"]
+        tickers = {row["identifier"] for row in rows}
+    elif entry == "scan_arbitrage":
+        data = markets.scan_arbitrage(sport=sport, date="2026-12-22", fee_per_contract=0)["data"]
+        legs = [leg for row in data["opportunities"] if row["event_id"] == "1" for leg in row["legs"]]
+        tickers = {leg["identifier"] for leg in legs if leg["venue"] == "kalshi"}
+    else:
+        result = markets.resolve_game_market(sport=sport, event_id="1")
+        data = result["data"] or {}
+        tickers = {data["kalshi_ticker"]} if data.get("kalshi_ticker") else set()
+    return {ticker.rsplit("-", 1)[0] for ticker in tickers}, data.get("warnings") or []
+
+
+FLORIDA_STATE = ("Florida State", "Seminoles", "FLA")
+DUKE = ("Duke", "Blue Devils", "DUKE")
+KENT_KSU = _game(1, ("Kent State", "Golden Flashes", "KSU"), ("Oregon State", "Beavers", "OSU"))
+
+
+def _short_school(short, school):
+    """Game 1 is the longer school's; the shorter one plays elsewhere on the slate under other codes."""
+    games = [(school, "Cats", "ABC"), DUKE], [(short, "Bears", "DEF"), ("Baylor", "Bears", "BAY")]
+    return games, [_listing((short, "ABC"), ("Duke", "DUKE"))]
+
+
+# (row, games as (away, home) for events 1, 2, ..., listings, verdict per shape, verdict per entry point where it differs)
+# A verdict: "P" game 1 is priced from the first listing; "R" refused, with one warning naming it; "S" neither, silently.
+ROWS = [
+    # Kalshi's own labels give each side: the school name needs ESPN's location to be read as one.
+    ("paired", [(FLORIDA, MIAMI)], [FLORIDA_MIAMI], "PPR", {}),
+    ("display-name labels", [(FLORIDA, MIAMI)], [_variant(labels=["Florida Gators", "Miami Hurricanes"], title="Florida Gators vs Miami Hurricanes")], "PPP", {}),
+    ("code labels", [(FLORIDA, MIAMI)], [_variant(title="FLA vs MIA", labels=["FLA", "MIA"])], "PPP", {}),
+    ("game labels", [(FLORIDA, MIAMI)], [_variant(title="Florida at Miami Winner?", labels=["Florida at Miami Winner?"] * 2)], "PPR", {}),
+    ("game labels, other order", [(FLORIDA, MIAMI)], [_variant(title="Miami vs Florida", labels=["Miami vs Florida"] * 2)], "PPR", {}),
+    ("ranked title", [(FLORIDA, MIAMI)], [_variant(title="#5 Florida @ Miami", labels=[SILENT, SILENT])], "PPR", {}),
+    ("prefixed title", [(FLORIDA, MIAMI)], [_variant(title="Men's Basketball: Florida VS. Miami", labels=[SILENT, SILENT])], "PPR", {}),
+    ("codes alone", [(FLORIDA, MIAMI)], [_variant(title="College game", labels=[SILENT, SILENT])], "PPP", {}),
+    # The ticker gives the teams in the other order from ESPN's, whatever the labels say.
+    ("ticker in the other order", [(FLORIDA, MIAMI)], [json.loads(json.dumps(FLORIDA_MIAMI).replace("FLAMIA", "MIAFLA"))], "RRR", {}),
+    # The title is silent or names the game, nothing else; a label names one side, the side its code gives.
+    ("side title", [(FLORIDA, MIAMI)], [_variant(title="Florida")], "RRR", {}),
+    ("reversed labels", [(FLORIDA, MIAMI)], [_variant(labels=["Miami wins", "Florida wins"])], "RRR", {}),
+    ("one label, silent title", [(FLORIDA, MIAMI)], [_variant(title="College game", labels=["Florida wins", SILENT])], "RRR", {}),
+    ("game label of another school", [(FLORIDA, MIAMI)], [_variant(labels=["Florida vs Miami (OH)"] * 2)], "RRR", {}),
+    ("another game's title", [(FLORIDA, MIAMI)], [_variant(title="Florida Atlantic vs Miami (OH)")], "RRR", {}),
+    ("another school in the title", [(FLORIDA, MIAMI)], [_variant(title="Florida State vs Miami", labels=[SILENT, SILENT])], "RRR", {}),
+    ("three schools", [(FLORIDA, MIAMI)], [_variant(title="Florida vs Miami vs Duke")], "RRR", {}),
+    ("a qualifier ESPN does not give", [(FLORIDA, MIAMI)], [_variant(title="Florida vs Miami (FL)", labels=["Florida", "Miami (FL)"])], "RRR", {}),
+    ("another school in the subtitle", [(FLORIDA, MIAMI)], [_variant(subtitle="Florida State")], "RRR", {}),
+    ("a longer school in a label", [(FLORIDA, MIAMI)], [_variant(labels=["North Florida", "Miami"])], "RRR", {}),
+    ("a code of nobody", [(FLORIDA, MIAMI)], [json.loads(json.dumps(FLORIDA_MIAMI).replace("FLAMIA-MIA", "FLAMIA-XYZ"))], "RRR", {}),
+    # Another game's listing: nothing is said, nothing is priced, whatever the shape.
+    ("another game's codes", [(FAU, MIAMI_OH)], [FLORIDA_MIAMI], "SSS", {}),
+    # One listing, two games of the day each half-matching it: one warning, no price.
+    ("two half matches", [(FLORIDA_STATE, MIAMI), (FLORIDA, DUKE)], [FLORIDA_MIAMI], "RRR", {}),
+    # One listing two games claim prices neither, everywhere.
+    ("two games, same names", [(FLORIDA, MIAMI), (("Florida", "Gators", "UF"), ("Miami", "Hurricanes", "UM"))], [FLORIDA_MIAMI], "RRR", {}),
+    # Kalshi's codes are not ESPN's: only the listing's own labels place them, and they price that listing only.
+    # Without ESPN's location nothing in the listing is this game's: it is not read, and nothing is said.
+    ("other codes, own labels", [(KENT_STATE, OREGON_STATE)], [KENT_OREGON], "PPS", {}),
+    # The game the codes are ESPN's for refuses it; the slate prices it for the game it names, and says nothing more.
+    ("other codes, the codes' game too", [(KENT_STATE, OREGON_STATE), (KANSAS_STATE, OHIO_STATE)], [KENT_OREGON], "PPS", {
+        "board": "PPR", "scan_ev": "PPR", "scan_arbitrage": "PPR"}),
+    ("labels of another game", [(KANSAS_STATE, OHIO_STATE)], [KENT_OREGON], "RRR", {}),
+    ("same codes, nothing named", [(KANSAS_STATE, OHIO_STATE)], [_generic(KENT_OREGON)], "PPP", {}),
+    ("other codes, nothing named", [(KENT_STATE, OREGON_STATE)], [_variant(_generic(KENT_OREGON), stamp="2000")], "SSS", {}),
+    ("a named listing of another start", [(KENT_STATE, OREGON_STATE)], [_variant(KENT_OREGON, stamp="1200")], "SSS", {}),
+    ("it unlocks no other listing", [(KENT_STATE, OREGON_STATE)], [_variant(_generic(KENT_OREGON), stamp="2000"), _variant(KENT_OREGON, stamp="1200")], "SSS", {}),
+    ("the named listing at the start", [(KENT_STATE, OREGON_STATE)], [_variant(KENT_OREGON, stamp="2000")], "PPS", {}),
+    ("saint is st.", [(("Saint Louis", "Billikens", "SLU"), OHIO_STATE)], [_listing(("St. Louis", "STL"), ("Ohio State", "OSU"))], "PPS", {}),
+    # A shorter school is never a longer one, in any shape.
+    *[
+        (f"{short} is not {school}", *_short_school(short, school), "RRR", {})
+        for short, school in [
+            ("Texas", "Texas Tech"),
+            ("Miami", "Miami (OH)"),
+            ("North Carolina", "North Carolina State"),
+            ("Michigan", "Michigan State"),
+            ("Kansas", "Kansas State"),
+            ("Saint Mary's", "Mount St. Mary's"),
+        ]
+    ],
+    # Real pairs: the display name prices in every shape; a school name needs ESPN's location. Without it,
+    # a listing whose codes are not ESPN's is not read at all, and one sharing a code is refused.
+    ("UNC / Duke", [(("North Carolina", "Tar Heels", "UNC"), DUKE)], [_listing(("North Carolina Tar Heels", "UNC"), ("Duke Blue Devils", "DUKE"))], "PPP", {}),
+    ("Michigan / Ohio State", [(("Michigan", "Wolverines", "MICH"), OHIO_STATE)], [_listing(("Michigan Wolverines", "MICH"), ("Ohio State Buckeyes", "OSU"))], "PPP", {}),
+    ("Oklahoma / SMU", [(("Oklahoma", "Sooners", "OU"), ("SMU", "Mustangs", "SMU"))], [_listing(("Oklahoma", "OKLA"), ("SMU", "SMU"))], "PPR", {}),
+    ("Indiana State / Kansas", [(("Indiana State", "Sycamores", "INST"), ("Kansas", "Jayhawks", "KU"))], [_listing(("Indiana St.", "INDS"), ("Kansas", "KAN"))], "PPS", {}),
+    ("St. Thomas / Hawai'i", [(("St. Thomas", "Tommies", "STMN"), ("Hawai'i", "Rainbow Warriors", "HAW"))], [_listing(("St. Thomas", "STTH"), ("Hawaii", "HAWI"))], "PPS", {}),
+    ("Wright State / Miami (OH)", [(("Wright State", "Raiders", "WRST"), MIAMI_OH)], [_listing(("Wright St.", "WRGT"), ("Miami (OH)", "MOH"))], "PPS", {}),
+    ("LIU / San Diego State", [(("Long Island University", "Sharks", "LIU"), ("San Diego State", "Aztecs", "SDSU"))], [_listing(("LIU", "LIU"), ("San Diego St.", "SDST"))], "PPR", {}),
+]
+
+
+@pytest.mark.parametrize("entry", ENTRY_POINTS)
+@pytest.mark.parametrize("shape", SHAPES)
+@pytest.mark.parametrize("found_by", ["series", "text search"])
+@pytest.mark.parametrize("row, games, listings, verdicts, by_entry", ROWS, ids=[row[0] for row in ROWS])
+def test_every_entry_point_gives_each_listing_one_verdict(venues, monkeypatch, row, games, listings, verdicts, by_entry, found_by, shape, entry):
+    venues.update(games=[_without(_game(n, *teams), *SHAPES[shape]) for n, teams in enumerate(games, 1)], listings=listings)
+    monkeypatch.setattr(kalshi, "market_orderbooks", lambda tickers: {t: {"no_dollars": [["0.60", "50"]]} for t in tickers})
+    if found_by == "text search":
+        # The series read finds nothing; the text search finds the listings.
+        read = connector._search_kalshi
+        monkeypatch.setattr(
+            connector,
+            "_search_kalshi",
+            lambda entity, sport, report=None, series_ticker=None, limit=200: (
+                [] if series_ticker else read("", sport, report=report, series_ticker="KXNCAAMBGAME", limit=1000)
+            ),
+        )
+    verdict = by_entry.get(entry, verdicts)[list(SHAPES).index(shape)]
+    priced, warnings = _priced(entry, "cbb")
+    listing = listings[0]["event_ticker"]
+    assert priced == ({listing} if verdict == "P" else set())
+    about = [w for w in warnings if listing in w]
+    assert len(about) == (1 if verdict == "R" else 0), about
+    for other in listings:
+        assert len([w for w in warnings if other["event_ticker"] in w]) <= 1

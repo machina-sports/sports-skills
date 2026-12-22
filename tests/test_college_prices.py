@@ -121,11 +121,12 @@ def _old_game(away, away_code, home, home_code, start="2026-12-23T01:00Z"):
         (("Long Island University Sharks", "LIU", "San Diego State Aztecs", "SDSU"), ("LIU", "SDST", "LIU", "San Diego St.")),
     ],
 )
-def test_a_row_with_only_display_names_and_codes_is_matched_by_the_display_names_start(monkeypatch, game, listing):
-    """The old payload shape: the school is a whole-word start of ESPN's display name, and Kalshi's codes are learned."""
+def test_a_row_with_only_display_names_and_codes_does_not_guess_the_school(monkeypatch, game, listing):
+    """The old payload shape: ESPN does not say where the school ends, so a school label is not read as it."""
     monkeypatch.setenv(markets.ODDS_CACHE_ENV, "0")
     monkeypatch.setattr(markets, "_search_kalshi", lambda *a, series_ticker=None, **k: [_listing("26DEC22", *listing)] if series_ticker else [])
     monkeypatch.setattr(markets, "_fetch_all_schedules", lambda *a, **k: ([_old_game(*game)], []))
     data = markets.get_todays_markets({"params": {"sport": "cbb", "date": "2026-12-22", "view": "board"}})["data"]
-    assert [row["away_ticker"] for row in data["moneyline_board"]] == [f"{_listing('26DEC22', *listing)['event_ticker']}-{listing[0]}"]
-    assert not any("not used for it" in w for w in data.get("warnings") or [])
+    assert data["moneyline_board"] == []
+    ticker = _listing("26DEC22", *listing)["event_ticker"]
+    assert len([w for w in data.get("warnings") or [] if ticker in w]) <= 1
