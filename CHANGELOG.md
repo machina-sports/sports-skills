@@ -1,3 +1,28 @@
+## [0.45.15]
+
+0.45.10 to 0.45.14 were tagged but not published. Their changes, listed below, are first published in 0.45.15.
+
+### Added
+- **markets: `get_player_props`.** A night's NBA and NFL player lines on Kalshi in one call, by player, market or matchup.
+- **markets: `get_game_lines`.** Kalshi's over/unders and spreads for 14 leagues: each game's line nearest an even price, or a named game's whole ladder.
+- **nba, wnba, nfl, nhl, mlb: season and career numbers in `get_player_status`.** `season_stats` has the regular season, the career, the playoffs and the last five games, as far as the feed has them.
+- **Stats results name their subject.** A team or player stats result opens with the team or player it is about.
+- **`line_movement` in a game's `odds`.** The opening and latest spread and moneyline, with each team's name.
+- **markets: `start_time` in every `moneyline_board` row.**
+
+### Changed
+- **markets: faster slates.** `scan_ev` for 87 college games reads Kalshi's order books together: 5.6 seconds instead of 11.8. A slate's exchange listings take fewer requests, and a stored response is decoded once per process.
+- **markets: `scan_ev` rounds `fair_prob`, `edge` and `ev_per_dollar` to three decimals.** `min_edge` is still compared with the unrounded edge.
+- **nba, wnba, nfl, nhl, mlb: player facts written the way people read them.** Averages keep the decimals their sport uses, an old game has its year, and an injury's return date says it is ESPN's estimate.
+
+### Fixed
+- **nba, wnba, nfl, nhl, mlb: a rest day is not the next game.** `get_player_status` says when a "Rest" listing is about the last game.
+- **markets: the next games once the last ones are over.** An undated price board moves on to today's games, or to the NFL's next week, instead of being empty.
+- **markets: prices for more college games.** A game is matched by school name when Kalshi and ESPN abbreviate a school differently.
+- **kalshi, markets: a search reads every listing.** It stopped at the first 50 events of a list. Words that name no team or player, such as "bowl game", no longer hide the match.
+- **kalshi: names with accents.** "Luka Doncic" finds "Luka Dončić".
+- **kalshi: a rate-limited request is retried twice**, after 1 and 2 seconds.
+
 ## [0.45.14]
 
 0.45.10 to 0.45.13 were tagged but not published. Their changes, listed below, are first published in 0.45.14.

@@ -18,7 +18,7 @@ import unicodedata
 import urllib.parse
 from pathlib import Path
 
-VERSION = "0.45.14"
+VERSION = "0.45.15"
 SCOREBOARD_SPORTS = ("nba", "nfl", "mlb", "nhl", "wnba", "cfb", "cbb")
 POLYMARKET_TODAYS_PARAMS = ("offset", "date", "timezone", "sports_market_types", "compact")
 GLEAGUE_SOURCES = ("__init__.py", "_cdn.py", "_connector.py", "_stats.py")
@@ -549,8 +549,8 @@ category = {"name": "points", "leaders": [{"athlete": {"id": i, "displayName": f
 if [leader["rank"] for leader in espn_base._resolve_leaders([category], limit=3)[0]["leaders"]] != [1, 2, 3]:
     raise SystemExit("leaders rank/limit drift")
 
-# The installed game-log helper reads ESPN's athlete gamelog in one request and
-# reports the score from the player's side.
+# The installed game-log helper reads ESPN's athlete gamelog in one request,
+# reports the score from the player's side and names the player.
 gamelog = {
     "names": ["points"],
     "events": {"1": {"id": "1", "gameDate": "2025-05-17", "homeTeamId": "9", "homeTeamScore": "70",
@@ -562,7 +562,7 @@ gamelog_calls = []
 
 def _gamelog_fetch(url, **kwargs):
     gamelog_calls.append(url)
-    return json.dumps(gamelog).encode(), None
+    return json.dumps(gamelog if "/gamelog" in url else {"displayName": "Paige Bueckers"}).encode(), None
 
 
 http_fetch = espn_base._http_fetch
@@ -572,7 +572,11 @@ espn_base._http_fetch = http_fetch
 row = game_log.get("games", [{}])[0]
 if (
     gamelog_calls
-    != ["https://site.web.api.espn.com/apis/common/v3/sports/basketball/wnba/athletes/2999101/gamelog?season=2025"]
+    != [
+        "https://site.web.api.espn.com/apis/common/v3/sports/basketball/wnba/athletes/2999101/gamelog?season=2025",
+        "https://sports.core.api.espn.com/v2/sports/basketball/leagues/wnba/athletes/2999101",
+    ]
+    or game_log.get("player") != {"id": "2999101", "name": "Paige Bueckers"}
     or (row.get("home_away"), row.get("team_score"), row.get("opponent_score"), row.get("stats")) != ("away", "80", "70", {"points": "21"})
 ):
     raise SystemExit(f"player game log drift: {gamelog_calls!r} {game_log!r}")
@@ -619,7 +623,7 @@ knicks = {"away": {"abbreviation": "NY"}, "home": {"abbreviation": "TOR"}, "date
 if (
     connector._kalshi_ticker_identity("KXNBAGAME-26NOV17NYKTOR-NYK", "nba", knicks, "away") != ""
     or connector._kalshi_ticker_identity("KXNBAGAME-26NOV17NYKTOR-TOR", "nba", knicks, "away") == ""
-    or connector._kalshi_team_code("nfl", "JAX") != "JAC"
+    or connector._kalshi_team_code("nfl", {"abbreviation": "JAX"}) != "JAC"
 ):
     raise SystemExit("kalshi team code drift")
 
@@ -712,6 +716,9 @@ for _query in ("NBA champion", "NBA championship", "NBA title", "2027 winner"):
     _found = kalshi.search_markets({"params": {"sport": "nba", "query": _query}})
     if [m["event_ticker"] for m in _found["data"]["markets"]] != ["KXNBA-27"]:
         raise SystemExit("kalshi champion search drift")
+# 0.45.15: a player is found with or without the accents in the name.
+if kalshi._plain("Luka Dončić") != "luka doncic":
+    raise SystemExit("kalshi accent drift")
 
 # 0.45.10: football season schedules are read by calendar year, and only a
 # complete, non-empty read of both years replaces the per-team path. The
