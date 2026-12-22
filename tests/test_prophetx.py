@@ -1044,3 +1044,5 @@ def test_a_null_row_in_an_events_page_is_skipped_not_a_crash(mock_request):
 
     result = get_events({"params": {"tournament_id": 1}})
     assert result["status"] is True and result["data"]["count"] == 3
+    assert [w["stage"] for w in result["data"]["warnings"]] == ["events_rows"]
+    assert "2 row(s)" in result["data"]["warnings"][0]["message"]

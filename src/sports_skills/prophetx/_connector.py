@@ -636,7 +636,12 @@ def _fetch_events_paged(tournament_id, max_items, ttl=60, warnings=None):
                 _page_failed(warnings, "events_page", f"Events for tournament {tournament_id}", asked, shape, tournament_id=tournament_id)
                 return events, None
             return [], _error("Unexpected events payload shape (schema drift)")
-        events.extend(e for e in page if isinstance(e, dict))
+        rows = [e for e in page if isinstance(e, dict)]
+        if len(rows) < len(page) and warnings is not None:
+            skipped = len(page) - len(rows)
+            message = f"Events for tournament {tournament_id}: {skipped} row(s) that are not events were skipped"
+            warnings.append({"stage": "events_rows", "tournament_id": tournament_id, "message": message})
+        events.extend(rows)
         if not cursor or not page:
             break
     return events[:max_items], None

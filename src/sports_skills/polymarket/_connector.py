@@ -194,16 +194,36 @@ def _number(value):
     return number if math.isfinite(number) else None
 
 
+def _shown(exact):
+    """The float shown for an exact value, or None when it is not that value's float.
+
+    A value too small for a float (``"1e-400"``) would show as 0 while it is not 0, so it is refused;
+    a zero is always shown as ``0.0``, never ``-0.0``.
+    """
+    number = float(exact)
+    if not math.isfinite(number) or (number == 0) != (exact == 0):
+        return None
+    return number + 0.0
+
+
 def _unit(value, zero_ok=True):
     """The one reader for every Polymarket price: a float in [0, 1] (in (0, 1] without ``zero_ok``), else None.
 
-    The range is checked on the exact value before it becomes a float, so ``"1.0000000000000001"``
-    and ``"-1e-400"`` are outside it rather than rounded to 1.0 and -0.0.
+    The range is checked on the exact value and on the float that will be shown, so ``"1.0000000000000001"``
+    and ``"-1e-400"`` are outside it rather than rounded to 1.0 and -0.0, and ``"1e-400"`` is not shown as 0.
     """
     exact = _exact(value)
     if exact is None or exact < 0 or exact > 1 or (exact == 0 and not zero_ok):
         return None
-    return float(exact)
+    return _shown(exact)
+
+
+def _size(value):
+    """A size or amount: a number of at least 0, the sign read on the exact value, else None."""
+    exact = _exact(value)
+    if exact is None or exact < 0:
+        return None
+    return _shown(exact)
 
 
 def _in_unit(value, zero_ok=False):
@@ -262,12 +282,16 @@ def _market_row(row):
     )
 
 
+def _text(value):
+    return isinstance(value, str) and bool(value.strip())
+
+
 def _market_detail(row):
     """A market detail: a market row carrying what its readers use (its question or its condition id).
 
     An error document that happens to carry an ``id`` (``{"id": ..., "code": 503, "message": ...}``) has neither.
     """
-    return _market_row(row) and (isinstance(row.get("question"), str) or _ident(row.get("conditionId")))
+    return _market_row(row) and (_text(row.get("question")) or _ident(row.get("conditionId")))
 
 
 def _event_row(row):
@@ -280,8 +304,8 @@ def _event_row(row):
 
 def _level(row):
     """A book level: a price in [0, 1] and a size that is a number of at least 0 (a size of 0 is no depth)."""
-    size = _number(row.get("size")) if isinstance(row, dict) else None
-    return isinstance(row, dict) and _unit(row.get("price")) is not None and size is not None and size >= 0
+    size = _size(row.get("size")) if isinstance(row, dict) else None
+    return isinstance(row, dict) and _unit(row.get("price")) is not None and size is not None
 
 
 def _book(d):
@@ -324,12 +348,20 @@ def _trade_row(row):
         isinstance(row, dict)
         and isinstance(row.get("side"), str)
         and _unit(row.get("price")) is not None
-        and _number(row.get("size")) is not None
+        and _size(row.get("size")) is not None
     )
 
 
+_SPORT_FIELDS = ("series", "tags", "ordering")
+
+
+def _sport_field(value):
+    return isinstance(value, str) or (isinstance(value, int) and not isinstance(value, bool))
+
+
 def _sport_row(row):
-    return isinstance(row, dict) and isinstance(row.get("sport"), str) and bool(row["sport"].strip())
+    """A /sports row: a non-blank code, and its series, tags and ordering (when sent) as text or a number."""
+    return isinstance(row, dict) and _text(row.get("sport")) and all(_sport_field(row.get(k, "")) for k in _SPORT_FIELDS)
 
 
 def _sports(d):
@@ -606,11 +638,11 @@ def _normalize_event(event):
 
 
 def _safe_float(value, default=0.0):
-    """Safely convert a value to float."""
+    """Safely convert a value to float. A zero is shown as ``0.0``, never ``-0.0``."""
     if value is None:
         return default
     try:
-        return float(value)
+        return float(value) + 0.0
     except (ValueError, TypeError):
         return default
 
@@ -932,7 +964,7 @@ def _depth(levels):
     depth = []
     for level in levels:
         price = _unit(level.get("price")) if isinstance(level, dict) else None
-        size = _number(level.get("size")) if isinstance(level, dict) else None
+        size = _size(level.get("size")) if isinstance(level, dict) else None
         if price is not None and size is not None and size > 0:
             depth.append({"price": price, "size": size})
     return depth
@@ -1283,7 +1315,15 @@ def _get_sports_config():
 
 
 def _sports_config_ok(config):
-    return isinstance(config, dict) and bool(config) and all(isinstance(v, dict) for v in config.values())
+    """A derived config holds what a /sports reply that passed its check gives: non-blank codes and their fields."""
+    return (
+        isinstance(config, dict)
+        and bool(config)
+        and all(
+            _text(code) and isinstance(v, dict) and all(_sport_field(v.get(k)) for k in _SPORT_FIELDS)
+            for code, v in config.items()
+        )
+    )
 
 
 _KICKOFF_RE = re.compile(r"(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}(?::\d{2})?)(?:\.\d+)?(Z|[+-]\d{2}(?::?\d{2})?)")
@@ -1590,13 +1630,15 @@ def get_last_trade_price(request_data):
         if err:
             return err
 
+        price = _safe_float(response.get("price"))
         return _success(
             {
                 "token_id": token_id,
-                "price": _safe_float(response.get("price")),
+                "price": price,
                 "side": response.get("side", ""),
             },
-            f"Last trade price: {response.get('price', 'N/A')}",
+            # A zero is shown as 0.0, never -0.0; any other price as sent.
+            f"Last trade price: {price if price == 0 else response.get('price', 'N/A')}",
         )
 
     except Exception as e:
