@@ -325,6 +325,25 @@ def test_okc_thunder_is_the_oklahoma_city_thunder(venues):
     assert [row["identifier"] for row in rows] == ["KXNBAGAME-26DEC13DETOKC-OKC"]
 
 
+@pytest.mark.parametrize(
+    "sport, date, query, pair, ticker",
+    [
+        ("nba", "2026-12-22", "Pistons vs Thunder", (("Detroit Pistons", "DET"), ("Oklahoma City Thunder", "OKC")), "26DEC22DETOKC"),
+        ("nba", "2026-12-25", "76ers Lakers", (("Philadelphia 76ers", "PHI"), ("Los Angeles Lakers", "LAL")), "26DEC25PHILAL"),
+        ("nfl", "2026-12-25", "Rams vs Seahawks", (("Los Angeles Rams", "LAR"), ("Seattle Seahawks", "SEA")), "26DEC25LARSEA"),
+    ],
+)
+def test_both_teams_of_the_game_are_its_game(venues, sport, date, query, pair, ticker):
+    (_away, away), (_home, home) = pair
+    venues.update(
+        games=[_espn_game(pair[1], pair[0], f"{date}T23:00Z")],
+        listing=_listing(ticker, (away, home), sport.upper()),
+        bids={away: ".55", home: ".42"},
+    )
+    rows = _scan(sport=sport, date=date, query=query)["data"]["opportunities"]
+    assert sorted(row["identifier"] for row in rows) == [f"KX{sport.upper()}GAME-{ticker}-{away}"]
+
+
 def test_la_lakers_is_the_los_angeles_lakers(venues):
     venues.update(
         games=[_espn_game(*LAKERS, "2026-12-25T22:00Z")],
