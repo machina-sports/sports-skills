@@ -308,21 +308,40 @@ def _fetch_schedule(sport: str, date: str | None, warnings: list[str] | None = N
             data = result.get("data") or {}
             week = (data.get("week") or {}).get("number")
             season_type = str((data.get("season") or {}).get("type") or "")
-            later = {"date": now.date().isoformat()}
+            candidates = [{"date": now.date().isoformat()}]
             if sport == "nfl" and week:
                 # The scoreboard numbers postseason weeks from 1; the unified week after it is 18 on.
-                later = {"week": week + 1} if season_type in ("", "2") else {"week": week + 19} if season_type == "3" else None
-                if later is None and warnings is not None:
-                    warnings.append(f"Could not tell which nfl week follows week {week} of season type {season_type}")
-            following = mod.get_scoreboard(**later) if later and later != kwargs else {}
-            if _open_events(following):
-                result = following
-            elif following and not following.get("status") and warnings is not None:
-                # The finished games are still shown, but the next slate is unknown, not empty.
+                last = max(getattr(mod, "_POSTSEASON_WEEK_MAP", None) or {23: 5})
+                if season_type == "2":
+                    candidates = [{"week": week + 1}]
+                elif season_type == "3":
+                    # Nothing follows the Super Bowl; an empty week (the Pro Bowl gap) is skipped, not shown.
+                    candidates = [{"week": w} for w in range(week + 19, last + 1)]
+                else:
+                    candidates = []
+                    if warnings is not None:
+                        warnings.append(f"Could not tell which nfl week follows week {week} of season type {season_type or 'unknown'}")
+            for later in candidates:
+                if later == kwargs:
+                    continue
                 label = f"week {later['week']}" if "week" in later else later["date"]
-                warnings.append(
-                    f"Failed to fetch {sport} {label}: {following.get('message') or 'scoreboard unavailable'}"
-                )
+                try:
+                    following = mod.get_scoreboard(**later)
+                except Exception as exc:
+                    # The finished games are still shown, but the next slate is unknown, not empty.
+                    logger.warning("Failed to fetch %s %s scoreboard: %s", sport, label, exc)
+                    if warnings is not None:
+                        warnings.append(f"Failed to fetch {sport} {label}: {exc}")
+                    break
+                if _open_events(following):
+                    result = following
+                    break
+                if following and not following.get("status"):
+                    if warnings is not None:
+                        warnings.append(
+                            f"Failed to fetch {sport} {label}: {following.get('message') or 'scoreboard unavailable'}"
+                        )
+                    break
     except Exception as exc:
         logger.warning("Failed to fetch %s scoreboard: %s", sport, exc)
         if warnings is not None:
@@ -2179,18 +2198,25 @@ def search_entity(request_data: dict) -> dict:
     gemini_results = gemini_results or []
 
     total = len(kalshi_results) + len(poly_results) + len(prophetx_results) + len(novig_results) + len(gemini_results)
-
+    reports = (kalshi_report, poly_report, prophetx_report, novig_report, gemini_report)
+    excs = (kalshi_exc, poly_exc, prophetx_exc, novig_exc, gemini_exc)
+    # A venue skipped for the sport was not asked. If every venue asked failed, nothing was searched.
+    attempted = sum(1 for exc, report in zip(excs, reports) if exc is not None or report.get("transport") != "skipped")
+    data = {
+        "query": query,
+        "sport": sport,
+        "kalshi": kalshi_results,
+        "polymarket": poly_results,
+        "prophetx": prophetx_results,
+        "novig": novig_results,
+        "gemini": gemini_results,
+        "total_results": total,
+    }
+    if attempted and len(failed) == attempted:
+        data["warnings"] = warnings
+        return _error(f"Search failed on every venue tried ({', '.join(failed)}): no market could be looked up.", data)
     return _success_partial(
-        {
-            "query": query,
-            "sport": sport,
-            "kalshi": kalshi_results,
-            "polymarket": poly_results,
-            "prophetx": prophetx_results,
-            "novig": novig_results,
-            "gemini": gemini_results,
-            "total_results": total,
-        },
+        data,
         warnings,
         f"Found {total} market(s) matching '{query}'."
         + (f" Search failed on {', '.join(failed)}." if failed else "")
@@ -3513,6 +3539,8 @@ def _get_meta_sport_markets(sport: str, status: str, limit: int) -> dict:
                             if mid and mid not in seen_poly_ids:
                                 seen_poly_ids.add(mid)
                                 poly_markets.append(m)
+                else:
+                    warnings.append(f"Polymarket {league} fetch failed: {result.get('message', '')}")
             except Exception as exc:
                 warnings.append(f"Polymarket {league} fetch failed: {exc}")
 
@@ -3529,6 +3557,8 @@ def _get_meta_sport_markets(sport: str, status: str, limit: int) -> dict:
                         if mid and mid not in seen_poly_ids:
                             seen_poly_ids.add(mid)
                             poly_markets.append(m)
+            else:
+                warnings.append(f"Polymarket keyword '{keyword}' fetch failed: {result.get('message', '')}")
         except Exception as exc:
             warnings.append(f"Polymarket keyword '{keyword}' fetch failed: {exc}")
 
@@ -3604,6 +3634,8 @@ def get_sport_markets(request_data: dict) -> dict:
                 poly_markets = result.get("data", {}).get("markets", [])
                 if not isinstance(poly_markets, list):
                     poly_markets = []
+            else:
+                warnings.append(f"Polymarket fetch failed: {result.get('message', '')}")
         except Exception as exc:
             warnings.append(f"Polymarket fetch failed: {exc}")
 
@@ -4830,6 +4862,9 @@ def _list_prophetx_games(sport: str) -> list[dict]:
     result = prophetx.get_events(tournament_id=league["id"], limit=100)
     if not result.get("status"):
         raise RuntimeError(result.get("message", "ProphetX listing returned an error"))
+    # A schedule read only in part is not the league's games, as with Gemini below.
+    if (result.get("data") or {}).get("warnings"):
+        raise RuntimeError(result["data"]["warnings"][0]["message"])
     return [
         {"event_id": e.get("id"), "title": e.get("name", ""), "start_time": e.get("scheduled")}
         for e in (result.get("data") or {}).get("events") or []

@@ -645,6 +645,42 @@ def test_search_goes_on_to_the_next_word_when_the_first_finds_only_other_games(g
     assert sorted(m["ticker"] for m in result["data"]["markets"]) == sorted([NBA_ML, NBA_SPREAD, NBA_TOTAL])
 
 
+def test_search_tries_every_word_of_the_query_until_one_finds_the_game(gm, upstream):
+    # Only "magic" is how upstream names this game; the two longer words find nothing.
+    asked = []
+
+    def events(q):
+        word = q.get("search", [None])[0]
+        asked.append(word)
+        found = [NBA] if word == "magic" else []
+        return {"data": found, "pagination": {"limit": 100, "offset": 0, "total": len(found)}}
+
+    upstream.routes["/events"] = events
+    result = gm.search_markets(query="Timberwolves Orlando Magic", league="nba")
+    assert asked == ["timberwolves", "orlando", "magic"]
+    assert sorted(m["ticker"] for m in result["data"]["markets"]) == sorted([NBA_ML, NBA_SPREAD, NBA_TOTAL])
+
+
+def test_search_keeps_a_failed_page_from_an_earlier_word(gm, upstream):
+    # The first word's second page fails and the next word finds nothing: the game may be on that page.
+    other = json.loads(json.dumps(NBA).replace("Magic", "Suns").replace("Orlando", "Phoenix").replace("ORL", "PHX"))
+
+    def events(q):
+        word, offset = q.get("search", [None])[0], int(q.get("offset", ["0"])[0])
+        if word == "timberwolves":
+            return ERR_503 if offset else {"data": [other], "pagination": {"limit": 1, "offset": 0, "total": 2}}
+        return {"data": [], "pagination": {"limit": 100, "offset": 0, "total": 0}}
+
+    upstream.routes["/events"] = events
+    result = gm.search_markets(query="Timberwolves Magic", league="nba")
+    assert result["status"] is True
+    assert result["data"]["markets"] == []
+    assert result["data"]["truncated"] is True
+    assert [(w["stage"], w["offset"]) for w in result["data"]["warnings"]] == [("events_page", 1)]
+    assert "503" in result["data"]["warnings"][0]["message"]
+    assert "(scan truncated)" in result["message"]
+
+
 def test_search_filters_market_type(gm, upstream):
     result = gm.search_markets(query="Timberwolves Magic", league="nba", market_type="moneyline")
     assert [m["ticker"] for m in result["data"]["markets"]] == [NBA_ML]

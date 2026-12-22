@@ -943,3 +943,60 @@ class TestLiveSmoke:
         markets = get_markets({"params": {"event_id": event_id}})
         assert markets["status"] is True
         assert isinstance(markets["data"]["markets"], list)
+
+
+def _paging(fail):
+    """A league whose later pages fail: ``fail`` is 'directory' (page 2 of the tournament list),
+    'events' (page 2 of the NFL event list) or 'today' (NFL events fail beside NFL Props)."""
+    outage = {"error": True, "message": "HTTP 503", "status_code": 503}
+
+    def answer(endpoint, params=None, ttl=60):
+        if params and params.get("next"):
+            return outage
+        if endpoint == "/v1/tournaments":
+            if fail == "directory":
+                return _tournaments_page([_tournament(40, "MLB", 1, "Baseball")], 2)
+            return _tournaments_page(
+                [_tournament(31, "NFL", 16, "American Football"), _tournament(32, "NFL Props", 16, "American Football")],
+                None,
+            )
+        if endpoint.endswith("/events"):
+            if fail == "events":
+                return {"data": [_event(1)], "next": "p2"}
+            if fail == "today" and "/31/" in endpoint:
+                return outage
+            return {"data": [], "next": None}
+        return {"data": {"markets": []}}
+
+    return answer
+
+
+@pytest.mark.parametrize("fail, stage", [("directory", "tournaments_page"), ("events", "events_page")])
+@patch("sports_skills.prophetx._connector._request")
+def test_a_failed_later_page_is_flagged_not_taken_as_the_end_of_the_list(mock_request, fail, stage):
+    # Page one answered and page two failed: what was read is kept, but the league is not known to lack the game.
+    mock_request.side_effect = _paging(fail)
+    result = search_markets({"params": {"sport": "nfl", "query": "Cowboys", "games_only": True}})
+    assert result["status"] is True
+    assert stage in [w["stage"] for w in result["data"]["warnings"]]
+    assert "503" in str(result["data"]["warnings"])
+    assert "incomplete" in result["message"]
+
+
+@patch("sports_skills.prophetx._connector._request")
+def test_todays_events_flags_a_tournament_that_failed_beside_one_that_answered(mock_request):
+    mock_request.side_effect = _paging("today")
+    result = get_todays_events({"params": {"sport": "nfl"}})
+    assert result["status"] is True
+    assert [(w["stage"], w["tournament_id"]) for w in result["data"]["warnings"]] == [("tournament_events", 31)]
+    assert "incomplete" in result["message"]
+
+
+@patch("sports_skills.prophetx._connector._request")
+def test_get_events_flags_a_failed_later_page(mock_request):
+    mock_request.side_effect = _paging("events")
+    result = _connector.get_events({"params": {"tournament_id": 31}})
+    assert result["status"] is True
+    assert result["data"]["count"] == 1
+    assert [w["stage"] for w in result["data"]["warnings"]] == ["events_page"]
+    assert "incomplete" in result["message"]

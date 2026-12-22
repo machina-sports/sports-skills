@@ -2757,3 +2757,62 @@ def test_search_entity_reports_a_partial_venue_listing(venue, data, expected):
     label = {"kalshi": "Kalshi", "prophetx": "ProphetX"}[venue]
     assert result["data"]["warnings"] == [f"{label} partial coverage for 'Luka Doncic': {expected}"]
     assert result["message"].endswith(f"Partial listing from {label}. Results are incomplete.")
+
+
+@pytest.mark.parametrize("down", [("Kalshi", "Polymarket", "ProphetX", "Novig", "Gemini"), ("Kalshi", "Polymarket", "ProphetX", "Novig")])
+def test_search_entity_with_every_venue_asked_down_is_an_error(down):
+    # Gemini skipped for the sport was not asked; every venue that was asked failed, so nothing was searched.
+    from sports_skills.markets import _connector as markets
+
+    def helper(label):
+        def search(entity, sport=None, report=None, **kw):
+            if report is not None:
+                if label in down:
+                    report.update(transport="error", detail="HTTP 503")
+                else:
+                    report.update(transport="skipped", detail="no listings")
+            return []
+
+        return search
+
+    with ExitStack() as stack:
+        for label in ("Kalshi", "Polymarket", "ProphetX", "Novig", "Gemini"):
+            stack.enter_context(patch.object(markets, f"_search_{label.lower()}", helper(label)))
+        result = markets.search_entity({"params": {"query": "Denver", "sport": "nba"}})
+    assert result["status"] is False
+    assert result["message"].startswith("Search failed on every venue tried")
+    assert len(result["data"]["warnings"]) == len(down)
+
+
+def test_search_entity_with_healthy_empty_venues_is_a_silent_zero():
+    from sports_skills.markets import _connector as markets
+
+    def search(entity, sport=None, report=None, **kw):
+        if report is not None:
+            report.update(transport="ok")
+        return []
+
+    with ExitStack() as stack:
+        for label in ("Kalshi", "Polymarket", "ProphetX", "Novig", "Gemini"):
+            stack.enter_context(patch.object(markets, f"_search_{label.lower()}", search))
+        result = markets.search_entity({"params": {"query": "Denver", "sport": "nba"}})
+    assert result["status"] is True
+    assert "warnings" not in result["data"]
+    assert result["message"] == "Found 0 market(s) matching 'Denver'."
+
+
+@pytest.mark.parametrize(
+    "sport, expected",
+    [("nfl", "Polymarket fetch failed: HTTP 503"), ("football", "Polymarket epl fetch failed: HTTP 503")],
+)
+def test_get_sport_markets_reports_a_polymarket_outage(sport, expected):
+    from sports_skills import kalshi, polymarket
+    from sports_skills.markets import _connector as markets
+
+    empty = {"status": True, "message": "", "data": {"markets": []}}
+    down = {"status": False, "message": "HTTP 503", "data": None}
+    with patch.object(kalshi, "search_markets", return_value=empty), patch.object(polymarket, "search_markets", return_value=down):
+        result = markets.get_sport_markets({"params": {"sport": sport}})
+    assert result["data"]["warnings"]
+    assert all(w.startswith("Polymarket") and w.endswith("HTTP 503") for w in result["data"]["warnings"])
+    assert expected in result["data"]["warnings"]

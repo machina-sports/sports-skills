@@ -62,7 +62,7 @@ def test_a_late_game_still_on_keeps_its_night(read):
 
 
 def test_the_nfl_moves_on_to_next_week_after_monday_night(read):
-    pages = {(None, None): _page("closed", week=15), (None, 16): _page("not_started", week=16)}
+    pages = {(None, None): _page("closed", week=15, season_type=2), (None, 16): _page("not_started", week=16, season_type=2)}
     assert read("nfl", "2026-12-22T05:55", pages)[0] == ["not_started"]
 
 
@@ -98,7 +98,7 @@ def test_a_day_off_keeps_the_last_games_and_a_named_date_is_kept(read):
 
 @pytest.mark.parametrize(
     "sport, first, later, label",
-    [("nfl", _page("closed", week=15), (None, 16), "week 16"), ("nhl", _page("closed"), ("2026-12-22", None), "2026-12-22")],
+    [("nfl", _page("closed", week=15, season_type=2), (None, 16), "week 16"), ("nhl", _page("closed"), ("2026-12-22", None), "2026-12-22")],
 )
 def test_a_failed_read_of_the_next_slate_is_reported_not_taken_as_empty(monkeypatch, sport, first, later, label):
     # Week 15 is over and week 16 fails: the finished games stay, but the board must not read as complete.
@@ -121,3 +121,59 @@ def test_a_failed_read_of_the_next_slate_is_reported_not_taken_as_empty(monkeypa
     assert [game["status"] for game in games] == ["closed"]
     assert warnings == [f"Failed to fetch {sport} {label}: HTTP 503"]
     assert incomplete == {sport}
+
+
+def test_nothing_follows_the_super_bowl(read):
+    # Postseason week 5 is the Super Bowl: there is no week 24 to read, and its result is not a coming game.
+    pages = {(None, None): _page("closed", week=5, season_type=3), (None, 24): _page("not_started", week=6, season_type=3)}
+    assert read("nfl", "2027-02-09T05:55", pages) == (["closed"], [(None, None)])
+
+
+def test_the_empty_pro_bowl_week_is_skipped_for_the_super_bowl(read):
+    # After the conference games, postseason week 4 (the Pro Bowl) lists nothing; week 5 has the Super Bowl.
+    pages = {
+        (None, None): _page("closed", week=3, season_type=3),
+        (None, 22): _page(),
+        (None, 23): _page("not_started", week=5, season_type=3),
+    }
+    assert read("nfl", "2027-01-27T05:55", pages) == (["not_started"], [(None, None), (None, 22), (None, 23)])
+
+
+def test_an_nfl_week_without_a_season_type_is_flagged_not_guessed(monkeypatch):
+    asked = []
+
+    class League:
+        @staticmethod
+        def get_scoreboard(date=None, week=None):
+            asked.append((date, week))
+            return _page("closed", week=1) if week is None else _page("not_started", week=2)
+
+    monkeypatch.setattr(markets, "_load_sport_module", lambda name: League)
+    incomplete = set()
+    games, warnings = markets._fetch_all_schedules(["nfl"], None, incomplete)
+    assert [game["status"] for game in games] == ["closed"]
+    assert asked == [(None, None)]
+    assert warnings == ["Could not tell which nfl week follows week 1 of season type unknown"]
+    assert incomplete == {"nfl"}
+
+
+def test_a_next_slate_read_that_raises_keeps_the_finished_games(monkeypatch):
+    class League:
+        @staticmethod
+        def get_scoreboard(date=None, week=None):
+            if date:
+                raise RuntimeError("down")
+            return _page("closed")
+
+    class Clock(datetime.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls.fromisoformat("2026-12-22T05:55").replace(tzinfo=ET).astimezone(tz)
+
+    monkeypatch.setattr(markets, "_load_sport_module", lambda name: League)
+    monkeypatch.setattr(markets, "datetime", Clock)
+    incomplete = set()
+    games, warnings = markets._fetch_all_schedules(["nhl"], None, incomplete)
+    assert [game["status"] for game in games] == ["closed"]
+    assert warnings == ["Failed to fetch nhl 2026-12-22: down"]
+    assert incomplete == {"nhl"}

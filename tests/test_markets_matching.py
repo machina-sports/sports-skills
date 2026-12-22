@@ -383,9 +383,23 @@ class TestMatchMarkets:
         games = _list_prophetx_games("mlb")
         assert len(games) == 7
         assert games[-1] == {"event_id": 7, "title": "Mets at Padres", "start_time": game["scheduled"]}
-        fetch_events.assert_called_once_with(1, 100)
+        fetch_events.assert_called_once_with(1, 100, warnings=[])
         fetch_events.return_value = ([], {"status": False, "message": "offline"})
         with pytest.raises(RuntimeError, match="offline"):
+            _list_prophetx_games("mlb")
+
+    @patch("sports_skills.prophetx._connector._request")
+    @patch("sports_skills.prophetx._connector._scan_tournaments")
+    def test_prophetx_schedule_read_only_in_part_is_a_failed_listing(self, scan, request):
+        # Page one of the league's events answers and page two fails: these are not all of its games.
+        scan.return_value = ([{"id": 1, "name": "MLB"}], None)
+        game = {"name": "Mets at Padres", "competitors": [{"seq": 0, "name": "Padres"}, {"seq": 1, "name": "Mets"}]}
+        request.side_effect = lambda endpoint, params=None, ttl=60: (
+            {"error": True, "status_code": 503, "message": "HTTP 503"}
+            if (params or {}).get("next")
+            else {"data": [dict(game, id=1)], "next": "p2"}
+        )
+        with pytest.raises(RuntimeError, match="incomplete"):
             _list_prophetx_games("mlb")
 
     @patch("sports_skills.polymarket")
