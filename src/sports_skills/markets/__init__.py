@@ -143,8 +143,8 @@ def get_game_lines(
 
     Returns ``kalshi``: one entry per game and line, whose ``markets`` hold ``title``
     ("Full Game: Over 228.5 points scored", "Denver wins by over 1.5 points") and ``yes_price``
-    in cents, the market's chance in percent. ``dates_listed`` has the game dates with open
-    lines; Kalshi opens them a few days ahead at most.
+    in cents, what a buyer pays and about the market's chance in percent. ``dates_listed``
+    has the game dates with open lines; Kalshi opens them a few days ahead at most.
     """
     return _get_game_lines(_req(sport=sport, query=query, line=line, date=date))
 
@@ -195,7 +195,8 @@ def get_player_props(
         date: Optional US Eastern game date in YYYY-MM-DD. Omit for every game with open lines.
 
     Returns ``kalshi``: one entry per game and stat, whose ``markets`` hold ``title``
-    ("Stephen Curry: 4+ threes") and ``yes_price`` in cents, the market's chance in percent.
+    ("Stephen Curry: 4+ threes") and ``yes_price`` in cents, what a buyer pays and about
+    the market's chance in percent.
     ``dates_listed`` has the game dates with open lines; Kalshi opens them a few days ahead at most.
     """
     return _get_player_props(_req(sport=sport, query=query, stat=stat, date=date))
