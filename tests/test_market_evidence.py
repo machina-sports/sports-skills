@@ -1742,6 +1742,11 @@ class TestPolymarketBookMidBounds:
             (float("nan"), 0.40),
             (0.30, float("inf")),
             (True, True),  # a bool is not a price
+            (0.95, 1.0),  # ask at 1, midpoint still below 1
+            (0.95, 1.01),  # ask above 1, midpoint still below 1
+            (-0.01, 0.05),  # negative bid, midpoint still above 0
+            (0.000001, 0.000001),  # valid levels, but the midpoint rounds to 0
+            (0.999999, 0.999999),  # valid levels, but the midpoint rounds to 1
         ],
     )
     def test_an_invalid_book_is_not_priced(self, bid, ask):
