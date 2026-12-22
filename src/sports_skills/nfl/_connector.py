@@ -627,7 +627,7 @@ def get_team_schedule(request_data):
             "abbreviation": team_info.get("abbreviation", ""),
         },
         "events": events,
-        **({"last_game": None, "next_game": None} if partial else schedule_bookends(events)),
+        **schedule_bookends([] if partial else events),
         # Prefer the requested season: ESPN's envelope reports the *current*
         # season regardless of the season filter applied to the events.
         "season": _echo_season(season, data),

@@ -3520,7 +3520,7 @@ def get_team_schedule(request_data):
     result = {
         "team": team_data,
         "events": events,
-        **({"last_game": None, "next_game": None} if partial else schedule_bookends(events)),
+        **schedule_bookends([] if partial else events),
     }
     if partial:
         result["coverage"] = {"completeness": "partial", "reason": "Upcoming fixtures unavailable."}
