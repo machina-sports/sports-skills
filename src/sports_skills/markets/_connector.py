@@ -10,6 +10,7 @@ the existing kalshi, polymarket, and sport-specific modules.
 
 from __future__ import annotations
 
+import contextvars
 import copy
 import difflib
 import functools
@@ -381,8 +382,24 @@ def _run_parallel(calls: list) -> list:
 
     if len(calls) == 1:
         return [_guard(calls[0])]
+    # Each call runs in a copy of this context, so the Kalshi page budget of the
+    # public call under way (kalshi.one_page_budget) is the one its threads spend.
+    calls = [functools.partial(contextvars.copy_context().run, call) for call in calls]
     with ThreadPoolExecutor(max_workers=min(_VENUE_WORKERS, len(calls))) as pool:
         return list(pool.map(_guard, calls))
+
+
+def _one_kalshi_budget(fn):
+    """One Kalshi page budget for the whole public call, shared by every read it causes."""
+
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        from sports_skills.kalshi._connector import one_page_budget
+
+        with one_page_budget():
+            return fn(*args, **kwargs)
+
+    return wrapper
 
 
 # ============================================================
@@ -441,6 +458,21 @@ def _unique_dashboard_rows(rows: list[dict]) -> list[dict]:
             else:
                 conflicts.add(ticker)
     return [row for ticker, row in selected.items() if ticker not in conflicts]
+
+
+def _with_listing_gaps(message: str, notes) -> str:
+    """``message`` plus every note of a listing read only in part, in the notes' own words:
+    an answer built on a cut listing says so where it is read first, not only in data."""
+    gaps = _listing_gaps(notes)
+    return f"{message} {'; '.join(gaps)}." if gaps else message
+
+
+def _listing_gaps(notes) -> list[str]:
+    return list(dict.fromkeys(n for n in notes if "read a listing only in part" in n or "listing is incomplete" in n))
+
+
+def _game_notes(games) -> list[str]:
+    return [note for game in games for note in game.get("notes") or []]
 
 
 def _kalshi_gap(result: dict) -> str:
@@ -1707,6 +1739,7 @@ def _odds_cached(name: str, fields: tuple[str, ...]):
 
 
 @_odds_cached("get_todays_markets", ("sport", "date", "view"))
+@_one_kalshi_budget
 def get_todays_markets(request_data: dict) -> dict:
     """Fetch ESPN schedule, search Kalshi, Polymarket, ProphetX, Novig and Gemini, return unified dashboard.
 
@@ -1905,7 +1938,7 @@ def get_todays_markets(request_data: dict) -> dict:
             ),
         },
         warnings,
-        f"Found {len(dashboard)} game(s) with market data.",
+        _with_listing_gaps(f"Found {len(dashboard)} game(s) with market data.", warnings),
     )
 
 
@@ -2017,6 +2050,7 @@ def _main_player_lines(lines: list[dict], players_shown: int) -> list[dict]:
 
 
 @_odds_cached("get_player_props", ("sport", "query", "stat", "date"))
+@_one_kalshi_budget
 def get_player_props(request_data: dict) -> dict:
     """Kalshi's player lines for a night's games, or every line for one player.
 
@@ -2073,6 +2107,7 @@ def get_player_props(request_data: dict) -> dict:
 
 
 @_odds_cached("get_game_lines", ("sport", "query", "line", "date"))
+@_one_kalshi_budget
 def get_game_lines(request_data: dict) -> dict:
     """Kalshi's over/unders and spreads: each game's main line, or the ladder of a named game.
 
@@ -2336,6 +2371,7 @@ def _poly_us_legs(us_event: dict, identity: dict, side_for_label) -> tuple[list,
 
 
 @_odds_cached("compare_odds", ("sport", "event_id"))
+@_one_kalshi_budget
 def compare_odds(request_data: dict) -> dict:
     """ESPN odds + prediction market prices, normalized side-by-side.
 
@@ -3406,6 +3442,7 @@ def _resolve_espn_game(sport: str, date: str, check) -> tuple[str | None, str]:
     return next(iter(matches)), ""
 
 
+@_one_kalshi_budget
 def compare_market_url(request_data: dict) -> dict:
     """Pasted Polymarket, Polymarket US or Kalshi game URL -> compare_odds for the same ESPN game.
 
@@ -3561,6 +3598,7 @@ def _get_meta_sport_markets(sport: str, status: str, limit: int) -> dict:
     )
 
 
+@_one_kalshi_budget
 def get_sport_markets(request_data: dict) -> dict:
     """Sports-filtered market listing on Kalshi and Polymarket.
 
@@ -4217,6 +4255,7 @@ def _with_quote_ages(result: dict) -> dict:
     return result
 
 
+@_one_kalshi_budget
 def scan_ev(request_data: dict) -> dict:
     """Executable asks below ESPN's de-vigged line, with quote ages as of this call."""
     params = dict(request_data.get("params", {}))
@@ -4247,9 +4286,11 @@ def _scan_ev_all(params: dict) -> dict:
     if not params.get("query"):
         closest = [] if opportunities else closest[:3]
     games = sum(data["games_priced"] for data in done)
+    gaps = _listing_gaps([*warnings, *(gap for data in done for gap in data.get("listing_gaps") or [])])
     return _success_partial(
         {
             **done[0],
+            **({"listing_gaps": gaps} if gaps else {}),
             "sport": "all",
             "opportunities": opportunities,
             "closest": closest,
@@ -4259,10 +4300,14 @@ def _scan_ev_all(params: dict) -> dict:
             "skipped": [row for data in done for row in data["skipped"]],
         },
         warnings,
-        f"{len(opportunities)} side(s) priced below ESPN's fair probability across {games} pregame game(s).",
+        _with_listing_gaps(
+            f"{len(opportunities)} side(s) priced below ESPN's fair probability across {games} pregame game(s).",
+            gaps,
+        ),
     )
 
 
+@_one_kalshi_budget
 def scan_arbitrage(request_data: dict) -> dict:
     """Game-winner pairs costing under $1, with quote ages as of this call."""
     return _with_quote_ages(_scan_arbitrage(request_data))
@@ -4363,7 +4408,7 @@ def _scan_ev(request_data: dict) -> dict:
     if query and not games:
         message = f"No game of {query} on this date. Look up the date of its next game and scan that date."
 
-    return _success_partial(
+    result = _success_partial(
         {
             "sport": params.get("sport", "").lower(),
             "opportunities": opportunities,
@@ -4379,8 +4424,13 @@ def _scan_ev(request_data: dict) -> dict:
             "disclaimer": _SCAN_DISCLAIMER,
         },
         warnings,
-        message,
+        _with_listing_gaps(message, [*warnings, *_game_notes(games)]),
     )
+    # The notes of a listing read only in part, for the all-sport scan to say too.
+    gaps = _listing_gaps([*warnings, *_game_notes(games)])
+    if gaps:
+        result["data"]["listing_gaps"] = gaps
+    return result
 
 
 @_odds_cached("scan_arbitrage", ("sport", "date"))
@@ -4446,7 +4496,10 @@ def _scan_arbitrage(request_data: dict) -> dict:
             "disclaimer": _SCAN_DISCLAIMER,
         },
         warnings,
-        f"{len(opportunities)} game(s) where both sides cost under $1 across {len(games)} game(s).",
+        _with_listing_gaps(
+            f"{len(opportunities)} game(s) where both sides cost under $1 across {len(games)} game(s).",
+            [*warnings, *_game_notes(games)],
+        ),
     )
 
 
@@ -4582,6 +4635,7 @@ def _ticker_date(ticker: str) -> str | None:
 
 
 @_odds_cached("smart_money", ("sport", "date", "ticker"))
+@_one_kalshi_budget
 def smart_money(request_data: dict) -> dict:
     """Large and block trades on the slate's game-winner contracts, summed per side.
 
@@ -4729,9 +4783,20 @@ _TICKER_MONTHS = {
 _VS_RE = re.compile(r"\s+(?:vs\.?|@|at)\s+", re.IGNORECASE)
 
 
+def _kalshi_game_series(sport: str) -> str | None:
+    """The sport's game-winner series, taken from the kalshi module's own list (never built:
+    'KXEPLGAME' already ends in GAME). None when the sport lists no such series."""
+    from sports_skills.kalshi._connector import KALSHI_SERIES as listed
+
+    return next((name for name in listed.get(sport, []) if name.endswith("GAME")), None)
+
+
 def _kalshi_game_listing(sport: str, report: dict) -> list[dict]:
-    """Every open event of the sport's Kalshi game series, read whole. Thin seam for tests."""
-    return _search_kalshi("", sport, report=report, series_ticker=f"{KALSHI_SERIES[sport]}GAME", limit=1000)
+    """Every open event of the sport's Kalshi game series, read whole. Thin seam for tests.
+
+    A sport without a game series is read across all its lists, as before the seam.
+    """
+    return _search_kalshi("", sport, report=report, series_ticker=_kalshi_game_series(sport), limit=1000)
 
 
 def _parse_kalshi_game_event(event_ticker: str) -> tuple[str, str] | None:
@@ -4914,6 +4979,7 @@ def _attach_other_venues(matches: list[dict], sport: str, warnings: list[str]) -
                 warnings.append(f"{label}: {len(hits)} events fit '{match['title']}' on {match['date']}; none attached")
 
 
+@_one_kalshi_budget
 def match_markets(request_data: dict) -> dict:
     """Pair the same game across Kalshi and Polymarket, then Novig, ProphetX and Gemini.
 
@@ -5081,7 +5147,7 @@ def match_markets(request_data: dict) -> dict:
             },
         },
         warnings,
-        f"Matched {len(matches)} game(s) across venues for {sport}.",
+        _with_listing_gaps(f"Matched {len(matches)} game(s) across venues for {sport}.", warnings),
     )
 
 
@@ -5958,6 +6024,7 @@ def _espn_game_frame(sport: str, event_id: str) -> tuple[dict | None, str]:
     )
 
 
+@_one_kalshi_budget
 def resolve_game_market(request_data: dict) -> dict:
     """Resolve one ESPN game to its Kalshi game-winner market (home side).
 
@@ -6021,6 +6088,7 @@ def resolve_game_market(request_data: dict) -> dict:
     )
 
 
+@_one_kalshi_budget
 def get_live_tick(request_data: dict) -> dict:
     """Live market tick for an in-progress game — Kalshi home price + ESPN frame.
 
