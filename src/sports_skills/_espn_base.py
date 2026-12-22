@@ -2013,35 +2013,61 @@ def espn_team_id(sport_path, team):
     """``(id, None)`` for a team's ESPN id, abbreviation or name, else ``(None, error)``.
 
     ESPN's schedule takes "SF", but its rows carry only the id, so the games could not be checked.
+    A short code the list does not settle is passed to ESPN as given: its own lookup takes "PHO" and "MON".
     """
     text = str(team).strip()
     if text.isdigit():
         return text, None
+    code = text.isalpha() and len(text) <= 4
+    label = _LEAGUE_LABELS.get(sport_path) or sport_path.split("/")[-1].upper()
     data = espn_request(sport_path, "teams", {"limit": 1000})
-    if data.get("error"):
-        return None, data
-    rows = [
-        _as_dict(entry.get("team"))
-        for sport in data.get("sports") or []
-        for league in sport.get("leagues") or []
-        for entry in league.get("teams") or []
-    ]
+    rows = [] if isinstance(data, dict) and data.get("error") else _team_list(data)
+    if not rows:
+        if code:
+            return text, None
+        reason = f" ({data['message']})" if isinstance(data, dict) and data.get("message") else ""
+        return None, {"error": True, "message": f"ESPN's {label} team list could not be read{reason}."}
     wanted = text.casefold()
+    for abbreviation in (wanted, _TEAM_CODE_ALIASES.get(sport_path, {}).get(wanted)):
+        found = {t["id"] for t in rows if abbreviation and str(t.get("abbreviation") or "").casefold() == abbreviation}
+        if len(found) == 1:
+            return found.pop(), None
     keys = ("abbreviation", "displayName", "shortDisplayName", "name", "location")
-    found = {str(t["id"]) for t in rows if t.get("id") and wanted in {str(t.get(k, "")).casefold() for k in keys}}
-    if not found and len(wanted) == 3:
-        # The league writes GSW and NYK where ESPN writes GS and NY.
-        found = {str(t["id"]) for t in rows if t.get("id") and str(t.get("abbreviation", "")).casefold() == wanted[:2]}
+    found = {t["id"] for t in rows if _city(wanted) in {_city(str(t.get(k) or "").casefold()) for k in keys}}
     if len(found) == 1:
         return found.pop(), None
-    label = _LEAGUE_LABELS.get(sport_path) or sport_path.split("/")[-1].upper()
+    if not found and code:
+        return text, None
     return None, {
         "error": True,
         "message": f"No single {label} team is called '{text}'. Use the full name, or the id from get_teams.",
     }
 
 
+def _city(name):
+    """ESPN's location for the Clippers is "LA" and for the Lakers "Los Angeles": one city."""
+    return "los angeles" if name == "la" else name
+
+
+def _team_list(data):
+    """The rows of ESPN's ``teams`` reply that carry an id (as a string); ``[]`` when it cannot be read."""
+    try:
+        entries = [entry for sport in data["sports"] for league in sport["leagues"] for entry in league["teams"]]
+    except (KeyError, TypeError):
+        return []
+    teams = [entry.get("team") for entry in entries if isinstance(entry, dict)]
+    return [{**t, "id": str(t["id"])} for t in teams if isinstance(t, dict) and t.get("id")]
+
+
 _LEAGUE_LABELS = {"football/college-football": "CFB", "basketball/mens-college-basketball": "CBB"}
+# League codes ESPN's own lookup does not take, and the abbreviation its team list has for them.
+_TEAM_CODE_ALIASES = {
+    "basketball/nba": {"gsw": "gs", "nyk": "ny", "sas": "sa", "nop": "no"},
+    "hockey/nhl": {"lak": "la", "njd": "nj", "sjs": "sj", "tbl": "tb"},
+    "baseball/mlb": {"kcr": "kc", "sdp": "sd", "sfg": "sf", "tbr": "tb"},
+    "football/nfl": {"gbp": "gb", "kcc": "kc", "lvr": "lv", "nos": "no", "sfo": "sf"},
+    "basketball/wnba": {"lva": "lv", "nyl": "ny", "las": "la", "gsv": "gs"},
+}
 
 
 def _resolve_team_ref(ref_url: str) -> str:
@@ -2384,7 +2410,7 @@ _TEAM_KEY_STATS = {
     "basketball": _BASKETBALL_KEY_STATS,
     "football": _FOOTBALL_KEY_STATS,
     "hockey": (
-        "avgGoals", "avgGoalsAgainst", "goalDifferential", "powerPlayPct", "penaltyKillPct",
+        "avgGoals", "avgGoalsAgainst", "powerPlayPct", "penaltyKillPct",
         "avgShots", "avgShotsAgainst", "savePct", "faceoffPercent",
     ),
     "baseball": (

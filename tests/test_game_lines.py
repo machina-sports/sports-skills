@@ -196,3 +196,10 @@ def test_a_ladder_with_no_line_in_range_says_which_line_it_shows(venue):
     assert "nearest an even price instead" in result["message"]
     venue["KXNBATOTAL"] = [_event("KXNBATOTAL", "26DEC23", "DENLAL", "Denver vs Los Angeles L", OVERS)]
     assert "instead" not in markets.get_game_lines(sport="nba", line="total", query="Lakers")["message"]
+
+
+def test_a_slate_with_a_series_unread_does_not_say_that_no_game_is_missing(venue):
+    venue["KXNBASPREAD"] = "HTTP 503"
+    result = markets.get_game_lines(sport="nba", date="2026-12-23")
+    assert result["data"]["warnings"]
+    assert "no game is missing" not in result["message"]
