@@ -1,0 +1,6 @@
+{
+  "leagues": [{"season":{"year":2026,"endDate":"2026-07-01T06:59Z"},"calendar":["2025-09-20T07:00Z","2026-06-14T07:00Z"]}],
+  "events": [
+    {"id":"401803179","date":"2026-01-27T00:00Z","season":{"type":2,"year":2026},"status":{"type":{"state":"post","name":"STATUS_POSTPONED","completed":false}},"competitions":[{"date":"2026-01-27T00:00Z","neutralSite":false,"timeValid":true,"type":{"id":"1","abbreviation":"STD"},"status":{"type":{"state":"post","name":"STATUS_POSTPONED","completed":false}},"competitors":[{"homeAway":"home","team":{"id":"29"}},{"homeAway":"away","team":{"id":"8"}}]}]}
+  ]
+}

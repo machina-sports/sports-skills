@@ -478,6 +478,16 @@ class TestSearchByTeamName:
     def test_a_title_by_its_popular_name_finds_the_champion_market(self, sport, query, title):
         assert self._champion(sport, query, title, "Buffalo", "Denver") == ["Buffalo", "Denver"]
 
+    def test_a_title_by_its_popular_name_is_not_hidden_by_the_games(self):
+        # "moneyline" asks for a game's winner market first; no game is the Super Bowl.
+        game = {"event_ticker": "KXNFLGAME-26DEC22BUFDEN", "title": "Buffalo vs Denver", "markets": [{"ticker": "G"}]}
+        future = {"event_ticker": "KXSB-27", "title": "Pro Football Champion", "markets": [{"ticker": "SB"}]}
+        with patch("sports_skills.kalshi._connector._request", return_value={"events": [game, future], "cursor": ""}):
+            found = search_markets({"params": {"sport": "nfl", "query": "Super Bowl moneyline"}})
+            assert [m["ticker"] for m in found["data"]["markets"]] == ["SB"]
+            found = search_markets({"params": {"sport": "nfl", "query": "Buffalo Bills moneyline"}})
+            assert [m["ticker"] for m in found["data"]["markets"]] == ["G"]
+
     def test_a_team_query_returns_that_teams_future_not_every_teams(self):
         assert self._champion("nfl", "Buffalo Bills", "Pro Football Champion", "Arizona", "Buffalo", "Denver") == [
             "Buffalo"

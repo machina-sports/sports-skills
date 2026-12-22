@@ -75,10 +75,11 @@ def test_patriots_row(nfl_standings):
 def test_each_nfl_team_says_whether_its_seed_is_a_playoff_place(nfl_standings):
     """Seven of a conference's sixteen seeds qualify. "Not eliminated yet" was read as "in"."""
     connector, _ = nfl_standings
-    for group in connector.get_standings({"params": {"season": 2025}})["groups"]:
-        inside = [e["playoff_seed"] for e in group["entries"] if e["in_playoff_position"]]
-        assert sorted(inside) == ["1", "2", "3", "4", "5", "6", "7"]
-        assert [type(e["in_playoff_position"]) for e in group["entries"]] == [bool] * 16
+    for season in (2020, 2025):
+        for group in connector.get_standings({"params": {"season": season}})["groups"]:
+            inside = [e["playoff_seed"] for e in group["entries"] if e["in_playoff_position"]]
+            assert sorted(inside) == ["1", "2", "3", "4", "5", "6", "7"]
+            assert [type(e["in_playoff_position"]) for e in group["entries"]] == [bool] * 16
     old = connector.get_standings({"params": {"season": 2019}})["groups"]
     assert not any("in_playoff_position" in e for g in old for e in g["entries"]), "six qualified until 2019"
 

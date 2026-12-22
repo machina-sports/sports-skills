@@ -1,0 +1,8 @@
+{
+  "leagues": [{"season":{"endDate":"2026-06-27T06:59Z"},"calendar":["2025-10-02T07:00Z","2026-06-13T07:00Z"]}],
+  "events": [
+    {"id":"401810960","date":"2026-04-01T23:00Z","season":{"type":2,"year":2026},"status":{"type":{"state":"post","name":"STATUS_FINAL","completed":true}},"competitions":[{"date":"2026-04-01T23:00Z","neutralSite":false,"timeValid":true,"type":{"id":"1","abbreviation":"STD"},"status":{"type":{"state":"post","name":"STATUS_FINAL","completed":true}},"competitors":[{"homeAway":"home","team":{"id":"27"}},{"homeAway":"away","team":{"id":"20"}}]}]},
+    {"id":"401869187","date":"2026-04-18T17:00Z","season":{"type":3,"year":2026},"status":{"type":{"state":"post","name":"STATUS_FINAL","completed":true}},"competitions":[{"date":"2026-04-18T17:00Z","neutralSite":false,"timeValid":true,"type":{"id":"14","abbreviation":"RD16"},"status":{"type":{"state":"post","name":"STATUS_FINAL","completed":true}},"competitors":[{"homeAway":"home","team":{"id":"5"}},{"homeAway":"away","team":{"id":"28"}}]}]},
+    {"id":"401866755","date":"2026-04-14T23:30Z","season":{"type":5,"year":2026},"status":{"type":{"state":"post","name":"STATUS_FINAL","completed":true}},"competitions":[{"date":"2026-04-14T23:30Z","neutralSite":false,"timeValid":true,"type":{"id":"1","abbreviation":"STD"},"status":{"type":{"state":"post","name":"STATUS_FINAL","completed":true}},"competitors":[{"homeAway":"home","team":{"id":"30"}},{"homeAway":"away","team":{"id":"14"}}]}]}
+  ]
+}

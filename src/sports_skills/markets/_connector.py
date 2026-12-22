@@ -10,6 +10,7 @@ the existing kalshi, polymarket, and sport-specific modules.
 
 from __future__ import annotations
 
+import collections
 import contextvars
 import copy
 import difflib
@@ -25,10 +26,10 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date as dt_date
 from datetime import datetime, timedelta, timezone
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from sports_skills import _shared_cache
-from sports_skills._espn_base import ESPN_STATUS_MAP, incomplete_page
+from sports_skills import _espn_base, _shared_cache
+from sports_skills._espn_base import ESPN_STATUS_MAP, incomplete_page, plain_score, play_began
 
 logger = logging.getLogger("sports_skills.markets")
 
@@ -256,6 +257,8 @@ def _extract_games(sport: str, scoreboard_data: dict) -> list[dict]:
                 "abbreviation": team.get("abbreviation", ""),
                 "id": team.get("id", ""),
                 "score": c.get("score"),
+                "record": c.get("record"),
+                "rank": c.get("rank"),
                 "winner": c.get("winner"),
                 **({"location": team["location"]} if team.get("location") else {}),
                 **({"short_name": team["short_name"]} if team.get("short_name") else {}),
@@ -278,6 +281,8 @@ def _extract_games(sport: str, scoreboard_data: dict) -> list[dict]:
                 "status_detail": event.get("status_detail", ""),
                 "home": home,
                 "away": away,
+                "broadcasts": event.get("broadcasts") or [],
+                "event_note": event.get("event_note") or "",
                 "neutral_site": event.get("neutral_site") is True,
                 "espn_odds": espn_odds,
             }
@@ -312,11 +317,43 @@ def _fetch_schedule(sport: str, date: str | None, warnings: list[str] | None = N
         result = mod.get_scoreboard(**kwargs)
         if not date and result.get("status") and not _open_events(result):
             # ESPN's own page keeps a finished night until the US morning, and the NFL's week until Wednesday.
-            week = ((result.get("data") or {}).get("week") or {}).get("number")
-            later = {"week": week + 1} if sport == "nfl" and week else {"date": now.date().isoformat()}
-            following = mod.get_scoreboard(**later) if later != kwargs else {}
-            if _open_events(following):
-                result = following
+            data = result.get("data") or {}
+            week = (data.get("week") or {}).get("number")
+            season_type = str((data.get("season") or {}).get("type") or "")
+            candidates = [{"date": now.date().isoformat()}]
+            if sport == "nfl" and week:
+                # The scoreboard numbers postseason weeks from 1; the unified week after it is 18 on.
+                last = max(getattr(mod, "_POSTSEASON_WEEK_MAP", None) or {23: 5})
+                if season_type == "2":
+                    candidates = [{"week": week + 1}]
+                elif season_type == "3":
+                    # Nothing follows the Super Bowl; an empty week (the Pro Bowl gap) is skipped, not shown.
+                    candidates = [{"week": w} for w in range(week + 19, last + 1)]
+                else:
+                    candidates = []
+                    if warnings is not None:
+                        warnings.append(f"Could not tell which nfl week follows week {week} of season type {season_type or 'unknown'}")
+            for later in candidates:
+                if later == kwargs:
+                    continue
+                label = f"week {later['week']}" if "week" in later else later["date"]
+                try:
+                    following = mod.get_scoreboard(**later)
+                except Exception as exc:
+                    # The finished games are still shown, but the next slate is unknown, not empty.
+                    logger.warning("Failed to fetch %s %s scoreboard: %s", sport, label, exc)
+                    if warnings is not None:
+                        warnings.append(f"Failed to fetch {sport} {label}: {exc}")
+                    break
+                if _open_events(following):
+                    result = following
+                    break
+                if following and not following.get("status"):
+                    if warnings is not None:
+                        warnings.append(
+                            f"Failed to fetch {sport} {label}: {following.get('message') or 'scoreboard unavailable'}"
+                        )
+                    break
     except Exception as exc:
         logger.warning("Failed to fetch %s scoreboard: %s", sport, exc)
         if warnings is not None:
@@ -436,6 +473,12 @@ def _market_open(market: dict, event: dict | None = None) -> bool:
 def _kalshi_cents(value) -> bool:
     """The compact search API reports whole cents, including a valid one-cent bid."""
     return type(value) in (int, float) and 0 < value < 100 and int(value) == value
+
+
+def _middle(market: dict) -> float:
+    """The middle of a contract's market in cents, or its one bid: what it costs says more of a thin book than of the chance."""
+    yes, no = market["yes_price"], market.get("no_price")
+    return (yes + 100 - no) / 2 if no else yes
 
 
 def _unique_dashboard_rows(rows: list[dict]) -> list[dict]:
@@ -623,6 +666,7 @@ def _search_kalshi(
     # Some lists failed or were not read to the end: what was found is returned, and the gap is said.
     if report is not None and _kalshi_gap(result):
         report["incomplete"] = _kalshi_gap(result)
+        report["warnings"] = [{"message": report["incomplete"]}]
     markets = data.get("markets", [])
     if not isinstance(markets, list):
         markets = []
@@ -648,13 +692,16 @@ def _search_kalshi(
         elif events_map[event_ticker]["status"] != status:
             both_open = _market_open(events_map[event_ticker]) and _market_open(m)
             events_map[event_ticker]["status"] = "active" if both_open else "mixed"
+        yes_bid, no_bid = m.get("yes_bid"), m.get("no_bid")
+        both_bid = all(type(bid) in (int, float) and 0 < bid < 100 for bid in (yes_bid, no_bid)) and yes_bid + no_bid <= 100
         events_map[event_ticker]["markets"].append(
             {
                 "ticker": m.get("ticker", ""),
                 "title": m.get("title", ""),
                 "status": status,
-                "yes_price": m.get("yes_bid", m.get("last_price", 0)),
-                "no_price": m.get("no_bid", 0),
+                # A buyer pays what the best bid on the other side leaves of a dollar.
+                "yes_price": round(100 - no_bid, 2) if both_bid else m.get("yes_bid", m.get("last_price", 0)),
+                "no_price": round(100 - yes_bid, 2) if both_bid else m.get("no_bid", 0),
                 "volume": m.get("volume", 0),
             }
         )
@@ -688,6 +735,7 @@ def _search_polymarket(entity: str, sport: str | None = None, report: dict | Non
     _note(report, "ok")
 
     data = result.get("data", {})
+    _note_partial(report, data)
     markets = data.get("markets", [])
     if not isinstance(markets, list):
         markets = []
@@ -816,6 +864,7 @@ def _search_prophetx(
     if not result.get("status"):
         _note(report, "error", result.get("message", "ProphetX search returned an error"))
         return []
+    _note_partial(report, result.get("data") or {})
     _note(report, "ok")
 
     data = result.get("data", {})
@@ -976,6 +1025,15 @@ def _search_novig(entity: str, sport: str | None = None, report: dict | None = N
     if report is not None and coverage:
         report["warnings"] = coverage
     return results
+
+
+def _note_partial(report: dict | None, data: dict) -> None:
+    """Carry a venue's own "this listing is partial" markers into ``report["warnings"]``."""
+    if report is None or not isinstance(data, dict):
+        return
+    coverage = [w if isinstance(w, dict) else {"message": str(w)} for w in data.get("warnings") or []]
+    if coverage:
+        report["warnings"] = coverage
 
 
 def _novig_warnings(report: dict, query: str) -> list[str]:
@@ -1516,6 +1574,17 @@ def _kalshi_event_date_pair(tail: str) -> tuple[str | None, str | None]:
     return f"20{yy}-{month:02d}-{int(dd):02d}", pair
 
 
+def _game_number_proven(event_ticker: str, start_utc) -> bool:
+    """A doubleheader game's ticker (``...TBBOSG2``) is this game only at this game's exact start.
+
+    Its other game is the same teams on the same day, so no tolerance tells them
+    apart, and no start (``start_utc`` None) proves neither. A ticker without a
+    game number passes.
+    """
+    start, _, game_num = _parse_kalshi_event_tail(event_ticker)
+    return not game_num or (start is not None and start == start_utc)
+
+
 def _on_the_venue_day(events: list[dict], identity: dict) -> list[dict]:
     """Prove the fixture before a dashboard contract inherits its scheduled start.
 
@@ -1544,7 +1613,9 @@ def _on_the_venue_day(events: list[dict], identity: dict) -> list[dict]:
             continue
         # Never infer game number from listing order. For MLB even a partial
         # schedule could be missing the second game of a doubleheader.
-        if parts[4] or parts[6] or sport == "mlb" or identity["repeat_matchup"]:
+        if not _game_number_proven(ticker, identity["start_utc"]):
+            continue
+        if parts[4] or sport == "mlb" or identity["repeat_matchup"]:
             start, _, _ = _parse_kalshi_event_tail(ticker)
             if start is None or start != identity["start_utc"]:
                 continue
@@ -1978,9 +2049,11 @@ def get_todays_markets(request_data: dict) -> dict:
                 warnings.extend(_novig_warnings(report, search_query))
             elif name == "gemini":
                 warnings.extend(_gemini_warnings(report, search_query))
-            elif report.get("incomplete"):
-                warnings.append(
-                    f"{label} search for '{search_query}' read a listing only in part: {report['incomplete']}"
+            else:
+                # A listing read only in part: what was found is shown, and the gap is said.
+                warnings.extend(
+                    f"{label} partial coverage for '{search_query}': {w.get('message', '')}"
+                    for w in report.get("warnings", [])
                 )
             found[name] = result or []
 
@@ -2065,7 +2138,8 @@ def get_todays_markets(request_data: dict) -> dict:
             ),
         },
         warnings,
-        f"Found {len(dashboard)} game(s) with market data.",
+        f"Found {len(dashboard)} game(s) with market data."
+        + (" Results are incomplete: some reads failed or were partial (see warnings)." if warnings else ""),
     )
 
 
@@ -2159,7 +2233,7 @@ _UNREAD_LINES = (
 
 
 def _nearest_even(lines: list[dict]) -> dict:
-    return min(lines, key=lambda line: abs(line["yes_price"] - 50))
+    return min(lines, key=lambda line: abs(_middle(line) - 50))
 
 
 def _main_player_lines(lines: list[dict], players_shown: int) -> list[dict]:
@@ -2289,7 +2363,12 @@ def get_game_lines(request_data: dict) -> dict:
             message += " A game with no line from 10 to 90 cents shows its one line nearest an even price instead."
         message += incomplete
     else:
-        message = f"{counted}: each game's line nearest an even price.{incomplete}"
+        message = (
+            f"{counted}: each game's line nearest an even price.{incomplete}"
+            if incomplete
+            else f"The main line of every game listed, the one nearest an even price: {counted}."
+            " The rest are the same games at other numbers, so no game is missing."
+        )
     return _success_partial(
         {"sport": sport, "kalshi": events, "lines_shown": shown, "lines_listed": listed, "dates_listed": dates},
         warnings,
@@ -2932,12 +3011,12 @@ def get_season_odds(request_data: dict) -> dict:
     for event in events:
         names = [m for m in event["markets"] if _market_open(m) and 0 < m["yes_price"] < 100]
         listed += len(names)
-        event["markets"] = sorted(names, key=lambda m: -m["yes_price"])[:_SEASON_NAMES_SHOWN]
+        event["markets"] = sorted(names, key=lambda m: -_middle(m))[:_SEASON_NAMES_SHOWN]
     events = [event for event in events if event["markets"]]
     shown = sum(len(event["markets"]) for event in events)
     return _success(
         {"sport": sport, "market": market, "kalshi": events, "names_listed": listed},
-        f"{shown} of {listed} priced names, favorite first. A price in cents is the market's chance in percent."
+        f"{shown} of {listed} priced names, favorite first. A price in cents is what a buyer pays, about the market's chance in percent."
         if events
         else f"Kalshi's {sport} {market} market is not open now.",
     )
@@ -2968,6 +3047,9 @@ def search_entity(request_data: dict) -> dict:
     novig_sport, prophetx_sport = (None, "soccer") if sport == "football" else (sport, sport)
 
     warnings = []
+    kalshi_report: dict = {}
+    poly_report: dict = {}
+    prophetx_report: dict = {}
     novig_report: dict = {}
     gemini_report: dict = {}
     (
@@ -2978,16 +3060,35 @@ def search_entity(request_data: dict) -> dict:
         (gemini_results, gemini_exc),
     ) = _run_parallel(
         [
-            lambda: _search_kalshi(query, sport),
-            lambda: _search_polymarket(query, sport),
-            lambda: _search_prophetx(query, prophetx_sport),
+            lambda: _search_kalshi(query, sport, report=kalshi_report),
+            lambda: _search_polymarket(query, sport, report=poly_report),
+            lambda: _search_prophetx(query, prophetx_sport, report=prophetx_report),
             lambda: _search_novig(query, novig_sport, report=novig_report),
             lambda: _search_gemini(query, sport, report=gemini_report),
         ]
     )
-    for label, exc in (("Kalshi", kalshi_exc), ("Polymarket", poly_exc), ("ProphetX", prophetx_exc)):
+    failed, partial = [], []
+    for label, exc, report in (
+        ("Kalshi", kalshi_exc, kalshi_report),
+        ("Polymarket", poly_exc, poly_report),
+        ("ProphetX", prophetx_exc, prophetx_report),
+    ):
         if exc is not None:
             warnings.append(f"{label} search failed: {exc}")
+        elif report.get("transport") == "error":
+            # The venue answered with an error: that is an outage, not "no markets".
+            warnings.append(f"{label} search failed for '{query}': {report.get('detail', '')}")
+        else:
+            warnings.extend(f"{label} partial coverage for '{query}': {w.get('message', '')}" for w in report.get("warnings", []))
+        if exc is not None or report.get("transport") == "error":
+            failed.append(label)
+        elif report.get("warnings"):
+            partial.append(label)
+    for label, exc, report in (("Novig", novig_exc, novig_report), ("Gemini", gemini_exc, gemini_report)):
+        if exc is not None or report.get("transport") == "error":
+            failed.append(label)
+        elif report.get("warnings"):
+            partial.append(label)
     if novig_exc is not None:
         warnings.append(f"Novig search failed: {novig_exc}")
     warnings.extend(_novig_warnings(novig_report, query))
@@ -3001,20 +3102,30 @@ def search_entity(request_data: dict) -> dict:
     gemini_results = gemini_results or []
 
     total = len(kalshi_results) + len(poly_results) + len(prophetx_results) + len(novig_results) + len(gemini_results)
-
+    reports = (kalshi_report, poly_report, prophetx_report, novig_report, gemini_report)
+    excs = (kalshi_exc, poly_exc, prophetx_exc, novig_exc, gemini_exc)
+    # A venue skipped for the sport was not asked. If every venue asked failed, nothing was searched.
+    attempted = sum(1 for exc, report in zip(excs, reports) if exc is not None or report.get("transport") != "skipped")
+    data = {
+        "query": query,
+        "sport": sport,
+        "kalshi": kalshi_results,
+        "polymarket": poly_results,
+        "prophetx": prophetx_results,
+        "novig": novig_results,
+        "gemini": gemini_results,
+        "total_results": total,
+    }
+    if attempted and len(failed) == attempted:
+        data["warnings"] = warnings
+        return _error(f"Search failed on every venue tried ({', '.join(failed)}): no market could be looked up.", data)
     return _success_partial(
-        {
-            "query": query,
-            "sport": sport,
-            "kalshi": kalshi_results,
-            "polymarket": poly_results,
-            "prophetx": prophetx_results,
-            "novig": novig_results,
-            "gemini": gemini_results,
-            "total_results": total,
-        },
+        data,
         warnings,
-        f"Found {total} market(s) matching '{query}'.",
+        f"Found {total} market(s) matching '{query}'."
+        + (f" Search failed on {', '.join(failed)}." if failed else "")
+        + (f" Partial listing from {', '.join(partial)}." if partial else "")
+        + (" Results are incomplete." if failed or partial else ""),
     )
 
 
@@ -3244,6 +3355,7 @@ def compare_odds(request_data: dict) -> dict:
         [lambda s=search, t=transports[name]: s(search_query, sport, report=t) for name, search in searched]
     )
     results_by_name = dict(zip((name for name, _ in searched), outcomes))
+    partial_venues: list[str] = []
     for name, _search in venues:
         if name not in results_by_name:
             found[name] = []
@@ -3257,10 +3369,16 @@ def compare_odds(request_data: dict) -> dict:
         found[name] = results
         if transport.get("transport") == "skipped":
             continue  # the venue lists no markets for this sport: not attempted
+        # A listing read only in part (a failed later page): what it found is kept, the gap is said
+        # at the top level, and nothing found is "partial", not "empty".
+        gaps = [w.get("message", "") if isinstance(w, dict) else str(w) for w in transport.get("warnings") or []]
+        warnings.extend(f"{name} listing read only in part: {gap}" for gap in gaps)
+        if gaps:
+            partial_venues.append(name)
         if transport.get("transport") == "error":
             outcome = "error"
         elif not results:
-            outcome = "empty"
+            outcome = "partial" if gaps else "empty"
         else:
             # Provisional: upgraded to "ok" below if a price actually lands on
             # one of this game's sides.
@@ -3272,9 +3390,6 @@ def compare_odds(request_data: dict) -> dict:
         }
         if transport.get("warnings"):
             sources[name]["warnings"] = transport["warnings"]
-        if transport.get("incomplete"):
-            sources[name].setdefault("warnings", []).append(f"listing read only in part: {transport['incomplete']}")
-            warnings.append(f"{name} search read a listing only in part: {transport['incomplete']}")
 
     kalshi_matches = found["kalshi"]
     poly_matches = found["polymarket"]
@@ -3651,8 +3766,8 @@ def compare_odds(request_data: dict) -> dict:
             provenance = _provenance(
                 market_id=kalshi_event_of.get(ticker),
                 contract_id=ticker,
-                # yes_price is yes_bid or, absent that key, last_price; which
-                # one is not recorded in the search shape, so it stays unknown.
+                # yes_price is the buy price, or the best bid or last price when a
+                # side has no bid; which one is not recorded, so it stays unknown.
                 price_kind=None,
             )
             side_prices[side].append((probability, f"kalshi_{identity[side]['name']}", provenance))
@@ -3787,7 +3902,9 @@ def compare_odds(request_data: dict) -> dict:
         "completeness": {
             "usable_sources": usable,
             "attempted_sources": list(sources),
-            "complete": len(usable) == len(sources),
+            # A venue whose listing was read only in part may have had a better price on the page that failed.
+            "complete": len(usable) == len(sources) and not partial_venues,
+            "read_in_part": partial_venues,
         },
     }
     if warnings:
@@ -3800,7 +3917,13 @@ def compare_odds(request_data: dict) -> dict:
             data,
         )
 
-    return _success_partial(data, warnings, f"Odds comparison for {away_team} @ {home_team}.")
+    incomplete = bool(partial_venues)
+    return _success_partial(
+        data,
+        warnings,
+        f"Odds comparison for {away_team} @ {home_team}."
+        + (" The comparison is incomplete: a venue's listing was read only in part (see warnings)." if incomplete else ""),
+    )
 
 
 # ============================================================
@@ -4285,6 +4408,52 @@ def compare_market_url(request_data: dict) -> dict:
     return {**result, "data": data}
 
 
+def _read_in_part(label: str, result: dict) -> list[str]:
+    """Warnings for a read that answered but says it is incomplete (its ``data.warnings``)."""
+    data = result.get("data")
+    if not isinstance(data, dict):
+        return []
+    gaps = data.get("warnings") if isinstance(data.get("warnings"), list) else []
+    gaps = [g.get("message", g) if isinstance(g, dict) else g for g in gaps]
+    # Kalshi says which of its lists failed or were not read to the end, and why.
+    if _kalshi_gap(result):
+        gaps.append(_kalshi_gap(result))
+    return [f"{label} read only in part: {g}" for g in gaps]
+
+
+class _ReadTally:
+    """Which of the reads asked failed and which answered only in part, counted as they happen.
+
+    Counted from each read's own status and ``data.warnings``, never from warning text: an
+    upstream message may say anything ("upstream fetch failed") without the read having failed.
+    """
+
+    def __init__(self):
+        self.asked = self.failed = self.partial = 0
+
+    def failure(self, warnings: list[str], warning: str) -> None:
+        self.failed += 1
+        warnings.append(warning)
+
+    def answered(self, warnings: list[str], label: str, result: dict) -> None:
+        gaps = _read_in_part(label, result)
+        if gaps:
+            self.partial += 1
+            warnings.extend(gaps)
+
+    def all_failed(self) -> bool:
+        return bool(self.asked) and self.failed == self.asked
+
+    def note(self) -> str:
+        """' Results are incomplete: ...' when some of the reads asked failed or were read in part, else ''."""
+        counts = [
+            f"{n} of {self.asked} reads {what}"
+            for n, what in ((self.failed, "failed"), (self.partial, "answered only in part"))
+            if n
+        ]
+        return f" Results are incomplete: {' and '.join(counts)}." if counts else ""
+
+
 def _get_meta_sport_markets(sport: str, status: str, limit: int) -> dict:
     """Fan-out aggregator for sports that span multiple leagues + tournaments.
 
@@ -4307,27 +4476,29 @@ def _get_meta_sport_markets(sport: str, status: str, limit: int) -> dict:
     kalshi_markets: list = []
     poly_markets: list = []
     seen_poly_ids: set = set()
+    tally = _ReadTally()
 
     for league in spec.get("leagues", []):
         if league in KALSHI_SERIES:
+            tally.asked += 1
             try:
                 from sports_skills import kalshi
 
                 result = kalshi.search_markets(sport=league, status=status, limit=limit)
                 _record_kalshi(result)
                 if result.get("status"):
+                    tally.answered(warnings, f"Kalshi {league}", result)
                     items = result.get("data", {}).get("markets", []) or []
                     if isinstance(items, list):
                         kalshi_markets.extend(items)
-                    if _kalshi_gap(result):
-                        warnings.append(f"Kalshi {league} listing is incomplete: {_kalshi_gap(result)}")
                 else:
-                    warnings.append(f"Kalshi {league} fetch failed: {result.get('message', '')}")
+                    tally.failure(warnings, f"Kalshi {league} fetch failed: {result.get('message', '')}")
             except Exception as exc:
                 _record_kalshi(failure=str(exc))
-                warnings.append(f"Kalshi {league} fetch failed: {exc}")
+                tally.failure(warnings, f"Kalshi {league} fetch failed: {exc}")
 
         if league in POLYMARKET_SPORTS:
+            tally.asked += 1
             try:
                 from sports_skills import polymarket
 
@@ -4336,6 +4507,7 @@ def _get_meta_sport_markets(sport: str, status: str, limit: int) -> dict:
                     limit=limit,
                 )
                 if result.get("status"):
+                    tally.answered(warnings, f"Polymarket {league}", result)
                     items = result.get("data", {}).get("markets", []) or []
                     if isinstance(items, list):
                         for m in items:
@@ -4343,15 +4515,20 @@ def _get_meta_sport_markets(sport: str, status: str, limit: int) -> dict:
                             if mid and mid not in seen_poly_ids:
                                 seen_poly_ids.add(mid)
                                 poly_markets.append(m)
+                else:
+                    tally.failure(warnings, f"Polymarket {league} fetch failed: {result.get('message', '')}")
             except Exception as exc:
-                warnings.append(f"Polymarket {league} fetch failed: {exc}")
+                tally.failure(warnings, f"Polymarket {league} fetch failed: {exc}")
 
     for keyword in spec.get("polymarket_keywords", []):
+        tally.asked += 1
         try:
             from sports_skills import polymarket
 
             result = polymarket.search_markets(query=keyword, limit=limit)
             if result.get("status"):
+                # A keyword search can answer from one of its two reads: say so, do not drop it.
+                tally.answered(warnings, f"Polymarket keyword '{keyword}'", result)
                 items = result.get("data", {}).get("markets", []) or []
                 if isinstance(items, list):
                     for m in items:
@@ -4359,11 +4536,16 @@ def _get_meta_sport_markets(sport: str, status: str, limit: int) -> dict:
                         if mid and mid not in seen_poly_ids:
                             seen_poly_ids.add(mid)
                             poly_markets.append(m)
+            else:
+                tally.failure(warnings, f"Polymarket keyword '{keyword}' fetch failed: {result.get('message', '')}")
         except Exception as exc:
-            warnings.append(f"Polymarket keyword '{keyword}' fetch failed: {exc}")
+            tally.failure(warnings, f"Polymarket keyword '{keyword}' fetch failed: {exc}")
 
     kalshi_markets = kalshi_markets[:limit]
     poly_markets = poly_markets[:limit]
+    if tally.all_failed():
+        # Every read asked failed: an outage, not "no markets".
+        return _error("Every market read failed: " + "; ".join(warnings), {"sport": sport, "warnings": warnings})
 
     return _success_partial(
         {
@@ -4374,7 +4556,8 @@ def _get_meta_sport_markets(sport: str, status: str, limit: int) -> dict:
             "polymarket_count": len(poly_markets),
         },
         warnings,
-        f"Found {len(kalshi_markets)} Kalshi + {len(poly_markets)} Polymarket market(s) for {sport}.",
+        f"Found {len(kalshi_markets)} Kalshi + {len(poly_markets)} Polymarket market(s) for {sport}."
+        + tally.note(),
     )
 
 
@@ -4408,6 +4591,8 @@ def get_sport_markets(request_data: dict) -> dict:
     warnings = []
     kalshi_markets = []
     poly_markets = []
+    tally = _ReadTally()
+    tally.asked = (sport in KALSHI_SERIES) + (sport in POLYMARKET_SPORTS)
 
     # Kalshi: every series the kalshi module maps for this sport (game
     # winners, spreads, totals, futures), not just the one series here.
@@ -4418,17 +4603,16 @@ def get_sport_markets(request_data: dict) -> dict:
             result = kalshi.search_markets(sport=sport, status=status, limit=limit)
             _record_kalshi(result)
             if result.get("status"):
+                tally.answered(warnings, "Kalshi", result)
                 kalshi_markets = result.get("data", {}).get("markets", [])
                 if not isinstance(kalshi_markets, list):
                     kalshi_markets = []
                 kalshi_markets = kalshi_markets[:limit]
-                if _kalshi_gap(result):
-                    warnings.append(f"Kalshi listing is incomplete: {_kalshi_gap(result)}")
             else:
-                warnings.append(f"Kalshi fetch failed: {result.get('message', '')}")
+                tally.failure(warnings, f"Kalshi fetch failed: {result.get('message', '')}")
         except Exception as exc:
             _record_kalshi(failure=str(exc))
-            warnings.append(f"Kalshi fetch failed: {exc}")
+            tally.failure(warnings, f"Kalshi fetch failed: {exc}")
 
     # Polymarket: filter by sport code via series_id
     if sport in POLYMARKET_SPORTS:
@@ -4437,11 +4621,18 @@ def get_sport_markets(request_data: dict) -> dict:
 
             result = polymarket.search_markets(sport=POLYMARKET_SPORTS[sport], limit=limit)
             if result.get("status"):
+                tally.answered(warnings, "Polymarket", result)
                 poly_markets = result.get("data", {}).get("markets", [])
                 if not isinstance(poly_markets, list):
                     poly_markets = []
+            else:
+                tally.failure(warnings, f"Polymarket fetch failed: {result.get('message', '')}")
         except Exception as exc:
-            warnings.append(f"Polymarket fetch failed: {exc}")
+            tally.failure(warnings, f"Polymarket fetch failed: {exc}")
+
+    if tally.all_failed():
+        # Every venue asked failed: an outage, not "no markets".
+        return _error("Every market read failed: " + "; ".join(warnings), {"sport": sport, "warnings": warnings})
 
     return _success_partial(
         {
@@ -4452,8 +4643,285 @@ def get_sport_markets(request_data: dict) -> dict:
             "polymarket_count": len(poly_markets),
         },
         warnings,
-        f"Found {len(kalshi_markets)} Kalshi + {len(poly_markets)} Polymarket market(s) for {sport}.",
+        f"Found {len(kalshi_markets)} Kalshi + {len(poly_markets)} Polymarket market(s) for {sport}."
+        + tally.note(),
     )
+
+
+#: The order of a day's board. Soccer competitions go between the two groups; college basketball fills most days.
+_BOARD_LEAGUES = (("nfl", "nba", "nhl", "mlb", "wnba", "cfb"), ("cbb",))
+#: A game in these states has a score worth showing. "delayed" and "suspended" only once play has begun:
+#: ESPN uses them both for a game stopped mid-play and for one that never began.
+_BOARD_IN_PLAY = {"live", "in_progress", "halftime", "period_break", "1st_half", "2nd_half"}
+_BOARD_STOPPED = {"delayed", "suspended"}
+#: Games still to be decided today, kept by ``after`` whatever their start.
+_BOARD_UNDECIDED = _BOARD_IN_PLAY | _BOARD_STOPPED
+#: ESPN soccer states the football module reads as "not_started", as the board names them.
+_BOARD_SOCCER_STOPPED = {"STATUS_DELAYED": "delayed", "STATUS_RAIN_DELAY": "delayed"}
+#: Every status the ESPN status map gives; any other is a phase it does not name.
+_BOARD_MAPPED = frozenset(ESPN_STATUS_MAP.values())
+_DATE_ONLY = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+
+
+def _board_start(game: dict) -> datetime | None:
+    """The game's start as an aware datetime; None when ESPN gives no usable time ("TBD", blank, a date only)."""
+    value = game.get("start_time")
+    if not isinstance(value, str) or not value.strip() or _DATE_ONLY.fullmatch(value.strip()):
+        return None
+    try:
+        return _parse_iso_utc(value)
+    except (ValueError, TypeError, OverflowError):
+        return None
+
+
+def _espn_note(event: dict | None) -> dict:
+    """What ESPN itself sent for one game: each side's score (None when it sent none), and whether play began."""
+    scores = {"home": None, "away": None}
+    comps = event.get("competitions") if isinstance(event, dict) else None
+    comp = comps[0] if isinstance(comps, list) and comps and isinstance(comps[0], dict) else {}
+    sides = comp.get("competitors")
+    for side in sides if isinstance(sides, list) else []:
+        if isinstance(side, dict) and side.get("homeAway") in ("home", "away"):
+            scores[side["homeAway"]] = plain_score(side.get("score"))
+    return {"source": "espn", "scores": scores, "started": play_began(event)}
+
+
+def _soccer_games(date: str) -> tuple[list[dict], list[str]]:
+    """A day's soccer matches in the shape of `_extract_games`, each filed under its competition."""
+    from sports_skills import football
+    from sports_skills.football import _connector as football_connector
+
+    notes: list[dict] = []
+    token = football_connector.daily_schedule_notes.set(notes)
+    try:
+        result = football.get_daily_schedule(date=date)
+    finally:
+        football_connector.daily_schedule_notes.reset(token)
+    if not result.get("status"):
+        raise RuntimeError(result.get("message") or "schedule unavailable")
+    data = result.get("data") or {}
+    if data.get("partial") and not data.get("events") and not data.get("competitions_without_a_match"):
+        # Not one competition answered: no match day was read at all.
+        raise RuntimeError("; ".join(data.get("warnings") or []) or "schedule unavailable")
+    events = data.get("events") or []
+    if len(notes) != len(events):
+        # Nothing says where these matches came from or what they sent: no score is shown.
+        notes = [_espn_note(None) for _ in events]
+    games = []
+    for event, note in zip(events, notes):
+        # A match without both teams is refused by the board, with a warning.
+        sides = {side.get("qualifier"): side for side in event.get("competitors") or []}
+        teams = {
+            side: {"name": ((sides.get(side) or {}).get("team") or {}).get("name") or "", "score": (sides.get(side) or {}).get("score")}
+            for side in ("home", "away")
+        }
+        status = event.get("status")
+        if note.get("source") == "openfootball":
+            # openfootball has a score for a finished match and nothing else.
+            note = {**note, "scores": {side: plain_score(teams[side]["score"]) for side in teams}, "started": False}
+        elif status == "not_started":
+            status = _BOARD_SOCCER_STOPPED.get(note.get("espn_status"), "live" if note.get("espn_state") == "in" else status)
+        sport = (event.get("competition") or {}).get("name") or "Soccer"
+        games.append({**event, **teams, "status": status, "sport": sport, "_board": note})
+    return games, list(data.get("warnings") or [])
+
+
+def _board_row(game: dict, soccer: bool, zone: ZoneInfo, warnings: list[str]) -> dict:
+    """One line of a day's board: who plays, when, and only what else is known. Gaps go in ``warnings``."""
+
+    def side(team):
+        rank = f"No. {team['rank']} " if team.get("rank") else ""
+        return f"{rank}{team.get('name', '')}" + (f" ({team['record']})" if team.get("record") else "")
+
+    # Soccer names the home side first.
+    first, second = ("home", "away") if soccer else ("away", "home")
+    start = _board_start(game)
+    if start is not None:
+        start = start.astimezone(zone)
+        starts = f"{start:%a %b} {start.day}, {start.strftime('%I:%M %p').lstrip('0')}"
+    elif isinstance(game.get("start_time"), str) and _DATE_ONLY.fullmatch(game["start_time"].strip()):
+        # A date with no kickoff time is a calendar day, not midnight UTC.
+        try:
+            day = datetime.fromisoformat(game["start_time"].strip())
+            starts = f"{day:%a %b} {day.day}, time not set"
+        except ValueError:
+            starts = "time not set"
+    else:
+        starts = "time not set"
+    row = {"game": f"{side(game[first])} {'vs' if soccer else 'at'} {side(game[second])}", "starts": starts}
+    status = game.get("status")
+    if status not in ("not_started", "scheduled"):
+        row["status"] = status or ""
+        note = game.get("_board") or {}
+        sent = note.get("scores") or {}
+        # A stopped game has a score only once play began; a score ESPN did not send is not a 0.
+        if status == "closed" or status in _BOARD_IN_PLAY or (status in _BOARD_STOPPED and note.get("started")):
+            names = {s: game[s].get("name", "") for s in (first, second)}
+            if not any(sent.get(s) for s in (first, second)):
+                row["score"] = "not sent"
+            else:
+                row["score"] = ", ".join(
+                    f"{names[s]} {sent[s]}" if sent.get(s) else f"{names[s]} (no score sent)"
+                    for s in (first, second)
+                )
+            if not all(sent.get(s) for s in (first, second)):
+                unsent = " and ".join(names[s] for s in (first, second) if not sent.get(s))
+                warnings.append(f"{row['game']}: no score sent for {unsent}")
+            shootout = game.get("shootout") or {}
+            if status == "closed" and shootout.get("home") is not None and shootout.get("away") is not None:
+                row["penalties"] = ", ".join(f"{game[s].get('name', '')} {shootout[s]}" for s in (first, second))
+        if status in _BOARD_UNDECIDED and game.get("status_detail"):
+            row["clock"] = game["status_detail"]
+    if game.get("event_note"):
+        row["event"] = game["event_note"]
+    if game.get("broadcasts"):
+        row["tv"] = game["broadcasts"][:3]
+    return row
+
+
+def _espn_in_play(event: dict | None) -> bool:
+    """Whether ESPN says a game is under way: state "in" and not completed."""
+    comps = event.get("competitions") if isinstance(event, dict) else None
+    comp = comps[0] if isinstance(comps, list) and comps and isinstance(comps[0], dict) else {}
+    status = comp.get("status") if isinstance(comp.get("status"), dict) else (event or {}).get("status")
+    kind = status.get("type") if isinstance(status, dict) else None
+    return isinstance(kind, dict) and kind.get("state") == "in" and kind.get("completed") is False
+
+
+def _raw_events(pages: list[dict], games: list[dict]) -> list:
+    """For each game, the ESPN event it was read from, or None when that is not certain."""
+    ids = [str(game.get("event_id") or "").strip() for game in games]
+    events = []
+    for page in pages:
+        rows = page.get("events") if isinstance(page.get("events"), list) else []
+        if [str((row or {}).get("id") or "").strip() if isinstance(row, dict) else None for row in rows] == ids:
+            return rows  # the page the games were read from, in its order
+        events += [row for row in rows if isinstance(row, dict)]
+    # Otherwise by id, and only an id ESPN listed once: two games under one id are told apart by nothing.
+    by_id = collections.defaultdict(list)
+    for row in events:
+        by_id[str(row.get("id") or "").strip()].append(row)
+    return [by_id[key][0] if len(by_id[key]) == 1 else None for key in ids]
+
+
+def _board_read(league: str, date: str | None) -> tuple[list[dict], list[str], str]:
+    """One league's games, its warnings, and "ok", "partial" or "failed"."""
+    pages: list[dict] = []
+    token = _espn_base.scoreboard_pages.set(pages)
+    try:
+        games, problems = _fetch_all_schedules([league], date)
+    finally:
+        _espn_base.scoreboard_pages.reset(token)
+    raw = _raw_events(pages, games)
+    for game, event in zip(games, raw):
+        if pages:
+            game["_board"] = _espn_note(event)
+            if game.get("status") not in _BOARD_MAPPED and _espn_in_play(event):
+                # A phase the status map does not name, such as a shootout or overtime: ESPN says it is under way.
+                game["status"] = "live"
+        else:
+            # Not read from an ESPN scoreboard page: only the scores it gives, and no sign that play began.
+            sides = {side: plain_score((game.get(side) or {}).get("score")) for side in ("home", "away")}
+            game["_board"] = {"source": "", "scores": sides, "started": False}
+    if not problems:
+        return games, problems, "ok"
+    return games, problems, "partial" if games or f"Incomplete {league} schedule" in problems else "failed"
+
+
+def _schedule_board(
+    sport: str | None, date: str, after: str | None, zone: ZoneInfo, after_day: str
+) -> tuple[dict, list[str], list[str], bool]:
+    """ESPN's games of ``date`` by league, one short line each. Across all sports, colleges list ranked teams and count the rest.
+
+    ``after`` is a time on ``after_day`` in ``zone``. Returns the board, its warnings, the sources not
+    read in full, and whether every source failed.
+    """
+    earliest = datetime.fromisoformat(f"{after_day}T{after}").replace(tzinfo=zone) if after else None
+    first, last = ((sport,), ()) if sport else _BOARD_LEAGUES
+    labels = list(first + last)
+    reads = [functools.partial(_board_read, league, date) for league in labels]
+    if not sport:
+        labels.append("soccer")
+        reads.append(functools.partial(_soccer_games, date))
+    by_league: dict[str, list[dict]] = {league: [] for league in first}
+    warnings: list[str] = []
+    missing: list[str] = []
+    failed = 0
+    from_openfootball = False
+    results = list(zip(labels, _run_parallel(reads)))
+    # Soccer was read last and is shown before college basketball.
+    order = results[: len(first)] + results[len(first) + len(last) :] + results[len(first) : len(first) + len(last)]
+    for label, (result, error) in order:
+        if error is not None:
+            games, problems, state = [], [f"Failed to fetch {label}: {error}"], "failed"
+        elif label == "soccer":
+            games, problems = result
+            state = "partial" if problems else "ok"
+        else:
+            games, problems, state = result
+        for game in games:
+            from_openfootball = from_openfootball or (game.get("_board") or {}).get("source") == "openfootball"
+            if not all(isinstance(name, str) and name.strip() for name in ((game.get(s) or {}).get("name") for s in ("home", "away"))):
+                problems.append(f"{game.get('name') or 'A ' + label + ' game'} without both teams, left out")
+                state = "partial" if state == "ok" else state
+                continue
+            start = _board_start(game)
+            # A game with no usable start time may still be later today: kept.
+            if earliest is None or start is None or game.get("status") in _BOARD_UNDECIDED or start >= earliest:
+                by_league.setdefault(game["sport"], []).append(game)
+        warnings.extend(problems)
+        if state != "ok":
+            missing.append(f"{label} ({'could not be read' if state == 'failed' else 'incomplete'})")
+            failed += state == "failed"
+
+    leagues = []
+    for league, games in by_league.items():
+        listed = games = sorted(
+            games, key=lambda game: (_board_start(game) is None, _board_start(game) or datetime.min.replace(tzinfo=timezone.utc))
+        )
+        if not sport and league in ("cfb", "cbb"):
+            listed = [
+                g for g in games if g["home"].get("rank") or g["away"].get("rank") or g.get("event_note")
+            ]
+        if games:
+            rows = [_board_row(game, league not in SCOREBOARD_SPORTS, zone, warnings) for game in listed]
+            leagues.append(
+                {"league": league, "games": len(games), "listed": rows, "not_listed": len(games) - len(rows)}
+            )
+
+    scope = f"ESPN's schedule for {date}, which follows the US Eastern date"
+    if from_openfootball:
+        # The football module falls back to openfootball when no match was read from ESPN.
+        scope += f" (soccer from openfootball's list for {date}, as no soccer match was read from ESPN)"
+    later = (
+        f", that start at or after {after} {zone.key} on {after_day}, have no start time yet,"
+        " or are being played (delayed or suspended included)"
+    ) if after else ""  # fmt: skip
+    notes = f" Times in {zone.key}."
+    if not sport:
+        notes += f" Soccer only from the {_soccer_competitions()} competitions this package covers."
+    cover = f"every game on {scope}{later}, listed here or not.{notes}"
+    if missing:
+        # A source that failed or sent part of its list: the counts are a floor, not every game.
+        cover = (
+            f"only the games read from {scope}{later}.{notes} "
+            f"Not read in full, so their counts may be short: {', '.join(missing)}."
+        )
+    board = {
+        "view": "board",
+        "date": date,
+        "timezone": zone.key,
+        "leagues": leagues,
+        "count": sum(row["games"] for row in leagues),
+        "counts_cover": cover,
+    }
+    return board, warnings, missing, failed == len(labels)
+
+
+def _soccer_competitions() -> int:
+    from sports_skills.football._connector import LEAGUES
+
+    return sum(1 for league in LEAGUES.values() if league.get("espn"))
 
 
 def get_sport_schedule(request_data: dict) -> dict:
@@ -4461,11 +4929,32 @@ def get_sport_schedule(request_data: dict) -> dict:
 
     Params:
         sport (str): Sport key. Omit, or "all", for all sports.
-        date (str): Date in YYYY-MM-DD format. Defaults to today.
+        date (str): Date in YYYY-MM-DD format: ESPN's schedule for that day, which follows the US Eastern date.
+            Defaults to today. On the board, until 05:00 Eastern today is the day before, whose late games
+            are still being played.
+        view (str): "full" (default) or "board": one short line per game, by league. With no sport, or
+            "all", the board adds soccer from the competitions the football module covers.
+        after (str): Board only. Keep games that start at or after this HH:MM (ASCII digits) on ``date``,
+            or without a date on today in ``timezone``; and those being played or without a start time.
+        timezone (str): Board only. IANA zone of ``after`` and the start times. Defaults to US Eastern.
+            It does not change which ESPN day is read: ``counts_cover`` says what the counts cover.
     """
     params = request_data.get("params", {})
     sport = params.get("sport")
     date = params.get("date")
+    view = str(params.get("view") or "full").lower()
+    if view not in ("full", "board"):
+        return _error(f"Unknown view '{view}'. Use 'full' or 'board'.")
+    after = str(params.get("after") or "")
+    if view != "board" and (after or params.get("timezone")):
+        return _error("'after' and 'timezone' need view='board'.")
+    if after and not re.fullmatch(r"([01][0-9]|2[0-3]):[0-5][0-9]", after):
+        return _error(f"Invalid 'after' {after!r}. Use HH:MM, such as 16:00.")
+    try:
+        zone = ZoneInfo(str(params.get("timezone") or "America/New_York"))
+        day = datetime.fromisoformat(str(date)).date() if date else None
+    except (ValueError, OSError, ZoneInfoNotFoundError):  # "Pacific" is a folder of zones: an OSError
+        return _error(f"Invalid date {date!r} or timezone {params.get('timezone')!r}. Use YYYY-MM-DD and a zone such as America/Los_Angeles.")
 
     if sport and str(sport).lower() != "all":
         sport = str(sport).lower()
@@ -4477,6 +4966,27 @@ def get_sport_schedule(request_data: dict) -> dict:
         sports = [sport]
     else:
         sports = sorted(SCOREBOARD_SPORTS)
+
+    if view == "board":
+        if day is None:
+            # ESPN files a game by the US Eastern date it starts on and keeps the night's late games on it, so
+            # until 05:00 Eastern "today" is the day before: a game still being played is not lost to the next day.
+            day = (datetime.now(ZoneInfo("America/New_York")) - timedelta(hours=5)).date()
+            after_day = datetime.now(zone).date()
+        else:
+            after_day = day
+        try:
+            board, warnings, missing, all_failed = _schedule_board(
+                sports[0] if len(sports) == 1 else None, day.isoformat(), after, zone, after_day.isoformat()
+            )
+        except Exception as exc:  # nothing a source sends may escape as an exception
+            logger.warning("Schedule board failed: %s", exc)
+            return _error(f"Could not build the schedule board: {exc}")
+        gaps = f" Not read in full: {', '.join(missing)}." if missing else ""
+        if all_failed:
+            board["warnings"] = warnings
+            return _error(f"Could not read ESPN's schedule.{gaps}", board)
+        return _success_partial(board, warnings, f"Found {board['count']} game(s).{gaps}")
 
     games, warnings = _fetch_all_schedules(sports, date)
 
@@ -5051,6 +5561,14 @@ def scan_ev(request_data: dict) -> dict:
     return _with_quote_ages(_scan_ev({"params": params}))
 
 
+def _scan_message(found: int, min_edge: float, games: int) -> str:
+    order = " Listed by edge, largest first." if found > 1 else ""
+    return (
+        f"{found} side(s) priced at least {round(min_edge * 100, 2):g} point(s) below ESPN's fair probability"
+        f" after fees, across {games} pregame game(s).{order}"
+    )
+
+
 @_kalshi_gap_scope
 def _scan_ev_all(params: dict) -> dict:
     """One value scan over every sport, its rows named by sport and ranked together."""
@@ -5084,7 +5602,7 @@ def _scan_ev_all(params: dict) -> dict:
             "skipped": [row for data in done for row in data["skipped"]],
         },
         warnings,
-        f"{len(opportunities)} side(s) priced below ESPN's fair probability across {games} pregame game(s).",
+        _scan_message(len(opportunities), done[0]["min_edge"], games),
     )
 
 
@@ -5179,7 +5697,8 @@ def _scan_ev(request_data: dict) -> dict:
                 },
             }
             sides.append((edge, row))
-    opportunities = [row for edge, row in sides if edge > 0 and edge >= min_edge]
+    # The edge as shown decides, so a side shown at the minimum is never left out.
+    opportunities = [row for edge, row in sides if edge > 0 and row["edge"] >= min_edge]
     opportunities.sort(key=lambda row: row["edge"], reverse=True)
     closest = {}
     if query or not opportunities:
@@ -5187,7 +5706,7 @@ def _scan_ev(request_data: dict) -> dict:
         for _edge, row in sorted(sides, key=lambda side: side[1]["ev_per_dollar"], reverse=True):
             closest.setdefault((row["event_id"], row["side"]) if query else row["event_id"], row)
     closest = list(closest.values())
-    message = f"{len(opportunities)} side(s) priced below ESPN's fair probability across {len(priced)} pregame game(s)."
+    message = _scan_message(len(opportunities), min_edge, len(priced))
     if query and not games:
         message = f"No game of {query} on this date. Look up the date of its next game and scan that date."
 
@@ -5200,7 +5719,11 @@ def _scan_ev(request_data: dict) -> dict:
             "longshots_left_out": longshots,
             "games_priced": len(priced),
             "min_edge": min_edge,
-            "fair_prob_method": "ESPN moneyline, multiplicative de-vig",
+            "fair_prob_method": (
+                "the moneyline ESPN shows from the sportsbook named in espn_line.provider, "
+                "with the margin removed (multiplicative de-vig)"
+            ),
+            "depth_basis": "contracts on offer at the ask",
             "price_basis": "executable top-of-book ask (Kalshi YES ask, Polymarket CLOB ask)",
             "max_cache_age_seconds": _BOOK_CACHE_SECONDS,
             "skipped": _skipped_view(games, skipped),
@@ -5325,9 +5848,9 @@ def _kalshi_big_trades(ticker: str, side: str, min_usd: float) -> tuple[list[dic
 
 def _poly_big_trades(contract: dict, min_usd: float) -> tuple[list[dict], dict]:
     """Large trades on one Polymarket moneyline (Data API v2, taker rows only)."""
-    from sports_skills.polymarket._connector import _data_request, _gamma_request
+    from sports_skills.polymarket._connector import _data, _gamma
 
-    market = _gamma_request(f"/markets/{contract['market_id']}")
+    market = _gamma(f"/markets/{contract['market_id']}")
     condition = market.get("conditionId") if isinstance(market, dict) else None
     if not condition:
         raise RuntimeError(f"no condition id for Polymarket market {contract['market_id']}")
@@ -5335,7 +5858,7 @@ def _poly_big_trades(contract: dict, min_usd: float) -> tuple[list[dict], dict]:
     # so the CASH filter is exact. A SELL backs the other side at 1 - price, so its notional is
     # size x (1 - price) <= size: the TOKENS filter (size >= min_usd) keeps every SELL that can count.
     responses = [
-        _data_request(
+        _data(
             "/v2/trades",
             params={
                 "condition": condition,
@@ -5685,9 +6208,13 @@ def _list_prophetx_games(sport: str) -> list[dict]:
     from sports_skills import prophetx
     from sports_skills.prophetx._connector import LEAGUE_HINTS, _scan_tournaments
 
-    tournaments, error = _scan_tournaments(sport)
+    directory_warnings = []
+    tournaments, error = _scan_tournaments(sport, directory_warnings)
     if error:
         raise RuntimeError(error.get("message", "ProphetX tournament lookup failed"))
+    # A directory read only in part may be missing the league itself.
+    if directory_warnings:
+        raise RuntimeError(directory_warnings[0]["message"])
     # Ignore side tournaments such as NBA Props and NBA Futures.
     league = next((t for t in tournaments if t["name"].lower() == LEAGUE_HINTS[sport]), None)
     if not league:
@@ -5695,6 +6222,9 @@ def _list_prophetx_games(sport: str) -> list[dict]:
     result = prophetx.get_events(tournament_id=league["id"], limit=100)
     if not result.get("status"):
         raise RuntimeError(result.get("message", "ProphetX listing returned an error"))
+    # A schedule read only in part is not the league's games, as with Gemini below.
+    if (result.get("data") or {}).get("warnings"):
+        raise RuntimeError(result["data"]["warnings"][0]["message"])
     return [
         {"event_id": e.get("id"), "title": e.get("name", ""), "start_time": e.get("scheduled")}
         for e in (result.get("data") or {}).get("events") or []
@@ -6693,12 +7223,15 @@ def _resolve_kalshi_game_market(
     # beats a plausible tick built from two different games.
     # Time-less tails (start is None) can't be checked and are left in place,
     # so series without an embedded time still resolve.
+    # A doubleheader game (Gn) is proven only by its exact start, as on the
+    # board: without a start from ESPN it is never proven.
+    candidates = [c for c in candidates if _game_number_proven(c[0]["event_ticker"], start_utc)]
     if start_utc is not None:
         candidates = [
             c for c in candidates if c[1] is None or abs((c[1] - start_utc).total_seconds()) <= _MAX_MARKET_START_SKEW
         ]
-        if not candidates:
-            return _unresolved(report)
+    if not candidates:
+        return _unresolved(report)
 
     # Doubleheaders: two events share a team pair; the embedded start time
     # disambiguates. Events without a parseable start sort last.

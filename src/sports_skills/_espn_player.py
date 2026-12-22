@@ -38,6 +38,18 @@ def _fold(text):
     )
 
 
+def _player_key(name):
+    """Keep the generation separate so a missing suffix need not hide a unique match."""
+    folded = _fold(name)
+    words = re.sub(r"[.'’,]", "", folded).replace("-", " ").split()
+    suffix = ""
+    if len(words) > 1 and words[-1] in {"jr", "sr", "ii", "iii", "iv", "v"} and not re.search(r"\bv\.,?$", folded):
+        suffix = words.pop()
+    # Join spaced initials before a surname, not a whole two-letter query.
+    base = re.sub(r"\b[a-z](?: [a-z]\b)+(?= )", lambda m: m[0].replace(" ", ""), " ".join(words))
+    return base, suffix
+
+
 def _read(url, ttl):
     """(JSON, error) for one ESPN page."""
     data = _cache_get(url)
@@ -54,7 +66,7 @@ def _read(url, ttl):
 
 
 def _search(sport_path, name):
-    """(players of one league that match a name, error). Exact names first, then ESPN's order."""
+    """(players of one league that match a name, in ESPN's order, error)."""
     sport, league = sport_path.split("/")
     query = {"query": name, "type": "player", "sport": sport, "league": league, "limit": 10}
     data, err = _read(f"{_SEARCH}?{urllib.parse.urlencode(query)}", _SEARCH_TTL)
@@ -73,8 +85,33 @@ def _search(sport_path, name):
                 and {"id": str(team["id"]), "name": team["displayName"], "abbreviation": team.get("abbreviation", "")},
             }
         )
-    players.sort(key=lambda p: _fold(p["name"]) != _fold(name))
     return players, err
+
+
+def _by_name(players, name):
+    """Sort a search's players by how well they fit the name, ESPN's order for ties; an error if the suffix fits none."""
+    wanted, suffix = _player_key(name)
+    keys = {p["name"]: _player_key(p["name"]) for p in players}
+    explicit = {base for base, generation in keys.values() if generation}
+    active_names = [keys[p["name"]][0] for p in players if p["active"]]
+
+    def rank(player):
+        base, generation = keys[player["name"]]
+        if suffix and generation != suffix:
+            # ESPN may omit a senior's suffix. Otherwise require a single active namesake
+            # and no explicit generation for that name, even among retired results.
+            unique = player["active"] and active_names.count(base) == 1 and base not in explicit
+            if generation or (suffix != "sr" and not unique):
+                return (2,)
+        if base != wanted:
+            return (1,)  # Keep partial matches in ESPN's order.
+        # Among active namesakes an exact free agent beats a different generation with a team.
+        return 0, not player["active"], generation != suffix, not player["team"]
+
+    players.sort(key=rank)
+    if players and rank(players[0]) == (2,):
+        return {"error": True, "message": f"Could not match the requested suffix for {name!r} in ESPN's results."}
+    return None
 
 
 def _injury(sport_path, player_id):
@@ -93,6 +130,7 @@ def _injury(sport_path, player_id):
             "detail": details.get("detail") or "",
             "return_date": str(details.get("returnDate") or "")[:10],
             "updated": str(listed.get("date") or "")[:10],
+            "updated_at": listed.get("date"),
         }, None
     return None, err
 
@@ -168,18 +206,6 @@ def _eastern_date(game):
     return start and f"{datetime.datetime.fromtimestamp(start, ZoneInfo('America/New_York')):%Y-%m-%d}"
 
 
-def _rested(injury, last, nxt):
-    """Whether the listing is only a rest day from the last game, with a return by the next one."""
-    return bool(
-        injury
-        and injury["type"] == "Rest"
-        and last
-        and last["played"] is False
-        and "" < injury["updated"] <= str(last["start_time"])[:10]
-        and "" < injury["return_date"] <= (_eastern_date(nxt) or "")
-    )
-
-
 def _official(report, name, team, game, zone):
     """The player's line in the league's own injury report, or None when it does not cover the next game."""
     date = _eastern_date(game)
@@ -188,8 +214,15 @@ def _official(report, name, team, game, zone):
     filed = next((t for t in report["teams"] if t["team"] == team["name"] and t["game_date"] == date), None)
     if not filed:
         return None
-    listed = next((p for p in filed["players"] if _fold(p["name"]) == _fold(name)), None)
+    base, suffix = _player_key(name)
+    matches = [p for p in filed["players"] if _player_key(p["name"])[0] == base]
+    candidates = matches
+    if suffix:
+        candidates = [p for p in matches if _player_key(p["name"])[1] == suffix]
+    listed = candidates[0] if len(candidates) == 1 else None
     missing = "Not listed" if filed["submitted"] else "Not filed yet"
+    if matches and not listed:
+        missing = "Ambiguous name"
     return {
         "status": listed["status"] if listed else missing,
         "reason": listed["reason"] if listed else "",
@@ -206,10 +239,10 @@ def _summary(out, zone):
         if last["played"]:
             text += f"; {name} played in it"
         elif last["played"] is False:
-            text += f"; {name} has no stat line from it (did not play, or ESPN has not posted it yet)"
+            text += f"; {name} has no stat line from it on ESPN"
         said.append(text + ".")
     if out["last_played"]:
-        said.append(f"{name} last played {out['last_played']['local_start']}.")
+        said.append(f"Latest stat line for {name}: {out['last_played']['local_start']}.")
     if (last or nxt) and "today" not in [g["day"] for g in (last, nxt) if g] and (not nxt or nxt["status"] != "live"):
         today = _now().astimezone(zone)
         said.append(f"No game today ({today:%a}, {today:%b} {today.day}).")
@@ -226,14 +259,13 @@ def _summary(out, zone):
         said.append(f"The {team['name']} have not filed the NBA's official injury report for that game yet.")
     elif official:
         source = f"The NBA's official injury report for that game (published {official['published']})"
-        if filed != "Not listed":
+        if filed == "Ambiguous name":
+            said.append(f"{source}: could not match {name} to a unique entry.")
+        elif filed != "Not listed":
             why = f": {official['reason']}" if official["reason"] else ""
             said.append(f"{source} lists {name} as {filed}{why}.")
-        elif injury and injury["type"] != "Rest":
-            said.append(f"{source} does not list {name}.")
         else:
-            injury = None  # a rest day was for an earlier game
-            said.append(f"{source} does not list {name}, so {name} is on track to play.")
+            said.append(f"{source} does not list {name}.")
     if injury:
         kind = f" ({injury['type']})" if injury["type"] else ""
         back = ""
@@ -247,19 +279,13 @@ def _summary(out, zone):
                 " (often only the team's next game, not a confirmed return)"
             )
         said.append(f"Injury listing: {injury['status']}{kind}{back}.")
+        if injury["type"] == "Rest" and last:
+            updated = epoch_seconds(injury.get("updated_at"))
+            start = epoch_seconds(last["start_time"])
+            if updated is not None and start is not None and updated < start:
+                said.append("ESPN updated this rest listing before the last game.")
     elif filed in (None, "Not filed yet") and team and "injury listing" not in out["unavailable"]:
-        if out["rested_last_game"]:
-            said.append(
-                f"{name} sat out the last game for rest, not an injury, and is on track to play the next one:"
-                " ESPN expects a return by then."
-            )
-        elif last and last["played"] and nxt and nxt["status"] == "not_started":
-            said.append(
-                f"{name} is on track to play: ESPN lists no injury and {name} played in the last game."
-                " Teams confirm lineups on game day."
-            )
-        else:
-            said.append(f"ESPN lists no injury, so nothing rules {name} out; teams confirm lineups on game day.")
+        said.append("ESPN lists no injury. Teams confirm lineups on game day.")
     if out["unavailable"]:
         said.append(f"Could not read: {', '.join(out['unavailable'])}.")
     return " ".join(said)
@@ -270,10 +296,10 @@ def espn_player_status(sport_path, params, get_team_schedule, get_official_repor
 
     ``last_game`` is the team's latest finished game and ``played`` says whether the
     player has a stat line from it; when not, ``last_played`` is the player's own
-    latest game. ``season_stats`` is ESPN's short line for the season, with the
+    latest recorded stat line. ``season_stats`` is ESPN's short line for the season, with the
     postseason, last five games and career when it has them. ``official_report`` is the player's
     line in the league's own injury report (``get_official_report``) for the next game.
-    ``rested_last_game`` replaces a listing that is only a rest day from the last game. A source
+    ``rested_last_game`` stays false: a missing stat line cannot confirm rest. A source
     that cannot be read is named in ``unavailable``, never returned as "nothing found".
     """
     name = str(params.get("player_name") or "").strip()
@@ -296,6 +322,9 @@ def espn_player_status(sport_path, params, get_team_schedule, get_official_repor
             "error": True,
             "message": f"ESPN has no {league} player named {name!r}. Check the spelling or the league; retired players may be missing.",
         }
+    err = _by_name(players, name)
+    if err:
+        return err
     found, others = players[0], players[1:]
     team = found["team"]
 
@@ -323,11 +352,14 @@ def espn_player_status(sport_path, params, get_team_schedule, get_official_repor
     }
     unavailable = [source for source, error in failed.items() if error]
 
-    if season_stats and not season_stats["season"]:
-        season_stats["season"] = log.get("season_label") or log.get("season")
+    line = next(iter(log.get("games") or []), None)
+    if season_stats:
+        if not (season_stats.get("regular_season") or season_stats.get("postseason")):
+            season_stats["season"] = None
+        elif not season_stats["season"] and line and line.get("season_type") in ("regular", "postseason", "playin"):
+            season_stats["season"] = log.get("season_label") or log.get("season")
 
     last = _game(schedule.get("last_game"), team["id"], zone) if team else None
-    line = next(iter(log.get("games") or []), None)
     last_played = None
     if last:
         last["played"] = None if log.get("error") else bool(line) and line["game_id"] == last["event_id"]
@@ -343,15 +375,14 @@ def espn_player_status(sport_path, params, get_team_schedule, get_official_repor
             "stats": line["stats"],
         }
     next_game = _game(schedule.get("next_game"), team["id"], zone) if team else None
-    rested = _rested(injury, last, next_game)
     out = {
         "player": {key: found[key] for key in ("player_id", "name", "active")},
         "team": team,
         "last_game": last,
         "last_played": last_played,
         "next_game": next_game,
-        "injury": None if rested else injury,
-        "rested_last_game": rested,
+        "injury": injury,
+        "rested_last_game": False,
         "official_report": _official(report, found["name"], team, next_game, zone) if report else None,
         "season_stats": season_stats,
         "other_players": [{**p, "team": p["team"] and p["team"]["name"]} for p in others],

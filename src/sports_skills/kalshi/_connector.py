@@ -885,6 +885,32 @@ def get_sports_filters(request_data):
 # Maps common sport codes to Kalshi series tickers.
 # Each sport maps to a list of series tickers to query.
 # Football leagues have multiple series per league (game, total, btts, spread, goal).
+#
+#: Each sport's series of players' own lines ("P.J. Washington: 15+ points") -> the words
+#: that name what the line counts. The sport lists below take these series from here, so
+#: a list cannot hold a player line this table does not know.
+KALSHI_PLAYER_LINES = {
+    "nfl": {"KXNFLTD": ("touchdowns", "touchdown", "td", "tds", "anytime", "scorer")},
+    "nba": {
+        "KXNBAPTS": ("points", "pts"),
+        "KXNBAPRA": ("points", "rebounds", "assists", "pra"),
+        "KXNBAREB": ("rebounds", "boards"),
+        "KXNBAAST": ("assists",),
+        "KXNBA3PT": ("threes", "three", "pointers", "3pt", "3s"),
+    },
+    "mlb": {"KXMLBHR": ("home", "runs", "homers", "homer", "hr", "hrs")},
+    "nhl": {"KXNHLPTS": ("points",), "KXNHLGOAL": ("goals", "goal", "scorer", "anytime")},
+    "wnba": {"KXWNBAPTS": ("points", "pts")},
+    "epl": {"KXEPLGOAL": ("goals", "goal", "goalscorer", "scorer", "anytime")},
+}
+#: Player lines a sport's search does not list, read only by the markets player-props slate.
+_PLAYER_LINES_READ_ALONE = {
+    "KXNFLPASSYDS": ("passing", "yards"),
+    "KXNFLPASSTDS": ("passing", "touchdowns", "touchdown", "tds"),
+    "KXNFLRSHYDS": ("rushing", "yards"),
+    "KXNFLRECYDS": ("receiving", "yards"),
+    "KXNFLREC": ("receptions", "catches"),
+}
 KALSHI_SERIES = {
     # US sports — single series per sport
     "nfl": [
@@ -892,7 +918,7 @@ KALSHI_SERIES = {
         "KXNFLSPREAD",
         "KXNFLTOTAL",
         "KXNFLTEAMTOTAL",
-        "KXNFLTD",
+        *KALSHI_PLAYER_LINES["nfl"],
         "KXNFL1HWINNER",
         "KXNFL2HWINNER",
         "KXSB",  # Super Bowl winner
@@ -906,22 +932,26 @@ KALSHI_SERIES = {
         "KXNBASPREAD",
         "KXNBATOTAL",
         "KXNBATEAMTOTAL",
-        "KXNBAPTS",
-        "KXNBAPRA",
-        "KXNBAREB",
-        "KXNBAAST",
-        "KXNBA3PT",
+        *KALSHI_PLAYER_LINES["nba"],
         "KXNBAEAST",
         "KXNBAWEST",
         "KXNBAMVP",
     ],
-    "mlb": ["KXMLB", "KXMLBGAME", "KXMLBSPREAD", "KXMLBTOTAL", "KXMLBTEAMTOTAL", "KXMLBHR", "KXMLB1H"],
-    "nhl": ["KXNHL", "KXNHLGAME", "KXNHLSPREAD", "KXNHLTOTAL", "KXNHLTEAMTOTAL", "KXNHLPTS", "KXNHLGOAL"],
-    "wnba": ["KXWNBA", "KXWNBAGAME", "KXWNBASPREAD", "KXWNBATOTAL", "KXWNBAPTS"],
+    "mlb": [
+        "KXMLB",
+        "KXMLBGAME",
+        "KXMLBSPREAD",
+        "KXMLBTOTAL",
+        "KXMLBTEAMTOTAL",
+        *KALSHI_PLAYER_LINES["mlb"],
+        "KXMLB1H",
+    ],
+    "nhl": ["KXNHL", "KXNHLGAME", "KXNHLSPREAD", "KXNHLTOTAL", "KXNHLTEAMTOTAL", *KALSHI_PLAYER_LINES["nhl"]],
+    "wnba": ["KXWNBA", "KXWNBAGAME", "KXWNBASPREAD", "KXWNBATOTAL", *KALSHI_PLAYER_LINES["wnba"]],
     "cfb": ["KXNCAAFGAME", "KXNCAAFSPREAD", "KXNCAAFTOTAL", "KXNCAAF"],
     "cbb": ["KXNCAAMBGAME", "KXNCAAMBSPREAD", "KXNCAAMBTOTAL", "KXMARMAD"],
     # Football — multiple series per league (game, total, btts, spread, goal)
-    "epl": ["KXEPLGAME", "KXEPLTOTAL", "KXEPLBTTS", "KXEPLSPREAD", "KXEPLGOAL", "KXPREMIERLEAGUE"],
+    "epl": ["KXEPLGAME", "KXEPLTOTAL", "KXEPLBTTS", "KXEPLSPREAD", *KALSHI_PLAYER_LINES["epl"], "KXPREMIERLEAGUE"],
     "ucl": ["KXUCLGAME", "KXUCLTOTAL", "KXUCLBTTS", "KXUCL"],
     "laliga": ["KXLALIGAGAME", "KXLALIGATOTAL", "KXLALIGABTTS", "KXLALIGA"],
     "bundesliga": ["KXBUNDESLIGAGAME", "KXBUNDESLIGATOTAL", "KXBUNDESLIGABTTS", "KXBUNDESLIGA"],
@@ -1379,6 +1409,72 @@ _EXTRA_WORDS = {
     *("bowl", "game", "match", "today", "tomorrow", "tonight", "win"),
     *("line", "lines", "market", "markets", "moneyline", "odds", "price", "prices", "spread", "total"),
 }
+#: Every player line's series -> what it counts: a team is found by its game, never there.
+_PLAYER_LINE_WORDS = {
+    **{series: words for lines in KALSHI_PLAYER_LINES.values() for series, words in lines.items()},
+    **_PLAYER_LINES_READ_ALONE,
+}
+_PLAYER_PROP_SERIES = frozenset(_PLAYER_LINE_WORDS)
+#: What a player line counts: "Washington Wizards points" still names only a team.
+_STAT_WORDS = {"player", "players", "prop", "props", *(w for words in _PLAYER_LINE_WORDS.values() for w in words)}
+#: Words that name a kind of market -> the ends of the series tickers that list it. A
+#: winner market is a game's, a match's, a fight's or a race's, as each sport's list names it.
+_MARKET_KINDS = {"spread": ("SPREAD",), "total": ("TOTAL",), "moneyline": ("GAME", "MATCH", "FIGHT", "RACE")}
+
+
+def _serves(series, kinds):
+    """Whether a series ticker lists a market of one of ``kinds`` ("spread", ...)."""
+    return any(series.endswith(_MARKET_KINDS[kind]) for kind in kinds)
+
+
+def _kinds_asked(query, sport, series_tickers, named_series=False):
+    """(the kinds of market a query binds the search to, kinds no listed series has, a note).
+
+    A kind word binds whenever the sport's own list has a series of that kind, whatever
+    that series returned. Only a title's "moneyline" ("Super Bowl moneyline": the champion's
+    winner market) and a series the caller named (``named_series``) of another kind are
+    read otherwise, and the note says so. A sport whose list is one series (cs2) is not a
+    named series: it has no spread to read.
+    """
+    asked = tuple(dict.fromkeys(word for word in re.findall(r"\w+", query) if word in _MARKET_KINDS))
+    notes = []
+    title = _TITLE_NAMES.get(sport)
+    if "moneyline" in asked and title and title[0] in query:
+        asked = tuple(kind for kind in asked if kind != "moneyline")
+        notes.append(f"'moneyline' read as the {title[0]} champion market")
+    if not asked or not series_tickers:  # the global feed: each event by its own series
+        return asked, (), "; ".join(notes)
+    unlisted = tuple(kind for kind in asked if not any(_serves(name, (kind,)) for name in series_tickers))
+    bound = tuple(kind for kind in asked if kind not in unlisted)
+    if unlisted and not bound and named_series:
+        # A series named by the caller is read as what it is.
+        notes.append(f"{series_tickers[0]} lists no {' or '.join(unlisted)} market; read whole")
+        return (), (), "; ".join(notes)
+    return bound, unlisted, "; ".join(notes)
+
+
+def _may_name(query, sport, kinds):
+    """Whether the one kind word of ``query`` may be part of a name ("Total State"): it is
+    still among other words to match. "Dallas spread moneyline" and "spread" alone bind."""
+    words = set(re.findall(r"\w+", _teams_in(query, sport)[1])) - {sport}
+    return len(kinds) == 1 and kinds[0] in words and bool(words - set(_MARKET_KINDS))
+
+
+def _series_of(event):
+    return str(event.get("event_ticker", "")).partition("-")[0]
+
+
+def _league_series_of_kinds(query):
+    """The football leagues' series of each kind ``query`` names ("Arsenal total": every
+    league's total list); "football" alone lists only games and champions."""
+    kinds = [word for word in re.findall(r"\w+", query) if word in _MARKET_KINDS]
+    listed = set(KALSHI_SERIES["football"])
+    return [
+        series
+        for code in _FOOTBALL
+        for series in KALSHI_SERIES[code]
+        if series not in listed and any(series.endswith(_MARKET_KINDS[kind]) for kind in kinds)
+    ]
 
 
 def search_markets(request_data):
@@ -1409,9 +1505,11 @@ def search_markets(request_data):
     return _find_markets(request_data)
 
 
-def _find_markets(request_data, cap=True, listing=None):
+def _find_markets(request_data, cap=True, asked=None, listing=None):
     """``search_markets``; ``cap=False`` reads every listing whole and returns every match.
 
+    ``asked`` is what the first try made of the caller's query (the kinds of market it binds
+    to, see ``_kinds_asked``); a retry with fewer words keeps it, so "spread" stays a spread.
     ``listing`` is what an earlier try of the same call read: a retry matches it again, never rereads.
     """
     try:
@@ -1427,6 +1525,8 @@ def _find_markets(request_data, cap=True, listing=None):
             series_tickers = [explicit_ticker]
         elif sport:
             series_tickers = KALSHI_SERIES.get(sport, [])
+            if sport == "football":  # its list holds each league's games and champion only
+                series_tickers = [*series_tickers, *_league_series_of_kinds((asked or {}).get("query", query))]
         else:
             series_tickers = []
 
@@ -1434,6 +1534,20 @@ def _find_markets(request_data, cap=True, listing=None):
             return _success(
                 {"markets": [], "count": 0, "query": query or None, "sport": sport or None}, "Found 0 markets"
             )
+        if asked is None:
+            kinds, unlisted, note = _kinds_asked(query, sport, series_tickers, bool(explicit_ticker))
+            asked = {"query": query, "kinds": kinds, "note": note, "may_name": _may_name(query, sport, kinds)}
+            if unlisted and not kinds:
+                # "Arsenal Liverpool spread": the Champions League has no spread list to read.
+                return _success(
+                    {"markets": [], "count": 0, "query": query, "sport": sport or None, "kinds": list(unlisted)},
+                    f"Found 0 markets; Kalshi lists no {' or '.join(unlisted)} market for {sport}",
+                )
+            if unlisted:
+                asked["note"] = "; ".join(
+                    filter(None, [note, f"Kalshi lists no {' or '.join(unlisted)} market for {sport}"])
+                )
+        kinds = asked["kinds"]
         if listing is None:
             listing = _read_listings(series_tickers, status, None if query or not cap else limit)
         all_events, failed_series, partial_series, errors, cut, last_err = listing
@@ -1441,11 +1555,20 @@ def _find_markets(request_data, cap=True, listing=None):
         # When others answered, or were cut, the gap below names each.
         if not all_events and last_err and len(failed_series) == len(series_tickers or [None]):
             return last_err
-
         # Filter by query if provided
         all_markets = []
+        # While one kind word is still among other words to match, it may be a name
+        # ("Total State vs Wisconsin"): only a title that has it matches, in the lists of
+        # that kind and the game-winner lists (where a team's name is). Otherwise it binds:
+        # the lists of each kind asked for, matched on the other words.
+        named_kind = _may_name(query, sport, kinds)
         for event in all_events:
             title = event.get("title", "")
+            series = str(event.get("event_ticker", "")).partition("-")[0]
+            # "Dallas moneyline" asks for the game's winner market, whatever the titles say;
+            # with no sport, each event is judged by its own series.
+            if kinds and not _serves(series, kinds) and not (named_kind and _serves(series, ("moneyline",))):
+                continue
 
             # Normalization for Kalshi's strict team names
             normalized_query = str(query or "").lower()
@@ -1469,6 +1592,10 @@ def _find_markets(request_data, cap=True, listing=None):
                 # The sport already picks the series, and Kalshi titles rarely
                 # name the league ("Pro Basketball", not "NBA"): drop it.
                 query_tokens = [t for t in query_tokens if t != sport] if sport else query_tokens
+                if kinds and not named_kind:  # the kind picked the lists: it is not a word to match
+                    query_tokens = [t for t in query_tokens if t not in kinds]
+                # "Washington Wizards" names a team, never P.J. Washington's own line.
+                team_only = bool(token_groups) and set(query_tokens) <= _STAT_WORDS
                 query_token_set = set(query_tokens)
                 for token in query_tokens:
                     alternatives = norm_map.get(token, [token])
@@ -1484,6 +1611,8 @@ def _find_markets(request_data, cap=True, listing=None):
                     def _contains(term):
                         return re.search(rf"(?<!\w){re.escape(term)}(?!\w)", haystack) is not None
 
+                    if kinds and not token_groups and not named_kind:  # "spread" alone: every one
+                        return True
                     return bool(token_groups) and all(
                         any(_contains(term) for term in alternatives) for alternatives in token_groups
                     )
@@ -1499,7 +1628,8 @@ def _find_markets(request_data, cap=True, listing=None):
                     markets = [
                         m
                         for m in markets
-                        if _matches(_plain(m.get("title"))) or _matches(_plain(m.get("subtitle")))
+                        if not (team_only and series in _PLAYER_PROP_SERIES)
+                        and (_matches(_plain(m.get("title"))) or _matches(_plain(m.get("subtitle"))))
                     ]
             else:
                 markets = event.get("markets", [])
@@ -1525,9 +1655,29 @@ def _find_markets(request_data, cap=True, listing=None):
                 )
 
         # "Oklahoma vs Wisconsin bowl game": no title has the last words. The lists are read already.
-        teams_only = " ".join(word for word in query.split() if word.strip("?,.") not in _EXTRA_WORDS)
+        # Filler goes first; "spread", "total" and "moneyline" then stay as the kind of series.
+        words = query.split()
+        named = [word for word in words if word.strip("?,.") not in _EXTRA_WORDS or word.strip("?,.") in _MARKET_KINDS]
+        teams_only = " ".join(word for word in words if word.strip("?,.") not in _EXTRA_WORDS)
+        if not all_markets and named and named != words:
+            return _find_markets({"params": {**params, "query": " ".join(named)}}, cap, asked, listing)
         if not all_markets and teams_only and teams_only != query:
-            return _find_markets({"params": {**params, "query": teams_only}}, cap, listing)
+            return _find_markets({"params": {**params, "query": teams_only}}, cap, asked, listing)
+
+        if kinds:
+            # Only the lists of the kind asked for can hold an answer, or leave one out; with
+            # no match, a game list too when the caller's words may name a team ("Total State").
+            def bound(name):
+                return (
+                    name == "all events"
+                    or _serves(name, kinds)
+                    or (asked["may_name"] and not all_markets and _serves(name, ("moneyline",)))
+                )
+
+            failed_series = [name for name in failed_series if bound(name)]
+            partial_series = [name for name in partial_series if bound(name)]
+            errors = {name: why for name, why in errors.items() if bound(name)}
+            cut = {name: why for name, why in cut.items() if bound(name)}
 
         # "0 markets" would say they do not exist; a list that failed, or was
         # not read to the end, cannot.
@@ -1539,6 +1689,8 @@ def _find_markets(request_data, cap=True, listing=None):
                 {
                     "markets": [],
                     "count": 0,
+                    "query": asked["query"] or None,
+                    **({"kinds": list(kinds)} if kinds else {}),
                     **_gap_fields(failed_series, partial_series, errors, cut),
                 },
             )
@@ -1551,11 +1703,19 @@ def _find_markets(request_data, cap=True, listing=None):
             message += f" (the first {len(shown)} of {len(all_markets)} matches)"
         if missing:
             message += f"; the listing is incomplete, {missing}"
+        if kinds and not shown and not series_tickers and not any(_serves(_series_of(e), kinds) for e in all_events):
+            message += f"; no {' or '.join(kinds)} market among the events read"
+        if asked["note"]:
+            message += f"; {asked['note']}"
         return _success(
             {
                 "markets": shown,
                 "count": len(shown),
-                "query": query or None,
+                # The caller's words: a retry that matched fewer says which, below.
+                "query": asked["query"] or None,
+                **({"matched_query": query} if query != asked["query"] else {}),
+                **({"kinds": list(kinds)} if kinds else {}),
+                **({"kind_note": asked["note"]} if asked["note"] else {}),
                 "sport": sport or None,
                 **_gap_fields(failed_series, partial_series, errors, cut),
                 **({"matched": len(all_markets)} if cut_matches else {}),

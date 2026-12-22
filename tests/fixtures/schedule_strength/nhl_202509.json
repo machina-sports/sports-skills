@@ -1,0 +1,6 @@
+{
+  "leagues": [{"season":{"year":2025,"endDate":"2025-07-01T06:59Z"},"calendar":["2024-09-21T07:00Z","2025-06-17T07:00Z"]}],
+  "events": [
+    {"id":"401801790","date":"2025-09-20T23:00Z","season":{"type":1,"year":2026},"status":{"type":{"state":"post","name":"STATUS_FINAL","completed":true}},"competitions":[{"date":"2025-09-20T23:00Z","neutralSite":false,"timeValid":true,"type":{"id":"1","abbreviation":"STD"},"status":{"type":{"state":"post","name":"STATUS_FINAL","completed":true}},"competitors":[{"homeAway":"home","team":{"id":"9"}},{"homeAway":"away","team":{"id":"19"}}]}]}
+  ]
+}

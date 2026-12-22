@@ -50,6 +50,7 @@ markets.compare_odds(sport="nba", event_id="401234567")
 markets.compare_market_url(url="https://kalshi.com/markets/kxnflgame/sf-vs-sea/kxnflgame-26oct11sfsea")
 markets.get_sport_markets(sport="nfl")
 markets.get_sport_schedule(sport="nba", date="2025-02-26")
+markets.get_sport_schedule(view="board", after="16:00", timezone="America/Los_Angeles")  # tonight, one line a game; soccer only from the football module's competitions
 markets.normalize_price(price=0.65, source="polymarket")
 markets.evaluate_market(sport="nba", event_id="401234567", fee_per_contract=fee)  # fee: verified (user-stated or documented venue fee)
 markets.match_markets(sport="mlb", date="2026-06-06")

@@ -32,7 +32,7 @@ Every response names its `source`.
 
 | Command | Description |
 |---|---|
-| `get_events` | Every UFC event in a calendar year, with ESPN event ids and US Pacific dates (`ufc_card: false` marks Contender Series and Road to UFC) |
+| `get_events` | Every UFC event in a calendar year, with ESPN event ids and US Pacific dates (`ufc_card: false` marks Contender Series and Road to UFC); for the running year, `next_event`: the next card not yet final (null with a `warnings` entry when ESPN can't say) |
 | `get_fight_card` | One event's bouts: weight class, winner, method, round, time, cage_seconds, and both fighters' fight stats (by `event_id`, `event` name or `date`) |
 | `get_fighter_bouts` | One fighter's UFC bouts in a date window, with the opponent's output (strikes absorbed, time controlled), strikes by position (distance/clinch/ground) and pooled totals |
 | `get_stat_leaders` | Stat leaders pooled over a date window: per fighter (default), per bout (single-fight records), or per weight class (finish rates) |
