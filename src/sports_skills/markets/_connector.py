@@ -472,6 +472,15 @@ def _middle(market: dict) -> float:
     return (yes + 100 - no) / 2 if no else yes
 
 
+def _tie_order(market: dict) -> tuple:
+    """How rows tied on the middle (to 4 decimals) are ordered: the narrower spread, then the title and ticker.
+
+    A book with one side for sale has no spread and comes after the others it ties with.
+    """
+    no = market.get("no_price")
+    return (round(market["yes_price"] + no - 100, 4) if no else math.inf), market.get("title", ""), market.get("ticker", "")
+
+
 def _unique_dashboard_rows(rows: list[dict]) -> list[dict]:
     """Resolve repeated contracts before either dashboard view consumes them.
 
@@ -571,6 +580,8 @@ def _search_kalshi(
         if yes_price is None and no_price is None or yes_price is not None and no_price is not None and yes_bid + no_bid > 100:
             # No bid on either side, or bids that cross: the bids or last price as they are.
             yes_price, no_price = m.get("yes_bid", m.get("last_price", 0)), m.get("no_bid", 0)
+            if report is not None:
+                report.setdefault("not_buy_prices", set()).add(m.get("ticker", ""))
         events_map[event_ticker]["markets"].append(
             {
                 "ticker": m.get("ticker", ""),
@@ -2038,7 +2049,7 @@ def _kalshi_lines(sport: str, query: str, date: str, series: dict[str, str], key
 
 
 def _nearest_even(lines: list[dict]) -> dict:
-    return min(lines, key=lambda line: abs(_middle(line) - 50))
+    return min(lines, key=lambda line: (round(abs(_middle(line) - 50), 4), *_tie_order(line)))
 
 
 def _main_player_lines(lines: list[dict], players_shown: int) -> list[dict]:
@@ -2050,7 +2061,7 @@ def _main_player_lines(lines: list[dict], players_shown: int) -> list[dict]:
 
     def height(line):
         number = re.search(r"(\d+(?:\.\d+)?)\+", line["title"])
-        return (float(number[1]) if number else 0, line["yes_price"])
+        return (float(number[1]) if number else 0, _middle(line))
 
     return sorted(main, key=height, reverse=True)[:players_shown]
 
@@ -2390,7 +2401,7 @@ def get_season_odds(request_data: dict) -> dict:
     for event in events:
         names = [m for m in event["markets"] if _market_open(m) and _yes_priced(m)]
         listed += len(names)
-        event["markets"] = sorted(names, key=lambda m: -_middle(m))[:_SEASON_NAMES_SHOWN]
+        event["markets"] = sorted(names, key=lambda m: (-round(_middle(m), 4), *_tie_order(m)))[:_SEASON_NAMES_SHOWN]
     events = [event for event in events if event["markets"]]
     shown = sum(len(event["markets"]) for event in events)
     return _success(
@@ -3142,9 +3153,9 @@ def compare_odds(request_data: dict) -> dict:
             provenance = _provenance(
                 market_id=kalshi_event_of.get(ticker),
                 contract_id=ticker,
-                # yes_price is the buy price, or the best bid or last price when
-                # neither side or both crossing are bid; which one is not recorded, so it stays unknown.
-                price_kind=None,
+                # A buy price (100 less the other side's bid), unless the book had no bids
+                # or crossed ones and the number is a bid or last price.
+                price_kind=None if ticker in transports["kalshi"].get("not_buy_prices", ()) else "buy_yes",
             )
             side_prices[side].append((probability, f"kalshi_{identity[side]['name']}", provenance))
 

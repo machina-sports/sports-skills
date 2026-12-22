@@ -82,6 +82,28 @@ def test_a_game_side_nobody_sells_is_not_priced_on_the_board_or_compared(game_da
     assert [q["venue"] for side in ("home", "away") for q in compared["side_prices"][side]["quotes"]] == ["espn", "espn"]
 
 
+@pytest.mark.parametrize(
+    "iuin, chso, kinds",
+    [(("0.9800", "0.0100"), ("0.0100", "0.9800"), {"home": "buy_yes", "away": "buy_yes"}),
+     (("0.9900", "0.0200"), ("0.0100", "0.9800"), {"home": None, "away": "buy_yes"})],
+    ids=["both-bid", "home-crossed"],
+)  # fmt: skip
+def test_a_kalshi_quote_says_whether_it_is_a_buy_price(game_day, monkeypatch, iuin, chso, kinds):
+    """The same game with both sides bid: each quote is what a buyer pays. A crossed book shows its bid, unlabelled."""
+    reply = REPLIES["KXNCAAMBGAME"]
+    (event,) = reply["events"]
+    books = {"IUIN": iuin, "CHSO": chso}
+    event = {**event, "markets": [
+        {**m, "yes_bid_dollars": books[m["ticker"].rsplit("-", 1)[1]][0], "no_bid_dollars": books[m["ticker"].rsplit("-", 1)[1]][1]}
+        for m in event["markets"]
+    ]}  # fmt: skip
+    monkeypatch.setitem(REPLIES, "KXNCAAMBGAME", {**reply, "events": [event]})
+    compared = markets.compare_odds(sport="cbb", event_id="401911387")["data"]
+    quotes = {side: [q for q in compared["side_prices"][side]["quotes"] if q["venue"] != "espn"] for side in kinds}
+    assert {side: [q["price_kind"] for q in quotes[side]] for side in kinds} == {side: [kind] for side, kind in kinds.items()}
+    assert [quotes[side][0]["implied_probability"] for side in ("home", "away")] == [0.99, 0.02]
+
+
 def rows(events):
     return {row["ticker"].rsplit("-", 1)[1]: (row["yes_price"], row["no_price"]) for event in events for row in event["markets"]}
 
@@ -110,14 +132,74 @@ def test_a_book_without_bids_keeps_what_it_had(sent):
     assert priced["BUF"] == (17, 84)
 
 
-def test_a_season_name_only_yes_is_sold_on_is_listed_last_at_its_price(sent):
-    """MacKinnon: YES offered at 0.2 cents with no YES bid. It was shown 0 and left out of names_listed."""
-    result = markets.get_season_odds(sport="nhl", market="mvp")
+HART_SHOWN = [
+    ("CMCDAVID97", 93.6, 7), ("KKAPRIZOV97", 4.2, 98.2), ("MCELEBRINI71", 2.6, 98.9), ("CGAUTHIER61", 1.9, 98.9),
+    ("LULLMARK35", 1.9, 99), ("QHUGHES43", 1.9, 99.5), ("LDRAISAITL29", 1.2, 99), ("JHUGHES86", 1.8, 99.7),
+    ("NKUCHEROV86", 1.9, 99.8), ("JEICHEL9", 1.8, 99.8),
+]  # fmt: skip
+
+
+def shown(result):
     (event,) = result["data"]["kalshi"]
-    assert [(row["ticker"].rsplit("-", 1)[1], row["yes_price"], row["no_price"]) for row in event["markets"]] == [
-        ("CMCDAVID97", 93.6, 7), ("KKAPRIZOV97", 4.2, 98.2), ("MCELEBRINI71", 2.6, 98.9), ("NMACKINNON29", 0.2, None),
-    ]  # fmt: skip
-    assert result["data"]["names_listed"] == 4
+    return [(row["ticker"].rsplit("-", 1)[1], row["yes_price"], row["no_price"]) for row in event["markets"]]
+
+
+def test_a_season_name_only_yes_is_sold_on_is_counted_at_its_price(sent):
+    """MacKinnon: YES offered at 0.2 cents with no YES bid. It was shown 0 and left out of names_listed."""
+    events = connector._search_kalshi("", "nhl", series_ticker="KXNHLHART", limit=1000)
+    assert rows(events)["NMACKINNON29"] == (0.2, None)
+    assert rows(events)["KKAPRIZOV97"] == (4.2, 98.2)  # 100 - 95.8 is 4.200000000000003 unrounded
+    result = markets.get_season_odds(sport="nhl", market="mvp")
+    assert result["data"]["names_listed"] == 40
+    assert shown(result) == HART_SHOWN
+
+
+def test_names_tied_at_the_cutoff_are_listed_the_same_whatever_order_kalshi_sends(sent, monkeypatch):
+    """J. Hughes (1.8/99.7) and Kucherov (1.9/99.8) both have a middle of 1.05, apart by float noise only.
+
+    The narrower spread comes first, then the title and ticker, so the ten names shown do not depend on noise or
+    on the order of the reply.
+    """
+    reply = REPLIES["KXNHLHART"]
+    (event,) = reply["events"]
+    monkeypatch.setitem(REPLIES, "KXNHLHART", {**reply, "events": [{**event, "markets": event["markets"][::-1]}]})
+    assert shown(markets.get_season_odds(sport="nhl", market="mvp")) == HART_SHOWN
+
+
+def test_rows_tied_on_the_middle_pick_the_narrower_spread_then_the_ticker():
+    kucherov = {"ticker": "KXNHLHART-27-NKUCHEROV86", "title": "Hart", "yes_price": 1.9, "no_price": 99.8}
+    hughes = {"ticker": "KXNHLHART-27-JHUGHES86", "title": "Hart", "yes_price": 1.8, "no_price": 99.7}
+    assert connector._middle(kucherov) != connector._middle(hughes)  # 7e-15 apart
+    assert connector._nearest_even([kucherov, hughes]) is hughes and connector._nearest_even([hughes, kucherov]) is hughes
+    one_sided = {"ticker": "KXNHLHART-27-A", "title": "Hart", "yes_price": 1.05, "no_price": None}
+    assert connector._nearest_even([one_sided, hughes]) is hughes
+    twin = {**hughes, "ticker": "KXNHLHART-27-AHUGHES86"}
+    assert connector._nearest_even([hughes, twin]) is twin
+
+
+def test_each_games_main_line_is_the_one_whose_middle_is_nearest_even(sent):
+    """Denver at Golden State totals: 236 (bids 48/46, so 54/52) has a middle of 51 and is the main line.
+
+    232 (bids 52/36, so 64/48) is nearer even by its YES bid, 52, but its middle is 58; 238 (bids 41/48, so 52/59)
+    has a middle of 46.5. By the middle, 238 is nearer even than 232.
+    """
+    result = markets.get_game_lines(sport="nba", line="total")
+    assert [(m["ticker"], m["yes_price"], m["no_price"]) for e in result["data"]["kalshi"] for m in e["markets"]] == [
+        ("KXNBATOTAL-26DEC25DENGSW-236", 54, 52)
+    ]
+    (event,) = connector._search_kalshi("", "nba", series_ticker="KXNBATOTAL", limit=1000)
+    rungs = {row["ticker"].rsplit("-", 1)[1]: row for row in event["markets"]}
+    assert (rungs["232"]["yes_price"], rungs["232"]["no_price"], rungs["238"]["yes_price"], rungs["238"]["no_price"]) == (
+        64, 48, 52, 59,
+    )  # fmt: skip
+    assert connector._nearest_even([rungs["232"], rungs["238"]]) is rungs["238"]
+
+
+def test_players_at_the_same_height_are_ordered_by_the_middle():
+    # Ana's YES costs more (40 against 38), but Bea's market is higher in the middle (44 against 35).
+    ana = {"ticker": "KXNBAPTS-A-25", "title": "Ana: 25+ points", "yes_price": 40, "no_price": 70}
+    bea = {"ticker": "KXNBAPTS-B-25", "title": "Bea: 25+ points", "yes_price": 38, "no_price": 50}
+    assert connector._main_player_lines([ana, bea], 2) == [bea, ana]
 
 
 def test_season_names_count_the_books_with_a_yes_price(sent):
@@ -133,7 +215,7 @@ def test_a_season_name_bid_at_100_with_nobody_selling_is_not_listed(sent, monkey
     monkeypatch.setitem(REPLIES, "KXNHLHART", {**REPLIES["KXNHLHART"], "events": [{**event, "markets": [pinned, *event["markets"][1:]]}]})
     result = markets.get_season_odds(sport="nhl", market="mvp")
     assert pinned["ticker"] not in [row["ticker"] for row in result["data"]["kalshi"][0]["markets"]]
-    assert result["data"]["names_listed"] == 3
+    assert result["data"]["names_listed"] == 39
 
 
 @pytest.mark.parametrize(
