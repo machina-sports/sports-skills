@@ -4938,7 +4938,7 @@ def get_player_profile(request_data):
                     "team": team_info.get("displayName", ""),
                     "team_id": str(team_info.get("id", "")),
                     # ESPN serves a player under any league's address and names their own.
-                    "league": _as_dict(data.get("league")).get("slug") or slug,
+                    "league": _as_dict(data.get("league")).get("slug") or None,
                     "league_name": _as_dict(data.get("league")).get("name", ""),
                     "photo": ath.get("headshot", {}).get("href", "")
                     if isinstance(ath.get("headshot"), dict)
@@ -5069,9 +5069,9 @@ def _is_domestic_league(code):
     return re.fullmatch(r"[a-z]{3}(?:\.w)?\.[1-9]\d*", code) is not None
 
 
-def _player_league(player_id, competitions):
-    """Pick a domestic league, noting when ESPN lists more than one without identifying the current one."""
-    # The overview only names each split's team. The profile names the current
+def _player_league(player_id, overview, competitions):
+    """Prefer a current domestic league or club to the order of the season splits."""
+    # The overview usually only names each split's team. The profile names the current
     # club and league independently of the league used in the URL.
     url = f"https://site.api.espn.com/apis/common/v3/sports/soccer/eng.1/athletes/{player_id}"
     raw, err = _http_fetch(url, headers={"User-Agent": _USER_AGENT}, rate_limiter=_espn_rate_limiter, max_retries=0)
@@ -5085,6 +5085,10 @@ def _player_league(player_id, competitions):
     if _is_domestic_league(current):
         return current, None
     team = _as_dict(_as_dict(profile.get("athlete")).get("team")).get("id")
+    if not team:
+        fallback = _as_dict(overview.get("league")).get("slug")
+        if _is_domestic_league(fallback):
+            return fallback, None
     leagues = []
     team_leagues = []
     for split in competitions:
@@ -5095,17 +5099,16 @@ def _player_league(player_id, competitions):
             leagues.append(code)
         if team and split["team_id"] == str(team) and code not in team_leagues:
             team_leagues.append(code)
+    if team and leagues and not team_leagues:
+        return None, f"No domestic split matched the current team. ESPN lists {', '.join(leagues)} for other clubs."
     if team_leagues:
         leagues = team_leagues
     if not leagues:
         return None, None
     if len(leagues) > 1:
-        return leagues[0], (
-            f"Current league unclear. Using {leagues[0]}; ESPN also lists {', '.join(leagues[1:])}. "
-            "Pass league_slug to select a league."
-        )
-    if team and not team_leagues:
-        return leagues[0], f"Using {leagues[0]} from ESPN's overview; no domestic split matched the current team."
+        return None, f"Current league unclear. ESPN lists {', '.join(leagues)}. Pass league_slug to select a league."
+    if not profile:
+        return leagues[0], f"Profile unavailable. Using the only domestic league in ESPN's overview: {leagues[0]}."
     return leagues[0], None
 
 
@@ -5126,7 +5129,7 @@ def get_player_season_stats(request_data):
     player_id = params.get("player_id") or params.get("command_attribute", {}).get(
         "player_id", ""
     )
-    asked_league = params.get("league_slug") or params.get("command_attribute", {}).get("league_slug")
+    asked_league = str(params.get("league_slug") or params.get("command_attribute", {}).get("league_slug") or "").strip()
 
     if not player_id:
         return {"error": True, "message": "player_id is required (ESPN athlete ID)"}
@@ -5157,7 +5160,7 @@ def get_player_season_stats(request_data):
     season_totals = _season_totals(data.get("statistics"))
     warnings = []
     if not asked_league:
-        league_slug, warning = _player_league(player_id, season_totals["competitions"])
+        league_slug, warning = _player_league(player_id, data, season_totals["competitions"])
         if warning:
             warnings.append(warning)
     # The league's split is named for its season ("2026 Futebol Brasileiro",
