@@ -156,19 +156,378 @@ def test_the_injury_list_carries_the_official_report(league, monkeypatch):
 
 GAME = [(24, "12/22/2026"), (121, "07:30"), (146, r"\(ET\)"), (201, "OKC@MEM")]
 OKC = [(265, "Oklahoma"), (307, "City"), (330, "Thunder")]
+#: The other team of a test's last game, as the real report lists it when that team has not filed.
+_OTHER = {
+    "MEM": [(265, "Memphis"), (305, "Grizzlies")],
+    "OKC": OKC,
+    "GSW": [(265, "Golden"), (297, "State"), (320, "Warriors")],
+    "DAL": [(265, "Dallas"), (292, "Mavericks")],
+    "CLE": [(265, "Cleveland"), (318, "Cavaliers")],
+    "WAS": [(265, "Washington"), (318, "Wizards")],
+}
+
+
+def _cell(words, left, right):
+    return " ".join(word for x, word in words if left <= x < right)
+
+
+def _closed(pages):
+    """The pages with each game's second team added where only one is listed: every real game lists both.
+
+    The missing team's line goes one row below the game's last line, and the lines below it move one row down.
+    """
+    pages = [list(page) for page in pages]
+    lines = [
+        (p, y, words) for p, page in enumerate(pages) for y, words in page if 70 < y < 540 and (y, words) != HEADER
+    ]
+    starts = [i for i, (_, _, words) in enumerate(lines) if "@" in _cell(words, 195, 259)]
+    for g, start in reversed(list(enumerate(starts))):
+        end = starts[g + 1] if g + 1 < len(starts) else len(lines)
+        listed = [_cell(words, 259, 420) for _, _, words in lines[start:end]]
+        listed = [team for team in listed if team and team != "Team"]  # not a header's column name
+        if len(listed) != 1:
+            continue
+        matchup = _cell(lines[start][2], 195, 259)
+        other = next(code for code in matchup.split("@") if _cell(_OTHER[code], 0, 999) != listed[0])
+        # the game's last line, above the lines of the next game's first row
+        p, y = lines[start][:2]
+        nxt = lines[end][:2] if end < len(lines) else None
+        for q, at, _ in lines[start:end]:
+            if (q, at) != nxt and not (nxt and q == nxt[0] and at > nxt[1] - 10):
+                p, y = q, at
+        shifted = [(at + 23 if y < at < 540 else at, words) for at, words in pages[p]]
+        pages[p] = sorted([*shifted, (y + 23, [*_OTHER[other], *NOT_FILED])])
+    return pages
+
+
+def _report(*pages):
+    """A file of the test's pages, its last game complete."""
+    return _pdf(*_closed(pages))
+
+
 #: A name the column wraps, with its status centered between the two lines; a reason line that starts "Injury".
 WRAPPED = [
-    (276.8, [*GAME, *OKC, (426, "Gilgeous-Alexander,")]),
-    (280.3, [(587, "Out"), (667, "Injury/Illness"), (722, "-"), (727, "Right"), (750, "Ankle")]),
-    (283.8, [(426, "Shai")]),
-    (504.2, [(667, "Injury/Illness"), (722, "-"), (727, "Right"), (750, "Hip")]),
+    (273.3, [(426, "Gilgeous-Alexander,")]),
+    (280.3, [*GAME, *OKC, (587, "Out"), (667, "Injury/Illness"), (722, "-"), (727, "Right"), (750, "Ankle")]),
+    (287.3, [(426, "Shai")]),
+    (500.7, [(667, "Injury/Illness"), (722, "-"), (727, "Right"), (750, "Hip")]),
     (507.7, [(426, "Holmgren,"), (468, "Chet"), (587, "Out")]),
-    (511.2, [(667, "Injury"), (700, "Management")]),
+    (514.7, [(667, "Injury"), (700, "Management")]),
 ]  # fmt: skip
 
 
+#: The real report published 22 December 2026 at 9:45 AM Eastern, all five pages: every word where it is printed.
+#: A two-line reason sits a line above and below its row; a team is on its first player's status line.
+REAL = [
+    [
+        (62.0, [(288.1, "Injury"), (354.6, "Report:"), (437.3, "12/22/26"), (538.8, "09:45"), (601.5, "AM")]),
+        (115.2, [(23.1, "Game"), (53.0, "Date"), (119.6, "Game"), (149.4, "Time"), (200.0, "Matchup"),
+             (264.2, "Team"), (425.0, "Player"), (456.9, "Name"), (585.7, "Current"), (624.1, "Status"),
+             (666.1, "Reason")]),
+        (136.3, [(24.1, "12/22/2026"), (120.6, "07:00"), (145.8, r"\(ET\)"), (201.0, "TOR@WAS"), (265.2, "Toronto"),
+             (300.3, "Raptors"), (426.0, "Barnes,"), (458.6, "Scottie"), (586.7, "Out"), (667.1, "Injury/Illness"),
+             (721.8, "-"), (727.1, "Right"), (750.4, "Knee"), (773.1, "Strain")]),
+        (158.3, [(426.0, "Bradley,"), (461.5, "Jaden"), (586.7, "Out"), (667.1, "G"), (675.6, "League"), (706.8, "-"),
+             (712.1, "On"), (726.3, "Assignment")]),
+        (180.3, [(426.0, "Jackson-"), (460.2, "Davis,"), (486.6, "Trayce"), (586.7, "Out"), (667.1, "Injury/Illness"),
+             (721.8, "-"), (727.1, "Left"), (745.0, "Ankle"), (770.1, "Sprain")]),
+        (202.4, [(426.0, "Leonard,"), (464.0, "Kawhi"), (586.7, "Out"), (667.1, "Injury/Illness"), (721.8, "-"),
+             (727.1, "Left"), (745.0, "Knee"), (767.6, "Surgery")]),
+        (224.4, [(426.0, "Poeltl,"), (454.1, "Jakob"), (586.7, "Questionable"), (667.1, "Injury/Illness"),
+             (721.8, "-"), (727.1, "Right"), (750.4, "Oblique"), (784.6, "Strain")]),
+        (247.4, [(265.2, "Washington"), (316.5, "Wizards"), (426.0, "Champagnie,"), (481.4, "Justin"), (586.7, "Out"),
+             (667.1, "Injury/Illness"), (721.8, "-"), (727.1, "Right"), (750.4, "Foot"), (771.2, "Surgery")]),
+        (269.5, [(667.1, "Injury/Illness"), (721.8, "-"), (727.1, "Right"), (750.4, "Knee"), (773.1, "Contusion")]),
+        (276.5, [(426.0, "Johnson,"), (464.1, "Tre"), (586.7, "Questionable")]),
+        (283.5, [(667.1, "/"), (673.2, "Bone"), (696.4, "Bruise")]),
+        (305.6, [(426.0, "Riley,"), (450.3, "Will"), (586.7, "Questionable"), (667.1, "Injury/Illness"), (721.8, "-"),
+             (727.1, "Right"), (750.4, "Toe"), (767.8, "Soreness")]),
+        (327.6, [(426.0, "Vukcevic,"), (466.4, "Tristan"), (586.7, "Out"), (667.1, "Injury/Illness"), (721.8, "-"),
+             (727.1, "Left"), (745.0, "Hip"), (761.0, "Impingement")]),
+        (349.6, [(667.1, "Injury/Illness"), (721.8, "-"), (727.1, "Left"), (745.0, "ACL"), (762.5, "Repair"),
+             (791.0, "/")]),
+        (356.7, [(426.0, "Watkins,"), (463.8, "Jamir"), (586.7, "Out")]),
+        (363.7, [(667.1, "Surgery")]),
+        (386.7, [(667.1, "Injury/Illness"), (721.8, "-"), (727.1, "Right"), (750.4, "Knee")]),
+        (393.7, [(120.6, "08:00"), (145.8, r"\(ET\)"), (201.0, "DET@OKC"), (265.2, "Detroit"), (296.4, "Pistons"),
+             (426.0, "Cunningham,"), (482.1, "Cade"), (586.7, "Out")]),
+        (400.8, [(667.1, "Tendinopathy")]),
+        (422.8, [(667.1, "Injury/Illness"), (721.8, "-"), (727.1, "Right"), (750.4, "Hamstring"), (794.7, "Injury")]),
+        (429.8, [(426.0, "Duren,"), (455.9, "Jalen"), (586.7, "Out")]),
+        (436.8, [(667.1, "Management")]),
+        (458.9, [(426.0, "Jones,"), (453.3, "Isaac"), (586.7, "Out"), (667.1, "G"), (675.6, "League"), (706.8, "-"),
+             (712.1, "Two-"), (732.5, "Way")]),
+        (480.9, [(426.0, "Onyenso,"), (466.5, "Ugonna"), (586.7, "Out"), (667.1, "G"), (675.6, "League"),
+             (706.8, "-"), (712.1, "Two-"), (732.5, "Way")]),
+        (502.9, [(426.0, "Prince,"), (456.1, "Taurean"), (586.7, "Out"), (667.1, "Injury/Illness"), (721.8, "-"),
+             (727.1, "Right"), (750.4, "Knee")]),
+        (545.4, [(398.5, "Page"), (420.4, "1"), (427.8, "of"), (438.3, "5")]),
+    ],
+    [
+        (62.0, [(288.1, "Injury"), (354.6, "Report:"), (437.3, "12/22/26"), (538.8, "09:45"), (601.5, "AM")]),
+        (87.9, [(667.1, "Arthroscopy")]),
+        (111.0, [(265.2, "Oklahoma"), (309.1, "City"), (326.8, "Thunder"), (426.0, "Caruso,"), (458.8, "Alex"),
+             (586.7, "Out"), (667.1, "Injury/Illness"), (721.8, "-"), (727.1, "Left"), (745.0, "Ankle"),
+             (770.1, "Sprain")]),
+        (133.0, [(667.1, "Injury/Illness"), (721.8, "-"), (727.1, "Right"), (750.4, "Knee/"), (776.9, "Injury")]),
+        (140.0, [(426.0, "Holmgren,"), (470.9, "Chet"), (586.7, "Out")]),
+        (147.0, [(667.1, "Recovery")]),
+        (169.1, [(426.0, "Mitchell,"), (464.0, "Ajay"), (586.7, "Out"), (667.1, "Injury/Illness"), (721.8, "-"),
+             (727.1, "Left"), (745.0, "Torn"), (766.1, "ACL/"), (787.5, "MCL")]),
+        (191.1, [(426.0, "Sorber,"), (457.8, "Thomas"), (586.7, "Out"), (667.1, "Injury/Illness"), (721.8, "-"),
+             (727.1, "Right"), (750.4, "Knee"), (773.1, "Surgery")]),
+        (213.2, [(426.0, "Wallace,"), (463.0, "Cason"), (586.7, "Out"), (667.1, "Injury/Illness"), (721.8, "-"),
+             (727.1, "Left"), (745.0, "Shoulder"), (783.6, "Surgery")]),
+        (235.2, [(426.0, "Williams,"), (465.5, "Jalen"), (586.7, "Out"), (667.1, "Injury/Illness"), (721.8, "-"),
+             (727.1, "Left"), (745.0, "Ankle"), (770.1, "Surgery")]),
+        (257.2, [(426.0, "Williams,"), (465.5, "Jaylin"), (586.7, "Questionable"), (667.1, "Injury/Illness"),
+             (721.8, "-"), (727.1, "Low"), (746.0, "Back"), (767.3, "Spasms")]),
+        (280.3, [(120.6, "10:30"), (145.8, r"\(ET\)"), (201.0, "DAL@GSW"), (265.2, "Dallas"), (291.7, "Mavericks"),
+             (426.0, "Biberovic,"), (468.5, "Tarik"), (586.7, "Doubtful"), (667.1, "Injury/Illness"), (721.8, "-"),
+             (727.1, "Right"), (750.4, "Heel"), (771.1, "Bursitis")]),
+        (302.3, [(426.0, "de"), (438.5, "Larrea,"), (469.0, "Sergio"), (586.7, "Probable"), (667.1, "Injury/Illness"),
+             (721.8, "-"), (727.1, "Right"), (750.4, "Knee"), (773.1, "Sprain")]),
+        (324.3, [(426.0, "Howard,"), (462.9, "Jett"), (586.7, "Out"), (667.1, "Injury/Illness"), (721.8, "-"),
+             (727.1, "Right"), (750.4, "Knee"), (773.1, "Sprain")]),
+        (346.4, [(667.1, "Injury/Illness"), (721.8, "-"), (727.1, "Left"), (745.0, "Knee"), (767.6, "Injury")]),
+        (353.4, [(426.0, "Irving,"), (453.5, "Kyrie"), (586.7, "Out")]),
+        (360.4, [(667.1, "Management")]),
+        (382.5, [(426.0, "Lawal,"), (454.0, "Tobi"), (586.7, "Questionable"), (667.1, "G"), (675.6, "League"),
+             (706.8, "-"), (712.1, "Two-"), (732.5, "Way")]),
+        (404.5, [(426.0, "Lively"), (451.0, "II,"), (460.8, "Dereck"), (586.7, "Out"), (667.1, "Injury/Illness"),
+             (721.8, "-"), (727.1, "Right"), (750.4, "Foot"), (771.2, "Surgery")]),
+        (426.5, [(426.0, "Marshall,"), (466.1, "Naji"), (586.7, "Questionable"), (667.1, "Injury/Illness"),
+             (721.8, "-"), (727.1, "Right"), (750.4, "Shoulder"), (789.1, "Stinger")]),
+        (448.6, [(426.0, "Martin,"), (458.5, "Caleb"), (586.7, "Available"), (667.1, "Injury/Illness"), (721.8, "-"),
+             (727.1, "Right"), (750.4, "Thumb"), (781.3, "Splint")]),
+        (470.6, [(667.1, "Injury/Illness"), (721.8, "-"), (727.1, "Left"), (745.0, "Fourth"), (774.4, "Finger")]),
+        (477.6, [(426.0, "Washington,"), (479.7, "P.J."), (586.7, "Out")]),
+        (484.6, [(667.1, "Sprain")]),
+        (507.7, [(265.2, "Golden"), (296.9, "State"), (320.2, "Warriors"), (426.0, "Butler"), (453.0, "III,"),
+             (465.4, "Jimmy"), (586.7, "Out"), (667.1, "Injury/Illness"), (721.8, "-"), (727.1, "Right"),
+             (750.4, "ACL"), (768.0, "Repair"), (796.5, "/")]),
+        (545.4, [(398.5, "Page"), (420.4, "2"), (427.8, "of"), (438.3, "5")]),
+    ],
+    [
+        (62.0, [(288.1, "Injury"), (354.6, "Report:"), (437.3, "12/22/26"), (538.8, "09:45"), (601.5, "AM")]),
+        (88.9, [(667.1, "Surgery")]),
+        (111.0, [(667.1, "Injury/Illness"), (721.8, "-"), (727.1, "Right"), (750.4, "Elbow"), (777.5, "Injury")]),
+        (118.0, [(426.0, "Curry,"), (452.8, "Stephen"), (586.7, "Questionable")]),
+        (125.0, [(667.1, "Management")]),
+        (147.0, [(667.1, "Injury/Illness"), (721.8, "-"), (727.1, "Left"), (745.0, "Abdominal"), (791.4, "Injury")]),
+        (154.1, [(426.0, "Green,"), (455.7, "Draymond"), (586.7, "Questionable")]),
+        (161.1, [(667.1, "Management")]),
+        (183.1, [(667.1, "Injury/Illness"), (721.8, "-"), (727.1, "Bilateral"), (763.1, "Low"), (782.0, "Back")]),
+        (190.1, [(426.0, "Horford,"), (462.8, "Al"), (586.7, "Questionable")]),
+        (197.1, [(667.1, "Injury"), (692.8, "Management")]),
+        (219.2, [(667.1, "Injury/Illness"), (721.8, "-"), (727.1, "Left"), (745.0, "Knee"), (767.6, "Injury")]),
+        (226.2, [(426.0, "Melton,"), (460.4, "De'Anthony"), (586.7, "Questionable")]),
+        (233.2, [(667.1, "Management")]),
+        (255.3, [(667.1, "Injury/Illness"), (721.8, "-"), (727.1, "Left"), (745.0, "Patellar"), (778.4, "Tendon")]),
+        (262.3, [(426.0, "Moody,"), (459.6, "Moses"), (586.7, "Out")]),
+        (269.3, [(667.1, "Repair"), (695.6, "/"), (701.7, "Surgery")]),
+        (291.3, [(426.0, "Payton"), (456.6, "II,"), (466.4, "Gary"), (586.7, "Questionable"),
+             (667.1, "Injury/Illness"), (721.8, "-"), (727.1, "Left"), (745.0, "Ankle"), (770.1, "Sprain")]),
+        (313.4, [(426.0, "Porzingis,"), (467.1, "Kristaps"), (586.7, "Out"), (667.1, "Not"), (684.4, "With"),
+             (706.5, "Team")]),
+        (336.4, [(24.1, "12/23/2026"), (120.6, "07:00"), (145.8, r"\(ET\)"), (201.0, "CHA@ORL"), (265.2, "Charlotte"),
+             (305.6, "Hornets"), (667.1, "NOT"), (687.3, "YET"), (704.2, "SUBMITTED")]),
+        (359.5, [(265.2, "Orlando"), (300.5, "Magic"), (667.1, "NOT"), (687.3, "YET"), (704.2, "SUBMITTED")]),
+        (382.5, [(201.0, "CLE@WAS"), (265.2, "Cleveland"), (307.2, "Cavaliers"), (667.1, "NOT"), (687.3, "YET"),
+             (704.2, "SUBMITTED")]),
+        (405.5, [(265.2, "Washington"), (316.5, "Wizards"), (667.1, "NOT"), (687.3, "YET"), (704.2, "SUBMITTED")]),
+        (428.6, [(201.0, "DET@ATL"), (265.2, "Detroit"), (296.4, "Pistons"), (667.1, "NOT"), (687.3, "YET"),
+             (704.2, "SUBMITTED")]),
+        (451.6, [(265.2, "Atlanta"), (297.1, "Hawks"), (667.1, "NOT"), (687.3, "YET"), (704.2, "SUBMITTED")]),
+        (474.6, [(120.6, "07:30"), (145.8, r"\(ET\)"), (201.0, "CHI@MIA"), (265.2, "Chicago"), (299.4, "Bulls"),
+             (667.1, "NOT"), (687.3, "YET"), (704.2, "SUBMITTED")]),
+        (497.7, [(265.2, "Miami"), (293.4, "Heat"), (667.1, "NOT"), (687.3, "YET"), (704.2, "SUBMITTED")]),
+        (545.4, [(398.5, "Page"), (420.4, "3"), (427.8, "of"), (438.3, "5")]),
+    ],
+    [
+        (62.0, [(288.1, "Injury"), (354.6, "Report:"), (437.3, "12/22/26"), (538.8, "09:45"), (601.5, "AM")]),
+        (90.9, [(201.0, "HOU@PHI"), (265.2, "Houston"), (302.1, "Rockets"), (667.1, "NOT"), (687.3, "YET"),
+             (704.2, "SUBMITTED")]),
+        (114.0, [(265.2, "Philadelphia"), (317.4, "76ers"), (667.1, "NOT"), (687.3, "YET"), (704.2, "SUBMITTED")]),
+        (137.0, [(201.0, "POR@BOS"), (265.2, "Portland"), (302.4, "Trail"), (322.4, "Blazers"), (667.1, "NOT"),
+             (687.3, "YET"), (704.2, "SUBMITTED")]),
+        (160.0, [(265.2, "Boston"), (296.0, "Celtics"), (667.1, "NOT"), (687.3, "YET"), (704.2, "SUBMITTED")]),
+        (183.1, [(201.0, "SAS@BKN"), (265.2, "San"), (282.1, "Antonio"), (316.9, "Spurs"), (667.1, "NOT"),
+             (687.3, "YET"), (704.2, "SUBMITTED")]),
+        (206.1, [(265.2, "Brooklyn"), (303.6, "Nets"), (667.1, "NOT"), (687.3, "YET"), (704.2, "SUBMITTED")]),
+        (229.2, [(201.0, "UTA@NYK"), (265.2, "Utah"), (287.3, "Jazz"), (667.1, "NOT"), (687.3, "YET"),
+             (704.2, "SUBMITTED")]),
+        (252.2, [(265.2, "New"), (286.1, "York"), (306.5, "Knicks"), (667.1, "NOT"), (687.3, "YET"),
+             (704.2, "SUBMITTED")]),
+        (275.2, [(120.6, "08:00"), (145.8, r"\(ET\)"), (201.0, "MIN@MIL"), (265.2, "Minnesota"),
+             (311.2, "Timberwolves"), (667.1, "NOT"), (687.3, "YET"), (704.2, "SUBMITTED")]),
+        (298.3, [(265.2, "Milwaukee"), (312.3, "Bucks"), (667.1, "NOT"), (687.3, "YET"), (704.2, "SUBMITTED")]),
+        (321.3, [(201.0, "OKC@NOP"), (265.2, "Oklahoma"), (309.1, "City"), (326.8, "Thunder"), (667.1, "NOT"),
+             (687.3, "YET"), (704.2, "SUBMITTED")]),
+        (344.3, [(265.2, "New"), (286.1, "Orleans"), (319.7, "Pelicans"), (667.1, "NOT"), (687.3, "YET"),
+             (704.2, "SUBMITTED")]),
+        (367.4, [(201.0, "TOR@MEM"), (265.2, "Toronto"), (300.3, "Raptors"), (667.1, "NOT"), (687.3, "YET"),
+             (704.2, "SUBMITTED")]),
+        (390.4, [(265.2, "Memphis"), (305.7, "Grizzlies"), (667.1, "NOT"), (687.3, "YET"), (704.2, "SUBMITTED")]),
+        (413.5, [(120.6, "09:00"), (145.8, r"\(ET\)"), (201.0, "IND@PHX"), (265.2, "Indiana"), (297.7, "Pacers"),
+             (667.1, "NOT"), (687.3, "YET"), (704.2, "SUBMITTED")]),
+        (436.5, [(265.2, "Phoenix"), (300.1, "Suns"), (667.1, "NOT"), (687.3, "YET"), (704.2, "SUBMITTED")]),
+        (459.5, [(120.6, "10:00"), (145.8, r"\(ET\)"), (201.0, "DAL@SAC"), (265.2, "Dallas"), (291.7, "Mavericks"),
+             (667.1, "NOT"), (687.3, "YET"), (704.2, "SUBMITTED")]),
+        (482.6, [(265.2, "Sacramento"), (316.2, "Kings"), (667.1, "NOT"), (687.3, "YET"), (704.2, "SUBMITTED")]),
+        (505.6, [(201.0, "DEN@LAL"), (265.2, "Denver"), (296.9, "Nuggets"), (667.1, "NOT"), (687.3, "YET"),
+             (704.2, "SUBMITTED")]),
+        (545.4, [(398.5, "Page"), (420.4, "4"), (427.8, "of"), (438.3, "5")]),
+    ],
+    [
+        (62.0, [(288.1, "Injury"), (354.6, "Report:"), (437.3, "12/22/26"), (538.8, "09:45"), (601.5, "AM")]),
+        (90.9, [(265.2, "Los"), (280.9, "Angeles"), (315.1, "Lakers"), (667.1, "NOT"), (687.3, "YET"),
+             (704.2, "SUBMITTED")]),
+        (114.0, [(120.6, "10:30"), (145.8, r"\(ET\)"), (201.0, "GSW@LAC"), (265.2, "Golden"), (296.9, "State"),
+             (320.2, "Warriors"), (667.1, "NOT"), (687.3, "YET"), (704.2, "SUBMITTED")]),
+        (137.0, [(265.2, "LA"), (277.5, "Clippers"), (667.1, "NOT"), (687.3, "YET"), (704.2, "SUBMITTED")]),
+        (545.4, [(398.5, "Page"), (420.4, "5"), (427.8, "of"), (438.3, "5")]),
+    ],
+]  # fmt: skip
+
+#: What the real report says: every team, in its order, and every player.
+REAL_TEAMS = [
+    (
+        "Toronto Raptors",
+        "TOR@WAS",
+        True,
+        [
+            ("Scottie Barnes", "Out", "Right Knee Strain"),
+            ("Jaden Bradley", "Out", "G League - On Assignment"),
+            ("Trayce Jackson- Davis", "Out", "Left Ankle Sprain"),
+            ("Kawhi Leonard", "Out", "Left Knee Surgery"),
+            ("Jakob Poeltl", "Questionable", "Right Oblique Strain"),
+        ],
+    ),
+    (
+        "Washington Wizards",
+        "TOR@WAS",
+        True,
+        [
+            ("Justin Champagnie", "Out", "Right Foot Surgery"),
+            ("Tre Johnson", "Questionable", "Right Knee Contusion / Bone Bruise"),
+            ("Will Riley", "Questionable", "Right Toe Soreness"),
+            ("Tristan Vukcevic", "Out", "Left Hip Impingement"),
+            ("Jamir Watkins", "Out", "Left ACL Repair / Surgery"),
+        ],
+    ),
+    (
+        "Detroit Pistons",
+        "DET@OKC",
+        True,
+        [
+            ("Cade Cunningham", "Out", "Right Knee Tendinopathy"),
+            ("Jalen Duren", "Out", "Right Hamstring Injury Management"),
+            ("Isaac Jones", "Out", "G League - Two- Way"),
+            ("Ugonna Onyenso", "Out", "G League - Two- Way"),
+            ("Taurean Prince", "Out", "Right Knee Arthroscopy"),
+        ],
+    ),
+    (
+        "Oklahoma City Thunder",
+        "DET@OKC",
+        True,
+        [
+            ("Alex Caruso", "Out", "Left Ankle Sprain"),
+            ("Chet Holmgren", "Out", "Right Knee/ Injury Recovery"),
+            ("Ajay Mitchell", "Out", "Left Torn ACL/ MCL"),
+            ("Thomas Sorber", "Out", "Right Knee Surgery"),
+            ("Cason Wallace", "Out", "Left Shoulder Surgery"),
+            ("Jalen Williams", "Out", "Left Ankle Surgery"),
+            ("Jaylin Williams", "Questionable", "Low Back Spasms"),
+        ],
+    ),
+    (
+        "Dallas Mavericks",
+        "DAL@GSW",
+        True,
+        [
+            ("Tarik Biberovic", "Doubtful", "Right Heel Bursitis"),
+            ("Sergio de Larrea", "Probable", "Right Knee Sprain"),
+            ("Jett Howard", "Out", "Right Knee Sprain"),
+            ("Kyrie Irving", "Out", "Left Knee Injury Management"),
+            ("Tobi Lawal", "Questionable", "G League - Two- Way"),
+            ("Dereck Lively II", "Out", "Right Foot Surgery"),
+            ("Naji Marshall", "Questionable", "Right Shoulder Stinger"),
+            ("Caleb Martin", "Available", "Right Thumb Splint"),
+            ("P.J. Washington", "Out", "Left Fourth Finger Sprain"),
+        ],
+    ),
+    (
+        "Golden State Warriors",
+        "DAL@GSW",
+        True,
+        [
+            ("Jimmy Butler III", "Out", "Right ACL Repair / Surgery"),
+            ("Stephen Curry", "Questionable", "Right Elbow Injury Management"),
+            ("Draymond Green", "Questionable", "Left Abdominal Injury Management"),
+            ("Al Horford", "Questionable", "Bilateral Low Back Injury Management"),
+            ("De'Anthony Melton", "Questionable", "Left Knee Injury Management"),
+            ("Moses Moody", "Out", "Left Patellar Tendon Repair / Surgery"),
+            ("Gary Payton II", "Questionable", "Left Ankle Sprain"),
+            ("Kristaps Porzingis", "Out", "Not With Team"),
+        ],
+    ),
+    ("Charlotte Hornets", "CHA@ORL", False, []),
+    ("Orlando Magic", "CHA@ORL", False, []),
+    ("Cleveland Cavaliers", "CLE@WAS", False, []),
+    ("Washington Wizards", "CLE@WAS", False, []),
+    ("Detroit Pistons", "DET@ATL", False, []),
+    ("Atlanta Hawks", "DET@ATL", False, []),
+    ("Chicago Bulls", "CHI@MIA", False, []),
+    ("Miami Heat", "CHI@MIA", False, []),
+    ("Houston Rockets", "HOU@PHI", False, []),
+    ("Philadelphia 76ers", "HOU@PHI", False, []),
+    ("Portland Trail Blazers", "POR@BOS", False, []),
+    ("Boston Celtics", "POR@BOS", False, []),
+    ("San Antonio Spurs", "SAS@BKN", False, []),
+    ("Brooklyn Nets", "SAS@BKN", False, []),
+    ("Utah Jazz", "UTA@NYK", False, []),
+    ("New York Knicks", "UTA@NYK", False, []),
+    ("Minnesota Timberwolves", "MIN@MIL", False, []),
+    ("Milwaukee Bucks", "MIN@MIL", False, []),
+    ("Oklahoma City Thunder", "OKC@NOP", False, []),
+    ("New Orleans Pelicans", "OKC@NOP", False, []),
+    ("Toronto Raptors", "TOR@MEM", False, []),
+    ("Memphis Grizzlies", "TOR@MEM", False, []),
+    ("Indiana Pacers", "IND@PHX", False, []),
+    ("Phoenix Suns", "IND@PHX", False, []),
+    ("Dallas Mavericks", "DAL@SAC", False, []),
+    ("Sacramento Kings", "DAL@SAC", False, []),
+    ("Denver Nuggets", "DEN@LAL", False, []),
+    ("Los Angeles Lakers", "DEN@LAL", False, []),
+    ("Golden State Warriors", "GSW@LAC", False, []),
+    ("LA Clippers", "GSW@LAC", False, []),
+]
+
+
+def _read(teams):
+    return teams and [
+        (
+            team["team"],
+            team["game"],
+            team["submitted"],
+            [(p["name"], p["status"], p["reason"]) for p in team["players"]],
+        )
+        for team in teams
+    ]
+
+
+def test_the_real_report_of_22_december_reads_whole():
+    teams = _injury_report._parse(_pdf(*REAL))
+    assert (len(teams), sum(len(team["players"]) for team in teams)) == (36, 39)
+    assert _read(teams) == REAL_TEAMS
+    assert {team["game_date"] for team in teams[:6]} == {"2026-12-22"}
+    assert {team["game_date"] for team in teams[6:]} == {"2026-12-23"}
+
+
 def test_a_wrapped_name_keeps_its_status_and_a_reason_line_may_start_with_injury():
-    teams = _injury_report._parse(_pdf([TITLE, HEADER, *WRAPPED, _footer(1)]))
+    teams = _injury_report._parse(_report([TITLE, HEADER, *WRAPPED, _footer(1)]))
     assert teams[0]["players"] == [
         {"name": "Shai Gilgeous-Alexander", "status": "Out", "reason": "Right Ankle"},
         {"name": "Chet Holmgren", "status": "Out", "reason": "Right Hip Injury Management"},
@@ -178,12 +537,12 @@ def test_a_wrapped_name_keeps_its_status_and_a_reason_line_may_start_with_injury
 def test_the_rest_of_a_cut_reason_stays_with_the_player_before_the_page_break():
     page_2 = [
         TITLE,
-        (88.9, [(667, "Fracture")]),
-        (100.0, [(265, "Memphis"), (305, "Grizzlies"), (426, "Morant,"), (458, "Ja"), (587, "Questionable"),
+        (87.9, [(667, "Fracture")]),
+        (111.0, [(265, "Memphis"), (305, "Grizzlies"), (426, "Morant,"), (458, "Ja"), (587, "Questionable"),
                  (667, "Illness")]),
         _footer(2),
     ]  # fmt: skip
-    teams = _injury_report._parse(_pdf([TITLE, HEADER, *WRAPPED, _footer(1)], page_2))
+    teams = _injury_report._parse(_report([TITLE, HEADER, *WRAPPED, _footer(1)], page_2))
     assert teams[0]["players"][1] == {
         "name": "Chet Holmgren",
         "status": "Out",
@@ -194,7 +553,7 @@ def test_the_rest_of_a_cut_reason_stays_with_the_player_before_the_page_break():
 
 def test_a_reason_far_below_every_row_is_not_given_to_the_page_before():
     page_2 = [TITLE, (100.0, [(426, "Morant,"), (458, "Ja"), (587, "Questionable")]), (140.0, [(667, "Illness")])]
-    assert _injury_report._parse(_pdf([TITLE, HEADER, *WRAPPED, _footer(1)], page_2)) is None
+    assert _injury_report._parse(_report([TITLE, HEADER, *WRAPPED, _footer(1)], page_2)) is None
 
 
 @pytest.mark.parametrize(
@@ -212,7 +571,7 @@ def test_a_reason_far_below_every_row_is_not_given_to_the_page_before():
     ],
 )
 def test_a_row_that_cannot_be_placed_makes_the_report_unreadable(league, lines):
-    pdf = _pdf([TITLE, HEADER, *lines, _footer(1)])
+    pdf = _report([TITLE, HEADER, *lines, _footer(1)])
     league({SLOT: pdf, EARLIER: pdf})
     report, error = _injury_report.official_injury_report()
     assert report is None and error["message"] == UNREAD
@@ -236,16 +595,16 @@ BETA = _row(220, "Beta, Bob", "Questionable")
 
 
 def _wrapped(second, first="Hip"):
-    """Ann Alpha as the real layout wraps her: the team on her first line, her status between two lines."""
+    """Ann Alpha wrapped as the real layout wraps a cell: a line above and below her team and status."""
     return [
-        _row(196.5, "Alpha,", reason=first, start=[*GAME, *OKC]),
-        _row(200, status="Out"),
-        _row(203.5, "Ann", reason=second),
+        _row(193, "Alpha,", reason=first),
+        _row(200, status="Out", start=[*GAME, *OKC]),
+        _row(207, "Ann", reason=second),
     ]
 
 
 def _players(*pages):
-    teams = _injury_report._parse(_pdf([TITLE, HEADER, *pages[0]], *([TITLE, *page] for page in pages[1:])))
+    teams = _injury_report._parse(_report([TITLE, HEADER, *pages[0]], *([TITLE, *page] for page in pages[1:])))
     return teams and [player for team in teams for player in team["players"]]
 
 
@@ -254,35 +613,35 @@ def _players(*pages):
     [
         # reasons that wrap above and below their row's status, next to each other
         (
-            [[*_wrapped("Ankle", "Right"), _row(216, reason="Left"), BETA, _row(224, reason="Hip")]],
+            [[*_wrapped("Ankle", "Right"), _row(213, reason="Left"), BETA, _row(227, reason="Hip")]],
             [("Ann Alpha", "Right Ankle"), ("Bob Beta", "Left Hip")],
         ),
         # a page that opens with the end of the previous reason, then a row whose reason wraps around it
         (
-            [[ALPHA], [_row(80, reason="Fracture"), _row(96, reason="Right"), _row(100, "Beta, Bob", "Out"),
-                       _row(104, reason="Ankle")]],
+            [[ALPHA], [_row(80, reason="Fracture"), _row(93, reason="Right"), _row(100, "Beta, Bob", "Out"),
+                       _row(107, reason="Ankle")]],
             [("Ann Alpha", "Hip Fracture"), ("Bob Beta", "Right Ankle")],
         ),
-        # ... closer to it than the real 29 points, but above the team's line where that row starts
-        ([[ALPHA], [_row(96, reason="Fracture"), MORANT]], [("Ann Alpha", "Hip Fracture"), ("Ja Morant", "Illness")]),
         # reason lines that read like the report's title, page number and column header
         ([_wrapped("Game time decision")], [("Ann Alpha", "Hip Game time decision")]),
         ([_wrapped("Injury Report: pending")], [("Ann Alpha", "Hip Injury Report: pending")]),
         ([_wrapped("Page 2 of 5")], [("Ann Alpha", "Hip Page 2 of 5")]),
-        ([[ALPHA, _row(216, reason="Left"), BETA, _row(224, reason="Page 2 of 5")]],
+        ([[ALPHA, _row(213, reason="Left"), BETA, _row(227, reason="Page 2 of 5")]],
          [("Ann Alpha", "Hip"), ("Bob Beta", "Left Page 2 of 5")]),
-        ([[ALPHA, _row(216, reason="Injury Report: pending"), BETA, _row(224, reason="Hip")]],
+        ([[ALPHA, _row(213, reason="Injury Report: pending"), BETA, _row(227, reason="Hip")]],
          [("Ann Alpha", "Hip"), ("Bob Beta", "Injury Report: pending Hip")]),
         ([_wrapped("Game Time Decision")], [("Ann Alpha", "Hip Game Time Decision")]),
         ([_wrapped("Time Decision", "Game")], [("Ann Alpha", "Game Time Decision")]),
         # a page that opens with the end of the previous reason above a team that has not filed
-        ([[ALPHA], [_row(90, reason="Fracture"), (110, [*CAVS, *NOT_FILED])]], [("Ann Alpha", "Hip Fracture")]),
+        ([[(178, [*GAME, *OKC, *NOT_FILED]), _row(200, "Morant, Ja", "Out", "Hip", _OTHER["MEM"])],
+          [_row(90, reason="Fracture"), (110, [*CAVS, *NOT_FILED])]], [("Ja Morant", "Hip Fracture")]),
         # a line under that team is no rest of a reason, even where it could be on a page without it
-        ([[ALPHA], [(88, [*CAVS, *NOT_FILED]), _row(96.5, "Beta,", reason="Right", start=WIZ), _row(100, status="Out"),
-                    _row(103.5, "Bob", reason="Ankle")]],
-         [("Ann Alpha", "Hip"), ("Bob Beta", "Right Ankle")]),
+        ([[(178, [*GAME, *OKC, *NOT_FILED]), _row(200, "Morant, Ja", "Out", "Hip", _OTHER["MEM"])],
+          [(88, [*CAVS, *NOT_FILED]), _row(103, "Beta,", reason="Right"), _row(110, status="Out", start=WIZ),
+           _row(117, "Bob", reason="Ankle")]],
+         [("Ja Morant", "Hip"), ("Bob Beta", "Right Ankle")]),
         # "NOT YET SUBMITTED" a fraction off its team's line still marks that team
-        ([[ALPHA, (230, CAVS), (230.1, NOT_FILED)]], [("Ann Alpha", "Hip")]),
+        ([[ALPHA, (222, [*_OTHER["MEM"], *NOT_FILED]), (245, CAVS), (245.1, NOT_FILED)]], [("Ann Alpha", "Hip")]),
     ],
 )  # fmt: skip
 def test_reason_lines_stay_with_the_row_they_are_centered_on(pages, players):
@@ -350,8 +709,8 @@ def test_reason_lines_stay_with_the_row_they_are_centered_on(pages, players):
         # a third team in one game
         [[ALPHA, _row(220, "Morant, Ja", "Out", "Knee", MORANT[1][:2]), _row(240, "Beta, Bob", "Out", "Knee", WIZ)]],
         # a date or time without the matchup on its row
-        [[ALPHA, _row(230, "Beta, Bob", "Out", "Hip", [(24, "12/23/2026"), *WIZ])]],
-        [[ALPHA], [_row(120, "Beta, Bob", "Out", "Ankle", [(24, "12/23/2026"), *WIZ])]],
+        [[ALPHA, _row(230, "Beta, Bob", "Out", "Hip", [(24, "12/23/2026"), *_OTHER["MEM"]])]],
+        [[ALPHA], [_row(120, "Beta, Bob", "Out", "Ankle", [(24, "12/23/2026"), *_OTHER["MEM"]])]],
         [[ALPHA, _row(230, "Beta, Bob", "Out", "Hip", [(121, "08:00"), (146, "(ET)"), *WIZ])]],
         # a header or title with another word, and a line printed twice
         [[ALPHA, (207, [*HEADER[1], (697, "Ghost")])]],
@@ -376,10 +735,69 @@ def test_reason_lines_stay_with_the_row_they_are_centered_on(pages, players):
         [[ALPHA, (230, CAVS)], [_row(100, "Beta, Bob", "Out", "Knee")]],
         # more than one row's height of lines above a page's first row
         [[ALPHA], [_row(80, reason="Fracture"), _row(115, reason="More"), (200, [*CAVS, *NOT_FILED])]],
+        # a line near a page's first row but not one line pitch from it
+        [[ALPHA], [_row(96, reason="Fracture"), MORANT]],
+        # a wrapped reason not one line pitch from its row
+        [[ALPHA, _row(203.5, reason="Left")]],
+        [[_row(196.5, reason="Left"), ALPHA]],
+        # a status or team outside the known list, a team not in its game, a team twice, a game with one team
+        [[_row(200, "Alpha, Ann", "Ghost", "Hip", [*GAME, *OKC])]],
+        [[_row(200, "Alpha, Ann", "Out", "Hip", [*GAME, (265, "Ghost")])]],
+        [[_row(200, "Alpha, Ann", "Out", "Hip", [*GAME, *_OTHER["GSW"]])]],
+        [[ALPHA, _row(222, "Beta, Bob", "Out", "Knee", OKC)]],
+        [
+            [
+                ALPHA,
+                _row(222, "Beta, Bob", "Out", "Knee", _OTHER["MEM"]),
+                _row(244, "Cy, Gus", "Out", "Knee", _OTHER["MEM"]),
+            ]
+        ],
+        # a game cell not in the report's form
+        [[_row(200, "Alpha, Ann", "Out", "Hip", [*GAME[:1], (121, "7:30"), *GAME[2:], *OKC])]],
+        [[_row(200, "Alpha, Ann", "Out", "Hip", [(24, "12/22/26"), *GAME[1:], *OKC])]],
+        # lines centered on a row but not one line pitch apart, and the rest of a cut reason in two blocks
+        [[_row(192, reason="Left"), _row(200, "Alpha, Ann", "Out", start=[*GAME, *OKC]), _row(208, reason="Knee")]],
+        [[_row(196.5, reason="Left"), _row(200, "Alpha, Ann", "Out", start=[*GAME, *OKC]), _row(203.5, reason="Knee")]],
+        [[ALPHA], [_row(80, reason="Fracture"), _row(90, reason="More"), MORANT]],
+        # a wrapped name across a team's row, and a reason line of one team joining another team's row
+        [
+            [
+                _row(193, "Alpha,"),
+                _row(200, status="Out", reason="Hip", start=[*GAME, *OKC]),
+                (203.5, [*_OTHER["MEM"], *NOT_FILED]),
+                _row(207, "Ann"),
+            ]
+        ],
+        [
+            [
+                _row(193, reason="Left"),
+                _row(200, "Alpha, Ann", "Out", start=[*GAME, *OKC]),
+                _row(207, reason="Knee", start=_OTHER["MEM"]),
+            ]
+        ],
+        # a wrapped name without the comma on its first line, or not centered on its status
+        [[_row(193, "Smith"), _row(200, status="Out", reason="Hip", start=[*GAME, *OKC]), _row(207, "Jones, Ann")]],
+        [[_row(193, "Alpha,"), _row(200, "Ann", "Out", "Hip", [*GAME, *OKC])]],
+        # a reason line as near the row below as the row above
+        [
+            [
+                _row(193, reason="Left"),
+                _row(200, "Alpha, Ann", "Out", start=[*GAME, *OKC]),
+                _row(207, reason="Knee"),
+                _row(214, "Beta, Bob", "Out", "Hip"),
+            ]
+        ],
     ],
 )
 def test_a_line_the_layout_does_not_place_makes_the_report_unreadable(pages):
     assert _players(*pages) is None
+
+
+@pytest.mark.parametrize(
+    "lines", [[ALPHA], [ALPHA, UNFILED], [ALPHA, (222, [*_OTHER["MEM"], *NOT_FILED]), (245, [*CAVS, *NOT_FILED])]]
+)
+def test_a_game_with_one_of_its_teams_makes_the_report_unreadable(lines):
+    assert _injury_report._parse(_pdf([TITLE, HEADER, *lines])) is None
 
 
 GSW = {"id": "9", "name": "Golden State Warriors", "abbreviation": "GS"}
@@ -461,7 +879,7 @@ def test_a_game_the_report_does_not_cover_leaves_the_answer_as_it_was(ask):
     assert out["official_report"] is None and "official" not in out["summary"]
 
 
-@pytest.mark.parametrize("files", [{}, {SLOT: _pdf([TITLE, HEADER, ALPHA, _row(210, "Gamma, Gus"), BETA])}])
+@pytest.mark.parametrize("files", [{}, {SLOT: _report([TITLE, HEADER, ALPHA, _row(210, "Gamma, Gus"), BETA])}])
 def test_an_unread_report_is_named_and_never_reads_as_on_track(ask, files):
     out = ask("Stephen Curry", GSW, files=files)
     assert out["official_report"] is None and "official injury report" in out["unavailable"]
@@ -491,33 +909,56 @@ def _changed_layouts(name, pages):
 
 
 def _fuzzed():
-    for name, pages in (("real", [PAGE_1, PAGE_2]), ("wrapped", [[TITLE, HEADER, *WRAPPED, _footer(1)]])):
+    layouts = (
+        ("real", [PAGE_1, PAGE_2]),
+        ("wrapped", _closed([[TITLE, HEADER, *WRAPPED, _footer(1)]])),
+        ("22 December", REAL),
+    )
+    for name, pages in layouts:
         for label, changed in _changed_layouts(name, pages):
             yield label, pages, changed
 
 
-#: Lines that are a whole valid row on their own: without them, the rest is still a report we know.
-_WHOLE_ROW = {
-    "real page 1 line 3 deleted",  # Sergio de Larrea
-    "real page 1 line 7 deleted",  # the Golden State Warriors and Jimmy Butler III
-    "real page 2 line 6 deleted",  # the Washington Wizards
-    # the end of a reason cut by the page break: without it, the reason above reads as complete
-    "real page 2 line 1 deleted",
-}
+def _losses(teams):
+    """What a report can lose when one line is deleted and the rest still reads as a known report."""
+    for t, team in enumerate(teams):
+        for p, player in enumerate(team["players"]):
+            # a whole single-line row: the rest is that report without the player
+            yield [*teams[:t], {**team, "players": team["players"][:p] + team["players"][p + 1 :]}, *teams[t + 1 :]]
+            words = player["reason"].split()
+            for cut in range(1, len(words)):
+                # the end of a reason cut by the page break: the reason above reads as complete
+                shorter = {**player, "reason": " ".join(words[:cut])}
+                players = [*team["players"][:p], shorter, *team["players"][p + 1 :]]
+                yield [*teams[:t], {**team, "players": players}, *teams[t + 1 :]]
+
+
+#: Deleting Taurean Prince's whole row, the last of page 1, hands the end of his reason cut by the
+#: page break ("Arthroscopy") to the row above: the page set left is one we would read.
+_HANDED_ON = "22 December page 1 line 24 deleted"
+
+
+def _handed_on(teams):
+    detroit = next(team for team in teams if team["team"] == "Detroit Pistons")
+    *players, onyenso, _prince = detroit["players"]
+    onyenso = {**onyenso, "reason": onyenso["reason"] + " Arthroscopy"}
+    return [{**team, "players": [*players, onyenso]} if team is detroit else team for team in teams]
 
 
 def test_a_changed_real_layout_reads_the_same_or_not_at_all():
     differ = []
     for label, pages, changed in _fuzzed():
         before, after = _injury_report._parse(_pdf(*pages)), _injury_report._parse(_pdf(*changed))
-        if after is not None and after != before and label not in _WHOLE_ROW:
+        if after is None or after == before or (label == _HANDED_ON and after == _handed_on(before)):
+            continue
+        if not (label.endswith(" deleted") and after in list(_losses(before))):
             differ.append(label)
     assert differ == []
 
 
 def test_a_page_without_text_ends_a_reason_cut_by_the_page_before():
-    assert _injury_report._parse(_pdf([TITLE, HEADER, ALPHA], [], [TITLE, _row(89, reason="Ghost"), MORANT])) is None
-    assert _injury_report._parse(_pdf([TITLE, HEADER, ALPHA], [TITLE, _row(89, reason="Rest"), MORANT]))[0][
+    assert _injury_report._parse(_report([TITLE, HEADER, ALPHA], [], [TITLE, _row(89, reason="Ghost"), MORANT])) is None
+    assert _injury_report._parse(_report([TITLE, HEADER, ALPHA], [TITLE, _row(89, reason="Rest"), MORANT]))[0][
         "players"
     ] == [{"name": "Ann Alpha", "status": "Out", "reason": "Hip Rest"}]
 
@@ -529,8 +970,8 @@ def test_not_yet_submitted_a_fraction_off_its_team_reads_the_same():
 
 
 GOLDEN_STATE = [*GAME[:3], (201, "DAL@GSW"), (265, "Golden"), (297, "State"), (320, "Warriors")]
-GOOD = _pdf([TITLE, HEADER, _row(200, "Curry, Stephen", "Out", "Wrist", GOLDEN_STATE)])
-BAD = _pdf([TITLE, HEADER, ALPHA, UNFILED, _row(270, "Beta, Bob", "Out", "Knee")])
+GOOD = _report([TITLE, HEADER, _row(200, "Curry, Stephen", "Out", "Wrist", GOLDEN_STATE)])
+BAD = _report([TITLE, HEADER, ALPHA, UNFILED, _row(270, "Beta, Bob", "Out", "Knee")])
 
 
 def test_an_unreadable_newest_report_is_said_when_the_one_before_is_read(league):
@@ -542,7 +983,7 @@ def test_an_unreadable_newest_report_is_said_when_the_one_before_is_read(league)
     assert _injury_report.official_injury_report() == (None, {"error": True, "message": UNREAD})
 
 
-@pytest.mark.parametrize("earlier", [GOOD, _pdf([TITLE, HEADER, ALPHA])])
+@pytest.mark.parametrize("earlier", [GOOD, _report([TITLE, HEADER, ALPHA])])
 def test_an_answer_from_the_report_before_says_the_newest_was_unread(ask, earlier):
     out = ask("Stephen Curry", GSW, files={SLOT: BAD, EARLIER: earlier})
     assert "official injury report" in out["unavailable"]

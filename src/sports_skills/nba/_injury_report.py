@@ -25,8 +25,23 @@ _REACH = 15
 #: A player's name as the report prints it: "Last, First".
 _NAME = re.compile(r"[^,\s](?:[^,]*[^,\s])?, [^,\s](?:[^,]*[^,\s])?")
 #: How far the middle of a row's lines may sit from its status: the rounding of two lines' heights.
-#: In the real layout every wrapped cell is centered on its status exactly.
+#: In the real layout every wrapped cell is centered on its status, at most 0.05 off.
 _OFF_CENTER = 0.15
+#: The distance between the lines of one row in the real layout: 7.0 or 7.1 after rounding.
+_PITCH = 7.05
+#: The statuses the report uses.
+_STATUSES = {"Out", "Questionable", "Doubtful", "Probable", "Available"}
+#: The teams as the report names them, with the code its matchups use.
+_TEAMS = {
+    "Atlanta Hawks": "ATL", "Boston Celtics": "BOS", "Brooklyn Nets": "BKN", "Charlotte Hornets": "CHA",
+    "Chicago Bulls": "CHI", "Cleveland Cavaliers": "CLE", "Dallas Mavericks": "DAL", "Denver Nuggets": "DEN",
+    "Detroit Pistons": "DET", "Golden State Warriors": "GSW", "Houston Rockets": "HOU", "Indiana Pacers": "IND",
+    "LA Clippers": "LAC", "Los Angeles Lakers": "LAL", "Memphis Grizzlies": "MEM", "Miami Heat": "MIA",
+    "Milwaukee Bucks": "MIL", "Minnesota Timberwolves": "MIN", "New Orleans Pelicans": "NOP", "New York Knicks": "NYK",
+    "Oklahoma City Thunder": "OKC", "Orlando Magic": "ORL", "Philadelphia 76ers": "PHI", "Phoenix Suns": "PHX",
+    "Portland Trail Blazers": "POR", "Sacramento Kings": "SAC", "San Antonio Spurs": "SAS", "Toronto Raptors": "TOR",
+    "Utah Jazz": "UTA", "Washington Wizards": "WAS",
+}  # fmt: skip
 #: The only lines that are not cells: the title, the header and the page number, left of the reason column.
 _TITLE = re.compile(r"Injury Report: \d\d/\d\d/\d\d \d\d:\d\d [AP]M")
 _HEADER = "Game Date Game Time Matchup Team Player Name Current Status Reason"
@@ -78,6 +93,12 @@ def _centered(at, lines):
     return not lines or abs(sum(y for y, _ in lines) / len(lines) - at) <= _OFF_CENTER + 1e-6
 
 
+def _consecutive(ys):
+    """Whether lines follow one another at the real line pitch, with no line missing between them."""
+    ys = sorted(ys)
+    return all(abs(below - above - _PITCH) <= _OFF_CENTER for above, below in zip(ys, ys[1:]))
+
+
 def _crosses(teams, y, at):
     """Whether a team's row sits between a line and the row it would join."""
     return any(min(y, at) < fence < max(y, at) for fence in teams)
@@ -101,8 +122,8 @@ def _cells(words, starts):
     row = {column: " ".join(found) for column, found in cells.items()}
     if any(column in row and not pattern.fullmatch(row[column]) for column, pattern in _CELLS.items()):
         return None
-    if "status" in row and not re.fullmatch(r"\S+", row["status"]):
-        return None  # an empty status, or two
+    if "status" in row and row["status"] not in _STATUSES:
+        return None  # an empty status, two, or one the report does not use
     if _NOT_FILED in row.get("reason", "") and (row["reason"] != _NOT_FILED or {"player", "status"} & row.keys()):
         return None  # "NOT YET SUBMITTED" is only ever a team's whole reason cell
     if {"date", "time"} & row.keys() and "matchup" not in row or "matchup" in row and "team" not in row:
@@ -115,9 +136,10 @@ def _parse(pdf):
 
     Every cell of every line has one place, or the report is unreadable. The only lines that are no
     cells are the exact title, header and page number. A row is anchored on its status, and its other
-    cells are centered on it: a name that wraps onto two lines has its status between them. A name or
-    reason never joins a row across a team's row, a team's first player starts on the team's line, and
-    the lines above a page's first row may only end the previous page's last reason.
+    cells are centered on it, one line pitch apart: a name or reason that wraps onto two lines has its
+    status line between them. A name or reason never joins a row across a team's row, a team's line is
+    its first player's status line, and the lines above a page's first row may only end the previous
+    page's last reason.
     """
     starts, teams, player, seen, game = None, [], None, {}, []
     for page in _pages(pdf):
@@ -146,9 +168,14 @@ def _parse(pdf):
                     return None
                 if "matchup" not in seen:
                     return None
-                game = [] if "matchup" in row else game
-                if len(game) == 2:
-                    return None  # a game has two teams
+                if "matchup" in row:
+                    if game and len(game) != 2:
+                        return None  # every game lists both its teams
+                    game = []
+                if _TEAMS.get(row["team"]) not in seen["matchup"].split("@"):
+                    return None  # each team is one side of its game's matchup
+                if game and game[0]["team"] == row["team"]:
+                    return None
                 team = {"team": row["team"], "game": seen["matchup"], "game_date": f"{date:%Y-%m-%d}"}
                 team |= {"submitted": True, "players": [], "y": y, "first": None}
                 teams.append(team)
@@ -189,8 +216,6 @@ def _parse(pdf):
             at, _, owner = rows[near]
             if _crosses(fences, y, at) or team is not None and owner is not team:
                 return -1
-            if any(owner is mine for mine in here) and y < owner["y"]:
-                return None  # a team's rows start on the team's line
             return near
 
         named = [[] for _ in rows]
@@ -206,8 +231,8 @@ def _parse(pdf):
         for (at, entry, team), lines in zip(rows, named):
             if team["first"] is None:
                 team["first"] = entry
-                if not any(team is mine for mine in here) or team["y"] not in [at, *(y for y, _ in lines)]:
-                    return None  # a team's first player starts on the team's line
+                if not any(team is mine for mine in here) or team["y"] != at:
+                    return None  # a team's line is its first player's status line
         own = [[] for _ in rows]
         carried = []
         for y, text, team in reasons:
@@ -220,8 +245,11 @@ def _parse(pdf):
                 return None
         if any(not _centered(at, lines) for (at, _, _), lines in zip(rows, own)):
             return None
-        if carried and carried[-1][0] - carried[0][0] > 2 * _REACH:
-            return None  # more than one row's height: not the rest of one reason
+        for (at, _, _), mine, theirs in zip(rows, named, own):
+            if not _consecutive({at, *(y for y, _ in mine + theirs)}):
+                return None  # a row's lines follow one another at the line pitch
+        if not _consecutive(y for y, _ in carried):
+            return None  # the rest of one reason is one block of lines
         carried = [text for _, text in carried]
         if carried and not player:
             return None
@@ -230,6 +258,8 @@ def _parse(pdf):
         for (_, entry, _), lines in zip(rows, own):
             entry["reason"] += [text for _, text in lines]
         player = last  # only the page's last row, when it is a player, may go on over the page break
+    if game and len(game) != 2:
+        return None
     for team in teams:
         del team["y"], team["first"]
         for entry in team["players"]:
