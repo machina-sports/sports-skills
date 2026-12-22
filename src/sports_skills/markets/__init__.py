@@ -143,8 +143,8 @@ def get_game_lines(
 
     Returns ``kalshi``: one entry per game and line, whose ``markets`` hold ``title``
     ("Full Game: Over 228.5 points scored", "Denver wins by over 1.5 points") and ``yes_price``
-    in cents, the market's chance in percent. ``dates_listed`` has the game dates with open
-    lines; Kalshi opens them a few days ahead at most.
+    in cents, what a buyer pays and about the market's chance in percent. ``dates_listed``
+    has the game dates with open lines; Kalshi opens them a few days ahead at most.
     """
     return _get_game_lines(_req(sport=sport, query=query, line=line, date=date))
 
@@ -195,7 +195,8 @@ def get_player_props(
         date: Optional US Eastern game date in YYYY-MM-DD. Omit for every game with open lines.
 
     Returns ``kalshi``: one entry per game and stat, whose ``markets`` hold ``title``
-    ("Stephen Curry: 4+ threes") and ``yes_price`` in cents, the market's chance in percent.
+    ("Stephen Curry: 4+ threes") and ``yes_price`` in cents, what a buyer pays and about
+    the market's chance in percent.
     ``dates_listed`` has the game dates with open lines; Kalshi opens them a few days ahead at most.
     """
     return _get_player_props(_req(sport=sport, query=query, stat=stat, date=date))
@@ -249,14 +250,36 @@ def get_sport_markets(*, sport: str, status: str | None = None, limit: int | Non
     return _get_sport_markets(_req(sport=sport, status=status, limit=limit))
 
 
-def get_sport_schedule(*, sport: str | None = None, date: str | None = None) -> dict:
-    """Unified ESPN schedule across one or all sports.
+def get_sport_schedule(
+    *,
+    sport: str | None = None,
+    date: str | None = None,
+    view: str | None = None,
+    after: str | None = None,
+    timezone: str | None = None,
+) -> dict:
+    """A day's games in one or all sports; view="board" is the short list for "what's on tonight?" or "what to watch?".
 
     Args:
         sport: Sport key. Omit, or "all", for all sports.
-        date: Date in YYYY-MM-DD format. Defaults to today.
+        date: Date in YYYY-MM-DD format: ESPN's schedule for that day, which follows the US Eastern
+            date. Defaults to today; on the board, until 05:00 Eastern that is the day before, whose
+            late games are still being played.
+        view: "board" gives one short line per game by league, with records, ranks, TV channels and
+            scores of games being played or finished, as sent: a score ESPN left out reads "no score
+            sent", with a warning, never 0. Soccer is on the board only with no sport or
+            "all", and only from the competitions the football module covers, not every match ESPN
+            lists. Across all sports it lists the college games with a ranked team or an event name and
+            counts the others in ``not_listed``; ask for that sport to see them all. ``counts_cover``
+            says which day and games the counts cover, names any league not read in full, and says
+            when the soccer games come from openfootball because none was read from ESPN.
+            "full" (default) gives every field and the odds, without soccer.
+        after: With "board", keep only games that start at or after this HH:MM in ``timezone``
+            (16:00 for tonight), plus those being played and those without a start time.
+        timezone: With "board", the IANA zone for ``after`` and the start times, such as
+            America/Los_Angeles. Defaults to US Eastern. It does not change which ESPN day is read.
     """
-    return _get_sport_schedule(_req(sport=sport, date=date))
+    return _get_sport_schedule(_req(sport=sport, date=date, view=view, after=after, timezone=timezone))
 
 
 def match_markets(*, sport: str, date: str | None = None) -> dict:

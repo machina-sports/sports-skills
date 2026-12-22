@@ -1,0 +1,8 @@
+{
+  "leagues": [{"season":{"endDate":"2027-06-26T06:59Z"},"calendar":["2026-10-03T07:00Z","2027-04-11T07:00Z"]}],
+  "events": [
+    {"id":"401909456","date":"2026-12-12T01:00Z","season":{"type":2,"year":2027},"status":{"type":{"state":"post","name":"STATUS_FINAL","completed":true}},"competitions":[{"date":"2026-12-12T01:00Z","neutralSite":true,"timeValid":true,"type":{"id":"39","abbreviation":"CC"},"status":{"type":{"state":"post","name":"STATUS_FINAL","completed":true}},"competitors":[{"homeAway":"home","team":{"id":"2"}},{"homeAway":"away","team":{"id":"24"}}]}]},
+    {"id":"401910068","date":"2026-12-02T00:00Z","season":{"type":2,"year":2027},"status":{"type":{"state":"post","name":"STATUS_FINAL","completed":true}},"competitions":[{"date":"2026-12-02T00:00Z","neutralSite":false,"timeValid":true,"type":{"id":"1","abbreviation":"STD"},"status":{"type":{"state":"post","name":"STATUS_FINAL","completed":true}},"competitors":[{"homeAway":"home","team":{"id":"5"}},{"homeAway":"away","team":{"id":"11"}}]}]},
+    {"id":"401910169","date":"2026-12-23T00:00Z","season":{"type":2,"year":2027},"status":{"type":{"state":"pre","name":"STATUS_SCHEDULED","completed":false}},"competitions":[{"date":"2026-12-23T00:00Z","neutralSite":false,"timeValid":true,"type":{"id":"1","abbreviation":"STD"},"status":{"type":{"state":"pre","name":"STATUS_SCHEDULED","completed":false}},"competitors":[{"homeAway":"home","team":{"id":"27"}},{"homeAway":"away","team":{"id":"28"}}]}]}
+  ]
+}

@@ -29,6 +29,7 @@ from sports_skills._espn_base import (
     espn_player_game_log,
     espn_request,
     espn_summary,
+    espn_team_id,
     espn_team_schedule,
     espn_web_request,
     espn_with_deadline,
@@ -48,7 +49,9 @@ from sports_skills._espn_base import (
     normalize_scoring_plays,
     normalize_summary_odds,
     normalize_team_schedule,
+    normalize_team_stats,
     normalize_transactions,
+    playoff_race,
     schedule_bookends,
     scoreboard_coverage,
     season_span,
@@ -484,6 +487,7 @@ def get_standings(request_data):
     )
     fill_team_divisions(groups, division_data)
     return {
+        **playoff_race(data),
         "groups": groups,
         # The tables' own season (ESPN's envelope reports the *current* one)
         # or the requested one, with its type and status.
@@ -552,6 +556,9 @@ def get_team_schedule(request_data):
     season = params.get("season")
     if not team_id:
         return {"error": True, "message": "team_id is required"}
+    team_id, unknown = espn_team_id(SPORT_PATH, team_id)
+    if unknown:
+        return unknown
 
     data = espn_team_schedule(
         SPORT_PATH, team_id, season, params.get("season_type"), all_types=("2", "5", "3")
@@ -984,7 +991,13 @@ def get_injuries(request_data=None):
     data = espn_request(SPORT_PATH, "injuries")
     if data.get("error"):
         return data
-    return {**normalize_injuries(data), "official_report": official_injury_report()[0]}
+    report, error = official_injury_report()
+    result = {**normalize_injuries(data), "official_report": report}
+    if error:
+        result["warnings"] = [
+            f"Could not read the NBA's official injury report: {error.get('message') or 'unknown error'}"
+        ]
+    return result
 
 
 def get_transactions(request_data=None):
@@ -1035,6 +1048,9 @@ def get_team_stats(request_data):
     team_id = params.get("team_id")
     if not team_id:
         return {"error": True, "message": "team_id is required"}
+    team_id, unknown = espn_team_id(SPORT_PATH, team_id)
+    if unknown:
+        return unknown
     requested_season = params.get("season_year")
     season_year = requested_season or _end_year_season()
     season_type = params.get("season_type", 2)
@@ -1048,7 +1064,7 @@ def get_team_stats(request_data):
     )
     if data.get("error"):
         return data
-    result = normalize_core_stats(data)
+    result = normalize_team_stats(data, SPORT_PATH)
     if season_note:
         result["warnings"] = [season_note]
     result["team_id"] = str(team_id)
