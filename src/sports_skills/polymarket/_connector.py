@@ -1,4 +1,5 @@
 import gzip
+import hashlib
 import json
 import re
 import threading
@@ -10,7 +11,7 @@ from datetime import date as _date
 from datetime import datetime
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from sports_skills import _replay, _shared_cache
+from sports_skills import _replay, _shared_cache, _tls
 
 # ============================================================
 # Configuration
@@ -129,9 +130,9 @@ def _gamma_request(endpoint, params=None, ttl=120):
     return _get_json(url, _gamma_rate_limiter, cache_key, ttl)
 
 
-def _clob_request(endpoint, params=None, ttl=30):
-    """CLOB API request (public reads, no auth). Cached with shorter TTL."""
-    cache_key = f"clob:{endpoint}:{json.dumps(params or {}, sort_keys=True)}"
+def _clob_request(endpoint, params=None, ttl=30, body=None):
+    """CLOB API request (public reads, no auth). Cached with shorter TTL. ``body`` is what a batch read asks for."""
+    cache_key = f"clob:{endpoint}:{json.dumps(body or params or {}, sort_keys=True)}"
     cached = _cache_get(cache_key, wait=True)
     if cached is not None:
         return cached
@@ -142,7 +143,7 @@ def _clob_request(endpoint, params=None, ttl=30):
         if clean_params:
             url += "?" + urllib.parse.urlencode(clean_params, doseq=True)
 
-    return _get_json(url, _clob_rate_limiter, cache_key, ttl)
+    return _get_json(url, _clob_rate_limiter, cache_key, ttl, body)
 
 
 def _us_request(endpoint, params=None, ttl=60):
@@ -177,8 +178,8 @@ def _data_request(endpoint, params=None, ttl=30):
     return _get_json(url, _data_rate_limiter, cache_key, ttl)
 
 
-def _get_json(url, rate_limiter, cache_key, ttl):
-    raw, err = _http_fetch(url, rate_limiter)
+def _get_json(url, rate_limiter, cache_key, ttl, body=None):
+    raw, err = _http_fetch(url, rate_limiter, json.dumps(body).encode() if body else None)
     if err is not None:
         _shared_cache.release(f"polymarket:{cache_key}")
         return err
@@ -191,26 +192,31 @@ def _get_json(url, rate_limiter, cache_key, ttl):
     return data
 
 
-def _http_fetch(url, rate_limiter):
-    """Public GET honouring ``SPORTS_SKILLS_REPLAY`` (see ``_replay``).
+def _http_fetch(url, rate_limiter, body=None):
+    """Public read honouring ``SPORTS_SKILLS_REPLAY`` (see ``_replay``).
 
     Returns (data_bytes, None) or (None, error_dict). In replay mode no network
     call or rate-limit wait happens. Authenticated trading calls go through
     ``_cli`` / py_clob_client_v2 and are never recorded or replayed.
     """
-    return _replay.fetch(url, lambda: _live_http_fetch(url, rate_limiter))
+    if body is None:
+        return _replay.fetch(url, lambda: _live_http_fetch(url, rate_limiter))
+    recorded = f"{url}#{hashlib.sha256(body).hexdigest()}"
+    return _replay.fetch(recorded, lambda: _live_http_fetch(url, rate_limiter, body))
 
 
-def _live_http_fetch(url, rate_limiter):
+def _live_http_fetch(url, rate_limiter, body=None):
     rate_limiter.acquire()
-    req = urllib.request.Request(url)
+    req = urllib.request.Request(url, data=body)
+    if body is not None:
+        req.add_header("Content-Type", "application/json")
     req.add_header("User-Agent", _USER_AGENT)
     req.add_header("Accept", "application/json")
     # Gamma serves /events pages with limit above 50 compressed only.
     req.add_header("Accept-Encoding", "gzip")
 
     try:
-        with urllib.request.urlopen(req, timeout=30) as resp:
+        with urllib.request.urlopen(req, timeout=30, context=_tls.shared_context()) as resp:
             raw = resp.read()
             if resp.headers.get("Content-Encoding") == "gzip":
                 raw = gzip.decompress(raw)
@@ -668,6 +674,54 @@ def get_market_prices(request_data):
         return _error(f"Error fetching market prices: {str(e)}")
 
 
+def _order_book(token_id, response):
+    """One CLOB book, best price first."""
+    bids = response.get("bids", [])
+    asks = response.get("asks", [])
+
+    # The CLOB returns price levels with the BEST price at the END of
+    # each array (bids ascending, asks descending). Never assume order:
+    # best bid is the highest bid, best ask is the lowest ask. Returned
+    # arrays are sorted best-first so consumers reading [0] get the touch.
+    norm_bids = sorted(
+        ({"price": _safe_float(b.get("price")), "size": _safe_float(b.get("size"))} for b in bids),
+        key=lambda level: level["price"],
+        reverse=True,
+    )
+    norm_asks = sorted(
+        ({"price": _safe_float(a.get("price")), "size": _safe_float(a.get("size"))} for a in asks),
+        key=lambda level: level["price"],
+    )
+    best_bid = norm_bids[0]["price"] if norm_bids else 0
+    best_ask = norm_asks[0]["price"] if norm_asks else 0
+    spread = round(best_ask - best_bid, 4) if best_bid and best_ask else None
+
+    return {
+        "token_id": token_id,
+        "bids": norm_bids,
+        "asks": norm_asks,
+        "best_bid": best_bid,
+        "best_ask": best_ask,
+        "spread": spread,
+        "bid_depth": len(bids),
+        "ask_depth": len(asks),
+        # When the CLOB stamped this book (epoch milliseconds, as sent); absent if it did not.
+        "timestamp": response.get("timestamp"),
+    }
+
+
+def market_orderbooks(token_ids):
+    """{token id: order book}, up to 100 per request. A token whose request failed, or without a book, is absent."""
+    books = {}
+    for start in range(0, len(token_ids), 100):
+        response = _clob_request("/books", body=[{"token_id": token_id} for token_id in token_ids[start : start + 100]])
+        if _check_error(response):
+            continue
+        for entry in response:
+            books[entry.get("asset_id")] = _order_book(entry.get("asset_id"), entry)
+    return books
+
+
 def get_order_book(request_data):
     """Get the full order book for a market from the CLOB API.
 
@@ -686,40 +740,8 @@ def get_order_book(request_data):
         if err:
             return err
 
-        bids = response.get("bids", [])
-        asks = response.get("asks", [])
-
-        # The CLOB returns price levels with the BEST price at the END of
-        # each array (bids ascending, asks descending). Never assume order:
-        # best bid is the highest bid, best ask is the lowest ask. Returned
-        # arrays are sorted best-first so consumers reading [0] get the touch.
-        norm_bids = sorted(
-            ({"price": _safe_float(b.get("price")), "size": _safe_float(b.get("size"))} for b in bids),
-            key=lambda level: level["price"],
-            reverse=True,
-        )
-        norm_asks = sorted(
-            ({"price": _safe_float(a.get("price")), "size": _safe_float(a.get("size"))} for a in asks),
-            key=lambda level: level["price"],
-        )
-        best_bid = norm_bids[0]["price"] if norm_bids else 0
-        best_ask = norm_asks[0]["price"] if norm_asks else 0
-        spread = round(best_ask - best_bid, 4) if best_bid and best_ask else None
-
-        book = {
-            "token_id": token_id,
-            "bids": norm_bids,
-            "asks": norm_asks,
-            "best_bid": best_bid,
-            "best_ask": best_ask,
-            "spread": spread,
-            "bid_depth": len(bids),
-            "ask_depth": len(asks),
-            # When the CLOB stamped this book (epoch milliseconds, as sent); absent if it did not.
-            "timestamp": response.get("timestamp"),
-        }
-
-        return _success(book, f"Order book retrieved ({len(bids)} bids, {len(asks)} asks)")
+        book = _order_book(token_id, response)
+        return _success(book, f"Order book retrieved ({book['bid_depth']} bids, {book['ask_depth']} asks)")
 
     except Exception as e:
         return _error(f"Error fetching order book: {str(e)}")

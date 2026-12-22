@@ -15,7 +15,7 @@ import urllib.parse
 import urllib.request
 from decimal import Decimal, InvalidOperation
 
-from sports_skills import _replay, _shared_cache
+from sports_skills import _replay, _shared_cache, _tls
 from sports_skills._espn_base import _summarize_http_error
 
 # ============================================================
@@ -138,7 +138,7 @@ def _live_http_fetch(url, waits=(1, 2)):
     req.add_header("Accept", "application/json")
 
     try:
-        with urllib.request.urlopen(req, timeout=30) as resp:
+        with urllib.request.urlopen(req, timeout=30, context=_tls.shared_context()) as resp:
             return resp.read(), None
     except urllib.error.HTTPError as e:
         if e.code == 429 and waits:

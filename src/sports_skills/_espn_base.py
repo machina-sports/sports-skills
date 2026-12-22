@@ -25,7 +25,7 @@ from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as _pkg_version
 from zoneinfo import ZoneInfo
 
-from sports_skills import _replay
+from sports_skills import _replay, _tls
 from sports_skills._shaping import ShapingError, shape_rows
 
 logger = logging.getLogger("sports_skills._espn_base")
@@ -292,7 +292,7 @@ def _live_http_fetch(
         for key, value in (headers or {}).items():
             req.add_header(key, value)
         try:
-            with urllib.request.urlopen(req, timeout=timeout, context=ssl_context) as resp:
+            with urllib.request.urlopen(req, timeout=timeout, context=ssl_context or _tls.shared_context()) as resp:
                 raw = resp.read()
                 if decode_gzip and resp.headers.get("Content-Encoding") == "gzip":
                     raw = gzip.decompress(raw)

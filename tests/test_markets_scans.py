@@ -42,7 +42,11 @@ def _run(fn, params, fx=FIXTURE, batch=True):
         return {"status": True, "data": {"trades": fx["kalshi_trades"][ticker], "cursor": ""}}
 
     def poly_book(token_id):
+        _run.single_books.append(token_id)
         return {"status": True, "data": fx["books"][token_id]}
+
+    def poly_books(token_ids):
+        return {t: fx["books"][t] for t in token_ids} if batch else {}
 
     def kalshi_series(series_ticker):
         series = fx.get("kalshi_series")
@@ -60,6 +64,9 @@ def _run(fn, params, fx=FIXTURE, batch=True):
         stack.enter_context(patch("sports_skills.kalshi.get_series", side_effect=kalshi_series))
         stack.enter_context(patch("sports_skills.polymarket.get_order_book", side_effect=poly_book))
         stack.enter_context(
+            patch("sports_skills.polymarket._connector.market_orderbooks", side_effect=poly_books, create=True)
+        )
+        stack.enter_context(
             patch("sports_skills.polymarket._connector._gamma_request", return_value=fx["gamma_market"])
         )
         stack.enter_context(
@@ -69,13 +76,14 @@ def _run(fn, params, fx=FIXTURE, batch=True):
 
 
 class TestScanEv:
-    def test_the_slates_kalshi_books_are_read_together(self):
-        """89 books of a college basketball night, at ten requests a second, took 8 of the scan's 12 seconds."""
+    def test_the_slates_books_are_read_together(self):
+        """A college night has some 250 books at each venue. One at a time, Kalshi's took 8 of the scan's 12 seconds,
+        and Polymarket's 9 on a small server, most of it loading certificates again for every request."""
         free = {"sport": "nba", "min_edge": 0, "fee_per_contract": 0}  # Kalshi's fee erases its edge in this game
         together = _run(scan_ev, free)["data"]["opportunities"]
         assert _run.single_books == []
         one_by_one = _run(scan_ev, free, batch=False)["data"]["opportunities"]
-        assert sorted(_run.single_books) == sorted([HOME, AWAY])
+        assert sorted(_run.single_books) == sorted([HOME, AWAY, POLY_HOME, POLY_AWAY])
         keep = ("venue", "side", "identifier", "ask", "depth", "edge")
         assert [[row[k] for k in keep] for row in together] == [[row[k] for k in keep] for row in one_by_one]
         assert "kalshi" in {row["venue"] for row in together}
@@ -163,6 +171,13 @@ class TestScanEv:
         assert (data["opportunities"][0]["sport"], data["opportunities"][0]["team"]) == ("nba", "Indiana Pacers")
         none = _run(scan_ev, {"sport": "all"})["data"]
         assert none["opportunities"] == [] and none["closest"][0]["sport"] == "nba"
+
+    def test_the_default_minimum_edge_uses_the_shared_cache(self, monkeypatch):
+        """A caller that spells out the default got a new scan every time."""
+        monkeypatch.setenv("SPORTS_SKILLS_ODDS_CACHE_SECONDS", "60")
+        for params in ({"sport": "nba", "min_edge": 0.01}, {"sport": "nba"}):
+            _run(scan_ev, {**params, "date": "2026-12-13"})
+        assert _run.schedule.call_count == 0
 
     def test_a_teams_name_is_matched_by_whole_words(self):
         from sports_skills.markets._connector import _games_of

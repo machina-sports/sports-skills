@@ -1054,6 +1054,25 @@ def _kalshi_yes_ask(orderbook: dict) -> tuple[dict | None, str]:
     return {"ask": round(1.0 - price, 4), "depth": size}, ""
 
 
+def _polymarket_ask(identifier: str, book: dict) -> tuple[dict | None, str]:
+    """The best ask of one Polymarket book, or why there is none."""
+    asks = book.get("asks") or []
+    best = asks[0] if isinstance(asks, list) and asks and isinstance(asks[0], dict) else {}
+    price = _finite(best.get("price"))
+    if price is None:
+        price = _finite(book.get("best_ask"))
+    depth = _finite(best.get("size"))
+    if price is None or not 0 < price < 1:
+        return None, f"Polymarket book for {identifier} has no usable ask"
+    if depth is None or depth <= 0:
+        return None, f"Polymarket best ask for {identifier} has zero depth"
+    top = {"ask": round(price, 4), "depth": depth}
+    stamp = _finite(book.get("timestamp"))
+    if stamp:
+        top["book_time"] = datetime.fromtimestamp(stamp / 1000, ZoneInfo("UTC")).isoformat(timespec="seconds")
+    return top, ""
+
+
 def _executable_ask(venue: str, identifier: str) -> tuple[dict | None, str]:
     """Top-of-book ask and depth for one contract, or a refusal reason."""
     if venue == "kalshi":
@@ -1078,21 +1097,9 @@ def _executable_ask(venue: str, identifier: str) -> tuple[dict | None, str]:
             return None, f"Polymarket order book fetch failed for {identifier}: {exc}"
         if not result.get("status"):
             return None, f"Polymarket order book fetch failed for {identifier}: {result.get('message', '')}"
-        data = result.get("data") or {}
-        asks = data.get("asks") or []
-        best = asks[0] if isinstance(asks, list) and asks and isinstance(asks[0], dict) else {}
-        price = _finite(best.get("price"))
-        if price is None:
-            price = _finite(data.get("best_ask"))
-        depth = _finite(best.get("size"))
-        if price is None or not 0 < price < 1:
-            return None, f"Polymarket book for {identifier} has no usable ask"
-        if depth is None or depth <= 0:
-            return None, f"Polymarket best ask for {identifier} has zero depth"
-        top = {"ask": round(price, 4), "depth": depth}
-        stamp = _finite(data.get("timestamp"))
-        if stamp:
-            top["book_time"] = datetime.fromtimestamp(stamp / 1000, ZoneInfo("UTC")).isoformat(timespec="seconds")
+        top, reason = _polymarket_ask(identifier, result.get("data") or {})
+        if top is None:
+            return None, reason
 
     else:
         return None, f"Unknown venue '{venue}'"
@@ -4029,13 +4036,24 @@ def _slate_asks(games: list[dict]) -> dict[str, list[dict]]:
         for venue, ids in game["contracts"].items()
         for side in ("home", "away")
     ]
-    from sports_skills.kalshi._connector import market_orderbooks
+    from sports_skills.kalshi import _connector as kalshi
+    from sports_skills.polymarket import _connector as polymarket
 
-    books = market_orderbooks([ident for _g, venue, _s, ident in plan if venue == "kalshi"])
+    def together(venue, read):
+        return read([ident for _g, listed, _s, ident in plan if listed == venue])
+
+    (kalshi_books, _), (polymarket_books, _) = _run_parallel(
+        [
+            functools.partial(together, "kalshi", kalshi.market_orderbooks),
+            functools.partial(together, "polymarket", polymarket.market_orderbooks),
+        ]
+    )
 
     def top_ask(venue, ident):
-        if venue == "kalshi" and ident in books:
-            return _kalshi_yes_ask(books[ident])
+        if venue == "kalshi" and ident in (kalshi_books or {}):
+            return _kalshi_yes_ask(kalshi_books[ident])
+        if venue == "polymarket" and ident in (polymarket_books or {}):
+            return _polymarket_ask(ident, polymarket_books[ident])
         return _executable_ask(venue, ident)
 
     results = _run_parallel([functools.partial(top_ask, venue, ident) for _g, venue, _s, ident in plan])
@@ -4131,10 +4149,12 @@ def _with_quote_ages(result: dict) -> dict:
 
 def scan_ev(request_data: dict) -> dict:
     """Executable asks below ESPN's de-vigged line, with quote ages as of this call."""
-    params = request_data.get("params", {})
+    params = dict(request_data.get("params", {}))
+    if params.get("min_edge") == SCAN_EV_DEFAULT_MIN_EDGE:
+        del params["min_edge"]  # the shared cache holds scans with the default minimum
     if str(params.get("sport") or "").lower() == "all":
         return _with_quote_ages(_scan_ev_all(params))
-    return _with_quote_ages(_scan_ev(request_data))
+    return _with_quote_ages(_scan_ev({"params": params}))
 
 
 def _scan_ev_all(params: dict) -> dict:
