@@ -87,6 +87,35 @@ class TestNormalizeOdds:
         assert result["moneyline"]["away"] == "+425"
         assert result["moneyline"]["draw"] == "+280"
 
+    def test_line_movement_names_the_teams(self):
+        """ "home -2.5" was read as the other team's line: 49ers at Chiefs, December 27, 2026."""
+        odds = [
+            {
+                "moneyline": {
+                    "home": {"open": {"odds": "-155"}, "close": {"odds": "+149"}},
+                    "away": {"open": {"odds": "+130"}, "close": {"odds": "-178"}},
+                },
+                "pointSpread": {
+                    "home": {"open": {"line": "-2.5"}, "close": {"line": "+3", "odds": "-105"}},
+                    "away": {"open": {"line": "+2.5"}, "close": {"line": "-3", "odds": "-114"}},
+                },
+                "homeTeamOdds": {"team": {"displayName": "Kansas City Chiefs"}},
+                "awayTeamOdds": {"team": {"displayName": "San Francisco 49ers"}},
+            }
+        ]
+        assert normalize_odds(odds)["line_movement"] == (
+            "San Francisco 49ers: spread opened +2.5, latest -3; moneyline opened +130, latest -178. "
+            "Kansas City Chiefs: spread opened -2.5, latest +3; moneyline opened -155, latest +149."
+        )
+        del odds[0]["pointSpread"]
+        assert normalize_odds(odds)["line_movement"] == (
+            "San Francisco 49ers: moneyline opened +130, latest -178. "
+            "Kansas City Chiefs: moneyline opened -155, latest +149."
+        )
+        # Without a name or an opening line there is nothing to say.
+        del odds[0]["homeTeamOdds"], odds[0]["awayTeamOdds"]
+        assert "line_movement" not in normalize_odds(odds)
+
     def test_opening_lines_included(self):
         """Opening lines should populate the 'open' sub-dict."""
         odds = [
