@@ -26,6 +26,10 @@
 | `get_plays_near_timestamp` | sport, timestamp | game_id, window_seconds, mock_file_path | Plays in the window [timestamp - window_seconds, timestamp] |
 | `resolve_game_market` | sport, event_id | status | Resolve one ESPN game to its Kalshi game-winner market (home side) |
 
+### Kalshi `yes_price` and `no_price`
+
+Each is what a buyer pays for that side, in cents: 100 less the best bid on the other side. When only one side has a bid, nobody sells the other side: its price is `null`, not its bid (for example YES bid 0 and NO bid 87 is `yes_price` 13, `no_price` `null`). `get_game_lines`, `get_player_props` and `get_season_odds` list only rows with a `yes_price` between 0 and 100, so a row nobody sells YES on is left out. Rows are ranked by the middle of their market; a row with only YES for sale has no middle and is ranked at its `yes_price`, which is at or above the middle it would have. With no bid on either side, or bids that add up to more than 100, the prices are the bids (or the last price) as Kalshi sent them.
+
 ### `get_todays_markets` notes
 
 - `moneyline_board`: one row per game with exactly one validated Kalshi full-game winner market per side (`home`, `home_probability`, `home_ticker`, `away`, `away_probability`, `away_ticker`, `gap`, `start_time`, `status`), sorted by `gap`, closest first. Each such game also carries `kalshi_moneyline`. Answer slate-wide questions (closest odds, biggest favorite) from it instead of calling `compare_odds` per game.

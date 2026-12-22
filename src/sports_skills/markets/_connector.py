@@ -451,8 +451,23 @@ def _kalshi_cents(value) -> bool:
     return type(value) in (int, float) and 0 < value < 100 and int(value) == value
 
 
+def _buy_price(other_bid) -> float | None:
+    """What one side costs in cents: 100 less the best bid on the other side, or None when nobody bids it."""
+    return round(100 - other_bid, 2) if type(other_bid) in (int, float) and 0 < other_bid < 100 else None
+
+
+def _yes_priced(market: dict) -> bool:
+    """Whether a contract has a YES price in (0, 100): a book with only NO for sale has none, and is not listed by it."""
+    price = market.get("yes_price")
+    return type(price) in (int, float) and 0 < price < 100
+
+
 def _middle(market: dict) -> float:
-    """The middle of a contract's market in cents, or its one bid: what it costs says more of a thin book than of the chance."""
+    """The middle of a contract's market in cents, or its one price: what it costs says more of a thin book than of the chance.
+
+    A book with only YES for sale has no middle, and is ranked at its YES buy price, which is at or above
+    the middle it would have: no midpoint is made up for it.
+    """
     yes, no = market["yes_price"], market.get("no_price")
     return (yes + 100 - no) / 2 if no else yes
 
@@ -551,15 +566,19 @@ def _search_kalshi(
             both_open = _market_open(events_map[event_ticker]) and _market_open(m)
             events_map[event_ticker]["status"] = "active" if both_open else "mixed"
         yes_bid, no_bid = m.get("yes_bid"), m.get("no_bid")
-        both_bid = all(type(bid) in (int, float) and 0 < bid < 100 for bid in (yes_bid, no_bid)) and yes_bid + no_bid <= 100
+        # A buyer pays what the best bid on the other side leaves of a dollar.
+        yes_price, no_price = _buy_price(no_bid), _buy_price(yes_bid)
+        if yes_price is None and no_price is None or yes_price is not None and no_price is not None and yes_bid + no_bid > 100:
+            # No bid on either side, or bids that cross: the bids or last price as they are.
+            yes_price, no_price = m.get("yes_bid", m.get("last_price", 0)), m.get("no_bid", 0)
         events_map[event_ticker]["markets"].append(
             {
                 "ticker": m.get("ticker", ""),
                 "title": m.get("title", ""),
                 "status": status,
-                # A buyer pays what the best bid on the other side leaves of a dollar.
-                "yes_price": round(100 - no_bid, 2) if both_bid else m.get("yes_bid", m.get("last_price", 0)),
-                "no_price": round(100 - yes_bid, 2) if both_bid else m.get("no_bid", 0),
+                # With one side bid, the other side has no seller: its price is None, not the bid.
+                "yes_price": yes_price,
+                "no_price": no_price,
                 "volume": m.get("volume", 0),
             }
         )
@@ -2008,7 +2027,7 @@ def _kalshi_lines(sport: str, query: str, date: str, series: dict[str, str], key
             continue
         for event in found or []:
             game_date, _ = _kalshi_event_date_pair(event["event_ticker"].partition("-")[2])
-            lines = [m for m in event["markets"] if _market_open(m) and 0 < m["yes_price"] < 100]
+            lines = [m for m in event["markets"] if _market_open(m) and _yes_priced(m)]
             if not lines:
                 continue
             dates.add(game_date)
@@ -2369,7 +2388,7 @@ def get_season_odds(request_data: dict) -> dict:
 
     listed = 0
     for event in events:
-        names = [m for m in event["markets"] if _market_open(m) and 0 < m["yes_price"] < 100]
+        names = [m for m in event["markets"] if _market_open(m) and _yes_priced(m)]
         listed += len(names)
         event["markets"] = sorted(names, key=lambda m: -_middle(m))[:_SEASON_NAMES_SHOWN]
     events = [event for event in events if event["markets"]]
@@ -3123,8 +3142,8 @@ def compare_odds(request_data: dict) -> dict:
             provenance = _provenance(
                 market_id=kalshi_event_of.get(ticker),
                 contract_id=ticker,
-                # yes_price is the buy price, or the best bid or last price when a
-                # side has no bid; which one is not recorded, so it stays unknown.
+                # yes_price is the buy price, or the best bid or last price when
+                # neither side or both crossing are bid; which one is not recorded, so it stays unknown.
                 price_kind=None,
             )
             side_prices[side].append((probability, f"kalshi_{identity[side]['name']}", provenance))

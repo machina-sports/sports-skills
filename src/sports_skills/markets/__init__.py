@@ -143,7 +143,8 @@ def get_game_lines(
 
     Returns ``kalshi``: one entry per game and line, whose ``markets`` hold ``title``
     ("Full Game: Over 228.5 points scored", "Denver wins by over 1.5 points") and ``yes_price``
-    in cents, what a buyer pays and about the market's chance in percent. ``dates_listed``
+    in cents, what a buyer pays and about the market's chance in percent. ``no_price`` is
+    None when nobody sells NO, and a line nobody sells YES on is left out. ``dates_listed``
     has the game dates with open lines; Kalshi opens them a few days ahead at most.
     """
     return _get_game_lines(_req(sport=sport, query=query, line=line, date=date))
@@ -174,6 +175,9 @@ def get_season_odds(*, sport: str, market: str | None = None) -> dict:
         market: "champion" (default), "mvp", "rookie", "coach", "defensive_player", "east", "west",
             "afc", "nfc", "offensive_rookie", "defensive_rookie", "heisman" or "constructors". Not every
             sport has each one; an unknown name lists the sport's own.
+
+    Prices are what a buyer pays, in cents. A name nobody sells YES on is not listed, and one
+    with only YES for sale is ranked at its YES price, as it has no middle.
     """
     return _get_season_odds(_req(sport=sport, market=market))
 

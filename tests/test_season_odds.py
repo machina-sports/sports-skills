@@ -56,6 +56,7 @@ def test_an_award_is_read_from_its_own_market_with_the_favorite_first(venue):
         ("Will Victor win?", 69),
         ("Will Luka win?", 26),
         ("Will Giannis win?", 4),
+        ("Will Longshot win?", 1),  # nobody bids YES, but YES is for sale at 1
     ]
 
 
@@ -168,7 +169,10 @@ def test_the_favorite_is_the_name_the_market_rates_highest_not_the_dearest_to_bu
     assert "what a buyer pays" in result["message"]
 
 
-def test_a_name_with_bids_on_one_side_only_keeps_that_bid(venue):
+def test_a_name_nobody_sells_yes_on_is_not_listed_by_its_bid(venue):
+    """Bid 99 for YES and nobody bidding NO: YES has no seller, so 99 is not a price anyone can pay."""
     venue["KXSB"] = [_event("KXSB-27", "Champion", [("Leader", 99, 0), ("Other", 3, 96)])]
-    (event,) = markets.get_season_odds(sport="nfl")["data"]["kalshi"]
-    assert [m["yes_price"] for m in event["markets"]] == [99, 4]
+    result = markets.get_season_odds(sport="nfl")
+    (event,) = result["data"]["kalshi"]
+    assert [(m["yes_price"], m["no_price"]) for m in event["markets"]] == [(4, 97)]
+    assert result["data"]["names_listed"] == 1
