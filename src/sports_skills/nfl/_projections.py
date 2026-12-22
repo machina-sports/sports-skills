@@ -1,0 +1,281 @@
+"""This week's fantasy projections, who has whom, and who is hurt, in one request (ESPN fantasy)."""
+
+from __future__ import annotations
+
+import collections
+import datetime
+import json
+import math
+import re
+
+from sports_skills._espn_base import _USER_AGENT, _cache_get, _cache_set, _espn_rate_limiter, _http_fetch
+from sports_skills._espn_player import _player_key
+from sports_skills.nfl._connector import get_schedule as _get_schedule
+
+_SEASON_URL = "https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons/{season}"
+_STATE_URL = _SEASON_URL + "?view=kona_game_state"
+_PLAYERS_URL = _SEASON_URL + "/segments/0/leaguedefaults/3?scoringPeriodId={week}&view=kona_player_info"
+_TTL = 600
+#: ESPN is asked for its most rostered players only: a name past them is not found.
+_PLAYERS = 500
+_LAST_WEEK = 18
+_WAIVERS_EACH = 3
+_POSITIONS = {1: "QB", 2: "RB", 3: "WR", 4: "TE", 5: "K", 16: "D/ST"}
+#: ESPN's lineup slots for those positions.
+_SLOTS = [0, 2, 4, 6, 16, 17]
+_WANTED = {
+    **{position: {position} for position in _POSITIONS.values()},
+    "FLEX": {"RB", "WR", "TE"},
+    "DST": {"D/ST"},
+    "DEF": {"D/ST"},
+}
+_HURT = {"questionable", "doubtful", "out"}
+_TEAMS = {
+    1: "Atlanta Falcons",
+    2: "Buffalo Bills",
+    3: "Chicago Bears",
+    4: "Cincinnati Bengals",
+    5: "Cleveland Browns",
+    6: "Dallas Cowboys",
+    7: "Denver Broncos",
+    8: "Detroit Lions",
+    9: "Green Bay Packers",
+    10: "Tennessee Titans",
+    11: "Indianapolis Colts",
+    12: "Kansas City Chiefs",
+    13: "Las Vegas Raiders",
+    14: "Los Angeles Rams",
+    15: "Miami Dolphins",
+    16: "Minnesota Vikings",
+    17: "New England Patriots",
+    18: "New Orleans Saints",
+    19: "New York Giants",
+    20: "New York Jets",
+    21: "Philadelphia Eagles",
+    22: "Arizona Cardinals",
+    23: "Pittsburgh Steelers",
+    24: "Los Angeles Chargers",
+    25: "San Francisco 49ers",
+    26: "Seattle Seahawks",
+    27: "Tampa Bay Buccaneers",
+    28: "Washington Commanders",
+    29: "Carolina Panthers",
+    30: "Jacksonville Jaguars",
+    33: "Baltimore Ravens",
+    34: "Houston Texans",
+}
+
+
+def _season():
+    """The NFL season under way: January and February belong to the one that began the year before."""
+    now = datetime.datetime.now(datetime.timezone.utc)
+    return now.year if now.month >= 3 else now.year - 1
+
+
+def _read(url, wanted=None):
+    """(ESPN's JSON object, error)."""
+    key = f"nfl-projections:{url}"
+    data = _cache_get(key)
+    if data is None:
+        headers = {"User-Agent": _USER_AGENT, "Accept": "application/json"}
+        if wanted:
+            headers["x-fantasy-filter"] = json.dumps(wanted)
+        raw, err = _http_fetch(url, headers=headers, rate_limiter=_espn_rate_limiter)
+        if err:
+            return {}, err
+        try:
+            data = json.loads(raw.decode())
+        except ValueError:
+            data = None
+        if not isinstance(data, dict):
+            return {}, {"error": True, "message": "ESPN fantasy returned an unexpected response"}
+        _cache_set(key, data, ttl=_TTL)
+    return data, None
+
+
+def _number(value):
+    """``value`` when it is a finite number, else None."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        return None
+    return value
+
+
+def _rounded(value):
+    return None if value is None else round(value, 1)
+
+
+def _row(item, season, week):
+    """One ESPN player as the numbers we show, or None for a row without a name or a fantasy position."""
+    player = item.get("player") if isinstance(item, dict) else None
+    if not isinstance(player, dict) or not isinstance(player.get("fullName"), str):
+        return None
+    position = _POSITIONS.get(player.get("defaultPositionId"))
+    if position is None:
+        return None
+    # ESPN's line ids: 00 + season is the season played, 11 + season + week the week projected.
+    lines = {line.get("id"): line for line in player.get("stats") or [] if isinstance(line, dict)}
+    row = {
+        "name": player["fullName"],
+        "position": position,
+        "team": _TEAMS.get(player.get("proTeamId"), ""),
+        "projected_points": _rounded(_number(lines.get(f"11{season}{week}", {}).get("appliedTotal"))),
+        "season_average": _rounded(_number(lines.get(f"00{season}", {}).get("appliedAverage"))),
+        "rostered_percent": _rounded(_number((player.get("ownership") or {}).get("percentOwned"))),
+    }
+    injury = player.get("injuryStatus")
+    if isinstance(injury, str) and injury != "ACTIVE":
+        row["injury_status"] = injury.lower().replace("_", " ")
+    return row
+
+
+def _games(season, week):
+    """({team name: its game this week}, whether the games could be read)."""
+    schedule = _get_schedule({"params": {"season": season, "week": week}})
+    events = schedule.get("events")
+    if schedule.get("error") or not events:
+        return {}, False
+    games = {}
+    for event in events:
+        sides = {side.get("home_away"): (side.get("team") or {}).get("name") for side in event.get("competitors") or []}
+        for own, other, word in (("home", "away", "vs"), ("away", "home", "at")):
+            game = {"game": f"{word} {sides.get(other)}", "start_time": event.get("start_time")}
+            if event.get("status") != "not_started":
+                game["game_status"] = event.get("status")
+            games[sides.get(own)] = game
+    return games, True
+
+
+def _named(rows, asked):
+    """(rows of the players asked for, names not found, names several players share)."""
+    keys = [(_player_key(row["name"]), row) for row in rows]
+    found, missing, shared = [], [], {}
+    for name in asked:
+        base, suffix = _player_key(re.sub(r"(?i)\b(?:defen[sc]e|dst|d/st)\b", "", name))
+        words = set(base.split())
+        matches = (
+            [row for key, row in keys if key == (base, suffix)]
+            or [row for key, row in keys if key[0] == base]
+            or [row for key, row in keys if words and words <= set(key[0].split()) and suffix in ("", key[1])]
+        )
+        if len(matches) == 1:
+            if matches[0] not in found:
+                found.append(matches[0])
+        elif matches:
+            shared[name] = sorted(row["name"] for row in matches)
+        else:
+            missing.append(name)
+    return found, missing, shared
+
+
+def _whole(value, low, high):
+    """``value`` as a whole number from ``low`` to ``high``, digit strings included, else None."""
+    if isinstance(value, bool) or not re.fullmatch(r"\d{1,3}", str(value).strip()):
+        return None
+    number = int(str(value).strip())
+    return number if low <= number <= high else None
+
+
+def _shown(value):
+    return repr(value)[:60] if isinstance(value, (str, int, float)) else f"a {type(value).__name__}"
+
+
+def get_fantasy_projections(request_data):
+    params = {key: value for key, value in request_data.get("params", {}).items() if value not in (None, "")}
+    limit = _whole(params.get("limit", 10), 1, 100)
+    if limit is None:
+        return {"error": True, "message": f"limit must be a whole number from 1 to 100, got {_shown(params['limit'])}."}
+    most = _whole(params.get("max_rostered", 100), 0, 100)
+    if most is None:
+        return {
+            "error": True,
+            "message": f"max_rostered must be a whole percent from 0 to 100, got {_shown(params['max_rostered'])}.",
+        }
+    position = str(params.get("position", "")).strip().upper()
+    if position and position not in _WANTED:
+        return {
+            "error": True,
+            "message": f"position must be QB, RB, WR, TE, K, DST or FLEX, got {_shown(params['position'])}.",
+        }
+    injured = str(params.get("injured", "false")).strip().lower() == "true"
+    asked = [name.strip() for name in str(params.get("players", "")).split(",") if name.strip()]
+
+    season = _season()
+    state, err = _read(_STATE_URL.format(season=season))
+    if err:
+        return err
+    week = (state.get("currentScoringPeriod") or {}).get("id")
+    if type(week) is not int or not 1 <= week <= _LAST_WEEK:
+        return {"error": True, "message": f"No week of the {season} NFL regular season is under way, so none is projected."}
+    wanted = {
+        "players": {
+            "filterSlotIds": {"value": _SLOTS},
+            "filterStatsForTopScoringPeriodIds": {"value": 1, "additionalValue": [f"00{season}", f"11{season}{week}"]},
+            "sortPercOwned": {"sortPriority": 1, "sortAsc": False},
+            "limit": _PLAYERS,
+        }
+    }
+    listed, err = _read(_PLAYERS_URL.format(season=season, week=week), wanted)
+    if err:
+        return err
+    rows = [row for row in (_row(item, season, week) for item in listed.get("players") or []) if row]
+    if not rows:
+        return {"error": True, "message": "ESPN fantasy returned no players"}
+
+    data = {"season": season, "week": week, "scoring": "PPR"}
+    message = f"ESPN's projected fantasy points (PPR) for week {week}, most first"
+
+    def projection(row):
+        return -1 if row["projected_points"] is None else row["projected_points"]
+
+    if asked:
+        found, missing, shared = _named(rows, asked)
+        shown = sorted(found, key=projection, reverse=True)
+        message += "."
+        if missing:
+            data["not_found"] = missing
+            message += f" Not among ESPN's {len(rows)} most rostered players: {', '.join(missing)}."
+        if shared:
+            data["ambiguous"] = shared
+            message += " Several players match " + "; ".join(f"{k}: {', '.join(v)}" for k, v in shared.items()) + "."
+    else:
+        rows = [row for row in rows if not position or row["position"] in _WANTED[position]]
+        if most < 100:
+            rows = [row for row in rows if row["rostered_percent"] is not None and row["rostered_percent"] <= most]
+        if injured:
+            rows = [row for row in rows if row.get("injury_status") in _HURT]
+            shown = sorted(rows, key=lambda row: -(row["rostered_percent"] or 0))[:limit]
+            message = (
+                f"Players questionable, doubtful or out for week {week}, the most rostered in fantasy first."
+                " Only quarterbacks, running backs, receivers, tight ends and kickers: no linemen or defenders,"
+                " and no one on injured reserve."
+            )
+        else:
+            rows = [row for row in rows if row["projected_points"] is not None]
+            shown = sorted(rows, key=projection, reverse=True)
+            message += "."
+            if most < 100 and not position:
+                # By points alone, quarterbacks fill the list.
+                seen = collections.Counter()
+                best = []
+                for row in shown:
+                    seen[row["position"]] += 1
+                    if seen[row["position"]] <= _WAIVERS_EACH:
+                        best.append(row)
+                shown = best
+                message += f" The list has up to {_WAIVERS_EACH} for each position."
+            shown = shown[:limit]
+        if most < 100:
+            message += f" Only players rostered in at most {most}% of ESPN leagues."
+
+    games, read = _games(season, week)
+    if not read:
+        message += " The week's games could not be read."
+    data["players"] = [
+        {
+            **{key: row[key] for key in ("name", "position", "team")},
+            **((games.get(row["team"]) or {"game": "bye week"}) if read and row["team"] else {}),
+            **{key: value for key, value in row.items() if key not in ("name", "position", "team")},
+        }
+        for row in shown
+    ]
+    return {"status": True, "data": data, "message": message}

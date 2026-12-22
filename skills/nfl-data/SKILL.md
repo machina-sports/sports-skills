@@ -105,6 +105,7 @@ Derive the current year from the system prompt's date (e.g., `currentDate: 2026-
 | `get_nflverse_nextgen_stats` | NFL Next Gen Stats by `stat_type` (passing: CPOE, intended air yards, time to throw; rushing: rush yards over expected; receiving: separation, cushion) — season totals by default, `min_attempts` filter |
 | `get_nflverse_snap_counts` | Offense/defense/special-teams snaps and snap share — season totals per player by default, per-game rows with `week` |
 | `get_nflverse_pass_rate_over_expected` | Each team's regular-season pass rate over expected from play-by-play, optionally `through_week` |
+| `get_fantasy_projections` | This week's fantasy players by ESPN projected points: start/sit, flex, waivers, and the injuries that matter most |
 | `get_fantasy_trending` | Sleeper fantasy trending adds/drops (popularity counts, Sleeper player IDs) |
 
 See `references/api-reference.md` for full parameter lists and return shapes.
@@ -114,6 +115,23 @@ Do not infer a bye from an empty `get_schedule` response: inspect its
 `complete`. For a whole team season use `get_team_schedule`; season-only
 `get_schedule` is refused because ESPN's scoreboard mixes and truncates it.
 An absent or unresolved injury record is not evidence that a player is healthy.
+
+## Fantasy Projections (ESPN)
+
+`get_fantasy_projections` answers the weekly fantasy questions in one call: the
+500 most rostered players with this week's game, projected points (PPR), season
+average, rostered share and injury status.
+
+```bash
+sports-skills nfl get_fantasy_projections --players="Kyren Williams, Jaylen Waddle"  # who to start
+sports-skills nfl get_fantasy_projections --max_rostered=50                          # waiver pickups
+sports-skills nfl get_fantasy_projections --injured=true                             # injuries, best-known players first
+sports-skills nfl get_fantasy_projections --position=DST --max_rostered=50
+```
+
+- `projected_points` is ESPN's estimate for this week, not a result: say so. `projected_points: null` means ESPN gives none.
+- `players` names are matched, not guessed: see `not_found` and `ambiguous`.
+- `injured=true` lists players questionable, doubtful or out at fantasy positions only. It has no linemen or defenders and no one on injured reserve: use `get_injuries` for a team's full report.
 
 ## Fantasy Trending (Sleeper)
 
@@ -242,7 +260,14 @@ Actions:
 2. Call `get_nflverse_play_by_play(season=<derived_year>, week=3, team="BUF")`
 Result: Play rows with game_id, down/distance, description, EPA, WP/WPA, and score state
 
-Example 9: Fantasy waiver-wire buzz
+Example 9: Fantasy start or sit
+User says: "Should I start Kyren Williams or Jaylen Waddle?"
+Actions:
+1. Call `get_fantasy_projections(players="Kyren Williams, Jaylen Waddle")`
+2. Compare projected points, matchup and injury status, and name one
+Result: One pick, with ESPN's projections named as projections
+
+Example 10: Fantasy waiver-wire buzz
 User says: "Who are fantasy players picking up this week?"
 Actions:
 1. Call `get_fantasy_trending(trend_type="add", lookback_hours=24, limit=10)`

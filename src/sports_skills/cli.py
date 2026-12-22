@@ -420,6 +420,7 @@ _REGISTRY = {
             "optional": ["season", "week", "team", "position", "summary_level", *_SHAPING]
         },
         "get_nflverse_pass_rate_over_expected": {"optional": ["season", "through_week", *_SHAPING]},
+        "get_fantasy_projections": {"optional": ["players", "position", "max_rostered", "injured", "limit"]},
         "get_fantasy_trending": {"optional": ["trend_type", "lookback_hours", "limit"]},
     },
     "nba": {
