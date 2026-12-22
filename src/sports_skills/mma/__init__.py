@@ -18,7 +18,9 @@ def _params(**kwargs):
 
 
 def get_events(*, year: int | None = None) -> dict:
-    """Get every UFC event in a calendar year, with ESPN event ids and US Pacific dates.
+    """Get every UFC event in a calendar year and ``next_event``, with ESPN event ids and US Pacific dates.
+
+    For the running year, ``next_event`` is the next UFC card, which is next year's first after the last one.
 
     Args:
         year: Calendar year. Defaults to the current year.
