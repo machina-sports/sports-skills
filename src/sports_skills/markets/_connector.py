@@ -253,6 +253,7 @@ def _extract_games(sport: str, scoreboard_data: dict) -> list[dict]:
                 "abbreviation": team.get("abbreviation", ""),
                 "id": team.get("id", ""),
                 "location": team.get("location", ""),
+                "mascot": team.get("mascot", ""),
                 "score": c.get("score"),
             }
             if c.get("home_away") == "home":
@@ -1231,7 +1232,7 @@ def _game_identity(summary_data: dict) -> dict | None:
             "name": team.get("name", ""),
             "abbreviation": str(team.get("abbreviation", "")).upper(),
             "nickname": _team_nickname(team),
-            "school": str(team.get("location") or ""),
+            "school": _school_of(team),
         }
         if competitor.get("home_away") == "home":
             home = entry
@@ -1284,6 +1285,31 @@ def _kalshi_team_code(sport: str, team: dict) -> str:
     return team.get("kalshi_code") or _KALSHI_TEAM_CODES.get(sport, {}).get(abbreviation, abbreviation)
 
 
+def _school_of(team: dict) -> str:
+    """ESPN's school name ("Florida Atlantic"): its ``location``, else the display name less the mascot."""
+    location = str(team.get("location") or "").strip()
+    if location:
+        return location
+    display, mascot = (str(team.get(key) or "").strip() for key in ("name", "mascot"))
+    if mascot and display.endswith(" " + mascot):
+        return display[: -len(mascot) - 1].strip()
+    return ""
+
+
+def _listing_names_other_schools(event: dict, identity: dict) -> bool:
+    """Whether a college listing's title names schools other than this game's.
+
+    A ticker code only confirms a game its title does not contradict: Kalshi's
+    codes are not ESPN's, so "Kent State vs Oregon State" listed as KSU/OSU is
+    not Kansas State at Ohio State. A title without two school names cannot
+    contradict, and a game whose school ESPN did not name cannot be checked.
+    """
+    labels = [label.strip() for label in str(event.get("title") or "").split(" vs ")]
+    if len(labels) != 2 or not all(labels):
+        return False
+    return not all(map(_names_school, labels, (identity["away"], identity["home"])))
+
+
 def _names_school(label: str, team: dict) -> bool:
     """Whether Kalshi's "Indiana St." is ESPN's Indiana State: the whole school, never the start of one.
 
@@ -1299,6 +1325,17 @@ def _names_school(label: str, team: dict) -> bool:
     if label.strip().upper() == team["abbreviation"]:
         return True
     return bool(team.get("school")) and words(label) == words(team["school"])
+
+
+def _other_school_warnings(report: dict, identity: dict | None) -> list[str]:
+    """One warning per college listing whose codes fit this game but whose title names other schools."""
+    if not identity:
+        return []
+    game = f"{identity['away']['name']} @ {identity['home']['name']}"
+    return [
+        f"Kalshi listing {listing} carries the codes of '{game}' but names other schools; not used for it"
+        for listing in dict.fromkeys(report.get("other_schools") or [])
+    ]
 
 
 def _learn_kalshi_codes(events: list[dict], identity: dict) -> None:
@@ -1381,20 +1418,30 @@ def _search_kalshi_game(identity: dict, sport: str, report: dict | None = None) 
     if series and identity.get("dates"):
         events = _search_kalshi("", sport, report=report, series_ticker=f"{series}GAME", limit=1000)
 
+        college = sport in ("cbb", "cfb")
+
         def this_game(event):
-            return any(
+            coded = any(
                 not _kalshi_ticker_identity(market.get("ticker"), sport, identity, side)
                 for market in event.get("markets") or []
                 for side in ("home", "away")
             )
+            if coded and college and _listing_names_other_schools(event, identity):
+                if report is not None:
+                    report.setdefault("other_schools", []).append(f"{event.get('event_ticker')} ({event.get('title')})")
+                return False
+            return coded
 
         matched = list(filter(this_game, events))
-        if not matched and sport in ("cbb", "cfb"):
+        if not matched and college:
             _learn_kalshi_codes(events, identity)
             matched = list(filter(this_game, events))
         if matched:
             return matched
-    return _search_kalshi(_matchup_query(identity), sport, report=report)
+    found = _search_kalshi(_matchup_query(identity), sport, report=report)
+    if sport in ("cbb", "cfb"):
+        found = [event for event in found if not _listing_names_other_schools(event, identity)]
+    return found
 
 
 def _kalshi_ticker_identity(ticker: str, sport: str, identity: dict, side: str) -> str:
@@ -1823,6 +1870,7 @@ def get_todays_markets(request_data: dict) -> dict:
                 warnings.extend(_novig_warnings(report, search_query))
             elif name == "gemini":
                 warnings.extend(_gemini_warnings(report, search_query))
+            warnings.extend(_other_school_warnings(report, identity))
             found[name] = result or []
 
         # Both views must see the same rows. Do not rewrite a shared search/cache result.
@@ -1886,6 +1934,13 @@ def get_todays_markets(request_data: dict) -> dict:
                 }
             )
             claims.append((game_entry, identity, board[-1]))
+        elif identity and game["sport"] in ("cbb", "cfb"):
+            unnamed = [identity[side]["name"] for side in ("away", "home") if not identity[side]["school"]]
+            if unnamed:
+                warnings.append(
+                    f"ESPN gave no school name for {' and '.join(unnamed)}, so a Kalshi price for "
+                    f"'{identity['away']['name']} @ {identity['home']['name']}' could not be confirmed"
+                )
         dashboard.append(game_entry)
 
     _one_game_per_contract(claims, board, warnings, view == "board")
@@ -2413,6 +2468,7 @@ def compare_odds(request_data: dict) -> dict:
             warnings.append(f"{name} search failed: {exc}")
         results = results or []
         found[name] = results
+        warnings.extend(_other_school_warnings(transport, identity))
         if transport.get("transport") == "skipped":
             continue  # the venue lists no markets for this sport: not attempted
         if transport.get("transport") == "error":
@@ -4042,6 +4098,18 @@ def _slate_contracts(params: dict) -> tuple[dict | None, list[dict], list[str], 
             game["contracts"], game["notes"] = {}, [f"market lookup failed: {exc}"]
         else:
             game["contracts"], game["notes"] = result
+    # As on the board, one Kalshi contract never prices two games of the slate.
+    claimed = Counter(
+        ticker for game in planned for side, ticker in (game["contracts"].get("kalshi") or {}).items() if side != "event_ticker"
+    )
+    for game in planned:
+        kalshi = game["contracts"].get("kalshi") or {}
+        shared = [kalshi[side] for side in ("home", "away") if claimed[kalshi.get(side)] > 1]
+        if shared:
+            del game["contracts"]["kalshi"]
+            note = f"Kalshi contract {', '.join(shared)} matched more than one game; this game is left without it"
+            game["notes"].append(note)
+            warnings.append(f"{_matchup(game)}: {note}")
     return None, planned, warnings, skipped
 
 
