@@ -114,10 +114,10 @@ def get_standings(*, season: int | None = None) -> dict:
 def get_schedule_strength(*, conference: str | None = None) -> dict:
     """Rank every NHL team's remaining schedule, hardest first, in one call.
 
-    Use it for "hardest schedule left", "easiest remaining schedule" or "how tough is their run-in?"
-    instead of reading team schedules one by one. ``hardest`` and ``easiest`` say the answer in
-    words, with every team in a tie. ``teams`` ranks everyone by the combined record of the
-    opponents still to play.
+    Use it for "hardest schedule left", "easiest remaining schedule", "most back-to-backs left" or
+    "how tough is their run-in?" instead of reading team schedules one by one. ``hardest``,
+    ``easiest``, ``most_back_to_backs`` and ``fewest_back_to_backs`` say the answer in words, with
+    every team in a tie. ``teams`` ranks everyone by the combined record of the opponents still to play.
 
     Args:
         conference: "East", "West" or a division such as "Atlantic". Defaults to the whole league.

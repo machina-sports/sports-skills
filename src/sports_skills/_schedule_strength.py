@@ -47,6 +47,12 @@ def _games_left(sport_path):
     return sorted(games), None
 
 
+def _back_to_backs(starts):
+    """How many times a team plays on two days in a row, by the Eastern calendar the leagues use."""
+    days = {datetime.datetime.fromisoformat(start.replace("Z", "+00:00")).astimezone(_EASTERN).date() for start in starts}
+    return sum(1 for day in days if day + datetime.timedelta(days=1) in days)
+
+
 def _numbers(row):
     """(wins, losses, ties or overtime losses, whether the third number is overtime losses)."""
     overtime = "overtime_losses" in row
@@ -78,11 +84,15 @@ def _belongs(wanted, conference, division):
     return wanted in names
 
 
+def _tied_with_first(teams, field):
+    """The first of ``teams`` and everyone tied with it, by name."""
+    tied = [team["team"] for team in teams if team[field] == teams[0][field]]
+    return tied[0] if len(tied) == 1 else f"{', '.join(tied[:-1])} and {tied[-1]}, tied"
+
+
 def _in_words(teams, share):
-    """The first of ``teams`` and everyone tied with it."""
     first = teams[0]
-    tied = [team["team"] for team in teams if team[share] == first[share]]
-    names = tied[0] if len(tied) == 1 else f"{', '.join(tied[:-1])} and {tied[-1]}, tied"
+    names = _tied_with_first(teams, share)
     records = {team["opponents_record"] for team in teams if team[share] == first[share]}
     percent = f"{first[share]:.3f}".removeprefix("0")
     if len(records) > 1:
@@ -111,10 +121,15 @@ def schedule_strength(sport_path, get_standings, request_data):
     if error:
         return error
     left = {}
-    for _, home, away in games:
+    starts = {}
+    for start, home, away in games:
         if home in rows and away in rows:
             left.setdefault(home, []).append(("vs", away))
             left.setdefault(away, []).append(("at", home))
+            starts.setdefault(home, []).append(start)
+            starts.setdefault(away, []).append(start)
+    # Football is weekly.
+    consecutive = not sport_path.startswith("football/")
 
     teams = []
     for team in wanted & set(left):
@@ -132,6 +147,8 @@ def schedule_strength(sport_path, get_standings, request_data):
             "opponents_record": _written(*combined),
             share: _share(*combined),
         }
+        if consecutive:
+            entry["back_to_backs_left"] = _back_to_backs(starts[team])
         if len(met) <= _OPPONENTS_SHOWN:
             entry["opponents"] = [
                 f"{place} {rows[opponent]['team']['name']} ({_written(*_numbers(rows[opponent]))})"
@@ -147,6 +164,11 @@ def schedule_strength(sport_path, get_standings, request_data):
     for position, entry in enumerate(teams, 1):
         tied = ranked and ranked[-1][share] == entry[share]
         ranked.append({"rank": ranked[-1]["rank"] if tied else position, **entry})
+    if consecutive:
+        by_count = sorted(ranked, key=lambda entry: (entry["back_to_backs_left"], entry["team"]))
+        by_most = sorted(ranked, key=lambda entry: (-entry["back_to_backs_left"], entry["team"]))
+        for name, order in (("most_back_to_backs", by_most), ("fewest_back_to_backs", by_count)):
+            result[name] = f"{_tied_with_first(order, 'back_to_backs_left')}: {order[0]['back_to_backs_left']}"
     return {
         **result,
         "hardest": _in_words(ranked, share),
@@ -156,5 +178,6 @@ def schedule_strength(sport_path, get_standings, request_data):
         "note": (
             "Every team's remaining regular-season games, hardest first, by the opponents' combined record so far. "
             "An opponent met twice counts twice."
+            + (" A back-to-back is two games on consecutive days, both still to play." if consecutive else "")
         ),
     }

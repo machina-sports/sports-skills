@@ -216,6 +216,43 @@ def test_a_long_schedule_leaves_the_opponents_out(served):
     assert "opponents" not in jets
 
 
+def test_back_to_backs_left_are_counted_by_the_eastern_day(served):
+    served(
+        {
+            "202612": [
+                _game(JETS, BILLS, date="2026-12-24T03:30Z"),  # 10:30 PM on the 23rd
+                _game(JETS, PATS, date="2026-12-25T00:00Z"),  # 7 PM on the 24th
+                _game(JETS, SAINTS, date="2026-12-26T00:00Z"),  # and on the 25th: a second one
+                _game(BILLS, PATS, date="2026-12-31T00:00Z"),
+            ],
+            "202701": [_game(PATS, JETS, date="2027-01-01T00:00Z")],
+        }
+    )
+    data = nba.get_schedule_strength()["data"]
+    counts = {team["team"]: team["back_to_backs_left"] for team in data["teams"]}
+    assert counts == {
+        "New York Jets": 2,
+        "New England Patriots": 1,
+        "Buffalo Bills": 0,
+        "New Orleans Saints": 0,
+    }
+    assert data["most_back_to_backs"] == "New York Jets: 2"
+    assert data["fewest_back_to_backs"] == "Buffalo Bills and New Orleans Saints, tied: 0"
+
+
+def test_back_to_backs_name_everyone_in_a_tie(served):
+    games = [_game(JETS, BILLS, date=f"2026-12-{day}T00:00Z") for day in (28, 29)]
+    served({"202612": [*games, _game(SAINTS, FALCONS)]})
+    assert nhl.get_schedule_strength()["data"]["most_back_to_backs"] == "Buffalo Bills and New York Jets, tied: 1"
+
+
+def test_a_football_schedule_has_no_back_to_backs(served):
+    served(WEEKS)
+    data = nfl.get_schedule_strength()["data"]
+    assert "most_back_to_backs" not in data
+    assert all("back_to_backs_left" not in team for team in data["teams"])
+
+
 @pytest.mark.parametrize("sport", ["nfl", "nba", "nhl"])
 def test_the_command_line_has_it(sport):
     assert _REGISTRY[sport]["get_schedule_strength"] == {"optional": ["conference"]}
