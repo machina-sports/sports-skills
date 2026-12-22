@@ -60,7 +60,7 @@ def ask(monkeypatch):
         monkeypatch.setattr(_espn_player, "_cache_set", lambda *a, **k: None)
         monkeypatch.setattr(
             _espn_player,
-            "espn_player_game_log",
+            "player_game_log",
             lambda path, params: log if log and log.get("error") else {"games": [log] if log else []},
         )
         schedule = {"error": True, "message": "down"} if last == "down" else {"last_game": last, "next_game": nxt}

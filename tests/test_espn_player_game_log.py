@@ -21,6 +21,12 @@ from sports_skills.cli import _REGISTRY
 FIXTURES = Path(__file__).parent / "fixtures" / "espn_gamelog"
 
 
+@pytest.fixture(autouse=True)
+def log_only(monkeypatch):
+    """These tests count the game log's own requests; the player's name is a separate one."""
+    monkeypatch.setattr(_espn_base, "_resolve_athlete_ref", lambda url: {"name": "", "id": ""})
+
+
 @pytest.fixture
 def espn(monkeypatch):
     """Serve one fixture (or an error) and record the URLs requested."""

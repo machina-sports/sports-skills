@@ -33,6 +33,7 @@ from sports_skills._espn_base import (
     event_note,
     event_season_type,
     fetch_season,
+    name_subject,
     normalize_boxscore,
     normalize_core_stats,
     normalize_football_drives,
@@ -783,7 +784,7 @@ def get_team_stats(request_data):
     result["team_id"] = str(team_id)
     result["season_year"] = season_year
     result["season_type"] = season_type
-    return result
+    return name_subject(result, "team", SPORT_PATH, team_id)
 
 
 def get_player_stats(request_data):
@@ -811,7 +812,7 @@ def get_player_stats(request_data):
     result["player_id"] = str(player_id)
     result["season_year"] = season_year
     result["season_type"] = season_type
-    return result
+    return name_subject(result, "player", SPORT_PATH, player_id)
 
 
 def get_player_game_log(request_data):

@@ -17,7 +17,7 @@ from sports_skills._espn_base import (
     _espn_rate_limiter,
     _http_fetch,
     epoch_seconds,
-    espn_player_game_log,
+    player_game_log,
 )
 
 _SEARCH = "https://site.api.espn.com/apis/common/v3/search"
@@ -223,7 +223,7 @@ def espn_player_status(sport_path, params, get_team_schedule):
 
     with ThreadPoolExecutor(max_workers=3) as pool:
         log_read = pool.submit(
-            espn_player_game_log,
+            player_game_log,
             sport_path,
             {"player_id": found["player_id"], "season_type": "all", "sort_by": "game_date", "limit": 1},
         )
