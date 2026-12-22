@@ -78,6 +78,13 @@ def test_a_price_is_what_a_buyer_pays(venue):
     assert (line["yes_price"], line["no_price"]) == (51, 51)
 
 
+def test_the_main_line_is_the_one_nearest_even_in_the_middle_of_its_market(venue):
+    """A thin line's buy price can sit nearer 50 than the real main line's."""
+    rungs = [("Full Game: Over 220.5 points scored", 20, 49), ("Full Game: Over 228.5 points scored", 52, 46)]
+    venue["KXNBATOTAL"] = [_event("KXNBATOTAL", "26DEC23", "DENLAL", "Denver vs Los Angeles L: Total Points", rungs)]
+    assert _titles(markets.get_game_lines(sport="nba", date="2026-12-23", line="total")) == [["Full Game: Over 228.5 points scored"]]
+
+
 def test_one_game_gives_every_line_that_is_still_in_doubt(venue):
     result = markets.get_game_lines(sport="nba", query="Lakers", line="total")
     assert _titles(result) == [[f"Full Game: Over {n}.5 points scored" for n in (220, 228, 240)]]

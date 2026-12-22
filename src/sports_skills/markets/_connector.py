@@ -419,6 +419,12 @@ def _kalshi_cents(value) -> bool:
     return type(value) in (int, float) and 0 < value < 100 and int(value) == value
 
 
+def _middle(market: dict) -> float:
+    """The middle of a contract's market in cents, or its one bid: what it costs says more of a thin book than of the chance."""
+    yes, no = market["yes_price"], market.get("no_price")
+    return (yes + 100 - no) / 2 if no else yes
+
+
 def _unique_dashboard_rows(rows: list[dict]) -> list[dict]:
     """Resolve repeated contracts before either dashboard view consumes them.
 
@@ -511,15 +517,16 @@ def _search_kalshi(
         elif events_map[event_ticker]["status"] != status:
             both_open = _market_open(events_map[event_ticker]) and _market_open(m)
             events_map[event_ticker]["status"] = "active" if both_open else "mixed"
-        both_bid = _kalshi_cents(m.get("yes_bid")) and _kalshi_cents(m.get("no_bid"))
+        yes_bid, no_bid = m.get("yes_bid"), m.get("no_bid")
+        both_bid = all(type(bid) in (int, float) and 0 < bid < 100 for bid in (yes_bid, no_bid)) and yes_bid + no_bid <= 100
         events_map[event_ticker]["markets"].append(
             {
                 "ticker": m.get("ticker", ""),
                 "title": m.get("title", ""),
                 "status": status,
                 # A buyer pays what the best bid on the other side leaves of a dollar.
-                "yes_price": 100 - m["no_bid"] if both_bid else m.get("yes_bid", m.get("last_price", 0)),
-                "no_price": 100 - m["yes_bid"] if both_bid else m.get("no_bid", 0),
+                "yes_price": round(100 - no_bid, 2) if both_bid else m.get("yes_bid", m.get("last_price", 0)),
+                "no_price": round(100 - yes_bid, 2) if both_bid else m.get("no_bid", 0),
                 "volume": m.get("volume", 0),
             }
         )
@@ -1957,7 +1964,7 @@ def _kalshi_lines(sport: str, query: str, date: str, series: dict[str, str], key
 
 
 def _nearest_even(lines: list[dict]) -> dict:
-    return min(lines, key=lambda line: abs(line["yes_price"] - 50))
+    return min(lines, key=lambda line: abs(_middle(line) - 50))
 
 
 def _main_player_lines(lines: list[dict], players_shown: int) -> list[dict]:
@@ -2307,12 +2314,12 @@ def get_season_odds(request_data: dict) -> dict:
     for event in events:
         names = [m for m in event["markets"] if _market_open(m) and 0 < m["yes_price"] < 100]
         listed += len(names)
-        event["markets"] = sorted(names, key=lambda m: -m["yes_price"])[:_SEASON_NAMES_SHOWN]
+        event["markets"] = sorted(names, key=lambda m: -_middle(m))[:_SEASON_NAMES_SHOWN]
     events = [event for event in events if event["markets"]]
     shown = sum(len(event["markets"]) for event in events)
     return _success(
         {"sport": sport, "market": market, "kalshi": events, "names_listed": listed},
-        f"{shown} of {listed} priced names, favorite first. A price in cents is the market's chance in percent."
+        f"{shown} of {listed} priced names, favorite first. A price in cents is what a buyer pays, about the market's chance in percent."
         if events
         else f"Kalshi's {sport} {market} market is not open now.",
     )
