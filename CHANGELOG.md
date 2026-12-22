@@ -1,3 +1,20 @@
+## [0.45.20]
+
+0.45.10 to 0.45.19 were tagged but not published. Their changes, listed below, are first published in 0.45.20.
+
+### Added
+- **football: a shootout's winner.** A match decided on penalties gives each side's `shootout_score` and `winner`.
+- **mma: `next_event`.** `get_events` for the running year names the next card, next year's first after the last one.
+
+### Changed
+- **markets: `yes_price` and `no_price` on Kalshi game, line, player and season markets are what a buyer pays.** They were the best bids, about a cent lower.
+- **football: `get_team_schedule` takes a team's name,** and says so. An unknown team and an unknown competition are each named.
+
+### Fixed
+- **football: the next game after a season that is over.** Asked for that season, `get_team_schedule` had no `next_game`.
+- **football: days off within one competition.** `get_team_schedule` for one competition no longer calls a day free on which the team may play in another.
+- **markets: the value scan.** A side shown at the minimum edge is no longer left out, and the message names that minimum.
+
 ## [0.45.19]
 
 0.45.10 to 0.45.18 were tagged but not published. Their changes, listed below, are first published in 0.45.19.

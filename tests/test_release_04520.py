@@ -1,4 +1,4 @@
-"""Release gates for the sports-skills 0.45.19 distribution candidate."""
+"""Release gates for the sports-skills 0.45.20 distribution candidate."""
 
 import ast
 import email
@@ -17,11 +17,11 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "0.45.19"
+VERSION = "0.45.20"
 TAG = f"v{VERSION}"
-REVIEWED_SOURCE_COMMIT = "15286422258a7c8253a3238fe5c06917a19464ec"
-REVIEWED_SOURCE_TREE = "d45406745f912f23cb8b1d5e9945efa70f3dd502"
-SOURCE_DATE_EPOCH = 1797955083
+REVIEWED_SOURCE_COMMIT = "750e25ec305de37e04f8a6ddadfa6556f2ea0256"
+REVIEWED_SOURCE_TREE = "45f19117160e8ab8483a25b071a287694795032b"
+SOURCE_DATE_EPOCH = 1797958783
 AUTHORITY = ROOT / "release" / VERSION / "SHA256SUMS"
 REVIEW_RECEIPT = ROOT / "release" / VERSION / "review-receipt.json"
 WHEEL_NAME = f"sports_skills-{VERSION}-py3-none-any.whl"
@@ -124,18 +124,20 @@ def release_builds(tmp_path_factory):
     return _build(first), _build(second)
 
 
-def test_every_active_version_surface_is_04519():
+def test_every_active_version_surface_is_04520():
     pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     package = (ROOT / "src/sports_skills/__init__.py").read_text(encoding="utf-8")
     phase1 = (ROOT / "src/sports_skills/canonical/_phase1.py").read_text(encoding="utf-8")
     lock = (ROOT / "uv.lock").read_text(encoding="utf-8")
     changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
 
-    assert re.search(r'^version = "0\.45\.19"$', pyproject, re.MULTILINE)
-    assert re.search(r'^__version__ = "0\.45\.19"$', package, re.MULTILINE)
-    assert '"package_version": "0.45.19"' in phase1
-    assert re.search(r'(?ms)^name = "sports-skills"\nversion = "0\.45\.19"$', lock)
-    assert changelog.startswith("## [0.45.19]\n")
+    assert re.search(r'^version = "0\.45\.20"$', pyproject, re.MULTILINE)
+    assert re.search(r'^__version__ = "0\.45\.20"$', package, re.MULTILINE)
+    assert '"package_version": "0.45.20"' in phase1
+    assert re.search(r'(?ms)^name = "sports-skills"\nversion = "0\.45\.20"$', lock)
+    assert changelog.startswith("## [0.45.20]\n")
+    current, changelog = changelog.split("\n## [0.45.19]\n", 1)
+    assert "0.45.10 to 0.45.19 were tagged but not published" in current and "`next_event`" in current
     current, changelog = changelog.split("\n## [0.45.18]\n", 1)
     assert "0.45.10 to 0.45.18 were tagged but not published" in current and "`get_player_status`" in current
     current, changelog = changelog.split("\n## [0.45.17]\n", 1)
@@ -731,7 +733,7 @@ def test_installed_wheel_imports_resources_wrappers_and_owner_inventory(release_
 def test_installed_probe_checks_polymarket_surface_without_importing_it():
     probe = (ROOT / "packaging/probe_installed.py").read_text(encoding="utf-8")
     tree = ast.parse(probe)
-    assert 'VERSION = "0.45.19"' in probe
+    assert 'VERSION = "0.45.20"' in probe
     assert 'POLYMARKET_TODAYS_PARAMS = ("offset", "date", "timezone", "sports_market_types", "compact")' in probe
     assert '"sports_skills/polymarket/__init__.py"' in probe
     imported = {
@@ -1106,6 +1108,18 @@ def test_artifacts_ship_the_hot_players(release_builds):
     assert "hot players window drift" in (ROOT / "packaging/probe_installed.py").read_text(encoding="utf-8")
 
 
+def test_artifacts_ship_the_soccer_schedule_by_name(release_builds):
+    """0.45.20 (#462)."""
+    source = _shipped_source(release_builds, "sports_skills/football/_connector.py")
+    assert "No soccer team found for" in source and "Unknown competition: {wanted}." in source and "shootout_score" in source
+    assert "def _next_event(" in _shipped_source(release_builds, "sports_skills/mma/_connector.py")
+
+
+def test_artifacts_ship_the_buy_price(release_builds):
+    """0.45.20 (#460)."""
+    assert '100 - m["no_bid"] if both_bid' in _shipped_source(release_builds, "sports_skills/markets/_connector.py")
+
+
 def test_artifacts_ship_the_soccer_player_lookup(release_builds):
     """0.45.19 (#455)."""
     assert "def get_player_status(" in _shipped_source(release_builds, "sports_skills/football/_player_status.py")
@@ -1269,13 +1283,13 @@ def test_artifacts_ship_the_all_competitions_team_schedule_and_one_search(releas
     assert 'espn_slug = "all"' in football
     assert _team_schedule_ids(football) == [["1"], None]
     # Each fixture fails on the pre-review lines.
-    season = "mixed_seasons=not season_year)"
-    league = "    for wanted in (league_slug, competition_id):\n        if wanted:\n"
+    season = "mixed_seasons=not season)"
+    league = "        for wanted in (league_slug, competition_id):\n            if wanted:\n"
     assert football.count(season) == 1 and football.count(league) == 1
-    assert _team_schedule_ids(football.replace(season, 'mixed_seasons=not season_year or espn_slug == "all")'))[1]
-    unfiltered = football.replace(league, "    for wanted in (competition_id,):\n        if wanted:\n")
+    assert _team_schedule_ids(football.replace(season, 'mixed_seasons=not season or espn_slug == "all")'))[1]
+    unfiltered = football.replace(league, "        for wanted in (competition_id,):\n            if wanted:\n")
     assert _team_schedule_ids(unfiltered)[0] == ["1", "2"]
-    assert "schedule_bookends([] if partial else events)" in football and "def _espn_shootout(home, away):" in football
+    assert "schedule_bookends([] if partial else events + following)" in football and "def _espn_shootout(home, away):" in football
     assert "def _espn_search_teams(query):" in football and "def well_formed(item):" in football
     espn = _shipped_source(release_builds, ESPN_BASE)
     assert '{"shootoutScore": row["score"]["shootoutScore"]}' in espn
