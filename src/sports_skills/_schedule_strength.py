@@ -73,6 +73,8 @@ def _regular_competition(event):
         return None
     statuses = [_as_dict(_as_dict(item.get("status")).get("type")) for item in (event, comp)]
     if any(s.get("name") in ("STATUS_CANCELED", "STATUS_CANCELLED") for s in statuses):
+        if any(s.get("state") == "in" for s in statuses):
+            raise ValueError("conflicting canceled and live status")
         return None
     return comp, statuses
 
@@ -91,24 +93,12 @@ def _remaining_game(event, comp, statuses, season, records, postponed):
         for s in statuses
     ):
         return None
-    # ESPN uses state "in" even during a rain delay or overtime. A suspension
-    # or a conflicting final is not evidence that play is still underway.
-    if not postponed_game and all(
-        s.get("state") == "in" and not s.get("completed")
-        and ESPN_STATUS_MAP.get(str(s.get("name"))) not in ("suspended", "closed")
-        for s in statuses
-    ):
-        return None
     start = epoch_seconds(event.get("date"))
     if start is None or ("date" in comp and epoch_seconds(comp["date"]) != start):
         raise ValueError("missing or conflicting start time")
     if postponed_game:
         postponed[event["id"]] = start
         return None
-    if not all(s.get("state") == "pre" and not s.get("completed") for s in statuses):
-        raise ValueError("missing or conflicting game status")
-    if any(s.get("name") not in ("STATUS_SCHEDULED", "STATUS_DELAYED", "STATUS_RAIN_DELAY") for s in statuses):
-        raise ValueError("not confirmed as scheduled")
     competitors = comp.get("competitors")
     if not isinstance(competitors, list) or len(competitors) != 2:
         raise ValueError("expected two competitors")
@@ -123,6 +113,20 @@ def _remaining_game(event, comp, statuses, season, records, postponed):
         sides[place] = team
     if set(sides) != {"home", "away"} or sides["home"] == sides["away"]:
         raise ValueError("invalid home and away teams")
+    # A live game can establish a usable schedule, but not on state alone.
+    if all(
+        s.get("state") == "in" and not s.get("completed")
+        and isinstance(s.get("name"), str)
+        and (s["name"] == "STATUS_OVERTIME" or ESPN_STATUS_MAP.get(s["name"]) in (
+            "live", "halftime", "period_break", "delayed", "1st_half", "2nd_half",
+        ))
+        for s in statuses
+    ):
+        return None
+    if not all(s.get("state") == "pre" and not s.get("completed") for s in statuses):
+        raise ValueError("missing or conflicting game status")
+    if any(s.get("name") not in ("STATUS_SCHEDULED", "STATUS_DELAYED", "STATUS_RAIN_DELAY") for s in statuses):
+        raise ValueError("not confirmed as scheduled")
     return start, sides["home"], sides["away"], bool(comp.get("neutralSite")), comp.get("timeValid") is False
 
 

@@ -437,7 +437,23 @@ def test_future_postponements_warn_once_even_without_any_confirmed_games(served,
     data = result["data"]
     assert result["status"] is not only and not data["complete"]
     assert data["count"] == (0 if only else 2)
-    assert len(data["warnings"]) == 1 and f"{1 if only else 2} postponed" in data["warnings"][0]
+    count = "1 postponed game" if only else "2 postponed games"
+    assert data["warnings"] == [f"{count} with a future start excluded from games left."]
+
+
+@pytest.mark.parametrize("date", ["2026-12-23T14:00Z", "2026-12-23T13:59Z"])
+def test_postponement_at_or_just_before_now_is_not_future(served, date):
+    original = _game(BILLS, PATS, date, status="STATUS_POSTPONED")
+    served({"202612": _december(original, _game(JETS, PATS))})
+    answer = nfl.get_schedule_strength()
+    assert answer["status"] and answer["data"]["complete"] and not answer["message"]
+
+
+def test_postponement_requires_a_date(served):
+    bad = _game(BILLS, PATS, "TBD", status="STATUS_POSTPONED")
+    served({"202612": _december(bad)})
+    answer = nfl.get_schedule_strength()
+    assert not answer["status"] and "start time" in answer["message"]
 
 
 def test_past_postponement_does_not_make_a_corrupt_schedule_usable(served):
@@ -483,7 +499,8 @@ def test_unconfirmed_times_apply_only_to_teams_in_the_result(served):
 
 @pytest.mark.parametrize("state, name", [
     ("post", "STATUS_SUSPENDED"), ("post", "STATUS_SCHEDULED"), ("post", "STATUS_DELAYED"), ("post", "STATUS_TBD"),
-    ("in", "STATUS_SUSPENDED"), ("in", "STATUS_FINAL"),
+    ("in", "STATUS_SUSPENDED"), ("in", "STATUS_FINAL"), ("in", "STATUS_SCHEDULED"), ("in", "STATUS_TBD"),
+    ("in", "STATUS_NEW_PHASE"), ("in", "STATUS_CANCELED"), ("in", "STATUS_CANCELLED"), ("in", "unknown"),
 ])
 def test_matching_unfinished_statuses_still_warn(served, state, name):
     bad = _game(BILLS, PATS, state=state, status=name)
@@ -524,9 +541,49 @@ def test_post_requires_a_closed_name_and_boolean_completion(served, name, comple
     assert len(answer["data"]["warnings"]) == 1 and game["id"] in answer["message"]
 
 
+@pytest.mark.parametrize("name", ["STATUS_FULL_TIME", "STATUS_FINAL_AET", "STATUS_FINAL_PEN"])
+def test_closed_aliases_are_final(served, name):
+    game = _game(BILLS, PATS, state="post")
+    for item in (game, game["competitions"][0]):
+        item["status"]["type"]["name"] = name
+    served({"202612": _december(game)})
+    result = nfl.get_schedule_strength()
+    assert result["status"] and result["data"]["complete"] and not result["data"]["teams"]
+
+
+def test_final_event_cannot_hide_an_unplayed_competition(served):
+    game = _game(BILLS, PATS, state="post")
+    game["competitions"][0]["status"] = _game(BILLS, PATS)["status"]
+    served({"202612": _december(game)})
+    result = nfl.get_schedule_strength()
+    assert not result["status"] and not result["data"]["complete"] and game["id"] in result["message"]
+
+
+@pytest.mark.parametrize("fault", ["missing", "nontext", "date", "mismatch", "teams", "duplicate", "unknown_team"])
+def test_live_stub_does_not_make_a_schedule_usable(served, fault):
+    game = _game(BILLS, PATS, state="in")
+    comp = game["competitions"][0]
+    if fault == "missing":
+        for item in (game, comp):
+            del item["status"]["type"]["name"]
+    elif fault == "nontext":
+        comp["status"]["type"]["name"] = ["STATUS_IN_PROGRESS"]
+    elif fault == "date":
+        game["date"] = comp["date"] = "TBD"
+    elif fault == "mismatch":
+        comp["date"] = "2026-12-22T18:00Z"
+    elif fault == "teams":
+        comp["competitors"] = []
+    else:
+        comp["competitors"][0]["team"]["id"] = BILLS if fault == "duplicate" else "999"
+    served({"202612": _december(game)})
+    result = nfl.get_schedule_strength()
+    assert not result["status"] and not result["data"]["complete"] and game["id"] in result["message"]
+
+
 @pytest.mark.parametrize("name", [
     "STATUS_HALFTIME", "STATUS_END_PERIOD", "STATUS_FIRST_HALF", "STATUS_SECOND_HALF", "STATUS_DELAYED",
-    "STATUS_RAIN_DELAY", "STATUS_OVERTIME", "STATUS_NEW_PHASE", "STATUS_SCHEDULED", "STATUS_TBD",
+    "STATUS_RAIN_DELAY", "STATUS_OVERTIME", "STATUS_IN_PROGRESS",
 ])
 def test_live_intervals_are_played_not_incomplete(served, name):
     served({"202612": _december(_game(BILLS, PATS, state="in", status=name))})
