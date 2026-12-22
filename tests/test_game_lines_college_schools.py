@@ -7,6 +7,7 @@ fields read, and served at the real transport.
 import copy
 import io
 import json
+import urllib.error
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
@@ -128,3 +129,87 @@ def test_a_pro_team_is_matched_as_before(board, sport, query, expected):
 def test_without_a_name_every_game_is_given(board):
     found, _ = games("cbb", None)
     assert len(found) == len(REPLIES["KXNCAAMBTOTAL"]["events"])
+
+
+NO_LINE = {
+    "status": True,
+    "message": NOT_OPEN + " dates_listed has the game dates that have lines; the others open a few days ahead at most.",
+}
+
+
+@pytest.mark.parametrize(
+    "sport, query, date",
+    [
+        # Each named another school's game, made of words from both sides, where "State" alone found none.
+        ("cfb", "Washington State", None),  # Arizona St. vs Washington
+        ("cfb", "Washington State", "2026-12-22"),
+        ("cfb", "Louisiana State", None),  # Louisiana vs Jacksonville St.
+        ("cbb", "Kansas State", None),  # Indiana St. vs Kansas
+        ("cbb", "Missouri State", None),  # Chicago St. vs Missouri
+        ("cbb", "Idaho State", None),  # Idaho vs Arizona St.
+        ("cbb", "New Mexico State", None),  # New Mexico vs Boise St.
+        ("cbb", "Tennessee State", None),  # Furman vs East Tennessee St.
+        ("cbb", "Louisiana State", None),  # Jackson St. vs Louisiana Tech
+    ],
+)
+def test_a_state_school_not_listed_is_not_found_in_another_game(board, sport, query, date):
+    result = markets.get_game_lines(sport=sport, query=query, line="total", date=date)
+    lines = {"sport": sport, "kalshi": [], "lines_shown": 0, "lines_listed": 0, "dates_listed": []}
+    assert result == {**NO_LINE, "data": lines}
+    assert len(board[1]) == 1
+
+
+@pytest.mark.parametrize(
+    "sport, query, expected",
+    [
+        ("cbb", "East Tennessee State", ["26DEC22FURETSU"]),
+        ("cfb", "Washington at Arizona State", ["26DEC22ASUWASH"]),
+        ("cfb", "Washington @ Arizona State", ["26DEC22ASUWASH"]),
+        ("cfb", "Arizona State @ Washington", ["26DEC22ASUWASH"]),
+        ("cfb", "Washington@Arizona State", ["26DEC22ASUWASH"]),
+        # Washington St. does not play Arizona: each side asked is a whole side.
+        ("cfb", "Washington State vs Arizona", []),
+        ("cfb", "Washington State @ Arizona", []),
+    ],
+)
+def test_a_state_school_is_a_whole_side_of_its_game(board, sport, query, expected):
+    found, _ = games(sport, query)
+    assert found == expected
+    assert len(board[1]) == 1
+
+
+def test_state_alone_is_read_as_written(board):
+    """No school is named: the games with "State" in them, Kalshi's Cal State ones, not every "St." school."""
+    found, result = games("cbb", "State")
+    assert found == ["26DEC22CSBUSD", "26DEC22GRAUNCSF", "26DEC22NDSUCSN"]
+    assert result["data"]["lines_listed"] == 49 and result["data"]["dates_listed"] == ["2026-12-22"]
+    assert len(board[1]) == 1
+
+
+def test_two_state_schools_are_both_sides(board):
+    """Mississippi Valley St. vs Ohio St. is that game, not one of Ohio St. against San Diego St."""
+    assert games("cbb", "Mississippi Valley State vs Ohio State")[0] == ["26DEC22MVSUOSU"]
+    assert games("cbb", "San Diego State vs Ohio State")[0] == []
+    assert games("cbb", "Valley State vs Ohio State")[0] == []
+
+
+def test_a_state_school_not_listed_gives_the_words_as_written(board):
+    """Without San Diego St.'s game, "San Diego State" is answered as before: the game of San Diego."""
+    replies, asked = board
+    replies["KXNCAAMBTOTAL"]["events"] = [e for e in replies["KXNCAAMBTOTAL"]["events"] if "LIUSDSU" not in e["event_ticker"]]
+    found, result = games("cbb", "San Diego State")
+    assert found == ["26DEC22CSBUSD"] and result["data"]["dates_listed"] == ["2026-12-22"]
+    assert len(asked) == 1
+
+
+def test_a_list_not_read_is_not_asked_again(board, monkeypatch):
+    asked = []
+
+    def urlopen(request, timeout=None, context=None):
+        asked.append(request.full_url)
+        raise urllib.error.HTTPError(request.full_url, 500, "Server Error", {}, io.BytesIO(b""))
+
+    monkeypatch.setattr("urllib.request.urlopen", urlopen)
+    result = markets.get_game_lines(sport="cbb", query="Kansas State", line="total")
+    assert result["status"] is False and result["data"]["listing_gaps"] == {"failed": ["HTTP 500 from api.elections.kalshi.com"]}
+    assert len(asked) == 1

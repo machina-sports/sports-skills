@@ -2843,10 +2843,23 @@ def _kalshi_lines(sport: str, query: str, date: str, series: dict[str, str], key
 _COLLEGE_LINE_SPORTS = ("cfb", "cbb")
 
 
-def _kalshi_school_spelling(query: str) -> str:
-    """"Arizona State" as Kalshi writes it, "Arizona St.": only a "State" that ends a school's name ("Cal State
-    Northridge" is Kalshi's own spelling)."""
-    return re.sub(r"(?i)\bstate\b(?=\s*$|\s+(?:vs\.?|at)\s|\s*@)", "St.", query)
+def _kalshi_school_spelling(query: str) -> tuple[str, list[str]]:
+    """``("Arizona St. vs Washington", ["Arizona St."])``: each school of the query whose name ends in "State",
+    as Kalshi writes it, and the names so rewritten. "Cal State Northridge" is Kalshi's own spelling, and
+    "State" alone names no school."""
+    parts = re.split(r"(\s+(?:vs\.?|at)\s+|\s*@\s*)", query, flags=re.IGNORECASE)
+    schools = []
+    for i in range(0, len(parts), 2):
+        spelled = re.sub(r"(?i)(?<=\w)\s+state\s*$", " St.", parts[i].strip())
+        if spelled != parts[i].strip():
+            parts[i] = spelled
+            schools.append(spelled)
+    return "".join(parts), schools
+
+
+def _school_sides(event: dict) -> list[str]:
+    """The two schools of a Kalshi game, from its title ("Duke vs Arizona: Total Points"), as ``_school_key``."""
+    return [_school_key(side) for side in re.split(r" (?:vs\.?|at|@) ", str(event.get("title") or "").partition(":")[0])]
 
 
 def _school_key(name: str) -> str:
@@ -2861,10 +2874,7 @@ def _the_school_asked(events: list[dict], query: str) -> list[dict]:
     Washington. Without one, a game matched only through "<query> St." is another school's and is dropped.
     """
     asked = _school_key(query)
-
-    def sides(event):
-        return [_school_key(side) for side in re.split(r" (?:vs\.?|at|@) ", str(event.get("title") or "").partition(":")[0])]
-
+    sides = _school_sides
     exact = [event for event in events if asked in sides(event)]
     if exact:
         return exact
@@ -2998,11 +3008,18 @@ def get_game_lines(request_data: dict) -> dict:
     if line:
         series = {line: series[line]}
     if sport in _COLLEGE_LINE_SPORTS and query:
-        query = _kalshi_school_spelling(query)
-        every, dates, warnings = _kalshi_lines(sport, query, "", series, "line")
-        every = _the_school_asked(every, query)
+        spelled, schools = _kalshi_school_spelling(query)
+        every, dates, warnings = _kalshi_lines(sport, spelled, "", series, "line")
+        if schools:
+            # "Washington State" is one school: a game of Washington and Arizona St. has its words, not it.
+            every = [e for e in every if all(_school_key(school) in _school_sides(e) for school in schools)]
+        else:
+            every = _the_school_asked(every, query)
         events = [event for event in every if not date or event["game_date"] == date]
         dates = sorted({event["game_date"] for event in every if event["game_date"]})
+        if schools and not every:
+            # No such school listed: the words asked, read as they are written.
+            events, dates, warnings = _kalshi_lines(sport, query, date, series, "line")
     else:
         events, dates, warnings = _kalshi_lines(sport, query, date, series, "line")
     # Every list failed outright. A list read in part still has its dates and lines.
