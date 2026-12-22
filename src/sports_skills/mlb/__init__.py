@@ -101,7 +101,7 @@ def get_scoreboard(*, date: str | None = None) -> dict:
 
 
 def get_standings(*, season: int | None = None) -> dict:
-    """Get MLB standings by league and division.
+    """Get MLB standings by league and division, and who has clinched or been eliminated.
 
     Args:
         season: Season year (e.g. 2025). Defaults to current.
@@ -124,10 +124,10 @@ def get_team_roster(*, team_id: str) -> dict:
 
 
 def get_team_schedule(*, team_id: str, season: int | None = None) -> dict:
-    """Get schedule for a specific MLB team.
+    """Get schedule for a specific MLB team, by name, abbreviation or ESPN id.
 
     Args:
-        team_id: ESPN team ID.
+        team_id: ESPN team ID, abbreviation or name (e.g. "Yankees").
         season: Season year. Defaults to current.
     """
     return wrap(_get_team_schedule(_params(team_id=team_id, season=season)))
@@ -226,10 +226,10 @@ def get_depth_chart(*, team_id: str) -> dict:
 def get_team_stats(
     *, team_id: str, season_year: int | None = None, season_type: int | None = None
 ) -> dict:
-    """Get MLB team season statistics.
+    """Get MLB team season statistics, main numbers first, by team name, abbreviation or ESPN id.
 
     Args:
-        team_id: ESPN team ID.
+        team_id: ESPN team ID, abbreviation or name (e.g. "Yankees").
         season_year: Season year. Defaults to current.
         season_type: 2 = regular season (default), 3 = postseason.
     """

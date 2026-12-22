@@ -27,7 +27,7 @@ Returns `athletes[]` with name, position, jersey number, height, weight, experie
 
 ### get_team_schedule
 Get schedule for a specific team.
-- `team_id` (str, required): ESPN team ID
+- `team_id` (str, required): ESPN team ID, abbreviation or name
 - `season` (int, optional): Season year
 
 Returns `events[]` with opponent, date, score (if played), and venue.
@@ -83,11 +83,11 @@ Returns `futures[]` with market name and entries (team/player name + odds value)
 
 ### get_team_stats
 Get full team statistical profile for a season.
-- `team_id` (str, required): ESPN team ID
+- `team_id` (str, required): ESPN team ID, abbreviation or name
 - `season_year` (int, optional): Season year. Defaults to current.
 - `season_type` (int, optional): 2=regular (default), 3=postseason.
 
-Returns `categories[]` with detailed stats including value, rank, and per-game averages.
+Returns `key_stats` (the main numbers, with a league rank where ESPN's ranks the league) and `categories[]` with detailed stats including value, rank, and per-game averages.
 
 ### get_player_status
 Find one player's current team, latest game, next game and injury listing in one call. Use it first for "is he playing tonight?", "how did he do?" or "what team is he on?": players change teams, so never assume the team.
