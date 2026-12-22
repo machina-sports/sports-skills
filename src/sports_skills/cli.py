@@ -268,7 +268,7 @@ _REGISTRY = {
         "compare_odds": {"required": ["sport", "event_id"]},
         "compare_market_url": {"required": ["url"]},
         "get_sport_markets": {"required": ["sport"], "optional": ["status", "limit"]},
-        "get_sport_schedule": {"optional": ["sport", "date"]},
+        "get_sport_schedule": {"optional": ["sport", "date", "view", "after", "timezone"]},
         "normalize_price": {"required": ["price", "source"]},
         "evaluate_market": {
             "required": ["sport", "event_id"],

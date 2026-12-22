@@ -249,14 +249,29 @@ def get_sport_markets(*, sport: str, status: str | None = None, limit: int | Non
     return _get_sport_markets(_req(sport=sport, status=status, limit=limit))
 
 
-def get_sport_schedule(*, sport: str | None = None, date: str | None = None) -> dict:
-    """Unified ESPN schedule across one or all sports.
+def get_sport_schedule(
+    *,
+    sport: str | None = None,
+    date: str | None = None,
+    view: str | None = None,
+    after: str | None = None,
+    timezone: str | None = None,
+) -> dict:
+    """A day's games in one or all sports; view="board" is the short list for "what's on tonight?" or "what to watch?".
 
     Args:
         sport: Sport key. Omit, or "all", for all sports.
         date: Date in YYYY-MM-DD format. Defaults to today.
+        view: "board" gives one short line per game by league, with records, ranks, TV channels and
+            live scores, soccer included. Across all sports it lists the college games with a ranked
+            team or an event name and counts the others in ``not_listed``; ask for that sport to see
+            them all. "full" (default) gives every field and the odds, without soccer.
+        after: With "board", keep only games that start at or after this HH:MM in ``timezone``
+            (16:00 for tonight), plus those being played.
+        timezone: With "board", the IANA zone for ``after`` and the start times, such as
+            America/Los_Angeles. Defaults to US Eastern.
     """
-    return _get_sport_schedule(_req(sport=sport, date=date))
+    return _get_sport_schedule(_req(sport=sport, date=date, view=view, after=after, timezone=timezone))
 
 
 def match_markets(*, sport: str, date: str | None = None) -> dict:
