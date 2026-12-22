@@ -1,4 +1,4 @@
-"""Release gates for the sports-skills 0.45.23 distribution candidate."""
+"""Release gates for the sports-skills 0.45.24 distribution candidate."""
 
 import ast
 import email
@@ -18,11 +18,11 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "0.45.23"
+VERSION = "0.45.24"
 TAG = f"v{VERSION}"
-REVIEWED_SOURCE_COMMIT = "b1cb493719864376ba0b9e4ca595938dbd8ee16c"
-REVIEWED_SOURCE_TREE = "c58d245d69ea52693f9b30316c132268c9d5f96b"
-SOURCE_DATE_EPOCH = 1797972969
+REVIEWED_SOURCE_COMMIT = "6c81231cdfcff576a14ce21d190f197897f689f9"
+REVIEWED_SOURCE_TREE = "f935cf54607660a17e39f7e43c191f2a8a47d5c8"
+SOURCE_DATE_EPOCH = 1797979753
 AUTHORITY = ROOT / "release" / VERSION / "SHA256SUMS"
 REVIEW_RECEIPT = ROOT / "release" / VERSION / "review-receipt.json"
 WHEEL_NAME = f"sports_skills-{VERSION}-py3-none-any.whl"
@@ -125,18 +125,20 @@ def release_builds(tmp_path_factory):
     return _build(first), _build(second)
 
 
-def test_every_active_version_surface_is_04523():
+def test_every_active_version_surface_is_04524():
     pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     package = (ROOT / "src/sports_skills/__init__.py").read_text(encoding="utf-8")
     phase1 = (ROOT / "src/sports_skills/canonical/_phase1.py").read_text(encoding="utf-8")
     lock = (ROOT / "uv.lock").read_text(encoding="utf-8")
     changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
 
-    assert re.search(r'^version = "0\.45\.23"$', pyproject, re.MULTILINE)
-    assert re.search(r'^__version__ = "0\.45\.23"$', package, re.MULTILINE)
-    assert '"package_version": "0.45.23"' in phase1
-    assert re.search(r'(?ms)^name = "sports-skills"\nversion = "0\.45\.23"$', lock)
-    assert changelog.startswith("## [0.45.23]\n")
+    assert re.search(r'^version = "0\.45\.24"$', pyproject, re.MULTILINE)
+    assert re.search(r'^__version__ = "0\.45\.24"$', package, re.MULTILINE)
+    assert '"package_version": "0.45.24"' in phase1
+    assert re.search(r'(?ms)^name = "sports-skills"\nversion = "0\.45\.24"$', lock)
+    assert changelog.startswith("## [0.45.24]\n")
+    current, changelog = changelog.split("\n## [0.45.23]\n", 1)
+    assert "0.45.10 to 0.45.23 were tagged but not published" in current and "`next_game_any_competition`" in current
     current, changelog = changelog.split("\n## [0.45.22]\n", 1)
     assert "0.45.10 to 0.45.22 were tagged but not published" in current and "`line_behind`" in current
     current, changelog = changelog.split("\n## [0.45.21]\n", 1)
@@ -740,7 +742,7 @@ def test_installed_wheel_imports_resources_wrappers_and_owner_inventory(release_
 def test_installed_probe_checks_polymarket_surface_without_importing_it():
     probe = (ROOT / "packaging/probe_installed.py").read_text(encoding="utf-8")
     tree = ast.parse(probe)
-    assert 'VERSION = "0.45.23"' in probe
+    assert 'VERSION = "0.45.24"' in probe
     assert 'POLYMARKET_TODAYS_PARAMS = ("offset", "date", "timezone", "sports_market_types", "compact")' in probe
     assert '"sports_skills/polymarket/__init__.py"' in probe
     imported = {
@@ -1051,7 +1053,7 @@ def test_artifacts_ship_the_moneyline_board_tickers(release_builds):
 def test_artifacts_ship_the_polymarket_book_price(release_builds):
     """0.45.11 (#399): a tight Polymarket order book prices both sides of a game."""
     markets = _shipped_source(release_builds, MARKETS_CONNECTOR)
-    assert "def _poly_book_mid(token_id: str) -> float | None:" in markets
+    assert "def _poly_buy_prices(token_id: str) -> tuple[float, float] | None:" in markets
     assert "price_kind=poly_price_kind," in markets
     probe = (ROOT / "packaging/probe_installed.py").read_text(encoding="utf-8")
     assert "polymarket book price drift" in probe
@@ -1061,12 +1063,12 @@ def test_artifacts_ship_the_bounded_polymarket_book_price(release_builds):
     """0.45.12 (#402): only a valid, tight book is priced, and the listed rows keep the listing prices."""
     markets = _shipped_source(release_builds, MARKETS_CONNECTOR)
     assert "if not 0 < bid <= ask < 1 or round((ask - bid) * 100, 6) > round(_MAX_BOOK_SPREAD * 100, 6):" in markets
-    assert "return mid if 0 < mid < 1 else None" in markets
+    assert "return prices if all(0 < price < 1 for price in prices) else None" in markets
     assert "poly_outcomes = [dict(outcome) for outcome in poly_outcomes]" in markets
     probe = (ROOT / "packaging/probe_installed.py").read_text(encoding="utf-8")
     assert "polymarket listing price overwritten" in probe
     assert "(0.30, 0.40), (0.40, 0.41), (0.99, 1.08)" in probe
-    assert '[(0.35, "book_mid"), (0.65, "book_mid")]' in probe
+    assert '[(0.4, "book_ask"), (0.7, "book_ask")]' in probe
     assert probe.index("polymarket book price drift") < probe.index("for operation, fixture_id, mode in successes:")
 
 
@@ -1115,6 +1117,12 @@ def test_artifacts_ship_the_hot_players(release_builds):
     assert "hot players window drift" in (ROOT / "packaging/probe_installed.py").read_text(encoding="utf-8")
 
 
+def test_artifacts_ship_the_sooner_game_and_the_one_sided_books(release_builds):
+    """0.45.24 (#485 to #488)."""
+    assert 'result["next_game_any_competition"] = sooner' in _shipped_source(release_builds, FOOTBALL_CONNECTOR)
+    assert '"not_buy_prices"' in _shipped_source(release_builds, MARKETS_CONNECTOR)
+
+
 def test_artifacts_ship_the_line_behind_the_news_and_the_read_byes(release_builds):
     """0.45.23 (#480, #482)."""
     markets = _shipped_source(release_builds, "sports_skills/markets/_connector.py")
@@ -1148,7 +1156,7 @@ def test_artifacts_ship_the_soccer_schedule_by_name(release_builds):
 
 def test_artifacts_ship_the_buy_price(release_builds):
     """0.45.20 (#460)."""
-    assert "round(100 - no_bid, 2) if both_bid" in _shipped_source(release_builds, "sports_skills/markets/_connector.py")
+    assert "return _buy_price(no_bid), _buy_price(yes_bid)" in _shipped_source(release_builds, "sports_skills/markets/_connector.py")
 
 
 def test_artifacts_ship_the_soccer_player_lookup(release_builds):
@@ -1272,7 +1280,7 @@ def _team_schedule_ids(source):
             {
                 "_resolve_team_id": lambda team_id, params=None: team_id,
                 "_resolve_competition": lambda wanted: competitions.get(wanted, (None, wanted)),
-                "_espn_request": lambda slug, resource, query, rows=rows: {
+                "_espn_request": lambda slug, resource, query, max_retries=None, rows=rows: {
                     "events": [] if query.get("fixture") else rows
                 },
                 "_as_dict": lambda value: value if isinstance(value, dict) else {},
