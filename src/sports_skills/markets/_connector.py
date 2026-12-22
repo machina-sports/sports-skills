@@ -6572,8 +6572,11 @@ def _games_of(query: str, games: list[dict], sport: str = "") -> list[dict]:
     pair = query.lower().replace("@", " at ").split()
     cut = [n for n, word in enumerate(pair) if word.rstrip(".") in ("vs", "v", "at")]
     if len(cut) == 1:
-        halves = [_normalize_name(" ".join(half)).split() for half in (pair[: cut[0]], pair[cut[0] + 1 :])]
-        halves = [half[1:] if half[:1] == ["the"] else half for half in halves]
+        sides = [" ".join(half) for half in (pair[: cut[0]], pair[cut[0] + 1 :])]
+        # "Duke's" is Duke and "LA's" is LA; "Saint Mary's" still names a school spelled with it.
+        spelled = [_normalize_name(side).split() for side in sides]
+        plain = [_normalize_name(re.sub(r"['\u2019]s\b", "", side)).split() for side in sides]
+        spelled, plain = ([h[1:] if h[:1] == ["the"] else h for h in hs] for hs in (spelled, plain))
         teams = [game.get(key) or {} for game in games for key in ("home", "away")]
 
         def clubs_in(half):
@@ -6600,13 +6603,53 @@ def _games_of(query: str, games: list[dict], sport: str = "") -> list[dict]:
                 or (not table and set(half) <= set(_normalize_name(team.get("name") or "").split()))
             )
 
+        def exact(names, n):
+            # A half is a name only when it is the whole of it: "St. Mary's" is not Mount St.
+            # Mary's, "Connecticut" is not Central Connecticut. The spelling with "'s" counts
+            # only for a name that has one ("Saint Mary's"), so "Duke's" is not the Dukes.
+            return any(
+                plain[n] == _normalize_name(text).split()
+                or (spelled[n] != plain[n] and re.search(r"['\u2019]", text) and spelled[n] == _normalize_name(text).split())
+                for text in names
+                if text
+            )
+
+        def own_names(team):
+            codes = [team.get("abbreviation") or "", _kalshi_team_code(sport, {"abbreviation": "", **team})]
+            # In a league of clubs the city is read from the club table below, which knows
+            # that ESPN's "LA" is no one club.
+            school = [] if table else [team.get("location") or "", team.get("mascot") or ""]
+            return [team.get("name") or "", team.get("short_name") or "", *codes, *school]
+
+        def club_names(city, ns):
+            city = " ".join(city.split()[:-1]) if len(city.split()) > 1 and len(city.split()[-1]) <= 2 else city
+            return [city, *ns, *(f"{city} {n}" for n in ns)]
+
+        def says(n, team):
+            # The half is one of this team's names, or holds its club's whole nickname ("LA Lakers").
+            asked = f" {' '.join(plain[n])} "
+            return exact(own_names(team), n) or any(
+                club_of(team, ns) and (exact(club_names(city, ns), n) or any(f" {_normalize_name(x)} " in asked for x in ns))
+                for city, ns in table.items()
+            )
+
+        def names_a_club(n):
+            asked = f" {' '.join(plain[n])} "
+            return any(
+                exact(club_names(city, ns), n) or any(f" {_normalize_name(x)} " in asked for x in ns)
+                for city, ns in table.items()
+            )
+
+        # Only a half that is a team's name rules games out; else the games are main's.
+        naming = [bool(plain[n]) and (names_a_club(n) or any(says(n, team) for team in teams)) for n in range(2)]
+
         def keep(game):
             ends = [game.get(key) or {} for key in ("home", "away")]
-            for half in filter(None, halves):
+            for n in range(2):
                 # A half that names a team not in this game rules the game out ("Boston vs Lakers").
-                if (clubs_in(half) or any(strict(team, half) for team in teams)) and not any(strict(t, half) for t in ends):
+                if naming[n] and not any(says(n, t) or strict(t, plain[n]) or strict(t, spelled[n]) for t in ends):
                     return False
-            hit = [{n for n, t in enumerate(ends) if sure(t, half)} for half in halves]
+            hit = [{k for k, t in enumerate(ends) if naming[n] and sure(t, spelled[n])} for n in range(2)]
             # Two halves naming teams must name both sides ("Boston vs Celtics" is no game).
             # A side of every game left is named by the last word asked.
             return not (hit[0] and hit[1] and len(hit[0] | hit[1]) == 1)
