@@ -1,4 +1,4 @@
-"""Release gates for the sports-skills 0.45.14 distribution candidate."""
+"""Release gates for the sports-skills 0.45.15 distribution candidate."""
 
 import ast
 import email
@@ -17,11 +17,11 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "0.45.14"
+VERSION = "0.45.15"
 TAG = f"v{VERSION}"
-REVIEWED_SOURCE_COMMIT = "c1fccc3a9db7f3ea7958a7291fb894886a1bbdb4"
-REVIEWED_SOURCE_TREE = "52dae3265c066e6ec03afd0268b3260eedd3007b"
-SOURCE_DATE_EPOCH = 1797927032
+REVIEWED_SOURCE_COMMIT = "8c5872d683e663a77a5baa7b63df30053608fca7"
+REVIEWED_SOURCE_TREE = "86561b125784faa1961cf058fd93cf2a784411ac"
+SOURCE_DATE_EPOCH = 1797938746
 AUTHORITY = ROOT / "release" / VERSION / "SHA256SUMS"
 REVIEW_RECEIPT = ROOT / "release" / VERSION / "review-receipt.json"
 WHEEL_NAME = f"sports_skills-{VERSION}-py3-none-any.whl"
@@ -124,18 +124,21 @@ def release_builds(tmp_path_factory):
     return _build(first), _build(second)
 
 
-def test_every_active_version_surface_is_04514():
+def test_every_active_version_surface_is_04515():
     pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     package = (ROOT / "src/sports_skills/__init__.py").read_text(encoding="utf-8")
     phase1 = (ROOT / "src/sports_skills/canonical/_phase1.py").read_text(encoding="utf-8")
     lock = (ROOT / "uv.lock").read_text(encoding="utf-8")
     changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
 
-    assert re.search(r'^version = "0\.45\.14"$', pyproject, re.MULTILINE)
-    assert re.search(r'^__version__ = "0\.45\.14"$', package, re.MULTILINE)
-    assert '"package_version": "0.45.14"' in phase1
-    assert re.search(r'(?ms)^name = "sports-skills"\nversion = "0\.45\.14"$', lock)
-    assert changelog.startswith("## [0.45.14]\n")
+    assert re.search(r'^version = "0\.45\.15"$', pyproject, re.MULTILINE)
+    assert re.search(r'^__version__ = "0\.45\.15"$', package, re.MULTILINE)
+    assert '"package_version": "0.45.15"' in phase1
+    assert re.search(r'(?ms)^name = "sports-skills"\nversion = "0\.45\.15"$', lock)
+    assert changelog.startswith("## [0.45.15]\n")
+    current, changelog = changelog.split("\n## [0.45.14]\n", 1)
+    assert "0.45.10 to 0.45.14 were tagged but not published" in current
+    assert "`get_player_props`" in current and "`get_game_lines`" in current and "`season_stats`" in current and "Dončić" in current
     current, changelog = changelog.split("\n## [0.45.13]\n", 1)
     assert "0.45.10 to 0.45.13 were tagged but not published" in current
     assert "`in_playoff_position`" in current and "`round_name`" in current and "Too Many Requests" in current
@@ -719,7 +722,7 @@ def test_installed_wheel_imports_resources_wrappers_and_owner_inventory(release_
 def test_installed_probe_checks_polymarket_surface_without_importing_it():
     probe = (ROOT / "packaging/probe_installed.py").read_text(encoding="utf-8")
     tree = ast.parse(probe)
-    assert 'VERSION = "0.45.14"' in probe
+    assert 'VERSION = "0.45.15"' in probe
     assert 'POLYMARKET_TODAYS_PARAMS = ("offset", "date", "timezone", "sports_market_types", "compact")' in probe
     assert '"sports_skills/polymarket/__init__.py"' in probe
     imported = {
@@ -872,7 +875,7 @@ def test_installed_probe_runs_the_installed_player_game_log():
 def test_installed_probe_runs_the_installed_kalshi_team_codes():
     probe = (ROOT / "packaging/probe_installed.py").read_text(encoding="utf-8")
     assert 'connector._kalshi_ticker_identity("KXNBAGAME-26NOV17NYKTOR-NYK", "nba", knicks, "away") != ""' in probe
-    assert 'connector._kalshi_team_code("nfl", "JAX") != "JAC"' in probe
+    assert 'connector._kalshi_team_code("nfl", {"abbreviation": "JAX"}) != "JAC"' in probe
     assert probe.index("connector._kalshi_team_code(") < probe.index("for operation, fixture_id, mode in successes:")
 
 
@@ -1069,6 +1072,15 @@ def test_artifacts_ship_the_playoff_places_the_cup_round_and_the_busy_source_ret
     assert "nfl playoff place drift" in (ROOT / "packaging/probe_installed.py").read_text(encoding="utf-8")
 
 
+def test_artifacts_ship_player_lines_season_numbers_and_the_faster_slate(release_builds):
+    """0.45.15 (#413 to #420)."""
+    assert "def get_player_props(" in _shipped_source(release_builds, "sports_skills/markets/__init__.py")
+    assert "def _season_stats(" in _shipped_source(release_builds, "sports_skills/_espn_player.py")
+    assert '"/markets/orderbooks"' in _shipped_source(release_builds, "sports_skills/kalshi/_connector.py")
+    assert "_decoded[path] = (stamp, entry)" in _shipped_source(release_builds, "sports_skills/_shared_cache.py")
+    assert "kalshi accent drift" in (ROOT / "packaging/probe_installed.py").read_text(encoding="utf-8")
+
+
 def test_artifacts_ship_dashboard_winners_and_nba_team_scoring(release_builds):
     markets = _shipped_source(release_builds, MARKETS_CONNECTOR)
     assert 'game_entry["kalshi_markets"].append' in markets
@@ -1173,10 +1185,10 @@ def test_artifacts_ship_the_football_season_and_daily_schedule_reads(release_bui
     assert "_ESPN_SCOREBOARD_LIMIT = 1000" in football
     assert 'if not isinstance(data, dict) or data.get("error") or incomplete_page(data):' in football
     assert "season_events = _espn_season_by_year(espn_slug, slug, year)" in football
-    assert 'for e in _espn_scoreboard_all("all", date_key) or []:' in football
+    assert 'everything = _espn_scoreboard_all("all", date_key)' in football
     assert _daily_reads(football) == [(["1", "2"], 0), (["1", "2"], 1)]
     # The fixture fails when the fallback is skipped or removed.
-    fallback = "            combined = {}\n            break\n"
+    fallback = "            everything = None\n            break\n"
     assert fallback in football
     assert _daily_reads(football.replace(fallback, "            continue\n")) != _daily_reads(football)
 
