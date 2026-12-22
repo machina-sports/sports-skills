@@ -230,6 +230,14 @@ def test_blank_options_count_as_left_out(served):
     assert names(blank) == names(nfl.get_fantasy_projections())
 
 
+@pytest.mark.parametrize("zero", [0, "0"])
+def test_a_rostered_share_of_zero_counts_as_left_out(served, zero):
+    """Callers fill an unused number with 0, and no player worth showing is on no roster at all."""
+    served(*ROSTER)
+    assert nfl.get_fantasy_projections(max_rostered=zero) == nfl.get_fantasy_projections()
+    assert names(nfl.get_fantasy_projections(max_rostered=zero, injured=True)) == ["Drake London", "Kyren Williams"]
+
+
 def test_the_limit_and_text_numbers(served):
     served(*ROSTER)
     assert names(nfl.get_fantasy_projections(limit="1", max_rostered="50")) == ["Samaje Perine"]

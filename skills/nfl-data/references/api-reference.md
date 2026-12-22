@@ -286,7 +286,7 @@ Returns `teams[]` with `plays`, `pass_rate`, `expected_pass_rate` and `pass_rate
 Get this week's fantasy football players by ESPN projected points (PPR), for start/sit, flex and waiver questions, or the injured ones. Public ESPN fantasy API, no key.
 - `players` (str, optional): Names to compare, separated by commas. The other options are then not used
 - `position` (str, optional): `QB`, `RB`, `WR`, `TE`, `K`, `DST` or `FLEX` (running backs, receivers and tight ends)
-- `max_rostered` (int, optional): Only players rostered in at most this percent of ESPN leagues, 0-100. Without a `position`, up to 3 for each
+- `max_rostered` (int, optional): Only players rostered in at most this percent of ESPN leagues, 1-100. Without a `position`, up to 3 for each
 - `injured` (bool, optional): Players questionable, doubtful or out. Those not expected to play (out, doubtful or projected for 0 points) come first, the most rostered on top
 - `limit` (int, optional): Players to return, 1-100. Default 10
 

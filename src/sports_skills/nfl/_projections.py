@@ -188,8 +188,9 @@ def get_fantasy_projections(request_data):
     if most is None:
         return {
             "error": True,
-            "message": f"max_rostered must be a whole percent from 0 to 100, got {_shown(params['max_rostered'])}.",
+            "message": f"max_rostered must be a whole percent from 1 to 100, got {_shown(params['max_rostered'])}.",
         }
+    most = most or 100  # 0 is a number left unused, not a limit
     position = str(params.get("position", "")).strip().upper()
     if position and position not in _WANTED:
         return {
