@@ -138,6 +138,17 @@ def test_scoring_plays_prefers_curated_over_derived():
     assert out[0]["team"]["name"] == "Curated FC"
 
 
+def test_scoring_plays_say_when_they_happened():
+    """The play's own time, the time of the same play in its football drive, or an empty string."""
+    derived = {"plays": [{"id": "1", "scoringPlay": True, "wallclock": "2026-12-20T20:14:02Z", "team": {"id": "1"}}]}
+    assert normalize_scoring_plays(derived)[0]["wallclock"] == "2026-12-20T20:14:02Z"
+    football = {
+        "scoringPlays": [{"id": "41", "team": {"id": "1"}}, {"id": "42", "team": {"id": "1"}}],
+        "drives": {"previous": [{"plays": [{"id": "41", "wallclock": "2026-12-20T18:20:00Z"}]}], "current": None},
+    }
+    assert [p["wallclock"] for p in normalize_scoring_plays(football)] == ["2026-12-20T18:20:00Z", ""]
+
+
 def test_scoring_plays_derives_with_competitors_backfill():
     """When scoringPlays is absent, derive from plays[] and backfill team identity
     from the connector's competitors list (plays carry only team.id)."""

@@ -2408,6 +2408,14 @@ def normalize_scoring_plays(summary_data, competitors=None):
     if not source:
         source = [p for p in (summary_data.get("plays") or []) if p.get("scoringPlay")]
 
+    # The curated football list has no wall-clock time; the same play inside its drive does.
+    drive_times = {}
+    drives = summary_data.get("drives") or {}
+    for drive in [*(drives.get("previous") or []), drives.get("current") or {}]:
+        for play in drive.get("plays") or []:
+            if play.get("id") and play.get("wallclock"):
+                drive_times[str(play["id"])] = play["wallclock"]
+
     scoring_plays = []
     for sp in source:
         team = sp.get("team", {})
@@ -2417,6 +2425,7 @@ def normalize_scoring_plays(summary_data, competitors=None):
             {
                 "period": sp.get("period", {}).get("number", ""),
                 "clock": sp.get("clock", {}).get("displayValue", ""),
+                "wallclock": sp.get("wallclock") or drive_times.get(str(sp.get("id", "")), ""),
                 "type": sp.get("type", {}).get("text", ""),
                 "text": sp.get("text", ""),
                 "team": {
