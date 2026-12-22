@@ -93,7 +93,13 @@ Actions:
 2. Call `get_race_schedule(year=<derived_year>)`
 Result: Full calendar with event names, dates, and circuits
 
-Example 2: Driver race performance
+Example 2: The next race
+User says: "When is the next F1 race?"
+Actions:
+1. Call `get_race_schedule(year=<current year>)` and read `next_race`. After the season's last race it is next season's first race
+Result: The race, its circuit and its start time
+
+Example 3: Driver race performance
 User says: "How did Verstappen do at Monza?"
 Actions:
 1. Derive year from `currentDate` (or from context)
@@ -101,7 +107,7 @@ Actions:
 3. Call `get_lap_data(year=<year>, event="Monza", session_type="R", driver="VER")` for lap times
 Result: Finishing position, gap to leader, fastest lap, and tire strategy
 
-Example 3: Latest results queried in pre-season
+Example 4: Latest results queried in pre-season
 User says: "What were the latest F1 results?" (asked in February 2026)
 Actions:
 1. Current month is February → season not yet started → use `year = 2025`

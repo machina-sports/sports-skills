@@ -91,7 +91,9 @@ def get_team_info(*, year: int, team: str | None = None) -> dict:
 
 
 def get_race_schedule(*, year: int) -> dict:
-    """Get race schedule for a season.
+    """Get a season's race calendar, with each race's start in UTC (``race_start``).
+
+    For the running season, ``next_race`` is the next one, which is next season's first after the last race.
 
     Args:
         year: 4-digit championship year (e.g. 2026).

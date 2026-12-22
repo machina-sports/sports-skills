@@ -1,5 +1,7 @@
 """FastF1 connector: sprint points in season totals, pit in/out laps."""
 
+from datetime import datetime
+
 import pandas as pd
 import pytest
 
@@ -512,3 +514,120 @@ def test_shared_location_is_refused_through_public_caller(fake_circuits):
     assert result["status"] is False
     assert "not found" in result["data"]
     assert fake_circuits == []
+
+
+def _espn_calendar(events):
+    return {
+        "events": [
+            {
+                "name": name,
+                "date": f"{race[:8]}01T11:30Z",
+                "circuit": {"fullName": circuit, "address": {"city": city, "country": country}},
+                "competitions": [
+                    {"type": {"abbreviation": kind}, "date": race if kind == "Race" else f"{race[:8]}01T11:30Z"}
+                    for kind in kinds
+                ],
+            }
+            for name, circuit, city, country, race, kinds in events
+        ]
+    }
+
+
+_NEXT_SEASON = _espn_calendar(
+    [
+        ("Heineken Las Vegas Grand Prix", "Las Vegas Street Circuit", "Nevada", "USA", "2027-11-21T04:00Z", ["FP1", "Race"]),
+        ("Gulf Air Bahrain Grand Prix", "Bahrain International Circuit", "Sakhir", "Bahrain", "2027-03-14T15:00Z", ["FP1", "SS", "SR", "Race"]),
+    ]
+)
+
+
+def test_a_season_fastf1_does_not_have_yet_comes_from_espn(monkeypatch):
+    """In December the next race is next season's first one, which FastF1 publishes later."""
+    asked = []
+    monkeypatch.setattr(f1, "_event_schedule", lambda year: _schedule().iloc[0:0])
+    monkeypatch.setattr(f1, "espn_request", lambda *a, **k: asked.append((a, k)) or _NEXT_SEASON)
+
+    result = f1.get_race_schedule({"params": {"year": 2027}})
+
+    assert asked == [(("racing/f1", "scoreboard", {"dates": 2027, "limit": 50}), {})]
+    assert result["status"] is True
+    assert result["data"] == [
+        {
+            "round_number": 1,
+            "country": "Bahrain",
+            "location": "Sakhir",
+            "event_name": "Gulf Air Bahrain Grand Prix",
+            "circuit_name": "Bahrain International Circuit",
+            "event_date": "2027-03-14T15:00Z",
+            "event_format": "sprint",
+            "race_start": "2027-03-14T15:00Z",
+        },
+        {
+            "round_number": 2,
+            "country": "USA",
+            "location": "Nevada",
+            "event_name": "Heineken Las Vegas Grand Prix",
+            "circuit_name": "Las Vegas Street Circuit",
+            "event_date": "2027-11-21T04:00Z",
+            "event_format": "conventional",
+            "race_start": "2027-11-21T04:00Z",
+        },
+    ]
+
+
+def test_no_calendar_anywhere_is_an_error_not_an_empty_season(monkeypatch):
+    monkeypatch.setattr(f1, "_event_schedule", lambda year: _schedule().iloc[0:0])
+    for reply in ({"events": []}, {"error": True, "message": "HTTP 503"}):
+        monkeypatch.setattr(f1, "espn_request", lambda *a, _reply=reply, **k: _reply)
+        result = f1.get_race_schedule({"params": {"year": 2031}})
+        assert result["status"] is False
+        assert "2031" in result["message"]
+
+
+def test_the_calendar_gives_each_race_start_in_utc(monkeypatch):
+    schedule = _schedule()
+    schedule["Session5DateUtc"] = pd.to_datetime(["2026-03-15 07:00", None])
+    monkeypatch.setattr(f1, "_event_schedule", lambda year: schedule)
+
+    rows = f1.get_race_schedule({"params": {"year": 2026}})["data"]
+
+    assert rows[0]["race_start"] == "2026-03-15T07:00Z"
+    assert rows[0]["event_date"] == "2026-03-15 00:00:00"
+    assert rows[1]["race_start"] == ""
+
+
+class _Now(datetime):
+    """A clock the next-race tests set."""
+
+    at = None
+
+    @classmethod
+    def now(cls, tz=None):
+        return cls.at.astimezone(tz)
+
+
+def _next_race(monkeypatch, now, year=2026):
+    schedule = _schedule()
+    schedule["Session5DateUtc"] = pd.to_datetime(["2026-03-15 07:00", "2026-03-29 05:00"])
+    monkeypatch.setattr(f1, "_event_schedule", lambda _year: schedule)
+    monkeypatch.setattr(_Now, "at", datetime.fromisoformat(now))
+    monkeypatch.setattr(f1, "datetime", _Now)
+    asked = []
+    monkeypatch.setattr(f1, "espn_request", lambda *a, **k: asked.append(a[2]["dates"]) or _NEXT_SEASON)
+    return f1.get_race_schedule({"params": {"year": year}}).get("next_race"), asked
+
+
+def test_the_current_season_names_its_next_race(monkeypatch):
+    race, asked = _next_race(monkeypatch, "2026-03-20T00:00+00:00")
+    assert (race["event_name"], race["race_start"]) == ("Japanese Grand Prix", "2026-03-29T05:00Z")
+    assert asked == []
+
+
+def test_after_the_last_race_the_next_one_is_next_season(monkeypatch):
+    race, asked = _next_race(monkeypatch, "2026-12-22T07:00+00:00")
+    assert (race["event_name"], race["race_start"]) == ("Gulf Air Bahrain Grand Prix", "2027-03-14T15:00Z")
+    assert asked == [2027]
+
+
+def test_a_past_season_has_no_next_race(monkeypatch):
+    assert _next_race(monkeypatch, "2027-05-01T00:00+00:00") == (None, [])
