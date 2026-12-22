@@ -1,0 +1,381 @@
+"""Which games a value scan's ``query`` names.
+
+The scan keeps the base rule: the teams with every word asked, or else the teams with
+its last word ("Indy Pacers" is the Pacers). The last word alone may name two clubs
+("Sox"), so the clubs a query names by nickname ("CHW White Sox", "Thunder vs Lakers")
+must each be a side of a game kept. The result is never more than the base rule.
+"""
+
+import pytest
+
+from sports_skills.markets._connector import _games_of, _normalize_name
+
+# ESPN's teams of the five pro leagues: sport|displayName|abbreviation|location|name.
+_TABLE = """
+nba|Atlanta Hawks|ATL|Atlanta|Hawks
+nba|Boston Celtics|BOS|Boston|Celtics
+nba|Brooklyn Nets|BKN|Brooklyn|Nets
+nba|Charlotte Hornets|CHA|Charlotte|Hornets
+nba|Chicago Bulls|CHI|Chicago|Bulls
+nba|Cleveland Cavaliers|CLE|Cleveland|Cavaliers
+nba|Dallas Mavericks|DAL|Dallas|Mavericks
+nba|Denver Nuggets|DEN|Denver|Nuggets
+nba|Detroit Pistons|DET|Detroit|Pistons
+nba|Golden State Warriors|GS|Golden State|Warriors
+nba|Houston Rockets|HOU|Houston|Rockets
+nba|Indiana Pacers|IND|Indiana|Pacers
+nba|LA Clippers|LAC|LA|Clippers
+nba|Los Angeles Lakers|LAL|Los Angeles|Lakers
+nba|Memphis Grizzlies|MEM|Memphis|Grizzlies
+nba|Miami Heat|MIA|Miami|Heat
+nba|Milwaukee Bucks|MIL|Milwaukee|Bucks
+nba|Minnesota Timberwolves|MIN|Minnesota|Timberwolves
+nba|New Orleans Pelicans|NO|New Orleans|Pelicans
+nba|New York Knicks|NY|New York|Knicks
+nba|Oklahoma City Thunder|OKC|Oklahoma City|Thunder
+nba|Orlando Magic|ORL|Orlando|Magic
+nba|Philadelphia 76ers|PHI|Philadelphia|76ers
+nba|Phoenix Suns|PHX|Phoenix|Suns
+nba|Portland Trail Blazers|POR|Portland|Trail Blazers
+nba|Sacramento Kings|SAC|Sacramento|Kings
+nba|San Antonio Spurs|SA|San Antonio|Spurs
+nba|Toronto Raptors|TOR|Toronto|Raptors
+nba|Utah Jazz|UTAH|Utah|Jazz
+nba|Washington Wizards|WSH|Washington|Wizards
+nfl|Arizona Cardinals|ARI|Arizona|Cardinals
+nfl|Atlanta Falcons|ATL|Atlanta|Falcons
+nfl|Baltimore Ravens|BAL|Baltimore|Ravens
+nfl|Buffalo Bills|BUF|Buffalo|Bills
+nfl|Carolina Panthers|CAR|Carolina|Panthers
+nfl|Chicago Bears|CHI|Chicago|Bears
+nfl|Cincinnati Bengals|CIN|Cincinnati|Bengals
+nfl|Cleveland Browns|CLE|Cleveland|Browns
+nfl|Dallas Cowboys|DAL|Dallas|Cowboys
+nfl|Denver Broncos|DEN|Denver|Broncos
+nfl|Detroit Lions|DET|Detroit|Lions
+nfl|Green Bay Packers|GB|Green Bay|Packers
+nfl|Houston Texans|HOU|Houston|Texans
+nfl|Indianapolis Colts|IND|Indianapolis|Colts
+nfl|Jacksonville Jaguars|JAX|Jacksonville|Jaguars
+nfl|Kansas City Chiefs|KC|Kansas City|Chiefs
+nfl|Las Vegas Raiders|LV|Las Vegas|Raiders
+nfl|Los Angeles Chargers|LAC|Los Angeles|Chargers
+nfl|Los Angeles Rams|LAR|Los Angeles|Rams
+nfl|Miami Dolphins|MIA|Miami|Dolphins
+nfl|Minnesota Vikings|MIN|Minnesota|Vikings
+nfl|New England Patriots|NE|New England|Patriots
+nfl|New Orleans Saints|NO|New Orleans|Saints
+nfl|New York Giants|NYG|New York|Giants
+nfl|New York Jets|NYJ|New York|Jets
+nfl|Philadelphia Eagles|PHI|Philadelphia|Eagles
+nfl|Pittsburgh Steelers|PIT|Pittsburgh|Steelers
+nfl|San Francisco 49ers|SF|San Francisco|49ers
+nfl|Seattle Seahawks|SEA|Seattle|Seahawks
+nfl|Tampa Bay Buccaneers|TB|Tampa Bay|Buccaneers
+nfl|Tennessee Titans|TEN|Tennessee|Titans
+nfl|Washington Commanders|WSH|Washington|Commanders
+nhl|Anaheim Ducks|ANA|Anaheim|Ducks
+nhl|Boston Bruins|BOS|Boston|Bruins
+nhl|Buffalo Sabres|BUF|Buffalo|Sabres
+nhl|Calgary Flames|CGY|Calgary|Flames
+nhl|Carolina Hurricanes|CAR|Carolina|Hurricanes
+nhl|Chicago Blackhawks|CHI|Chicago|Blackhawks
+nhl|Colorado Avalanche|COL|Colorado|Avalanche
+nhl|Columbus Blue Jackets|CBJ|Columbus|Blue Jackets
+nhl|Dallas Stars|DAL|Dallas|Stars
+nhl|Detroit Red Wings|DET|Detroit|Red Wings
+nhl|Edmonton Oilers|EDM|Edmonton|Oilers
+nhl|Florida Panthers|FLA|Florida|Panthers
+nhl|Los Angeles Kings|LA|Los Angeles|Kings
+nhl|Minnesota Wild|MIN|Minnesota|Wild
+nhl|Montreal Canadiens|MTL|Montreal|Canadiens
+nhl|Nashville Predators|NSH|Nashville|Predators
+nhl|New Jersey Devils|NJ|New Jersey|Devils
+nhl|New York Islanders|NYI|New York|Islanders
+nhl|New York Rangers|NYR|New York|Rangers
+nhl|Ottawa Senators|OTT|Ottawa|Senators
+nhl|Philadelphia Flyers|PHI|Philadelphia|Flyers
+nhl|Pittsburgh Penguins|PIT|Pittsburgh|Penguins
+nhl|San Jose Sharks|SJ|San Jose|Sharks
+nhl|Seattle Kraken|SEA|Seattle|Kraken
+nhl|St. Louis Blues|STL|St. Louis|Blues
+nhl|Tampa Bay Lightning|TB|Tampa Bay|Lightning
+nhl|Toronto Maple Leafs|TOR|Toronto|Maple Leafs
+nhl|Utah Mammoth|UTAH|Utah|Mammoth
+nhl|Vancouver Canucks|VAN|Vancouver|Canucks
+nhl|Vegas Golden Knights|VGK|Vegas|Golden Knights
+nhl|Washington Capitals|WSH|Washington|Capitals
+nhl|Winnipeg Jets|WPG|Winnipeg|Jets
+mlb|Arizona Diamondbacks|ARI|Arizona|Diamondbacks
+mlb|Athletics|ATH|Athletics|Athletics
+mlb|Atlanta Braves|ATL|Atlanta|Braves
+mlb|Baltimore Orioles|BAL|Baltimore|Orioles
+mlb|Boston Red Sox|BOS|Boston|Red Sox
+mlb|Chicago Cubs|CHC|Chicago|Cubs
+mlb|Chicago White Sox|CHW|Chicago|White Sox
+mlb|Cincinnati Reds|CIN|Cincinnati|Reds
+mlb|Cleveland Guardians|CLE|Cleveland|Guardians
+mlb|Colorado Rockies|COL|Colorado|Rockies
+mlb|Detroit Tigers|DET|Detroit|Tigers
+mlb|Houston Astros|HOU|Houston|Astros
+mlb|Kansas City Royals|KC|Kansas City|Royals
+mlb|Los Angeles Angels|LAA|Los Angeles|Angels
+mlb|Los Angeles Dodgers|LAD|Los Angeles|Dodgers
+mlb|Miami Marlins|MIA|Miami|Marlins
+mlb|Milwaukee Brewers|MIL|Milwaukee|Brewers
+mlb|Minnesota Twins|MIN|Minnesota|Twins
+mlb|New York Mets|NYM|New York|Mets
+mlb|New York Yankees|NYY|New York|Yankees
+mlb|Philadelphia Phillies|PHI|Philadelphia|Phillies
+mlb|Pittsburgh Pirates|PIT|Pittsburgh|Pirates
+mlb|San Diego Padres|SD|San Diego|Padres
+mlb|San Francisco Giants|SF|San Francisco|Giants
+mlb|Seattle Mariners|SEA|Seattle|Mariners
+mlb|St. Louis Cardinals|STL|St. Louis|Cardinals
+mlb|Tampa Bay Rays|TB|Tampa Bay|Rays
+mlb|Texas Rangers|TEX|Texas|Rangers
+mlb|Toronto Blue Jays|TOR|Toronto|Blue Jays
+mlb|Washington Nationals|WSH|Washington|Nationals
+wnba|Atlanta Dream|ATL|Atlanta|Dream
+wnba|Chicago Sky|CHI|Chicago|Sky
+wnba|Dallas Wings|DAL|Dallas|Wings
+wnba|Golden State Valkyries|GS|Golden State|Valkyries
+wnba|Houston Comets|HOU|Houston|Comets
+wnba|Indiana Fever|IND|Indiana|Fever
+wnba|Las Vegas Aces|LV|Las Vegas|Aces
+wnba|Los Angeles Sparks|LA|Los Angeles|Sparks
+wnba|Minnesota Lynx|MIN|Minnesota|Lynx
+wnba|New York Liberty|NY|New York|Liberty
+wnba|Phoenix Mercury|PHX|Phoenix|Mercury
+wnba|Portland Fire|POR|Portland|Fire
+wnba|Seattle Storm|SEA|Seattle|Storm
+wnba|Toronto Tempo|TOR|Toronto|Tempo
+wnba|Washington Mystics|WSH|Washington|Mystics
+"""
+
+# How fans shorten a two-word city.
+SHORT = {
+    "Los Angeles": "LA",
+    "LA": "LA",
+    "New York": "NY",
+    "San Francisco": "SF",
+    "Kansas City": "KC",
+    "Tampa Bay": "TB",
+    "New Orleans": "NO",
+    "Golden State": "GS",
+    "Oklahoma City": "OKC",
+    "Las Vegas": "LV",
+}
+
+
+def _league(sport):
+    teams = [row.split("|")[1:] for row in _TABLE.strip().split("\n") if row.startswith(sport + "|")]
+    # Pair the first half with the second, so clubs of one city (next to each other
+    # alphabetically) play in different games and are both on the slate.
+    half = len(teams) // 2
+    pairs = [(teams[n], teams[n + half]) for n in range(half)]
+    if len(teams) % 2:
+        pairs.append((teams[-1], teams[0]))
+    games = [
+        {
+            "event_id": f"{sport}{n}",
+            "away": {"name": away[0], "abbreviation": away[1]},
+            "home": {"name": home[0], "abbreviation": home[1]},
+        }
+        for n, (away, home) in enumerate(pairs)
+    ]
+    return teams, games
+
+
+def _forms(name, abbreviation, location, nickname):
+    forms = [name, f"{location} {nickname}", nickname, abbreviation, f"{abbreviation} {nickname}", f"the {nickname}"]
+    forms.append(f"{location}'s {nickname}")
+    if location in SHORT:
+        forms.append(f"{SHORT[location]} {nickname}")
+    return forms
+
+
+# The other nicknames fans use, written out here rather than read from the code under test.
+ALIASES = {
+    "nba": {
+        "cavs": "Cleveland Cavaliers",
+        "mavs": "Dallas Mavericks",
+        "wolves": "Minnesota Timberwolves",
+        "okc": "Oklahoma City Thunder",
+        "sixers": "Philadelphia 76ers",
+        "blazers": "Portland Trail Blazers",
+    },
+    "nfl": {
+        "jags": "Jacksonville Jaguars",
+        "pats": "New England Patriots",
+        "niners": "San Francisco 49ers",
+        "bucs": "Tampa Bay Buccaneers",
+    },
+    "nhl": {
+        "canes": "Carolina Hurricanes",
+        "avs": "Colorado Avalanche",
+        "habs": "Montreal Canadiens",
+        "preds": "Nashville Predators",
+        "pens": "Pittsburgh Penguins",
+        "leafs": "Toronto Maple Leafs",
+        "knights": "Vegas Golden Knights",
+        "caps": "Washington Capitals",
+    },
+    "mlb": {"dbacks": "Arizona Diamondbacks", "jays": "Toronto Blue Jays", "nats": "Washington Nationals"},
+}
+
+
+def _base(query, games, last=True):
+    """The rule before the guard: every word, or else (``last``) the last word."""
+    words = _normalize_name(query).split()
+
+    def named(team, asked):
+        name = _normalize_name(team.get("name") or "").split()
+        return asked == [_normalize_name(team.get("abbreviation") or "")] or set(asked) <= set(name)
+
+    def of(asked):
+        return [game for game in games if any(named(game[side], asked) for side in ("home", "away"))]
+
+    return of(words) or (of(words[-1:]) if last else [])
+
+
+def _queries(sport):
+    """Every form of every team, and both teams of each game (and of two games that do not meet)."""
+    teams, games = _league(sport)
+    forms = {team[0]: _forms(*team) for team in teams}
+    for team in teams:
+        yield from forms[team[0]]
+    for n, game in enumerate(games):
+        home, away = forms[game["home"]["name"]], forms[game["away"]["name"]]
+        rival = forms[games[(n + 1) % len(games)]["home"]["name"]]
+        for first, second in ((away, home), (home, away), (home, rival)):
+            for kind in range(4):
+                for between in (" ", " vs ", " at ", " @ "):
+                    yield f"{first[kind]}{between}{second[kind]}"
+
+
+@pytest.mark.parametrize("sport", ["nba", "nfl", "nhl", "mlb", "wnba"])
+def test_a_query_drops_from_the_base_rule_only_games_a_club_it_names_is_not_in(sport):
+    """The clubs a query names are those whose ESPN nickname it has as whole words.
+
+    Each game the base rule found is kept when every such club is one of its sides,
+    and dropped otherwise; with no such club the base rule stands.
+    """
+    teams, games = _league(sport)
+    nicknames = [(_normalize_name(team[3]), team[0]) for team in teams] + list(ALIASES.get(sport, {}).items())
+    wrong = []
+    for query in _queries(sport):
+        asked = f" {_normalize_name(query)} "
+        clubs = {team for nickname, team in nicknames if f" {nickname} " in asked}
+        base = _base(query, games)
+        expected = base
+        if clubs and not _base(query, games, last=False):
+            expected = [g for g in base if all(team in (g["home"]["name"], g["away"]["name"]) for team in clubs)]
+        got = _games_of(query, games, sport)
+        if got != expected:
+            wrong.append((query, [g["event_id"] for g in base], [g["event_id"] for g in got]))
+    assert wrong == []
+
+
+def _slate(*pairs):
+    return [
+        {"event_id": str(n), "away": {"name": away, "abbreviation": a}, "home": {"name": home, "abbreviation": h}}
+        for n, ((away, a), (home, h)) in enumerate(pairs, 1)
+    ]
+
+
+RED = (("New York Yankees", "NYY"), ("Boston Red Sox", "BOS"))
+WHITE = (("Detroit Tigers", "DET"), ("Chicago White Sox", "CHW"))
+THUNDER = (("Detroit Pistons", "DET"), ("Oklahoma City Thunder", "OKC"))
+LAKERS = (("Philadelphia 76ers", "PHI"), ("Los Angeles Lakers", "LAL"))
+CLIPPERS = (("Los Angeles Lakers", "LAL"), ("LA Clippers", "LAC"))
+WIZARDS = (("Washington Wizards", "WSH"), ("New York Knicks", "NY"))
+RAMS = (("Los Angeles Rams", "LAR"), ("Seattle Seahawks", "SEA"))
+
+
+@pytest.mark.parametrize(
+    "sport, query, pairs, named",
+    [
+        # One club of the two the last word names.
+        ("mlb", "the Red Sox", [RED, WHITE], ["1"]),
+        ("mlb", "BOS Red Sox", [RED, WHITE], ["1"]),
+        ("mlb", "the White Sox", [RED, WHITE], ["2"]),
+        ("mlb", "Chicago White Sox", [RED], []),
+        ("mlb", "Boston Red Sox", [WHITE], []),
+        ("mlb", "the Sox", [RED, WHITE], ["1", "2"]),
+        # A club asked by its nickname must be a side, whatever its city or code.
+        ("mlb", "CHW White Sox", [RED], []),
+        ("mlb", "Chicago's White Sox", [RED], []),
+        ("mlb", "CHW Sox", [RED], ["1"]),
+        # With no nickname asked, the one club every word belongs to.
+        ("mlb", "BOS Sox", [RED, WHITE], ["1"]),
+        ("mlb", "the Chicago Sox", [RED, WHITE], ["2"]),
+        # A club asked by another nickname fans use must be a side too.
+        ("nba", "Cavs vs Celtics", [(("Cleveland Cavaliers", "CLE"), ("Boston Celtics", "BOS"))], ["1"]),
+        (
+            "nba",
+            "Cavs vs Celtics",
+            [
+                (("Chicago Bulls", "CHI"), ("Cleveland Cavaliers", "CLE")),
+                (("Miami Heat", "MIA"), ("Boston Celtics", "BOS")),
+            ],
+            [],
+        ),
+        ("nba", "Mavs at Warriors", [(("Dallas Mavericks", "DAL"), ("Golden State Warriors", "GS"))], ["1"]),
+        ("nba", "Mavs at Warriors", [(("Denver Nuggets", "DEN"), ("Golden State Warriors", "GS"))], []),
+        ("mlb", "D-backs Padres", [(("Arizona Diamondbacks", "ARI"), ("San Diego Padres", "SD"))], ["1"]),
+        ("mlb", "D-backs Padres", [(("Colorado Rockies", "COL"), ("San Diego Padres", "SD"))], []),
+        # Two clubs that both play, but not each other, are no game.
+        ("nba", "Thunder vs Lakers", [THUNDER, LAKERS], []),
+        ("nba", "Lakers vs Thunder", [THUNDER, LAKERS], []),
+        ("nba", "Lakers vs Knicks", [LAKERS, WIZARDS], []),
+        ("nba", "Knicks vs Lakers", [LAKERS, WIZARDS], []),
+        (
+            "nfl",
+            "Chicago Bears vs Los Angeles Rams",
+            [(("Green Bay Packers", "GB"), ("Chicago Bears", "CHI")), RAMS],
+            [],
+        ),
+        (
+            "nfl",
+            "Los Angeles Rams vs Chicago Bears",
+            [(("Green Bay Packers", "GB"), ("Chicago Bears", "CHI")), RAMS],
+            [],
+        ),
+        ("nba", "Lakers Clippers", [LAKERS, (("Denver Nuggets", "DEN"), ("LA Clippers", "LAC"))], []),
+        ("nba", "Lakers Clippers", [LAKERS, CLIPPERS], ["2"]),
+        # A name every word matches is kept, even when the club's table name is newer.
+        ("nhl", "Utah", [(("Vegas Golden Knights", "VGK"), ("Utah Hockey Club", "UTA"))], ["1"]),
+        # The forms fans type, both teams of a game in either order, as before.
+        ("nba", "OKC Thunder", [THUNDER], ["1"]),
+        ("nba", "Oklahoma City's Thunder", [THUNDER], ["1"]),
+        ("nba", "LA Lakers", [LAKERS], ["1"]),
+        ("nba", "NYK Knicks", [WIZARDS], ["1"]),
+        ("nba", "DC Wizards", [WIZARDS], ["1"]),
+        ("nba", "Indy Pacers", [(("Detroit Pistons", "DET"), ("Indiana Pacers", "IND"))], ["1"]),
+        ("nba", "Pistons vs Thunder", [THUNDER], ["1"]),
+        ("nba", "Thunder vs Pistons", [THUNDER], ["1"]),
+        ("nba", "76ers Lakers", [LAKERS], ["1"]),
+        ("nba", "Lakers 76ers", [LAKERS], ["1"]),
+        ("nba", "Lakers vs Clippers", [CLIPPERS], ["1"]),
+        ("nba", "Clippers vs Lakers", [CLIPPERS], ["1"]),
+        ("nfl", "Rams vs Seahawks", [RAMS], ["1"]),
+        ("nfl", "Seahawks vs Rams", [RAMS], ["1"]),
+        # Another league's team, or another school, is no game.
+        ("nba", "Los Angeles Rams", [LAKERS], []),
+        ("nfl", "Los Angeles Lakers", [RAMS], []),
+        ("nba", "New York Giants", [WIZARDS], []),
+        ("nba", "Boston Bruins", [(("Detroit Pistons", "DET"), ("Boston Celtics", "BOS"))], []),
+        ("cbb", "Miami Hurricanes", [(("Wright State Raiders", "WRST"), ("Miami (OH) RedHawks", "M-OH"))], []),
+        ("cfb", "Ohio State Buckeyes", [(("Ohio Bobcats", "OHIO"), ("Toledo Rockets", "TOL"))], []),
+    ],
+)
+def test_the_games_a_query_names(sport, query, pairs, named):
+    assert [game["event_id"] for game in _games_of(query, _slate(*pairs), sport)] == named
+
+
+@pytest.mark.parametrize("between", [" ", " vs ", " at ", " @ "])
+@pytest.mark.parametrize("first, second", [("Pistons", "Thunder"), ("Thunder", "Pistons")])
+def test_two_clubs_that_meet_name_their_game(first, second, between):
+    games = _slate(THUNDER, LAKERS, CLIPPERS)
+    assert [game["event_id"] for game in _games_of(f"{first}{between}{second}", games, "nba")] == ["1"]

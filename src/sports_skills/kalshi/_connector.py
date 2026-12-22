@@ -756,8 +756,11 @@ def get_market_orderbook(request_data):
         return _error(f"Error fetching order book: {str(e)}")
 
 
-def market_orderbooks(tickers):
-    """{ticker: order book}, up to 100 per request. A ticker whose request failed is absent."""
+def market_orderbooks(tickers, read_at=None):
+    """{ticker: order book}, up to 100 per request. A ticker whose request failed is absent.
+
+    ``read_at``, if given, gets each ticker's epoch time its batch was answered.
+    """
     books = {}
     for start in range(0, len(tickers), 100):
         response = _request("/markets/orderbooks", params={"tickers": tickers[start : start + 100]}, ttl=15)
@@ -765,6 +768,8 @@ def market_orderbooks(tickers):
             continue
         for entry in response.get("orderbooks") or []:
             books[entry.get("ticker")] = entry.get("orderbook_fp") or {}
+            if read_at is not None:
+                read_at[entry.get("ticker")] = time.time()
     return books
 
 

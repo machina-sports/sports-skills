@@ -125,7 +125,7 @@ def venues(monkeypatch):
     monkeypatch.setenv("SPORTS_SKILLS_ODDS_CACHE_SECONDS", "0")
     monkeypatch.setattr(_espn_base, "_cache", {})
     monkeypatch.setattr(kalshi, "_cache", {})
-    monkeypatch.setattr(kalshi, "market_orderbooks", lambda tickers: {t: {"no_dollars": [["0.60", "50"]]} for t in tickers})
+    monkeypatch.setattr(kalshi, "market_orderbooks", lambda tickers, read_at=None: {t: {"no_dollars": [["0.60", "50"]]} for t in tickers})
     state = {"games": [], "scoreboard": None, "listings": [], "partial": False, "series_down": False, "reads": []}
 
     def fetch(url, live_fetch, recordable=None):
