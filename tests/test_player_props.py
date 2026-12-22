@@ -205,3 +205,18 @@ def test_a_slate_read_only_in_part_says_so(monkeypatch):
         "points lines were read only in part: Found 100 markets; the listing is incomplete, "
         "KXNBAPTS stopped after 25 pages (25 events)"
     ]
+
+
+def test_a_team_is_matched_by_its_game_never_by_a_players_name(venue):
+    # "Washington Wizards" returned P.J. Washington's line from Dallas vs Denver.
+    lines = [("P.J. Washington", "15+ points", 51, 47)]
+    venue["KXNBAPTS"] = [_event("KXNBAPTS", "26DEC22", "DALDEN", "Dallas vs Denver", "Points", lines)]
+
+    def players(query):
+        result = markets.get_player_props(sport="nba", stat="points", query=query)
+        return [m["title"] for event in (result["data"] or {}).get("kalshi", []) for m in event["markets"]]
+
+    assert players("Washington Wizards") == [] == players("Wizards")
+    assert players("P.J. Washington") == ["P.J. Washington: 15+ points"] == players("Dallas Mavericks")
+    found = kalshi.search_markets({"params": {"sport": "nba", "query": "Washington Wizards"}})
+    assert found["data"]["markets"] == []

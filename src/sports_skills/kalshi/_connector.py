@@ -1114,6 +1114,10 @@ _EXTRA_WORDS = {
     *("bowl", "game", "match", "today", "tomorrow", "tonight", "win"),
     *("line", "lines", "market", "markets", "moneyline", "odds", "price", "prices", "spread", "total"),
 }
+#: A player's own line, "P.J. Washington: 15+ points": a team is found by its game, not here.
+_PLAYER_LINE = re.compile(r"[^:]+:\s*\d+(?:\.\d+)?\+")
+#: Extra words that name a kind of market, and the end of the series tickers that list it.
+_MARKET_KINDS = {"spread": "SPREAD", "total": "TOTAL", "moneyline": "GAME"}
 
 
 def search_markets(request_data):
@@ -1134,8 +1138,11 @@ def search_markets(request_data):
     return _find_markets(request_data)
 
 
-def _find_markets(request_data, cap=True):
-    """``search_markets``; ``cap=False`` reads every listing whole and returns every match."""
+def _find_markets(request_data, cap=True, kinds=()):
+    """``search_markets``; ``cap=False`` reads every listing whole and returns every match.
+
+    ``kinds`` keeps only events of series whose ticker ends so (``("SPREAD",)``).
+    """
     try:
         params = request_data.get("params", {})
         sport = _sport_code(params.get("sport"))
@@ -1210,6 +1217,8 @@ def _find_markets(request_data, cap=True):
         all_markets = []
         for event in all_events:
             title = event.get("title", "")
+            if kinds and not str(event.get("event_ticker", "")).partition("-")[0].endswith(kinds):
+                continue
 
             # Normalization for Kalshi's strict team names
             normalized_query = str(query or "").lower()
@@ -1233,6 +1242,8 @@ def _find_markets(request_data, cap=True):
                 # The sport already picks the series, and Kalshi titles rarely
                 # name the league ("Pro Basketball", not "NBA"): drop it.
                 query_tokens = [t for t in query_tokens if t != sport] if sport else query_tokens
+                # "Washington Wizards" names a team, never P.J. Washington's own line.
+                team_only = bool(token_groups) and not query_tokens
                 query_token_set = set(query_tokens)
                 for token in query_tokens:
                     alternatives = norm_map.get(token, [token])
@@ -1263,7 +1274,8 @@ def _find_markets(request_data, cap=True):
                     markets = [
                         m
                         for m in markets
-                        if _matches(_plain(m.get("title"))) or _matches(_plain(m.get("subtitle")))
+                        if not (team_only and _PLAYER_LINE.match(str(m.get("title") or "")))
+                        and (_matches(_plain(m.get("title"))) or _matches(_plain(m.get("subtitle"))))
                     ]
             else:
                 markets = event.get("markets", [])
@@ -1284,9 +1296,15 @@ def _find_markets(request_data, cap=True):
                 )
 
         # "Oklahoma vs Wisconsin bowl game": no title has the last words. The lists are read already.
-        teams_only = " ".join(word for word in query.split() if word.strip("?,.") not in _EXTRA_WORDS)
+        # Filler goes first; "spread", "total" and "moneyline" then stay as the kind of series.
+        words = query.split()
+        named = [word for word in words if word.strip("?,.") not in _EXTRA_WORDS or word.strip("?,.") in _MARKET_KINDS]
+        teams_only = " ".join(word for word in words if word.strip("?,.") not in _EXTRA_WORDS)
+        if not all_markets and named and named != words:
+            return _find_markets({"params": {**params, "query": " ".join(named)}}, cap, kinds)
         if not all_markets and teams_only and teams_only != query:
-            return _find_markets({"params": {**params, "query": teams_only}}, cap)
+            kinds = tuple(dict.fromkeys(_MARKET_KINDS[w.strip("?,.")] for w in words if w.strip("?,.") in _MARKET_KINDS))
+            return _find_markets({"params": {**params, "query": teams_only}}, cap, kinds)
 
         # "0 markets" would say they do not exist; a list that failed, or was
         # not read to the end, cannot.

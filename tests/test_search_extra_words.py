@@ -4,13 +4,17 @@ import pytest
 
 from sports_skills.kalshi import _connector as kalshi
 
+LISTED = {
+    "KXNCAAFGAME-26DEC22OKLAWIS": "Oklahoma vs Wisconsin",
+    "KXNCAAFGAME-26DEC22OKSTTLSA": "Oklahoma St. vs Tulsa",
+    "KXNCAAFTOTAL-26DEC22TORWAS": "Toronto vs Washington: Total Points",
+}
 
-@pytest.fixture
-def search(monkeypatch):
-    titles = ["Oklahoma vs Wisconsin", "Oklahoma St. vs Tulsa", "Toronto vs Washington: Total Points"]
+
+def _searcher(monkeypatch, listed):
     events = [
-        {"event_ticker": f"E{n}", "title": title, "markets": [{"ticker": f"E{n}-A", "title": "A wins", "status": "active"}]}
-        for n, title in enumerate(titles)
+        {"event_ticker": ticker, "title": title, "markets": [{"ticker": f"{ticker}-A", "title": "A wins", "status": "active"}]}
+        for ticker, title in listed.items()
     ]
     monkeypatch.setattr(kalshi, "_fetch_events_paged", lambda query, max_events, ttl=60, report=None: (events, None))
 
@@ -21,9 +25,22 @@ def search(monkeypatch):
     return run
 
 
+@pytest.fixture
+def search(monkeypatch):
+    return _searcher(monkeypatch, LISTED)
+
+
 @pytest.mark.parametrize("extra", ["Oklahoma vs Wisconsin bowl game", "Oklahoma Wisconsin odds tonight", "Wisconsin at Oklahoma moneyline"])
 def test_extra_words_are_dropped_when_nothing_matches_them(search, extra):
     assert search(extra) == ["Oklahoma vs Wisconsin"]
+
+
+def test_the_kind_of_market_asked_for_is_kept(monkeypatch):
+    # "spread odds" dropped "spread" with "odds" and answered with the winner market.
+    search = _searcher(monkeypatch, {**LISTED, "KXNCAAFSPREAD-26DEC22OKLAWIS": "Oklahoma vs Wisconsin: Spread"})
+    assert search("Oklahoma Wisconsin spread odds") == ["Oklahoma vs Wisconsin: Spread"]
+    assert search("Oklahoma Wisconsin spread") == ["Oklahoma vs Wisconsin: Spread"]
+    assert search("Oklahoma Wisconsin total") == []  # no total listed: not the winner market either
 
 
 def test_a_word_a_title_has_still_narrows_the_search(search):

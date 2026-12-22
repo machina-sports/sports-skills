@@ -1810,6 +1810,26 @@ class TestResolveGameMarketMocked:
         assert result["status"] is True
         assert result["data"]["home_yes_cents"] == 63.0
 
+    @pytest.mark.parametrize(
+        "tail, resolves",
+        [
+            ("26JUL171910TBBOSG2", False),  # the other game of the day, within the 12-hour drift
+            ("26JUL17TBBOSG1", False),  # a game number with no time proves nothing
+            ("26JUL171335TBBOSG1", True),  # this game's own start
+            ("26JUL171910TBBOS", True),  # no game number: same-day drift still resolves
+        ],
+    )
+    @patch("sports_skills.markets._connector._kalshi_game_search")
+    @patch("sports_skills._espn_base.espn_summary")
+    def test_a_lone_doubleheader_game_needs_this_games_start(self, mock_summary, mock_kalshi, tail, resolves):
+        # The board's rule (test_lone_doubleheader_contract_needs_exact_time), on the resolver.
+        mock_summary.return_value = _mlb_summary("2026-07-17T17:35Z")
+        mock_kalshi.side_effect = lambda series, query, status, limit=200, report=None: (
+            [_winner_market(tail, "TB", 37), _winner_market(tail, "BOS", 63)] if status == "open" else []
+        )
+        result = resolve_game_market({"params": {"sport": "mlb", "event_id": "401872178"}})
+        assert result["status"] is resolves
+
     @patch("sports_skills.markets._connector._kalshi_game_search")
     @patch("sports_skills._espn_base.espn_summary")
     def test_time_less_ticker_survives_the_date_guard(self, mock_summary, mock_kalshi):
