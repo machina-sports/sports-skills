@@ -305,9 +305,16 @@ def _fetch_schedule(sport: str, date: str | None, warnings: list[str] | None = N
         result = mod.get_scoreboard(**kwargs)
         if not date and result.get("status") and not _open_events(result):
             # ESPN's own page keeps a finished night until the US morning, and the NFL's week until Wednesday.
-            week = ((result.get("data") or {}).get("week") or {}).get("number")
-            later = {"week": week + 1} if sport == "nfl" and week else {"date": now.date().isoformat()}
-            following = mod.get_scoreboard(**later) if later != kwargs else {}
+            data = result.get("data") or {}
+            week = (data.get("week") or {}).get("number")
+            season_type = str((data.get("season") or {}).get("type") or "")
+            later = {"date": now.date().isoformat()}
+            if sport == "nfl" and week:
+                # The scoreboard numbers postseason weeks from 1; the unified week after it is 18 on.
+                later = {"week": week + 1} if season_type in ("", "2") else {"week": week + 19} if season_type == "3" else None
+                if later is None and warnings is not None:
+                    warnings.append(f"Could not tell which nfl week follows week {week} of season type {season_type}")
+            following = mod.get_scoreboard(**later) if later and later != kwargs else {}
             if _open_events(following):
                 result = following
             elif following and not following.get("status") and warnings is not None:
@@ -2102,6 +2109,9 @@ def search_entity(request_data: dict) -> dict:
     novig_sport, prophetx_sport = (None, "soccer") if sport == "football" else (sport, sport)
 
     warnings = []
+    kalshi_report: dict = {}
+    poly_report: dict = {}
+    prophetx_report: dict = {}
     novig_report: dict = {}
     gemini_report: dict = {}
     (
@@ -2112,16 +2122,29 @@ def search_entity(request_data: dict) -> dict:
         (gemini_results, gemini_exc),
     ) = _run_parallel(
         [
-            lambda: _search_kalshi(query, sport),
-            lambda: _search_polymarket(query, sport),
-            lambda: _search_prophetx(query, prophetx_sport),
+            lambda: _search_kalshi(query, sport, report=kalshi_report),
+            lambda: _search_polymarket(query, sport, report=poly_report),
+            lambda: _search_prophetx(query, prophetx_sport, report=prophetx_report),
             lambda: _search_novig(query, novig_sport, report=novig_report),
             lambda: _search_gemini(query, sport, report=gemini_report),
         ]
     )
-    for label, exc in (("Kalshi", kalshi_exc), ("Polymarket", poly_exc), ("ProphetX", prophetx_exc)):
+    failed = []
+    for label, exc, report in (
+        ("Kalshi", kalshi_exc, kalshi_report),
+        ("Polymarket", poly_exc, poly_report),
+        ("ProphetX", prophetx_exc, prophetx_report),
+    ):
         if exc is not None:
             warnings.append(f"{label} search failed: {exc}")
+        elif report.get("transport") == "error":
+            # The venue answered with an error: that is an outage, not "no markets".
+            warnings.append(f"{label} search failed for '{query}': {report.get('detail', '')}")
+        if exc is not None or report.get("transport") == "error":
+            failed.append(label)
+    for label, exc, report in (("Novig", novig_exc, novig_report), ("Gemini", gemini_exc, gemini_report)):
+        if exc is not None or report.get("transport") == "error":
+            failed.append(label)
     if novig_exc is not None:
         warnings.append(f"Novig search failed: {novig_exc}")
     warnings.extend(_novig_warnings(novig_report, query))
@@ -2148,7 +2171,8 @@ def search_entity(request_data: dict) -> dict:
             "total_results": total,
         },
         warnings,
-        f"Found {total} market(s) matching '{query}'.",
+        f"Found {total} market(s) matching '{query}'."
+        + (f" Search failed on {', '.join(failed)}; results are incomplete." if failed else ""),
     )
 
 

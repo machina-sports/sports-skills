@@ -823,6 +823,30 @@ class TestSearchAndToday:
         assert "incomplete" in result["message"]
 
     @patch("sports_skills.prophetx._connector._request")
+    def test_league_event_reads_that_all_fail_are_an_error_not_no_matching_events(self, mock_request):
+        mock_request.side_effect = lambda endpoint, params=None, ttl=60: (
+            {"error": True, "message": "read timed out"}
+            if endpoint.endswith("/events")
+            else self._league_with_props(endpoint, params, ttl)
+        )
+        result = search_markets({"params": {"sport": "nfl", "query": "bengals eagles", "games_only": True}})
+        assert result["status"] is False
+        assert "timed out" in result["message"]
+
+    @patch("sports_skills.prophetx._connector._request")
+    def test_a_side_tournament_that_fails_is_flagged_beside_the_events_read(self, mock_request):
+        mock_request.side_effect = lambda endpoint, params=None, ttl=60: (
+            {"error": True, "message": "read timed out"}
+            if endpoint == "/v1/tournaments/28/events"
+            else self._league_with_props(endpoint, params, ttl)
+        )
+        result = search_markets({"params": {"sport": "nfl", "query": "bengals cowboys"}})
+        assert result["status"] is True
+        assert result["data"]["count"] == 0
+        assert [w["tournament_id"] for w in result["data"]["warnings"]] == [28]
+        assert "incomplete" in result["message"]
+
+    @patch("sports_skills.prophetx._connector._request")
     def test_side_tournaments_are_reread_less_often_than_the_league(self, mock_request):
         mock_request.side_effect = self._league_with_props
         search_markets({"params": {"sport": "nfl", "query": "bengals cowboys"}})

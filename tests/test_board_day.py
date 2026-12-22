@@ -10,10 +10,13 @@ from sports_skills.markets import _connector as markets
 ET = ZoneInfo("America/New_York")
 
 
-def _page(*statuses, week=None):
+def _page(*statuses, week=None, season_type=None):
     sides = [{"team": {"id": str(n), "name": f"Team {n}"}, "home_away": side} for n, side in enumerate(("home", "away"))]
     events = [{"id": f"{week}{i}", "status": status, "competitors": sides} for i, status in enumerate(statuses)]
-    return {"status": True, "data": {"events": events, "week": {"number": week} if week else {}}}
+    data = {"events": events, "week": {"number": week} if week else {}}
+    if season_type:
+        data["season"] = {"year": 2026, "type": season_type}
+    return {"status": True, "data": data}
 
 
 @pytest.fixture
@@ -61,6 +64,30 @@ def test_a_late_game_still_on_keeps_its_night(read):
 def test_the_nfl_moves_on_to_next_week_after_monday_night(read):
     pages = {(None, None): _page("closed", week=15), (None, 16): _page("not_started", week=16)}
     assert read("nfl", "2026-12-22T05:55", pages)[0] == ["not_started"]
+
+
+def test_after_the_wild_card_round_the_nfl_moves_on_to_the_next_postseason_round(read):
+    # The scoreboard numbers postseason weeks from 1: wild card week 1 is unified week 19, so next is 20.
+    pages = {(None, None): _page("closed", week=1, season_type=3), (None, 20): _page("not_started", week=2, season_type=3)}
+    assert read("nfl", "2027-01-12T05:55", pages) == (["not_started"], [(None, None), (None, 20)])
+
+
+def test_an_nfl_week_whose_successor_is_unknown_is_flagged_not_guessed(monkeypatch):
+    asked = []
+
+    class League:
+        @staticmethod
+        def get_scoreboard(date=None, week=None):
+            asked.append((date, week))
+            return _page("closed", week=3, season_type=1)  # preseason: no unified week follows it here
+
+    monkeypatch.setattr(markets, "_load_sport_module", lambda name: League)
+    incomplete = set()
+    games, warnings = markets._fetch_all_schedules(["nfl"], None, incomplete)
+    assert [game["status"] for game in games] == ["closed"]
+    assert asked == [(None, None)]
+    assert warnings == ["Could not tell which nfl week follows week 3 of season type 1"]
+    assert incomplete == {"nfl"}
 
 
 def test_a_day_off_keeps_the_last_games_and_a_named_date_is_kept(read):

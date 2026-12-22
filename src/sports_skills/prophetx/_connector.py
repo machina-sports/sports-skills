@@ -945,6 +945,8 @@ def search_markets(request_data):
 
         candidate_events = []
         first_error = None
+        failed_tournaments = []
+        read = 0
         league = _league_hint(sport)
         for tournament in tournaments:
             in_league = league is None or tournament["name"].lower() == league
@@ -955,7 +957,9 @@ def search_markets(request_data):
                 return err
             if err:
                 first_error = first_error or err
+                failed_tournaments.append((tournament, err))
                 continue
+            read += 1
             for event in events:
                 normalized = _normalize_event(event, tournament=tournament)
                 haystack = " ".join(
@@ -976,12 +980,25 @@ def search_markets(request_data):
             ):
                 break
 
+        # A tournament whose events could not be read is unknown, not empty.
+        tournament_warnings = [
+            {
+                "stage": "tournament_events",
+                "tournament_id": tournament["id"],
+                "message": f"Events for tournament {tournament['name']} unavailable: {err.get('message', '')}",
+            }
+            for tournament, err in failed_tournaments
+        ]
         if not candidate_events:
-            if first_error and not query:
+            if first_error and not read:
                 return first_error
+            data = {"markets": [], "count": 0, "events_scanned": 0}
+            if tournament_warnings:
+                data["warnings"] = tournament_warnings
             return _success(
-                {"markets": [], "count": 0, "events_scanned": 0},
-                "No matching events found",
+                data,
+                "No matching events found"
+                + (f" ({len(tournament_warnings)} tournament reads failed; results incomplete)" if tournament_warnings else ""),
             )
 
         candidate_events.sort(key=lambda e: e.get("scheduled") or "9999")
@@ -1021,8 +1038,8 @@ def search_markets(request_data):
             "count": len(markets),
             "events_scanned": len(selected_events),
         }
-        if failed:
-            data["warnings"] = [
+        if failed or tournament_warnings:
+            data["warnings"] = tournament_warnings + [
                 {
                     "stage": "event_markets",
                     "event_id": event["id"],
@@ -1033,7 +1050,8 @@ def search_markets(request_data):
         return _success(
             data,
             f"Retrieved {len(markets)} markets across {len(selected_events)} events"
-            + (f" ({len(failed)} event market reads failed; results incomplete)" if failed else ""),
+            + (f" ({len(failed)} event market reads failed; results incomplete)" if failed else "")
+            + (f" ({len(tournament_warnings)} tournament reads failed; results incomplete)" if tournament_warnings else ""),
         )
     except Exception as e:
         return _error(f"Error searching markets: {str(e)}")

@@ -2709,3 +2709,23 @@ class TestTodaysMarketsBoardView:
         tool = next(t for t in tools if t.get("command") == "get_todays_markets")
         assert "board" in tool["description"]
         assert "slate-wide" in tool["parameters"]["properties"]["view"]["description"]
+
+
+@pytest.mark.parametrize("venue", ["Kalshi", "Polymarket", "ProphetX"])
+def test_search_entity_reports_a_venue_outage_instead_of_finding_nothing(venue, monkeypatch):
+    from sports_skills.markets import _connector as markets
+
+    def helper(label):
+        def search(entity, sport=None, report=None, **kw):
+            if report is not None:
+                report.update(transport="error", detail="HTTP 503") if label == venue else report.update(transport="ok")
+            return []
+
+        return search
+
+    for label in ("Kalshi", "Polymarket", "ProphetX", "Novig", "Gemini"):
+        monkeypatch.setattr(markets, f"_search_{label.lower()}", helper(label))
+    result = markets.search_entity({"params": {"query": "Denver", "sport": "nba"}})
+    assert result["data"]["total_results"] == 0
+    assert result["data"]["warnings"] == [f"{venue} search failed for 'Denver': HTTP 503"]
+    assert f"Search failed on {venue}; results are incomplete." in result["message"]
