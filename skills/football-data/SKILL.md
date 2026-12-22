@@ -130,7 +130,7 @@ When a piece of the composition isn't covered (e.g. xG outside the top 5, H2H fo
 | `get_event_lineups` | Match lineups |
 | `get_event_statistics` | Match team statistics |
 | `get_event_timeline` | Match timeline (goals, cards, subs) |
-| `get_team_schedule` | From a team's id or name: its results and fixtures in every competition, with `last_game` and `next_game`; `name_note` says how a shared or short name was read, and a name that fits several teams ("Inter") is an error listing the candidates (name, id, league) |
+| `get_team_schedule` | From a team's id or name: its results and fixtures in every competition, with `last_game` and `next_game`; `name_note` says how a shared or short name was read; within a competition, gender words are set aside in a women's competition and a name that is not exact but still says a side such as "Women" or "U21" is no team ("Arsenal Women" is no Premier League team), and a name that fits several teams ("Inter") is an error listing the candidates (name, id, league) |
 | `get_head_to_head` | Historical H2H results + stats (European domestic leagues, Liga MX) |
 | `get_team_strength` | Elo rating / two-team comparison (European clubs, Liga MX via local Elo); local-Elo fallback if ClubElo is down |
 | `get_match_forecast` | ClubElo win/draw/loss + scoreline forecast (~week ahead) |
