@@ -1,8 +1,13 @@
 """get_schedule_strength: every team's remaining schedule, ranked by its opponents' records."""
 
-import pytest
+import json
+from copy import deepcopy
+from urllib.parse import parse_qs, urlparse
 
-from sports_skills import _schedule_strength, nba, nfl, nhl
+import pytest
+from test_espn_standings import CONFERENCES, DIVISIONS
+
+from sports_skills import _espn_base, _schedule_strength, nba, nfl, nhl
 from sports_skills.cli import _INT_PARAMS, _REGISTRY
 
 NOW = 1798034400.0  # Dec 23, 2026, 9:00 AM Eastern
@@ -55,6 +60,8 @@ def _standings(season_type="regular", ties="0"):
 
 def _game(away, home, date="2026-12-27T18:00Z", state="pre", kind=2, status="STATUS_SCHEDULED"):
     return {
+        "id": f"{away}-{home}-{date}",
+        "status": {"type": {"state": state, "name": status}},
         "date": date,
         "season": {"year": 2026, "type": kind},
         "competitions": [
@@ -76,8 +83,11 @@ def served(monkeypatch):
 
     def serve(months, standings=None):
         def request(sport_path, resource, params=None, **_):
+            assert params["limit"] == 500
             asked.append((sport_path, resource, params["dates"]))
             answer = months.get(params["dates"], [])
+            if isinstance(answer, tuple):
+                answer = list(answer)
             return answer if isinstance(answer, dict) else {"events": answer}
 
         monkeypatch.setattr(_schedule_strength, "espn_request", request)
@@ -189,7 +199,8 @@ def test_no_games_left_says_so(served):
     served({"202612": [_game(PATS, BILLS, state="post")]})
     data = nfl.get_schedule_strength()["data"]
     assert data["teams"] == []
-    assert data["note"] == "No regular-season games are left to rank."
+    assert "No confirmed regular-season games" in data["note"]
+    assert "later months were assumed empty" in data["note"]
 
 
 def test_ties_count_as_half_a_win(served):
@@ -267,3 +278,218 @@ def test_the_command_line_has_it(sport):
 def test_the_conference_is_text_on_the_command_line():
     # "group" is a number for college standings, which made a model send 1 for "AFC".
     assert "conference" not in _INT_PARAMS
+
+
+@pytest.mark.parametrize("league", [
+    {"calendar": ["2026-12-27T07:00Z", "2027-02-10T07:00Z"]},
+    {"calendar": [{"label": "Regular Season", "endDate": "2027-02-10T07:59Z"},
+                  {"label": "Postseason", "endDate": "2027-03-10T07:59Z"}]},
+    {"season": {"endDate": "2027-02-10T07:59Z"}},
+])
+def test_calendar_bridges_an_empty_month(served, league):
+    calls = served({
+        "202612": {"leagues": [league], "events": [_game(BILLS, JETS)]},
+        "202702": [_game(BILLS, JETS, "2027-02-09T22:00Z")],
+    })
+    data = nba.get_schedule_strength()["data"]
+    assert [month for _, _, month in calls] == ["202612", "202701", "202702"]
+    assert data["complete"] and data["teams"][0]["games_left"] == 2
+
+
+def test_bounded_scan_discloses_its_limit(served):
+    calls = served({"202612": {"events": [], "leagues": [{"season": {"endDate": "2027-10-31"}}]}})
+    data = nba.get_schedule_strength()["data"]
+    assert len(calls) == 9 and calls[-1][-1] == "202708"
+    assert not data["complete"] and "scan limit" in data["note"]
+
+
+@pytest.mark.parametrize("marker", [
+    {"events": None}, {"events": {}}, {"hasMore": True}, {"partial": True}, {"truncated": True},
+    {"pageCount": 2}, {"warnings": ["missing"]}, {"totalCount": 2}, {"coverage": {"completeness": "partial"}},
+])
+def test_incomplete_month_cannot_be_ranked(served, marker):
+    served({"202612": {"events": [_game(BILLS, PATS)], **marker}})
+    answer = nfl.get_schedule_strength()
+    assert not answer["status"] and "202612" in answer["message"]
+
+
+@pytest.mark.parametrize("count", [499, 500])
+def test_limit_is_exclusive(served, count):
+    served({"202612": {"events": [dict(_game(BILLS, PATS), id=str(i)) for i in range(count)],
+                       "leagues": [{"calendar": ["2026-12-31"]}]}})
+    answer = nfl.get_schedule_strength()
+    assert answer["status"] is (count < 500)
+    if count < 500:
+        assert answer["data"]["teams"][0]["games_left"] == count
+    else:
+        assert "202612" in answer["message"]
+
+
+@pytest.mark.parametrize("month", ["202612", "202701"])
+def test_duplicate_is_counted_once_and_named(served, month):
+    months = {"202612": [_game(BILLS, PATS)]}
+    months.setdefault(month, []).append(_game(BILLS, PATS))
+    served(months)
+    data = nfl.get_schedule_strength()["data"]
+    assert data["teams"][0]["games_left"] == 1
+    assert not data["complete"] and month in data["warnings"][0] and "duplicate" in data["warnings"][0]
+
+
+@pytest.mark.parametrize("event", [
+    None, {}, _game("999", PATS), _game(BILLS, "999"), _game(BILLS, PATS, "TBD"),
+    _game(BILLS, PATS, "2026-12-23T13:59Z"), dict(_game(BILLS, PATS), date=None),
+    dict(_game(BILLS, PATS), season={"year": 2027, "type": 2}),
+    dict(_game(BILLS, PATS), status={"type": {"state": "post", "name": "STATUS_FINAL"}}),
+    dict(_game(BILLS, PATS), status={"type": {"state": "in", "name": "STATUS_SCHEDULED"}}),
+    dict(_game(BILLS, PATS), status=None), _game(BILLS, PATS, status="STATUS_TBD"),
+])
+def test_uncertain_game_named_not_counted(served, event):
+    served({"202612": [event, _game(JETS, PATS)]})
+    answer = nba.get_schedule_strength()
+    data = answer["data"]
+    assert not data["complete"] and "Incomplete" in answer["message"]
+    assert "202612" in data["warnings"][0]
+    assert ((event or {}).get("id") or "row 1") in data["warnings"][0]
+    assert sum(t["games_left"] for t in data["teams"]) == 2
+
+
+@pytest.mark.parametrize("changes", [{"state": "in"}, {"status": "STATUS_CANCELED"},
+                                     {"status": "STATUS_CANCELLED"}, {"kind": 3}])
+def test_only_scheduled_regular_games_count(served, changes):
+    served({"202612": [_game(BILLS, PATS, **changes)]})
+    assert not nfl.get_schedule_strength()["data"]["teams"]
+
+
+def test_neutral_site_counts_for_neither_side_and_eastern_dates_are_adjacent(served):
+    games = [_game(BILLS, PATS, start) for start in ("2026-12-23T18:00Z", "2026-12-25T03:00Z")]
+    games[0]["competitions"][0]["neutralSite"] = True
+    served({"202612": games})
+    for row in nba.get_schedule_strength()["data"]["teams"]:
+        assert row["back_to_backs_left"] == 1
+        assert row["neutral_games"] == row["home_games"] + row["away_games"] == 1
+        assert row["opponents"][0].startswith("neutral ")
+
+
+def test_six_opponents_and_east_alias(served):
+    standings = _standings()
+    standings["groups"][0]["conference"] = "Eastern Conference"
+    served({"202612": [_game(JETS, BILLS, f"2026-12-{day}T23:00Z") for day in range(24, 30)]}, standings)
+    data = nba.get_schedule_strength(conference="east")["data"]
+    assert len(data["teams"][0]["opponents"]) == 6
+
+
+def test_invalid_record_names_team_and_game(served):
+    standings = _standings()
+    standings["groups"][0]["entries"][0]["wins"] = "-"
+    game = _game(BILLS, PATS)
+    served({"202612": [game]}, standings)
+    data = nfl.get_schedule_strength()["data"]
+    assert not data["complete"] and not data["teams"]
+    assert "Buffalo Bills" in data["note"] and game["id"] in data["note"]
+
+
+@pytest.mark.parametrize("mixed", [False, True])
+def test_no_record_has_no_percentage_or_rank(served, mixed):
+    standings = _standings()
+    for row in standings["groups"][0]["entries"]:
+        row.update(wins="0", losses="0")
+    served({"202612": [_game(BILLS, PATS)] + ([_game(JETS, SAINTS)] if mixed else [])}, standings)
+    data = nfl.get_schedule_strength()["data"]
+    for row in data["teams"]:
+        if row["abbreviation"] == "NYJ":
+            assert row["rank"] == 1 and row["opponents_win_pct"] == 0.429
+        else:
+            assert row["rank"] is row["opponents_win_pct"] is None
+    if mixed:
+        assert data["hardest"] == data["easiest"] and data["hardest"].startswith("New York Jets:")
+    else:
+        assert "No games have been played" in data["hardest"] == data["easiest"]
+
+
+@pytest.mark.parametrize("records, ranks", [([(40, 41), (39, 40)], [1, 2]), ([(4, 4), (5, 5)], [1, 1])])
+def test_ties_use_exact_ratios_not_display_precision(served, records, ranks):
+    standings = _standings()
+    for row, (wins, losses) in zip(standings["groups"][0]["entries"], records):
+        row.update(wins=str(wins), losses=str(losses))
+    served({"202612": [_game(BILLS, FALCONS), _game(PATS, SAINTS)]}, standings)
+    data = nba.get_schedule_strength(conference="NFC")["data"]
+    assert [r["rank"] for r in data["teams"]] == ranks
+    if ranks == [1, 1]:
+        assert data["hardest"] == "Atlanta Falcons and New Orleans Saints, tied: remaining opponents' combined record is worth .500"
+    else:
+        assert [r["opponents_win_pct"] for r in data["teams"]] == [0.494, 0.494]
+        assert data["hardest"].startswith("Atlanta Falcons:") and data["easiest"].startswith("New Orleans Saints:")
+
+
+@pytest.mark.parametrize("group", [False, 0, {}, [], " ", 10**5000], ids=["false", "zero", "dict", "list", "blank", "huge"])
+def test_bad_group_is_rejected_before_lookup(served, group):
+    calls = served(WEEKS)
+    answer = nfl.get_schedule_strength(conference=group)
+    assert not answer["status"] and "non-empty" in answer["message"] and not calls
+
+
+def test_standings_error_is_preserved(served):
+    calls = served(WEEKS, {"error": True, "message": "standings offline"})
+    answer = nfl.get_schedule_strength()
+    assert not answer["status"] and answer["message"] == "standings offline" and not calls
+
+
+def test_other_scoreboard_calls_still_cache(monkeypatch):
+    calls = []
+
+    def fetch(url, **kwargs):
+        calls.append(url)
+        return b'{"events":[]}', None
+
+    monkeypatch.setattr(_espn_base, "_cache", {})
+    monkeypatch.setattr(_espn_base, "_http_fetch", fetch)
+    for _ in range(2):
+        assert _espn_base.espn_request("football/nfl", "scoreboard", {"dates": "20261225"}) == {"events": []}
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("case", ["fallback", "division", "corrupt"])
+def test_real_standings_and_scoreboard_cache(monkeypatch, case):
+    months = []
+
+    def fetch(url, **kwargs):
+        query = parse_qs(urlparse(url).query)
+        if "standings" in url:
+            if "level" in query and case == "division":
+                return None, {"error": True, "message": "HTTP 503", "status_code": 503}
+            page = deepcopy(DIVISIONS if "level" in query else CONFERENCES)
+            year = int(query.get("season", ["2026"])[0])
+            for child in page["children"]:
+                if "standings" not in child:
+                    continue
+                table = child["standings"]
+                table.update(season=year, seasonType=2)
+                for entry in table["entries"]:
+                    for stat in entry["stats"]:
+                        if stat["name"] in ("wins", "losses"):
+                            if case == "fallback" and year == 2026:
+                                stat.update(displayValue="0")
+                            stat.update(value=int(stat["displayValue"]))
+        else:
+            months.append(query["dates"][0])
+            page = {"events": [_game(BILLS, PATS)], "leagues": [{"calendar": ["2026-12-31"]}]}
+            if case == "corrupt" and len(months) == 1:
+                page = {"unexpected": True}
+        return json.dumps(page).encode(), None
+
+    monkeypatch.setattr(_espn_base, "_cache", {})
+    monkeypatch.setattr(_espn_base, "_http_fetch", fetch)
+    for module in (_espn_base, _schedule_strength):
+        monkeypatch.setattr(module, "_now", lambda: NOW)
+    first = nfl.get_schedule_strength(conference="AFC East")
+    assert not first["status"]
+    if case == "fallback":
+        data = first["data"]
+        assert (data["season"], data["defaulted_from"]) == (2025, 2026)
+        assert "2026" in data["note"] and "last season" in first["message"] and not months
+    elif case == "division":
+        assert "Division standings unavailable" in first["message"] and not months
+    else:
+        assert "202612" in first["message"]
+        assert nfl.get_schedule_strength()["data"]["count"] == 2
+        assert months == ["202612", "202612"]

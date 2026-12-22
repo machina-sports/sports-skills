@@ -118,6 +118,8 @@ def get_schedule_strength(*, conference: str | None = None) -> dict:
     "how tough is their run-in?" instead of reading team schedules one by one. ``hardest``,
     ``easiest``, ``most_back_to_backs`` and ``fewest_back_to_backs`` say the answer in words, with
     every team in a tie. ``teams`` ranks everyone by the combined record of the opponents still to play.
+    Teams with no games left are omitted. Check ``complete`` and ``warnings`` before using the ranking.
+    No ranking is returned when only last season's standings are available.
 
     Args:
         conference: "East", "West" or a division such as "Atlantic". Defaults to the whole league.

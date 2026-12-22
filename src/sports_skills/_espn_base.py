@@ -354,7 +354,7 @@ def _live_http_fetch(
 # ============================================================
 
 
-def espn_request(sport_path, resource="scoreboard", params=None, max_retries=_MAX_RETRIES):
+def espn_request(sport_path, resource="scoreboard", params=None, max_retries=_MAX_RETRIES, *, cache=True):
     """ESPN public site API request. Rate-limited and cached.
 
     Args:
@@ -362,9 +362,10 @@ def espn_request(sport_path, resource="scoreboard", params=None, max_retries=_MA
         resource: API resource, e.g. "scoreboard", "teams", "teams/12/roster"
         params: Optional query parameters dict.
         max_retries: Set to 0 for exploratory/probing requests.
+        cache: Set to False when decoded JSON alone does not establish a usable response.
     """
     cache_key = f"espn:{sport_path}:{resource}:{json.dumps(params or {}, sort_keys=True)}"
-    cached = _cache_get(cache_key)
+    cached = _cache_get(cache_key) if cache else None
     if cached is not None:
         return cached
     query = "?" + urllib.parse.urlencode(params) if params else ""
@@ -382,7 +383,8 @@ def espn_request(sport_path, resource="scoreboard", params=None, max_retries=_MA
             return err
         try:
             data = json.loads(raw.decode())
-            _cache_set(cache_key, data, ttl=120)
+            if cache:
+                _cache_set(cache_key, data, ttl=120)
             return data
         except (json.JSONDecodeError, ValueError):
             return {"error": True, "message": "ESPN returned invalid JSON"}

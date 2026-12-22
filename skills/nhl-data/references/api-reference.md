@@ -14,6 +14,14 @@ Get NHL standings by conference and division.
 
 Returns `groups[]` with Eastern/Western conferences and division standings including W-L-OTL, points, regulation wins, goals for/against, and streak.
 
+### get_schedule_strength
+Rank remaining regular-season schedules by opponents' combined points percentage, hardest first.
+- `conference` (str, optional): East or West, or a division such as Atlantic. Defaults to the whole league.
+
+Returns `hardest`, `easiest` and `teams[]` with games left, home, away and neutral counts, opponents' records, back-to-backs left (Eastern dates) and rank. Repeat opponents count each time. Teams with no games left are omitted. A combined record with no games played has no percentage or rank.
+
+Check `complete`, `warnings` and `note` for missing games or an assumed season end. If standings defaulted to last season, the call declines to rank and reports `season` and `defaulted_from`.
+
 ### get_teams
 Get all NHL teams. No parameters.
 
