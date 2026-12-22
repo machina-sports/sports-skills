@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import re
 
+from sports_skills._espn_player import espn_player_status as _espn_player_status
 from sports_skills._response import wrap
 from sports_skills.nba._cdn import (
     get_live_boxscore as _get_live_boxscore,
@@ -32,6 +33,7 @@ from sports_skills.nba._cdn import (
 from sports_skills.nba._cdn import (
     get_player_live_stats as _get_player_live_stats,
 )
+from sports_skills.nba._connector import SPORT_PATH as _SPORT_PATH
 from sports_skills.nba._connector import (
     get_depth_chart as _get_depth_chart,
 )
@@ -640,6 +642,22 @@ def get_nbastats_advanced_boxscore(*, game_id: str) -> dict:
             (e.g. "0022400061"). Not an ESPN event id.
     """
     return wrap(_get_nbastats_advanced_boxscore(_params(game_id=game_id)))
+
+
+def get_player_status(*, player_name: str, timezone: str | None = None) -> dict:
+    """Find which team an NBA player is on now, with their latest game, next game and injury listing.
+
+    Call this first for any question about one player ("is he playing tonight?", "how did he
+    do?", "what team is he on?"): players change teams, so never assume the team. ``summary``
+    says it in words. ``last_game`` has the player's stat line when they played in it, and
+    ``next_game`` can be a game in progress.
+
+    Args:
+        player_name: Player name, full or partial (e.g. "LeBron James").
+        timezone: IANA zone for the days and times (default "America/New_York").
+    """
+    params = _params(player_name=player_name, timezone=timezone)["params"]
+    return wrap(_espn_player_status(_SPORT_PATH, params, _get_team_schedule))
 
 
 def get_player_game_log(

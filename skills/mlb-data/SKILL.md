@@ -59,6 +59,7 @@ Derive the active season from the system prompt's date — not just the calendar
 | `get_standings` | Standings by league and division |
 | `get_teams` | All 30 MLB teams |
 | `get_team_roster` | Full roster for a team |
+| `get_player_status` | One player now: current team, injury listing, latest game with stat line, next game. Use it first for any question about one player |
 | `get_player_game_log` | Per-game stats using `player_id` from `get_team_roster`. Pass `season_type="all"` to include all phases. Check the returned columns for this position. |
 | `get_team_schedule` | Schedule for a specific team |
 | `get_game_summary` | Detailed box score and scoring plays |
