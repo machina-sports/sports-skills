@@ -511,13 +511,15 @@ def _search_kalshi(
         elif events_map[event_ticker]["status"] != status:
             both_open = _market_open(events_map[event_ticker]) and _market_open(m)
             events_map[event_ticker]["status"] = "active" if both_open else "mixed"
+        both_bid = _kalshi_cents(m.get("yes_bid")) and _kalshi_cents(m.get("no_bid"))
         events_map[event_ticker]["markets"].append(
             {
                 "ticker": m.get("ticker", ""),
                 "title": m.get("title", ""),
                 "status": status,
-                "yes_price": m.get("yes_bid", m.get("last_price", 0)),
-                "no_price": m.get("no_bid", 0),
+                # A buyer pays what the best bid on the other side leaves of a dollar.
+                "yes_price": 100 - m["no_bid"] if both_bid else m.get("yes_bid", m.get("last_price", 0)),
+                "no_price": 100 - m["yes_bid"] if both_bid else m.get("no_bid", 0),
                 "volume": m.get("volume", 0),
             }
         )
@@ -3015,8 +3017,8 @@ def compare_odds(request_data: dict) -> dict:
             provenance = _provenance(
                 market_id=kalshi_event_of.get(ticker),
                 contract_id=ticker,
-                # yes_price is yes_bid or, absent that key, last_price; which
-                # one is not recorded in the search shape, so it stays unknown.
+                # yes_price is the buy price, or the best bid or last price when a
+                # side has no bid; which one is not recorded, so it stays unknown.
                 price_kind=None,
             )
             side_prices[side].append((probability, f"kalshi_{identity[side]['name']}", provenance))
@@ -4517,6 +4519,13 @@ def scan_ev(request_data: dict) -> dict:
     return _with_quote_ages(_scan_ev({"params": params}))
 
 
+def _scan_message(found: int, min_edge: float, games: int) -> str:
+    return (
+        f"{found} side(s) priced at least {round(min_edge * 100, 2):g} point(s) below ESPN's fair probability"
+        f" after fees, across {games} pregame game(s)."
+    )
+
+
 def _scan_ev_all(params: dict) -> dict:
     """One value scan over every sport, its rows named by sport and ranked together."""
     sports = sorted(SCOREBOARD_SPORTS)
@@ -4549,7 +4558,7 @@ def _scan_ev_all(params: dict) -> dict:
             "skipped": [row for data in done for row in data["skipped"]],
         },
         warnings,
-        f"{len(opportunities)} side(s) priced below ESPN's fair probability across {games} pregame game(s).",
+        _scan_message(len(opportunities), done[0]["min_edge"], games),
     )
 
 
@@ -4641,7 +4650,8 @@ def _scan_ev(request_data: dict) -> dict:
                 },
             }
             sides.append((edge, row))
-    opportunities = [row for edge, row in sides if edge > 0 and edge >= min_edge]
+    # The edge as shown decides, so a side shown at the minimum is never left out.
+    opportunities = [row for edge, row in sides if edge > 0 and row["edge"] >= min_edge]
     opportunities.sort(key=lambda row: row["edge"], reverse=True)
     closest = {}
     if query or not opportunities:
@@ -4649,7 +4659,7 @@ def _scan_ev(request_data: dict) -> dict:
         for _edge, row in sorted(sides, key=lambda side: side[1]["ev_per_dollar"], reverse=True):
             closest.setdefault((row["event_id"], row["side"]) if query else row["event_id"], row)
     closest = list(closest.values())
-    message = f"{len(opportunities)} side(s) priced below ESPN's fair probability across {len(priced)} pregame game(s)."
+    message = _scan_message(len(opportunities), min_edge, len(priced))
     if query and not games:
         message = f"No game of {query} on this date. Look up the date of its next game and scan that date."
 

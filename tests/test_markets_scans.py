@@ -116,6 +116,19 @@ class TestScanEv:
         assert result["data"]["min_edge"] == 0.01
         assert result["data"]["opportunities"] == []  # Polymarket IND nets 0.00435
 
+    def test_an_edge_shown_as_one_point_counts_as_one_point(self):
+        """A net edge of 0.0099 was left out for being under 0.01, then named as the closest side "at 0.01"."""
+        data = _run(scan_ev, {"sport": "nba", "fee_per_contract": 0.00691})["data"]
+        assert {row["edge"] for row in data["opportunities"]} == {0.01}
+
+    def test_the_message_says_how_far_below_the_fair_price_was_asked_for(self):
+        """ "0 sides priced below fair" sat beside a side that was 0.4 points below, and an answer said both."""
+        wanted = "0 side(s) priced at least 1 point(s) below ESPN's fair probability after fees"
+        for sport in ("nba", "all"):
+            result = _run(scan_ev, {"sport": sport})
+            assert result["data"]["closest"][0]["edge"] == 0.004
+            assert result["message"].startswith(wanted)
+
     def test_names_the_side_closest_to_a_fair_price_when_no_side_clears(self):
         """An empty list sent the reader through seven more lookups to find a pick."""
         data = _run(scan_ev, {"sport": "nba"})["data"]

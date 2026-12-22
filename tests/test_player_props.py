@@ -76,7 +76,7 @@ def test_a_night_lists_the_line_nearest_even_for_each_games_top_players(venue):
         "points",
         "2026-12-22",
     )
-    assert (event["markets"][0]["yes_price"], event["markets"][0]["no_price"]) == (61, 38)
+    assert (event["markets"][0]["yes_price"], event["markets"][0]["no_price"]) == (62, 39)
     assert result["data"]["lines_listed"] == 8
 
 
