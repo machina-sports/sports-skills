@@ -6623,7 +6623,7 @@ def _games_of(query: str, games: list[dict], sport: str = "") -> list[dict]:
             return [city, *ns, *(f"{city} {n}" for n in ns)]
 
         def says(n, team):
-            # The half is one of this team's names, or holds its club's whole nickname ("LA Lakers").
+            # The half is one of this team's names, or holds its club's whole nickname ("BOS Celtics").
             asked = f" {' '.join(plain[n])} "
             return exact(own_names(team), n) or any(
                 club_of(team, ns) and (exact(club_names(city, ns), n) or any(f" {_normalize_name(x)} " in asked for x in ns))
@@ -6631,11 +6631,7 @@ def _games_of(query: str, games: list[dict], sport: str = "") -> list[dict]:
             )
 
         def names_a_club(n):
-            asked = f" {' '.join(plain[n])} "
-            return any(
-                exact(club_names(city, ns), n) or any(f" {_normalize_name(x)} " in asked for x in ns)
-                for city, ns in table.items()
-            )
+            return any(exact(club_names(city, ns), n) for city, ns in table.items())
 
         # Only a half that is a team's name rules games out; else the games are main's.
         naming = [bool(plain[n]) and (names_a_club(n) or any(says(n, team) for team in teams)) for n in range(2)]
@@ -6644,7 +6640,7 @@ def _games_of(query: str, games: list[dict], sport: str = "") -> list[dict]:
             ends = [game.get(key) or {} for key in ("home", "away")]
             for n in range(2):
                 # A half that names a team not in this game rules the game out ("Boston vs Lakers").
-                if naming[n] and not any(says(n, t) or strict(t, plain[n]) or strict(t, spelled[n]) for t in ends):
+                if naming[n] and not any(says(n, t) or strict(t, plain[n]) for t in ends):
                     return False
             hit = [{k for k, t in enumerate(ends) if naming[n] and sure(t, spelled[n])} for n in range(2)]
             # Two halves naming teams must name both sides ("Boston vs Celtics" is no game).

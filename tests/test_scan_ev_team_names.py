@@ -556,6 +556,18 @@ _SPARKS = [
     _espn("401857075", ("Los Angeles Sparks", "LA"), ("Chicago Sky", "CHI")),
     _espn("401857076", ("Connecticut Sun", "CON"), ("Phoenix Mercury", "PHX")),
 ]
+_MIAMIS = [
+    _espn("401918139", ("Virginia Cavaliers", "UVA", "Virginia", "Cavaliers", "Virginia"), ("Miami Hurricanes", "MIA", "Miami", "Hurricanes", "Miami")),
+    _espn("401911096", ("Miami (OH) RedHawks", "M-OH", "Miami (OH)", "RedHawks", "Miami OH"), ("Kent State Golden Flashes", "KENT", "Kent State", "Golden Flashes", "Kent State")),
+]
+_DEC26 = [
+    _espn("401910187", ("Portland Trail Blazers", "POR", "Portland", "Trail Blazers", "Trail Blazers"), ("Washington Wizards", "WSH", "Washington", "Wizards", "Wizards")),
+    _espn("401910194", ("Memphis Grizzlies", "MEM", "Memphis", "Grizzlies", "Grizzlies"), ("LA Clippers", "LAC", "LA", "Clippers", "Clippers")),
+]
+_DEC25 = [
+    _espn("401909098", ("Miami Heat", "MIA", "Miami", "Heat", "Heat"), ("Boston Celtics", "BOS", "Boston", "Celtics", "Celtics")),
+    _espn("401909101", ("Denver Nuggets", "DEN", "Denver", "Nuggets", "Nuggets"), ("Golden State Warriors", "GS", "Golden State", "Warriors", "Warriors")),
+]
 _CHARGERS = [
     _espn("401873150", ("Los Angeles Chargers", "LAC"), ("Miami Dolphins", "MIA")),
     _espn("401873152", ("Tennessee Titans", "TEN"), ("Las Vegas Raiders", "LV")),
@@ -583,10 +595,18 @@ _CHARGERS = [
         ("cbb", _JAN16, "Saint Mary's vs Auburn", []),
         ("cbb", _JAN16, "Mount St. Mary's vs Pepperdine", []),
         ("cbb", _JAN16, "Mississippi State vs Auburn", []),
+        ("cbb", _JAN16, "Mississippi St vs Auburn", []),
         ("cfb", _OCT3, "Central Connecticut vs Syracuse", []),
         ("cbb", _MAR6, "Duquesne vs North Carolina", []),
         ("cbb", _MAR6, "Dukes vs North Carolina", []),
         ("nfl", _CHARGERS, "Las Vegas vs Miami Dolphins", []),
+        ("cbb", _MAR6, "Duke's vs Davidson", []),
+        ("nba", _DEC25, "LA Lakers vs Celtics", []),
+        # A whole name of one school leaves a school it is a word of ("Miami" of Miami (OH)).
+        ("cbb", _MIAMIS, "Miami vs Kent State", ["401911096"]),
+        # ESPN's "LA" of the Clippers is no one club, and a side that is no whole name is not a second name.
+        ("nba", _DEC26, "LA vs Wizards", ["401910187"]),
+        ("nba", _DEC25, "Golden vs Warriors", ["401909101"]),
     ],
 )
 def test_a_side_rules_games_out_only_by_a_whole_name(sport, slate, query, named):
