@@ -62,6 +62,7 @@ ESPN names an NBA season by the year it ends: 2026-27 is `2027`, so in February 
 | `get_teams` | All 30 NBA teams |
 | `get_team_roster` | Full roster for a team |
 | `get_team_schedule` | Schedule for a specific team |
+| `get_schedule_strength` | Every team's remaining schedule ranked by its opponents' records: hardest, easiest, ties, and back-to-backs left. One call; `conference` narrows it to a conference or division |
 | `get_team_scoring` | Team scoring over the last 1 to 10 completed games: ranked player totals and each game's leaders |
 | `get_game_summary` | Detailed box score and scoring plays |
 | `get_leaders` | NBA statistical leaders |
