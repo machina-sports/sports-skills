@@ -16,9 +16,10 @@ import tempfile
 import types
 import unicodedata
 import urllib.parse
+from contextvars import ContextVar
 from pathlib import Path
 
-VERSION = "0.45.21"
+VERSION = "0.45.22"
 SCOREBOARD_SPORTS = ("nba", "nfl", "mlb", "nhl", "wnba", "cfb", "cbb")
 POLYMARKET_TODAYS_PARAMS = ("offset", "date", "timezone", "sports_market_types", "compact")
 GLEAGUE_SOURCES = ("__init__.py", "_cdn.py", "_connector.py", "_stats.py")
@@ -817,6 +818,12 @@ for _combined, _expected_reads in (
         {
             "re": re,
             "datetime": None,
+            "daily_schedule_notes": ContextVar("daily_schedule_notes", default=None),
+            "incomplete_page": lambda page: False,
+            "_complete_espn_match": lambda event: True,
+            "_espn_match_id": lambda event: event["id"],
+            "_espn_match_teams": lambda event: event["id"],
+            "_espn_match_note": lambda event: None,
             "LEAGUES": {"premier-league": {"espn": "eng.1", "espn_id": "700"}},
             "_espn_scoreboard_all": lambda slug, date_key, rows=_combined: rows,
             "_espn_request": lambda slug, resource, params, rows=_combined: (
