@@ -143,6 +143,24 @@ def test_single_leader_stat_keeps_published_precision_without_losing_the_value(n
     assert category["leaders"][0]["value"] == expected
 
 
+@pytest.mark.parametrize(
+    "name, raw, expected",
+    [
+        ("Plus/Minus", -12.5, "-12.5"),
+        ("Plus/Minus", -0.5, "-0.5"),
+        ("On-Base Percentage", 1.0, "1.000"),
+        ("Slugging Percentage", 1.0, "1.000"),
+        ("Passer Rating", 100.0, "100.0"),
+        ("Yards Per Attempt", 8.0, "8.0"),
+        ("Points", None, ""),
+    ],
+)
+def test_leader_without_display_text_uses_the_category_precision(name, raw, expected):
+    leader = {"value": raw, "displayValue": None}
+    (category,) = _espn_base._resolve_leaders([{"displayName": name, "leaders": [leader]}])
+    assert category["leaders"][0]["value"] == expected
+
+
 @pytest.mark.parametrize("connector", [cfb, cbb])
 def test_current_rankings_report_season_and_week(monkeypatch, connector):
     """Without arguments ESPN sends latestSeason/latestWeek, not season/week."""

@@ -2713,13 +2713,15 @@ def _leader_value(category, raw, display=""):
         kind in category for kind in ("earned run", "goals against", "walks plus hits")
     ):
         return f"{number:.2f}"
-    if category in ("batting average", "on-base-plus-slugging", "ops", "save percentage"):
+    if category in (
+        "batting average", "on-base percentage", "slugging percentage", "on-base-plus-slugging", "ops", "save percentage"
+    ):
         return f"{number:.3f}"
-    if "per game" in category:
+    if "per game" in category or category in ("passer rating", "yards per attempt"):
         return f"{number:.1f}"
     if number.is_integer():
         return str(int(number))
-    return f"{number:.3f}" if number < 2 and "sack" not in category else f"{number:.1f}"
+    return f"{number:.3f}" if 0 < number < 2 and "sack" not in category else f"{number:.1f}"
 
 
 def _resolve_leaders(categories: list, limit=None) -> list:
@@ -2750,7 +2752,7 @@ def _resolve_leaders(categories: list, limit=None) -> list:
                 athlete_id = ""
 
             value = _leader_value(
-                cat.get("displayName") or cat.get("name") or "", leader.get("value"), leader.get("displayValue", "")
+                cat.get("displayName") or cat.get("name") or "", leader.get("value"), leader.get("displayValue") or ""
             )
 
             leaders_list.append(
