@@ -1269,9 +1269,48 @@ _KALSHI_TEAM_CODES = {
 }
 
 
-def _kalshi_team_code(sport: str, abbreviation: str) -> str:
-    """The code Kalshi uses in tickers for the team ESPN abbreviates this way."""
-    return _KALSHI_TEAM_CODES.get(sport, {}).get(abbreviation, abbreviation)
+def _kalshi_team_code(sport: str, team: dict) -> str:
+    """The code Kalshi uses in tickers for one of an identity's teams."""
+    abbreviation = team["abbreviation"]
+    return team.get("kalshi_code") or _KALSHI_TEAM_CODES.get(sport, {}).get(abbreviation, abbreviation)
+
+
+#: After a school's name these make it another school: Oklahoma is not Oklahoma State.
+_OTHER_SCHOOL = {"state", "southern", "tech", "a&m", "central"}
+
+
+def _names_school(label: str, team: dict) -> bool:
+    """Whether Kalshi's "Indiana St." is ESPN's "Indiana State Sycamores"."""
+    from sports_skills.kalshi._connector import _plain
+
+    def words(name):
+        first, *rest = re.sub(r"[.'\u2018\u2019()]", "", _plain(name)).replace("-", " ").split() or [""]
+        return [first, *("state" if word == "st" else word for word in rest)]
+
+    said, name = words(label), words(team["name"])
+    if said == name[: len(said)]:
+        return not _OTHER_SCHOOL.intersection(name[len(said) : len(said) + 1])
+    return label.strip().upper() == team["abbreviation"]
+
+
+def _learn_kalshi_codes(events: list[dict], identity: dict) -> None:
+    """Take Kalshi's codes from the one listing that names both of a game's schools on its day.
+
+    There are hundreds of college teams, and the two sources abbreviate a third of them differently.
+    """
+    found = []
+    for event in events:
+        date, _ = _kalshi_event_date_pair(event["event_ticker"].partition("-")[2])
+        labels = str(event.get("title") or "").split(" vs ")
+        teams = (identity["away"], identity["home"])
+        if date == identity["venue_date"] and len(labels) == 2 and all(map(_names_school, labels, teams)):
+            codes = [
+                m["ticker"].rsplit("-", 1)[1] for label in labels for m in event["markets"] if m["title"] == f"{label} wins"
+            ]
+            if len(codes) == 2:
+                found.append(codes)
+    if len(found) == 1:
+        identity["away"]["kalshi_code"], identity["home"]["kalshi_code"] = found[0]
 
 
 def _kalshi_event_date_pair(tail: str) -> tuple[str | None, str | None]:
@@ -1298,7 +1337,7 @@ def _on_the_venue_day(events: list[dict], identity: dict) -> list[dict]:
     if not mapped:
         return events
     series = f"{mapped}GAME"
-    away, home = (_kalshi_team_code(sport, identity[side]["abbreviation"]) for side in ("away", "home"))
+    away, home = (_kalshi_team_code(sport, identity[side]) for side in ("away", "home"))
     matched = []
     for event in events:
         ticker = str(event.get("event_ticker") or "")
@@ -1332,16 +1371,19 @@ def _search_kalshi_game(identity: dict, sport: str, report: dict | None = None) 
     """
     series = KALSHI_SERIES.get(sport)
     if series and identity.get("dates"):
-        events = _search_kalshi("", sport, report=report, series_ticker=f"{series}GAME")
-        matched = [
-            event
-            for event in events
-            if any(
+        events = _search_kalshi("", sport, report=report, series_ticker=f"{series}GAME", limit=1000)
+
+        def this_game(event):
+            return any(
                 not _kalshi_ticker_identity(market.get("ticker"), sport, identity, side)
                 for market in event.get("markets") or []
                 for side in ("home", "away")
             )
-        ]
+
+        matched = list(filter(this_game, events))
+        if not matched and sport in ("cbb", "cfb"):
+            _learn_kalshi_codes(events, identity)
+            matched = list(filter(this_game, events))
         if matched:
             return matched
     return _search_kalshi(_matchup_query(identity), sport, report=report)
@@ -1373,8 +1415,8 @@ def _kalshi_ticker_identity(ticker: str, sport: str, identity: dict, side: str) 
     if not pair:
         return f"Kalshi ticker '{ticker}' does not name a dated matchup"
 
-    home_abbr = _kalshi_team_code(sport, identity["home"]["abbreviation"])
-    away_abbr = _kalshi_team_code(sport, identity["away"]["abbreviation"])
+    home_abbr = _kalshi_team_code(sport, identity["home"])
+    away_abbr = _kalshi_team_code(sport, identity["away"])
     if pair not in (f"{away_abbr}{home_abbr}", f"{home_abbr}{away_abbr}"):
         return f"Kalshi ticker '{ticker}' prices {pair}, not {away_abbr} @ {home_abbr}"
 
@@ -1383,7 +1425,7 @@ def _kalshi_ticker_identity(ticker: str, sport: str, identity: dict, side: str) 
     if date not in identity["dates"]:
         return f"Kalshi ticker '{ticker}' is dated {date}; this game is played {' / '.join(sorted(identity['dates']))}"
 
-    want = _kalshi_team_code(sport, identity[side]["abbreviation"])
+    want = _kalshi_team_code(sport, identity[side])
     if parts[2] != want:
         return f"Kalshi ticker '{ticker}' is the {parts[2]} side; {side} here is {want}"
     return ""

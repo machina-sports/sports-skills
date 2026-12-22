@@ -2322,7 +2322,7 @@ class TestCompareOddsKalshiByTicker:
             _kalshi_event("KXNFLGAME-26NOV22MIABUF", "Miami vs Buffalo", {"BUF": 74, "MIA": 27}),
         ]
 
-        def search(entity, sport, report=None, series_ticker=None):
+        def search(entity, sport, report=None, series_ticker=None, limit=200):
             if report is not None:
                 report["transport"] = "ok"
             return series_events if series_ticker == "KXNFLGAME" else []
@@ -2340,7 +2340,7 @@ class TestCompareOddsKalshiByTicker:
     def test_falls_back_to_the_text_search(self):
         calls = []
 
-        def search(entity, sport, report=None, series_ticker=None):
+        def search(entity, sport, report=None, series_ticker=None, limit=200):
             calls.append((entity, series_ticker))
             return []
 
