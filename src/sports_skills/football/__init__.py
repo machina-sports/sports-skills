@@ -272,8 +272,9 @@ def get_team_schedule(
 
     ``name_note`` says how a shared or short name was read, and what else it can mean (the
     men's side is taken over a women's side of the same name). Within a competition, a name
-    that is not exact is the one team there whose own name, short name, code and place carry
-    every word of it ("&" and "and" alike; "Women" not counted in a women's competition), so
+    that is not exact is the one team there that carries every word of it, or else whose own
+    name lies inside it with no "Women", "Ladies", "II" or "U21" left over ("Juventus Turin";
+    "and", "of", "de" and gender words in a women's competition are not counted), so
     "Arsenal Women" in the Premier League is no team.
     A name that fits several teams, such as "Inter", or that teams in two covered
     competitions share ("Santos"), is an error that lists the candidates (name, id, league); pass

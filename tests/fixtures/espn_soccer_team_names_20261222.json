@@ -1357,6 +1357,390 @@
 "shortDisplayName": "West Ham "
 }
 }
+],
+"fra.1": [
+{
+"team": {
+"id": "172",
+"location": "AJ Auxerre",
+"name": "AJ Auxerre",
+"abbreviation": "AUX",
+"displayName": "AJ Auxerre",
+"shortDisplayName": "Auxerre"
+}
+},
+{
+"team": {
+"id": "174",
+"location": "AS Monaco",
+"name": "AS Monaco",
+"abbreviation": "MON",
+"displayName": "AS Monaco",
+"shortDisplayName": "Monaco"
+}
+},
+{
+"team": {
+"id": "7868",
+"location": "Angers",
+"name": "Angers",
+"abbreviation": "ANG",
+"displayName": "Angers",
+"shortDisplayName": "Angers"
+}
+},
+{
+"team": {
+"id": "6997",
+"location": "Brest",
+"name": "Brest",
+"abbreviation": "BRE",
+"displayName": "Brest",
+"shortDisplayName": "Brest"
+}
+},
+{
+"team": {
+"id": "3236",
+"location": "Le Havre AC",
+"name": "Le Havre AC",
+"abbreviation": "HAC",
+"displayName": "Le Havre AC",
+"shortDisplayName": "Le Havre AC"
+}
+},
+{
+"team": {
+"id": "2697",
+"location": "Le Mans",
+"name": "Le Mans",
+"abbreviation": "MNS",
+"displayName": "Le Mans",
+"shortDisplayName": "Le Mans"
+}
+},
+{
+"team": {
+"id": "175",
+"location": "Lens",
+"name": "Lens",
+"abbreviation": "RCL",
+"displayName": "Lens",
+"shortDisplayName": "Lens"
+}
+},
+{
+"team": {
+"id": "166",
+"location": "Lille",
+"name": "Lille",
+"abbreviation": "LILL",
+"displayName": "Lille",
+"shortDisplayName": "Lille"
+}
+},
+{
+"team": {
+"id": "273",
+"location": "Lorient",
+"name": "Lorient",
+"abbreviation": "LOR",
+"displayName": "Lorient",
+"shortDisplayName": "Lorient"
+}
+},
+{
+"team": {
+"id": "167",
+"location": "Lyon",
+"name": "Lyon",
+"abbreviation": "LYON",
+"displayName": "Lyon",
+"shortDisplayName": "Lyon"
+}
+},
+{
+"team": {
+"id": "176",
+"location": "Marseille",
+"name": "Marseille",
+"abbreviation": "OLM",
+"displayName": "Marseille",
+"shortDisplayName": "Marseille"
+}
+},
+{
+"team": {
+"id": "2502",
+"location": "Nice",
+"name": "Nice",
+"abbreviation": "NICE",
+"displayName": "Nice",
+"shortDisplayName": "Nice"
+}
+},
+{
+"team": {
+"id": "6851",
+"location": "Paris FC",
+"name": "Paris FC",
+"abbreviation": "PAR",
+"displayName": "Paris FC",
+"shortDisplayName": "Paris FC"
+}
+},
+{
+"team": {
+"id": "160",
+"location": "Paris Saint-Germain",
+"name": "Paris Saint-Germain",
+"abbreviation": "PSG",
+"displayName": "Paris Saint-Germain",
+"shortDisplayName": "PSG"
+}
+},
+{
+"team": {
+"id": "169",
+"location": "Stade Rennais",
+"name": "Stade Rennais",
+"abbreviation": "REN",
+"displayName": "Stade Rennais",
+"shortDisplayName": "Rennes"
+}
+},
+{
+"team": {
+"id": "180",
+"location": "Strasbourg",
+"name": "Strasbourg",
+"abbreviation": "STR",
+"displayName": "Strasbourg",
+"shortDisplayName": "Strasbourg"
+}
+},
+{
+"team": {
+"id": "179",
+"location": "Toulouse",
+"name": "Toulouse",
+"abbreviation": "TOU",
+"displayName": "Toulouse",
+"shortDisplayName": "Toulouse"
+}
+},
+{
+"team": {
+"id": "170",
+"location": "Troyes",
+"name": "Troyes",
+"abbreviation": "TRY",
+"displayName": "Troyes",
+"shortDisplayName": "Troyes"
+}
+}
+],
+"esp.1": [
+{
+"team": {
+"id": "96",
+"location": "Alavés",
+"name": "Alavés",
+"abbreviation": "ALA",
+"displayName": "Alavés",
+"shortDisplayName": "Alavés"
+}
+},
+{
+"team": {
+"id": "93",
+"location": "Athletic Club",
+"name": "Athletic Club",
+"abbreviation": "ATH",
+"displayName": "Athletic Club",
+"shortDisplayName": "Athletic"
+}
+},
+{
+"team": {
+"id": "1068",
+"location": "Atlético Madrid",
+"name": "Atlético Madrid",
+"abbreviation": "ATM",
+"displayName": "Atlético Madrid",
+"shortDisplayName": "Atlético"
+}
+},
+{
+"team": {
+"id": "83",
+"location": "Barcelona",
+"name": "Barcelona",
+"abbreviation": "BAR",
+"displayName": "Barcelona",
+"shortDisplayName": "Barcelona"
+}
+},
+{
+"team": {
+"id": "85",
+"location": "Celta Vigo",
+"name": "Celta Vigo",
+"abbreviation": "CEL",
+"displayName": "Celta Vigo",
+"shortDisplayName": "Celta Vigo"
+}
+},
+{
+"team": {
+"id": "90",
+"location": "Deportivo",
+"name": "Deportivo",
+"abbreviation": "DEP",
+"displayName": "Deportivo",
+"shortDisplayName": "Deportivo"
+}
+},
+{
+"team": {
+"id": "3751",
+"location": "Elche",
+"name": "Elche",
+"abbreviation": "ELC",
+"displayName": "Elche",
+"shortDisplayName": "Elche"
+}
+},
+{
+"team": {
+"id": "88",
+"location": "Espanyol",
+"name": "Espanyol",
+"abbreviation": "ESP",
+"displayName": "Espanyol",
+"shortDisplayName": "Espanyol"
+}
+},
+{
+"team": {
+"id": "2922",
+"location": "Getafe",
+"name": "Getafe",
+"abbreviation": "GET",
+"displayName": "Getafe",
+"shortDisplayName": "Getafe"
+}
+},
+{
+"team": {
+"id": "1538",
+"location": "Levante",
+"name": "Levante",
+"abbreviation": "LEV",
+"displayName": "Levante",
+"shortDisplayName": "Levante"
+}
+},
+{
+"team": {
+"id": "99",
+"location": "Málaga",
+"name": "Málaga",
+"abbreviation": "MCF",
+"displayName": "Málaga",
+"shortDisplayName": "Málaga"
+}
+},
+{
+"team": {
+"id": "97",
+"location": "Osasuna",
+"name": "Osasuna",
+"abbreviation": "OSA",
+"displayName": "Osasuna",
+"shortDisplayName": "Osasuna"
+}
+},
+{
+"team": {
+"id": "87",
+"location": "Racing Santander",
+"name": "Racing Santander",
+"abbreviation": "RAC",
+"displayName": "Racing Santander",
+"shortDisplayName": "Racing"
+}
+},
+{
+"team": {
+"id": "101",
+"location": "Rayo Vallecano",
+"name": "Rayo Vallecano",
+"abbreviation": "RAY",
+"displayName": "Rayo Vallecano",
+"shortDisplayName": "Rayo"
+}
+},
+{
+"team": {
+"id": "244",
+"location": "Real Betis",
+"name": "Real Betis",
+"abbreviation": "BET",
+"displayName": "Real Betis",
+"shortDisplayName": "Betis"
+}
+},
+{
+"team": {
+"id": "86",
+"location": "Real Madrid",
+"name": "Real Madrid",
+"abbreviation": "RMA",
+"displayName": "Real Madrid",
+"shortDisplayName": "Real Madrid"
+}
+},
+{
+"team": {
+"id": "89",
+"location": "Real Sociedad",
+"name": "Real Sociedad",
+"abbreviation": "RSO",
+"displayName": "Real Sociedad",
+"shortDisplayName": "Real Sociedad"
+}
+},
+{
+"team": {
+"id": "243",
+"location": "Sevilla",
+"name": "Sevilla",
+"abbreviation": "SEV",
+"displayName": "Sevilla",
+"shortDisplayName": "Sevilla"
+}
+},
+{
+"team": {
+"id": "94",
+"location": "Valencia",
+"name": "Valencia",
+"abbreviation": "VAL",
+"displayName": "Valencia",
+"shortDisplayName": "Valencia"
+}
+},
+{
+"team": {
+"id": "102",
+"location": "Villarreal",
+"name": "Villarreal",
+"abbreviation": "VIL",
+"displayName": "Villarreal",
+"shortDisplayName": "Villarreal"
+}
+}
 ]
 }
 }
