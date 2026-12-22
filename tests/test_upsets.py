@@ -1,175 +1,624 @@
-"""markets.get_upsets: a day's finished games won by the underdog, by the price before the start."""
+"""markets.get_upsets: a day's finished games won by the underdog, by the last trade before the start.
+
+ESPN and Kalshi are answered at their HTTP fetch, so the real scoreboard parsers, listing reads,
+candle requests and caches all run.
+"""
+
+import json
+import urllib.parse
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 
-from sports_skills import markets
+from sports_skills import _espn_base, markets
 from sports_skills.cli import _REGISTRY
 from sports_skills.kalshi import _connector as kalshi
 from sports_skills.markets import _connector as connector
 
-START = "2026-12-22T01:00Z"  # 8 PM Eastern on December 21
-START_TS = 1797901200
+DAY = "2026-12-21"
+EIGHT_PM = "2026-12-22T01:00Z"  # 8 PM Eastern on December 21
+EIGHT_PM_TS = 1797901200
+PATHS = {
+    "basketball/nba": "nba",
+    "basketball/mens-college-basketball": "cbb",
+    "hockey/nhl": "nhl",
+    "baseball/mlb": "mlb",
+    "football/nfl": "nfl",
+    "football/college-football": "cfb",
+    "basketball/wnba": "wnba",
+}
+SERIES = {"nba": "KXNBAGAME", "cbb": "KXNCAAMBGAME", "nhl": "KXNHLGAME", "mlb": "KXMLBGAME", "nfl": "KXNFLGAME"}
 
 
-def _team(name, abbreviation, score):
-    return {"name": name, "abbreviation": abbreviation, "id": "1", "score": score}
+def ts(iso):
+    return int(datetime.fromisoformat(iso.replace("Z", "+00:00")).timestamp())
 
 
-def _game(away, home, status="closed", sport="nba"):
+def team(abbr, name=None, score="0", winner=False, location=None, missing_score=False):
+    out = {"team": {"displayName": name or abbr, "abbreviation": abbr, "id": abbr}, "winner": winner}
+    if location:
+        out["team"]["location"] = location
+    if not missing_score:
+        out["score"] = score
+    return out
+
+
+def game(away, home, start=EIGHT_PM, status="FINAL", winner="away"):
+    """away/home: (abbr, name, score[, location]); winner: 'away', 'home' or None (ESPN's flag)."""
+    sides = []
+    for side, row in (("home", home), ("away", away)):
+        abbr, name, score, *where = row
+        entry = team(abbr, name, score, winner == side, where[0] if where else None, score is None)
+        sides.append({**entry, "homeAway": side})
     return {
-        "sport": sport,
-        "event_id": "1",
-        "name": f"{away['name']} at {home['name']}",
-        "start_time": START,
-        "status": status,
-        "home": home,
-        "away": away,
+        "name": f"{away[1]} at {home[1]}",
+        "competitions": [{"date": start, "status": {"type": {"name": "STATUS_" + status}}, "competitors": sides}],
     }
 
 
-def _settled(away, home, day="26DEC21"):
-    ticker = f"KXNBAGAME-{day}{away}{home}"
-    return {"event_ticker": ticker, "markets": [{"ticker": f"{ticker}-{side}"} for side in (away, home)]}
+def listing(ticker, sides, result_yes, closed="2026-12-22T04:00Z", labels=None):
+    """One settled game listing: a market per side, as /markets lists them."""
+    return [
+        {
+            "ticker": f"{ticker}-{side}",
+            "event_ticker": ticker,
+            "title": f"{(labels or dict.fromkeys(sides))[side] or side} wins",
+            "yes_sub_title": (labels or dict.fromkeys(sides))[side] or side,
+            "result": "yes" if side == result_yes else "no",
+            "close_time": closed,
+        }
+        for side in sides
+    ]
 
 
-def _candle(end, cents):
-    return {"end_period_ts": end, "price": {"close_dollars": f"{cents / 100:.4f}"}}
+class Feeds:
+    """ESPN scoreboards and Kalshi's settled listings and trades, answered at the HTTP fetch."""
+
+    def __init__(self):
+        self.games = {}  # sport -> ESPN events
+        self.markets = {}  # series -> settled markets
+        self.trades = {}  # ticker -> [(ts, price)]
+        self.sent = []
+        self.espn_down = set()
+        self.listing = lambda series, query: None  # an override: (bytes, err) or None
+        self.candles_down = False
+
+    def espn(self, url, *args, **kwargs):
+        path = urllib.parse.urlsplit(url).path
+        sport = next((s for p, s in PATHS.items() if f"/{p}/" in path), None)
+        self.sent.append(("espn", sport))
+        if sport in self.espn_down:
+            return None, {"error": True, "message": "HTTP 503 from ESPN"}
+        events = [dict(event, id=f"{sport}{i}") for i, event in enumerate(self.games.get(sport, []))]
+        return json.dumps({"events": events}).encode(), None
+
+    def kalshi(self, url):
+        parts = urllib.parse.urlsplit(url)
+        query = dict(urllib.parse.parse_qsl(parts.query))
+        self.sent.append(("kalshi", parts.path.rsplit("/", 1)[-1], query))
+        if parts.path.endswith("/markets/candlesticks"):
+            return self._candles(query)
+        assert parts.path.endswith("/markets"), url
+        override = self.listing(query["series_ticker"], query)
+        if override is not None:
+            return override
+        rows = [
+            m
+            for m in self.markets.get(query["series_ticker"], [])
+            if query.get("status") == "settled"
+            and int(query["min_close_ts"]) <= ts(m["close_time"]) <= int(query["max_close_ts"])
+        ]
+        return json.dumps({"markets": rows, "cursor": ""}).encode(), None
+
+    def _candles(self, query):
+        if self.candles_down:
+            return None, {"error": True, "status_code": 503, "message": "HTTP 503 from Kalshi"}
+        start, end, period = int(query["start_ts"]), int(query["end_ts"]), int(query["period_interval"]) * 60
+        tickers = query["market_tickers"].split(",")
+        count = len(tickers) * ((end - start) // period + 1)
+        if count > connector._KALSHI_CANDLE_CAP:
+            return None, {"error": True, "status_code": 400, "message": f"HTTP 400: {count} candlesticks"}
+        out = []
+        for ticker in tickers:
+            candles = []
+            first = start + (-start) % period  # the first period end at or after start_ts
+            for close in range(first, end + period, period):  # Kalshi also sends the period under way
+                traded = [(t, p) for t, p in self.trades.get(ticker, []) if close - period < t <= close]
+                price = {"close_dollars": f"{traded[-1][1]:.4f}"} if traded else {"previous_dollars": "0.5000"}
+                candles.append({"end_period_ts": close, "price": price})
+            out.append({"market_ticker": ticker, "candlesticks": candles})
+        return json.dumps({"markets": out}).encode(), None
+
+    def kalshi_sent(self, kind=None):
+        return [s for s in self.sent if s[0] == "kalshi" and (kind is None or s[1] == kind)]
 
 
 @pytest.fixture
-def night(monkeypatch):
-    """One night: Charlotte (20¢) and Phoenix (40¢) won as underdogs, Boston (80¢) as the favorite."""
-    state = {
-        "games": [
-            _game(_team("Phoenix Suns", "PHX", "101"), _team("Minnesota Timberwolves", "MIN", "99")),
-            _game(_team("Philadelphia 76ers", "PHI", "96"), _team("Charlotte Hornets", "CHA", "107")),
-            _game(_team("Miami Heat", "MIA", "90"), _team("Boston Celtics", "BOS", "120")),
-        ],
-        "events": [_settled("PHX", "MIN"), _settled("PHI", "CHA"), _settled("MIA", "BOS")],
-        "prices": {"PHX": 40, "CHA": 20, "BOS": 80},
-        "asked": [],
+def feeds(monkeypatch):
+    feeds = Feeds()
+    monkeypatch.setenv("SPORTS_SKILLS_SHARED_CACHE", "off")
+    monkeypatch.setenv("SPORTS_SKILLS_ODDS_CACHE_SECONDS", "0")
+    monkeypatch.setattr(kalshi, "_cache", {})
+    monkeypatch.setattr(_espn_base, "_cache", {})
+    monkeypatch.setattr(kalshi, "_http_fetch", feeds.kalshi)
+    monkeypatch.setattr(_espn_base, "_http_fetch", feeds.espn)
+    return feeds
+
+
+def night(feeds):
+    """Charlotte (20c) and Phoenix (40c) won as underdogs, Boston (80c) as the favorite."""
+    feeds.games["nba"] = [
+        game(("PHX", "Phoenix Suns", "101"), ("MIN", "Minnesota Timberwolves", "99")),
+        game(("PHI", "Philadelphia 76ers", "96"), ("CHA", "Charlotte Hornets", "107"), winner="home"),
+        game(("MIA", "Miami Heat", "90"), ("BOS", "Boston Celtics", "120"), winner="home"),
+    ]
+    feeds.markets["KXNBAGAME"] = [
+        *listing("KXNBAGAME-26DEC21PHXMIN", ("PHX", "MIN"), "PHX"),
+        *listing("KXNBAGAME-26DEC21PHICHA", ("PHI", "CHA"), "CHA"),
+        *listing("KXNBAGAME-26DEC21MIABOS", ("MIA", "BOS"), "BOS"),
+    ]
+    for ticker, price in (("PHXMIN-PHX", 0.40), ("PHICHA-CHA", 0.20), ("MIABOS-BOS", 0.80)):
+        # An earlier price, the last one before the start, and one from the game.
+        feeds.trades[f"KXNBAGAME-26DEC21{ticker}"] = [
+            (EIGHT_PM_TS - 7200, 0.5),
+            (EIGHT_PM_TS - 300, price),
+            (EIGHT_PM_TS + 60, 0.99),
+        ]
+    return feeds
+
+
+def code(i, letter):
+    """A team code of letters only, as tickers carry them: AAA, AAB, ..."""
+    return letter + chr(65 + i // 26 % 26) + chr(65 + i % 26)
+
+
+def upsets(result):
+    return [(u["winner"], u["winner_chance_before"]) for u in result["data"]["upsets"]]
+
+
+def test_the_biggest_upset_comes_first_with_its_exact_price_and_its_time(feeds):
+    night(feeds)
+    result = markets.get_upsets(date=DAY)
+    assert result["status"] is True
+    assert result["data"]["upsets"][0] == {
+        "sport": "nba",
+        "winner": "Charlotte Hornets",
+        "loser": "Philadelphia 76ers",
+        "score": "107-96",
+        "winner_chance_before": 20,
+        "winner_price": 0.2,
+        "price_time": "2026-12-22T00:55Z",
+        "start_time": EIGHT_PM,
+        "ticker": "KXNBAGAME-26DEC21PHICHA-CHA",
+    }
+    assert upsets(result) == [("Charlotte Hornets", 20), ("Phoenix Suns", 40)]
+    data = result["data"]
+    assert (data["finished_games"], data["games_with_a_price"], data["total_upsets"]) == (3, 3, 2)
+    assert "2 of 3" in result["message"] and "showing" not in result["message"]
+    assert connector._cacheable_odds(result)
+
+
+def test_a_complete_night_costs_one_listing_and_one_candle_request_per_league(feeds):
+    night(feeds)
+    markets.get_upsets(sport="nba", date=DAY)
+    assert [s[1] for s in feeds.kalshi_sent()] == ["markets", "candlesticks"]
+    (listing_query,) = [s[2] for s in feeds.kalshi_sent("markets")]
+    midnight = int(datetime(2026, 12, 21, tzinfo=ZoneInfo("America/New_York")).timestamp())
+    # Settled listings of the day only: closed from its midnight to noon the next day, Eastern.
+    assert listing_query["status"] == "settled"
+    assert (int(listing_query["min_close_ts"]), int(listing_query["max_close_ts"])) == (midnight, midnight + 36 * 3600)
+    (candles,) = [s[2] for s in feeds.kalshi_sent("candlesticks")]
+    assert sorted(t.rsplit("-", 1)[1] for t in candles["market_tickers"].split(",")) == ["BOS", "CHA", "PHX"]
+    assert int(candles["end_ts"]) == EIGHT_PM_TS and candles["period_interval"] == "1"
+
+
+def test_a_listing_closed_outside_the_day_is_not_this_day_s(feeds):
+    night(feeds)
+    for market in feeds.markets["KXNBAGAME"]:
+        if "PHICHA" in market["ticker"]:
+            market["close_time"] = "2026-12-23T18:00Z"  # outside the window: never listed for this day
+    result = markets.get_upsets(sport="nba", date=DAY)
+    assert upsets(result) == [("Phoenix Suns", 40)]
+    assert {r["game"]: r["reason"] for r in result["data"]["without_a_price"]} == {
+        "Philadelphia 76ers at Charlotte Hornets": "no settled Kalshi listing is this game (2026-12-21)"
     }
 
-    def request(path, params=None, ttl=0):
-        assert path == "/markets/candlesticks"
-        tickers = params["market_tickers"].split(",")
-        state["asked"].append(tickers)
-        return {
-            "markets": [
-                {
-                    "market_ticker": ticker,
-                    # The last price before the start counts, not one from the game.
-                    "candlesticks": [
-                        _candle(START_TS - 7200, 50),
-                        _candle(START_TS, state["prices"][ticker.rsplit("-", 1)[1]]),
-                        _candle(START_TS + 3600, 99),
-                    ],
-                }
-                for ticker in tickers
-                if ticker.rsplit("-", 1)[1] in state["prices"]
-            ]
-        }
 
-    monkeypatch.setattr(connector, "_fetch_schedule", lambda sport, date, warnings=None: state["games"] if sport == "nba" else [])
-    monkeypatch.setattr(kalshi, "_fetch_events_paged", lambda query, most, ttl=60: (state["events"], None))
-    monkeypatch.setattr(kalshi, "_request", request)
-    monkeypatch.setenv("SPORTS_SKILLS_ODDS_CACHE_SECONDS", "0")
-    return state
-
-
-def test_the_biggest_upset_comes_first_with_its_price_and_score(night):
-    result = markets.get_upsets(date="2026-12-21")
-    assert result["status"] is True
-    assert result["data"]["upsets"] == [
-        {
-            "sport": "nba",
-            "winner": "Charlotte Hornets",
-            "loser": "Philadelphia 76ers",
-            "score": "107-96",
-            "winner_chance_before": 20,
-            "start_time": START,
-            "ticker": "KXNBAGAME-26DEC21PHICHA-CHA",
-        },
-        {
-            "sport": "nba",
-            "winner": "Phoenix Suns",
-            "loser": "Minnesota Timberwolves",
-            "score": "101-99",
-            "winner_chance_before": 40,
-            "start_time": START,
-            "ticker": "KXNBAGAME-26DEC21PHXMIN-PHX",
-        },
+def test_a_settled_next_day_rematch_never_prices_the_first_game(feeds):
+    # Boston won at the Rangers on December 21 as the 70c favorite; the teams met again on the 22nd.
+    feeds.games["nhl"] = [game(("BOS", "Boston Bruins", "4"), ("NYR", "New York Rangers", "2"), "2026-12-22T00:00Z")]
+    feeds.markets["KXNHLGAME"] = [
+        *listing("KXNHLGAME-26DEC22BOSNYR", ("BOS", "NYR"), "BOS", closed="2026-12-22T20:00Z"),
+        *listing("KXNHLGAME-26DEC21BOSNYR", ("BOS", "NYR"), "BOS"),
     ]
-    assert result["data"]["finished_games"] == 3 and result["data"]["games_with_a_price"] == 3
-    assert "2 of 3" in result["message"]
+    feeds.trades["KXNHLGAME-26DEC22BOSNYR-BOS"] = [(ts("2026-12-21T23:00Z"), 0.20)]
+    feeds.trades["KXNHLGAME-26DEC21BOSNYR-BOS"] = [(ts("2026-12-21T23:00Z"), 0.70)]
+    result = markets.get_upsets(sport="nhl", date=DAY)
+    assert result["data"]["upsets"] == [] and result["data"]["games_with_a_price"] == 1
 
 
-def test_only_the_winners_are_priced_in_one_request(night):
-    markets.get_upsets(sport="nba", date="2026-12-21")
-    assert [sorted(t.rsplit("-", 1)[1] for t in asked) for asked in night["asked"]] == [["BOS", "CHA", "PHX"]]
+def test_an_8pm_game_is_not_priced_from_the_next_utc_day_s_listing(feeds):
+    night(feeds)
+    feeds.markets["KXNBAGAME"] = listing("KXNBAGAME-26DEC22PHXMIN", ("PHX", "MIN"), "PHX")
+    feeds.trades["KXNBAGAME-26DEC22PHXMIN-PHX"] = [(EIGHT_PM_TS - 60, 0.10)]
+    result = markets.get_upsets(sport="nba", date=DAY)
+    assert result["data"]["upsets"] == [] and result["data"]["games_with_a_price"] == 0
+    assert [r["reason"] for r in result["data"]["without_a_price"]] == [
+        "no settled Kalshi listing is this game (2026-12-21)"
+    ] * 3
+    assert feeds.kalshi_sent("candlesticks") == []
 
 
-def test_a_game_still_on_or_without_a_price_is_left_out_and_counted(night):
-    night["games"][0]["status"] = "in_progress"
-    del night["prices"]["CHA"]
-    result = markets.get_upsets(sport="nba", date="2026-12-21")
-    assert result["data"]["upsets"] == []
-    assert result["data"]["finished_games"] == 2 and result["data"]["games_with_a_price"] == 1
-    assert result["data"]["without_a_price"] == ["Philadelphia 76ers at Charlotte Hornets"]
-
-
-def test_another_day_s_meeting_is_not_priced(night):
-    night["events"] = [_settled("PHI", "CHA", day="26DEC19")]
-    result = markets.get_upsets(sport="nba", date="2026-12-21")
-    assert result["data"]["games_with_a_price"] == 0 and night["asked"] == []
-
-
-def test_a_school_the_exchange_writes_differently_is_found_by_its_name(night, monkeypatch):
-    # ESPN's MIZ is Kalshi's MIZZ.
-    illinois, missouri = _team("Illinois Fighting Illini", "ILL", "80"), _team("Missouri Tigers", "MIZ", "84")
-    monkeypatch.setattr(
-        connector, "_fetch_schedule", lambda sport, date, warnings=None: [_game(illinois, missouri, sport="cbb")] if sport == "cbb" else []
+@pytest.mark.parametrize("order", [1, -1])
+def test_each_game_of_a_doubleheader_is_priced_from_its_own_listing(feeds, order):
+    first, second = "2026-12-21T18:05Z", "2026-12-22T00:05Z"  # 1:05 and 7:05 PM Eastern
+    feeds.games["mlb"] = [
+        game(("NYY", "New York Yankees", "5"), ("BOS", "Boston Red Sox", "1"), first),
+        game(("NYY", "New York Yankees", "0"), ("BOS", "Boston Red Sox", "3"), second, winner="home"),
+    ]
+    feeds.markets["KXMLBGAME"] = [
+        *listing("KXMLBGAME-26DEC211305NYYBOS", ("NYY", "BOS"), "NYY"),
+        *listing("KXMLBGAME-26DEC211905NYYBOS", ("NYY", "BOS"), "BOS"),
+    ][::order]
+    feeds.trades.update(
+        {
+            "KXMLBGAME-26DEC211305NYYBOS-NYY": [(ts(first) - 60, 0.70)],
+            "KXMLBGAME-26DEC211905NYYBOS-NYY": [(ts(first) - 60, 0.30)],
+            "KXMLBGAME-26DEC211905NYYBOS-BOS": [(ts(second) - 60, 0.45)],
+            "KXMLBGAME-26DEC211305NYYBOS-BOS": [(ts(second) - 60, 0.90)],
+        }
     )
-    ticker = "KXNCAAMBGAME-26DEC21ILLMIZZ"
-    night["events"] = [
-        {
-            "event_ticker": ticker,
-            "title": "Illinois vs Missouri",
-            "markets": [
-                {"ticker": f"{ticker}-ILL", "title": "Illinois wins", "yes_sub_title": "Illinois"},
-                {"ticker": f"{ticker}-MIZZ", "title": "Missouri wins", "yes_sub_title": "Missouri"},
-            ],
-        }
+    result = markets.get_upsets(sport="mlb", date=DAY)
+    assert [(u["ticker"], u["winner_chance_before"]) for u in result["data"]["upsets"]] == [
+        ("KXMLBGAME-26DEC211905NYYBOS-BOS", 45)
     ]
-    night["prices"] = {"MIZZ": 30}
-    result = markets.get_upsets(sport="cbb", date="2026-12-21")
-    assert [(u["winner"], u["winner_chance_before"]) for u in result["data"]["upsets"]] == [("Missouri Tigers", 30)]
+    assert result["data"]["games_with_a_price"] == 2
 
 
-def test_a_day_without_finished_games_says_so(night):
-    night["games"] = []
-    result = markets.get_upsets(sport="nba", date="2026-12-21")
+def test_two_listings_that_both_fit_a_game_price_neither(feeds):
+    night(feeds)
+    feeds.games["nba"] = feeds.games["nba"][:1]
+    # The same game, listed once by day and once by its 8 PM start.
+    feeds.markets["KXNBAGAME"] += listing("KXNBAGAME-26DEC212000PHXMIN", ("PHX", "MIN"), "PHX")
+    result = markets.get_upsets(sport="nba", date=DAY)
+    assert result["data"]["games_with_a_price"] == 0
+    assert result["data"]["without_a_price"][0]["reason"] == "more than one Kalshi listing fits this game"
+
+
+def test_a_market_settled_the_other_way_is_not_the_winner_s(feeds):
+    night(feeds)
+    for market in feeds.markets["KXNBAGAME"]:
+        if "PHICHA" in market["ticker"]:
+            market["result"] = "no"
+    result = markets.get_upsets(sport="nba", date=DAY)
+    assert upsets(result) == [("Phoenix Suns", 40)]
+    assert "settled this game's winner market as 'no'" in result["data"]["without_a_price"][0]["reason"]
+
+
+def _schools(feeds, away, home, kalshi_pair, kalshi_sides, labels, winner_code, price=0.30):
+    feeds.games["cbb"] = [game(away, home, winner="home")]
+    ticker = f"KXNCAAMBGAME-26DEC21{kalshi_pair}"
+    feeds.markets["KXNCAAMBGAME"] = listing(ticker, kalshi_sides, winner_code, labels=labels)
+    feeds.trades[f"{ticker}-{winner_code}"] = [(EIGHT_PM_TS - 60, price)]
+    return markets.get_upsets(sport="cbb", date=DAY)
+
+
+def test_a_school_the_exchange_writes_differently_is_found_by_its_name(feeds):
+    # ESPN's MIZ is Kalshi's MIZZ.
+    result = _schools(
+        feeds,
+        ("ILL", "Illinois Fighting Illini", "80", "Illinois"),
+        ("MIZ", "Missouri Tigers", "84", "Missouri"),
+        "ILLMIZZ",
+        ("ILL", "MIZZ"),
+        {"ILL": "Illinois", "MIZZ": "Missouri"},
+        "MIZZ",
+    )
+    assert upsets(result) == [("Missouri Tigers", 30)]
+
+
+@pytest.mark.parametrize(
+    "away",
+    [
+        ("FAU", "Florida Atlantic Owls", "60", "Florida Atlantic"),
+        ("FAU", "Florida Atlantic Owls", "60"),  # no school name from ESPN: a word that makes it another school
+    ],
+)
+def test_a_school_is_not_another_school_whose_name_it_starts(feeds, away):
+    result = _schools(
+        feeds,
+        away,
+        ("OHIO", "Ohio Bobcats", "70", "Ohio"),
+        "FLAOHIO",
+        ("FLA", "OHIO"),
+        {"FLA": "Florida", "OHIO": "Ohio"},
+        "OHIO",
+    )
+    assert result["data"]["games_with_a_price"] == 0
+    assert result["data"]["without_a_price"][0]["reason"].startswith("no settled Kalshi listing")
+
+
+def test_a_price_is_the_last_trade_to_the_minute_before_the_start(feeds):
+    # The real case: Brooklyn traded at 25c in the hour to 00:00Z and 24c in the minute before its 00:30Z start.
+    start = "2026-12-22T00:30Z"
+    feeds.games["nba"] = [game(("POR", "Portland Trail Blazers", "95"), ("BKN", "Brooklyn Nets", "112"), start, winner="home")]
+    feeds.markets["KXNBAGAME"] = listing("KXNBAGAME-26DEC21PORBKN", ("POR", "BKN"), "BKN")
+    feeds.trades["KXNBAGAME-26DEC21PORBKN-BKN"] = [
+        (ts(start) - 1900, 0.25),
+        (ts(start), 0.24),  # in the minute that ends at the start
+        (ts(start) + 1, 0.60),  # after it
+    ]
+    (upset,) = markets.get_upsets(sport="nba", date=DAY)["data"]["upsets"]
+    assert (upset["winner_chance_before"], upset["price_time"]) == (24, "2026-12-22T00:30Z")
+
+
+@pytest.mark.parametrize(
+    "before, shown, at",
+    [
+        (3601, 33, "2026-12-22T00:00Z"),  # over an hour before: the hour it traded in
+        (86399, 33, "2026-12-21T02:00Z"),  # under 24 hours before: still a price
+    ],
+)
+def test_an_older_trade_is_read_by_the_hour_up_to_a_day(feeds, before, shown, at):
+    night(feeds)
+    feeds.games["nba"] = feeds.games["nba"][1:2]
+    feeds.trades["KXNBAGAME-26DEC21PHICHA-CHA"] = [(EIGHT_PM_TS - before, 0.33), (EIGHT_PM_TS + 30, 0.9)]
+    (upset,) = markets.get_upsets(sport="nba", date=DAY)["data"]["upsets"]
+    assert (upset["winner_chance_before"], upset["price_time"]) == (shown, at)
+
+
+@pytest.mark.parametrize("before", [86400, 86401, 90000])
+def test_a_trade_a_day_or_more_before_the_start_is_no_price(feeds, before):
+    night(feeds)
+    feeds.games["nba"] = feeds.games["nba"][1:2]
+    feeds.trades["KXNBAGAME-26DEC21PHICHA-CHA"] = [(EIGHT_PM_TS - before, 0.33), (EIGHT_PM_TS + 30, 0.2)]
+    result = markets.get_upsets(sport="nba", date=DAY)
+    assert result["data"]["upsets"] == [] and result["data"]["games_with_a_price"] == 0
+    assert result["data"]["without_a_price"][0]["reason"] == "no Kalshi trade in the 24 hours before the start"
+
+
+@pytest.mark.parametrize(
+    "price, upset, shown",
+    [(0.495, True, 49.5), (0.4999, True, 49.99), (0.5, False, None), (0.501, False, None), (0.0001, True, 0.01)],
+)
+def test_the_exact_price_decides_and_the_percent_keeps_its_side(feeds, price, upset, shown):
+    night(feeds)
+    feeds.games["nba"] = feeds.games["nba"][1:2]
+    feeds.trades["KXNBAGAME-26DEC21PHICHA-CHA"] = [(EIGHT_PM_TS - 60, price)]
+    result = markets.get_upsets(sport="nba", date=DAY)
+    assert upsets(result) == ([("Charlotte Hornets", shown)] if upset else [])
+    if upset:
+        assert result["data"]["upsets"][0]["winner_price"] == price
+
+
+def test_upsets_are_ordered_by_exact_price_not_name_or_rounded_cents(feeds):
+    night(feeds)
+    feeds.trades["KXNBAGAME-26DEC21PHICHA-CHA"] = [(EIGHT_PM_TS - 60, 0.314)]
+    feeds.trades["KXNBAGAME-26DEC21PHXMIN-PHX"] = [(EIGHT_PM_TS - 60, 0.306)]
+    assert upsets(markets.get_upsets(sport="nba", date=DAY)) == [("Phoenix Suns", 30.6), ("Charlotte Hornets", 31.4)]
+
+
+def test_a_limit_shows_the_biggest_and_says_how_many_there_are(feeds):
+    night(feeds)
+    result = markets.get_upsets(sport="nba", date=DAY, limit=1)
+    assert upsets(result) == [("Charlotte Hornets", 20)]
+    assert result["data"]["total_upsets"] == 2 and "showing 1 of 2" in result["message"]
+    many = markets.get_upsets(sport="nba", date=DAY, limit="5")
+    assert len(many["data"]["upsets"]) == 2
+
+
+@pytest.mark.parametrize("limit", [0, -1, "x", True, 1.5, "2.0"])
+def test_a_bad_limit_is_refused(feeds, limit):
+    result = markets.get_upsets(sport="nba", date=DAY, limit=limit)
+    assert result["status"] is False and "Invalid limit" in result["message"]
+
+
+def test_ten_are_shown_by_default(feeds):
+    night(feeds)
+    feeds.games["nba"] = []
+    feeds.markets["KXNBAGAME"] = []
+    for i in range(12):
+        away, home = code(i, "A"), code(i, "H")
+        feeds.games["nba"].append(game((away, f"Away {i:02d}", "10"), (home, f"Home {i:02d}", "5")))
+        feeds.markets["KXNBAGAME"] += listing(f"KXNBAGAME-26DEC21{away}{home}", (away, home), away)
+        feeds.trades[f"KXNBAGAME-26DEC21{away}{home}-{away}"] = [(EIGHT_PM_TS - 60, 0.10 + i / 100)]
+    result = markets.get_upsets(sport="nba", date=DAY)
+    assert len(result["data"]["upsets"]) == 10 and result["data"]["total_upsets"] == 12
+
+
+def test_a_missing_score_is_not_a_zero_and_the_winner_is_espn_s(feeds):
+    night(feeds)
+    # Phoenix is ESPN's winner, but the loser's score never came: not 101-0.
+    feeds.games["nba"][0] = game(("PHX", "Phoenix Suns", "101"), ("MIN", "Minnesota Timberwolves", None))
+    feeds.games["nba"][1] = game(("PHI", "Philadelphia 76ers", "96"), ("CHA", "Charlotte Hornets", "107"), winner=None)
+    result = markets.get_upsets(sport="nba", date=DAY)
+    assert result["data"]["upsets"] == []
+    assert sorted(r["reason"] for r in result["data"]["without_a_price"]) == [
+        "ESPN shows no final score",
+        "ESPN's winner and final score disagree",
+    ]
+
+
+def test_a_tie_is_a_finished_game_with_no_upset(feeds):
+    feeds.games["nfl"] = [game(("NYG", "New York Giants", "20"), ("DAL", "Dallas Cowboys", "20"), winner=None)]
+    result = markets.get_upsets(sport="nfl", date=DAY)
+    assert result["status"] is True and "No finished games" not in result["message"]
+    assert result["data"]["finished_games"] == 1 and result["data"]["ties"] == ["New York Giants at Dallas Cowboys"]
+    assert "1 ended tied" in result["message"]
+
+
+def test_a_game_not_over_is_left_out(feeds):
+    night(feeds)
+    feeds.games["nba"][0]["competitions"][0]["status"]["type"]["name"] = "STATUS_IN_PROGRESS"
+    feeds.games["nba"][2]["competitions"][0]["status"]["type"]["name"] = "STATUS_POSTPONED"
+    result = markets.get_upsets(sport="nba", date=DAY)
+    assert result["data"]["finished_games"] == 1 and upsets(result) == [("Charlotte Hornets", 20)]
+
+
+def test_a_day_without_finished_games_says_so(feeds):
+    result = markets.get_upsets(sport="nba", date=DAY)
     assert result["status"] is True and "No finished games" in result["message"]
 
 
-def test_a_failed_price_read_is_not_an_empty_ranking(night, monkeypatch):
-    monkeypatch.setattr(kalshi, "_fetch_events_paged", lambda query, most, ttl=60: ([], {"error": True, "message": "HTTP 429"}))
-    result = markets.get_upsets(sport="nba", date="2026-12-21")
-    assert result["status"] is False and "HTTP 429" in result["message"]
+def test_the_only_schedule_failing_is_a_failure(feeds):
+    feeds.espn_down.add("nba")
+    result = markets.get_upsets(sport="nba", date=DAY)
+    assert result["status"] is False and "could not be read" in result["message"]
 
 
-def test_without_a_date_it_is_last_night(night, monkeypatch):
+def test_a_league_whose_schedule_failed_is_named_and_the_answer_is_not_kept(feeds):
+    night(feeds)
+    feeds.espn_down.add("nhl")
+    result = markets.get_upsets(date=DAY)
+    assert result["status"] is True and upsets(result) == [("Charlotte Hornets", 20), ("Phoenix Suns", 40)]
+    assert {"sport": "nhl", "reason": "ESPN's schedule could not be read"} in result["data"]["incomplete"]
+    assert "Incomplete for nhl" in result["message"]
+    assert not connector._cacheable_odds(result)
+
+
+def _endless(series, query):
+    return json.dumps({"markets": [], "cursor": str(int(query.get("cursor") or 0) + 1)}).encode(), None
+
+
+@pytest.mark.parametrize(
+    "reply, gap",
+    [
+        (_endless, "KXNBAGAME stopped after 3 pages"),
+        (lambda series, query: (json.dumps({"markets": [], "cursor": "same"}).encode(), None),
+         "KXNBAGAME Kalshi repeated a page cursor"),
+        (lambda series, query: (None, {"error": True, "message": "HTTP 503 from Kalshi"}),
+         "KXNBAGAME failed: HTTP 503 from Kalshi"),
+        (lambda series, query: (json.dumps({"cursor": ""}).encode(), None),
+         "KXNBAGAME failed: Kalshi sent a page with no markets list"),
+    ],
+)
+def test_a_listing_not_read_whole_is_no_ranking_for_its_league(feeds, reply, gap):
+    night(feeds)
+    feeds.listing = lambda series, query: reply(series, query) if series == "KXNBAGAME" else None
+    result = markets.get_upsets(sport="nba", date=DAY)
+    assert result["status"] is False and gap in result["message"]
+    assert len(feeds.kalshi_sent("markets")) <= connector._UPSET_LISTING_PAGES
+    assert feeds.kalshi_sent("candlesticks") == []
+
+
+def test_one_league_s_listing_cut_leaves_the_others_ranked_and_says_so(feeds):
+    night(feeds)
+    feeds.games["nhl"] = [game(("BOS", "Boston Bruins", "4"), ("NYR", "New York Rangers", "2"), "2026-12-22T00:00Z")]
+    feeds.listing = lambda series, query: _endless(series, query) if series == "KXNHLGAME" else None
+    result = markets.get_upsets(date=DAY)
+    assert result["status"] is True and upsets(result) == [("Charlotte Hornets", 20), ("Phoenix Suns", 40)]
+    assert result["data"]["listing_gaps"] == {"cut": ["KXNHLGAME stopped after 3 pages"]}
+    assert {"sport": "nhl", "reason": "KXNHLGAME stopped after 3 pages"} in result["data"]["incomplete"]
+    assert [r["game"] for r in result["data"]["without_a_price"]] == ["Boston Bruins at New York Rangers"]
+    assert result["message"].count("KXNHLGAME stopped after 3 pages") == 1
+    assert "nhl: KXNHLGAME stopped after 3 pages" in result["data"]["warnings"]
+    assert not connector._cacheable_odds(result)
+
+
+def test_every_league_is_read(feeds):
+    night(feeds)
+    feeds.games["nhl"] = [game(("BOS", "Boston Bruins", "4"), ("NYR", "New York Rangers", "2"), "2026-12-22T00:00Z")]
+    feeds.markets["KXNHLGAME"] = listing("KXNHLGAME-26DEC21BOSNYR", ("BOS", "NYR"), "BOS")
+    feeds.trades["KXNHLGAME-26DEC21BOSNYR-BOS"] = [(ts("2026-12-21T23:59Z"), 0.10)]
+    result = markets.get_upsets(date=DAY)
+    assert upsets(result)[0] == ("Boston Bruins", 10)
+    assert sorted(s[2]["series_ticker"] for s in feeds.kalshi_sent("markets")) == ["KXNBAGAME", "KXNHLGAME"]
+
+
+def test_a_price_history_that_failed_is_a_failure_not_an_empty_ranking(feeds):
+    night(feeds)
+    feeds.candles_down = True
+    result = markets.get_upsets(sport="nba", date=DAY)
+    assert result["status"] is False and "price history failed: HTTP 503 from Kalshi" in result["message"]
+
+
+def test_a_failed_price_batch_leaves_its_games_unpriced_with_the_reason(feeds, monkeypatch):
+    night(feeds)
+    feeds.games["nhl"] = [game(("BOS", "Boston Bruins", "4"), ("NYR", "New York Rangers", "2"), "2026-12-21T17:00Z")]
+    feeds.markets["KXNHLGAME"] = listing("KXNHLGAME-26DEC21BOSNYR", ("BOS", "NYR"), "BOS")
+    monkeypatch.setattr(connector, "_KALSHI_CANDLE_CAP", 200)  # the noon game and the 8 PM ones: two requests
+    real = feeds._candles
+    feeds._candles = lambda q: (None, {"error": True, "message": "HTTP 503"}) if "NYR" in q["market_tickers"] else real(q)
+    result = markets.get_upsets(date=DAY)
+    assert upsets(result) == [("Charlotte Hornets", 20), ("Phoenix Suns", 40)]
+    (row,) = result["data"]["without_a_price"]
+    assert row == {"sport": "nhl", "game": "Boston Bruins at New York Rangers", "reason": "price history failed: HTTP 503"}
+    assert result["data"]["listing_gaps"] == {"failed": ["price history failed: HTTP 503"]}
+    assert "1 games' price history could not be read" in result["data"]["warnings"]
+    assert not connector._cacheable_odds(result)
+
+
+def test_a_slate_is_priced_in_requests_kalshi_accepts_within_the_call_budget(feeds):
+    # 300 games, one every two minutes for 10 hours: every candle request stays under Kalshi's cap.
+    feeds.games["cbb"], feeds.markets["KXNCAAMBGAME"] = [], []
+    for i in range(300):
+        start = datetime(2026, 12, 21, 17, tzinfo=ZoneInfo("UTC")) + timedelta(minutes=2 * i)
+        away, home = code(i, "A"), code(i, "H")
+        feeds.games["cbb"].append(
+            game((away, f"Away {i}", "60", f"Away {i}"), (home, f"Home {i}", "50", f"Home {i}"), start.strftime("%Y-%m-%dT%H:%MZ"))
+        )
+        feeds.markets["KXNCAAMBGAME"] += listing(f"KXNCAAMBGAME-26DEC21{away}{home}", (away, home), away)
+        feeds.trades[f"KXNCAAMBGAME-26DEC21{away}{home}-{away}"] = [(int(start.timestamp()) - 60, 0.4)]
+    result = markets.get_upsets(sport="cbb", date=DAY)
+    assert result["status"] is True and result["data"]["games_with_a_price"] == 300
+    assert len(feeds.kalshi_sent()) <= kalshi._SEARCH_PAGE_BUDGET  # the bound on every call
+
+
+def test_without_a_date_it_is_yesterday_in_the_east(feeds, monkeypatch):
     days = []
-    monkeypatch.setattr(connector, "_fetch_schedule", lambda sport, date, warnings=None: days.append(date) or [])
-    monkeypatch.setattr(connector, "_yesterday", lambda: "2026-12-20")
-    markets.get_upsets(sport="nba")
-    assert days == ["2026-12-20"]
+    monkeypatch.setattr(connector, "_fetch_all_schedules", lambda sports, date, unread=None: days.append(date) or ([], []))
+    for value in (None, False, ""):
+        markets.get_upsets(sport="nba", **({} if value is None else {"date": value}))
+    expected = (datetime.now(ZoneInfo("America/New_York")).date() - timedelta(days=1)).isoformat()
+    assert days == [expected] * 3
 
 
-def test_an_unknown_sport_is_refused(night):
+@pytest.mark.parametrize("date", [20261221, "20261221", "2026-12-21T23:50Z", "2026-02-30", "  ", "12/21/2026"])
+def test_a_date_is_a_calendar_day(feeds, date):
+    result = markets.get_upsets(sport="nba", date=date)
+    assert result["status"] is False and result["message"] == f"Invalid date {date!r}. Use YYYY-MM-DD."
+
+
+def test_a_sport_is_read_as_typed(feeds):
+    night(feeds)
+    assert upsets(markets.get_upsets(sport=" NBA ", date=DAY))[0] == ("Charlotte Hornets", 20)
     assert markets.get_upsets(sport="curling")["status"] is False
 
 
+def test_a_complete_answer_is_kept_and_reused(feeds, monkeypatch):
+    night(feeds)
+    monkeypatch.setenv("SPORTS_SKILLS_ODDS_CACHE_SECONDS", "60")
+    first = markets.get_upsets(sport="nba", date=DAY)
+    sent = len(feeds.sent)
+    assert markets.get_upsets(sport="nba", date=DAY) == first and len(feeds.sent) == sent
+
+
 def test_the_command_line_and_the_first_line_name_it():
-    assert _REGISTRY["markets"]["get_upsets"] == {"optional": ["sport", "date"]}
+    assert _REGISTRY["markets"]["get_upsets"] == {"optional": ["sport", "date", "limit"]}
     assert "Biggest upsets" in markets.get_upsets.__doc__.splitlines()[0]
+
+
+def test_a_game_s_price_is_from_before_its_own_start_when_read_with_a_later_game(feeds):
+    # One candle request for both games: the 8 PM game's trade after its start is not its price.
+    night(feeds)
+    late = "2026-12-22T03:00Z"
+    feeds.games["nba"].append(game(("UTA", "Utah Jazz", "100"), ("LAL", "Los Angeles Lakers", "90"), late))
+    feeds.markets["KXNBAGAME"] += listing("KXNBAGAME-26DEC21UTALAL", ("UTA", "LAL"), "UTA")
+    feeds.trades["KXNBAGAME-26DEC21UTALAL-UTA"] = [(ts(late) - 600, 0.45)]
+    feeds.trades["KXNBAGAME-26DEC21PHXMIN-PHX"] = [(EIGHT_PM_TS - 300, 0.40), (EIGHT_PM_TS + 30, 0.10)]
+    result = markets.get_upsets(sport="nba", date=DAY)
+    assert len(feeds.kalshi_sent("candlesticks")) == 1
+    assert ("Phoenix Suns", 40) in upsets(result) and ("Utah Jazz", 45) in upsets(result)
+
+
+def test_two_meetings_on_one_day_are_not_both_priced_from_one_undated_listing(feeds):
+    night(feeds)
+    feeds.games["nba"].append(
+        game(("PHX", "Phoenix Suns", "90"), ("MIN", "Minnesota Timberwolves", "99"), "2026-12-22T03:00Z", winner="home")
+    )
+    result = markets.get_upsets(sport="nba", date=DAY)
+    assert "Phoenix Suns" not in [winner for winner, _ in upsets(result)]
+    assert [r["reason"] for r in result["data"]["without_a_price"]] == [
+        "no settled Kalshi listing is this game (2026-12-21)"
+    ] * 2

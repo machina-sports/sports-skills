@@ -140,7 +140,7 @@ def _normalize_event(espn_event):
                 "logo": team_logo(team),
             },
             "home_away": c.get("homeAway", ""),
-            "score": normalize_score(c.get("score", "0")),
+            "score": normalize_score(c["score"]) if c.get("score") is not None else None,  # none sent is not 0
             "period_scores": [int(p.get("value", 0)) for p in linescores],
             "record": competitor_record(c),
             "winner": c.get("winner", False),
