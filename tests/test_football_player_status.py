@@ -715,6 +715,109 @@ def test_after_a_transfer_the_new_league_is_read(world):
     assert "9 " not in out["summary"]
 
 
+GOTHAM = {"id": "15364", "displayName": "Gotham FC", "shortDisplayName": "Gotham", "abbreviation": "NJY"}
+FLASH = {"id": "21391", "displayName": "Western New York Flash", "shortDisplayName": "WNY Flash", "abbreviation": "WNY"}
+AUSTRALIA = {"id": "2751", "displayName": "Australia", "shortDisplayName": "Australia", "abbreviation": "AUS"}
+
+
+def _kerr(world, search_team=GOTHAM, nwsl_team="15364"):
+    # As ESPN sent it in December 2026: the search and the NWSL season say Gotham FC, the page
+    # still says Western New York Flash.
+    world["search"] = _search(("158683", "Sam Kerr", search_team))
+    world["page:158683"] = _page("158683", "Sam Kerr", FLASH, "usa.nwsl", "NWSL")
+    world["overview"] = _overview(
+        [
+            _split("2026 Women's International Friendly", "fifa.friendly.w", "2751", 7, 3, 2),
+            _split("2026 AFC Women's Asian Cup", "afc.w.asian.cup", "2751", 6, 4, 1),
+            _split("2026 NWSL", "usa.nwsl", nwsl_team, 14, 4, 4),
+        ]
+    )
+    world["core:usa.nwsl"] = _core(16, 4, 4)
+    world["schedule"] = _schedule(
+        FLASH, _event("401800001", "2026-12-19T15:00Z", FLASH, CLUB, league=("usa.nwsl", "NWSL"))
+    )
+    world["fixtures"] = _schedule(FLASH)
+
+
+def test_when_espns_pages_disagree_on_her_club_neither_is_told(world):
+    _kerr(world)
+    out = answer("Sam Kerr")
+    assert out["team"] is None
+    assert out["club_conflict"] == {
+        "player_page": {"id": "21391", "name": "Western New York Flash"},
+        "season_stats": {"id": "15364", "name": "Gotham FC"},
+    }
+    assert out["summary"].startswith(
+        "ESPN's pages disagree on Sam Kerr's club: the player page names Western New York Flash,"
+        " but this season's NWSL numbers are for Gotham FC. Check which is current."
+        " Sam Kerr has 4 goals and 4 assists in all competitions for Gotham FC this season,"
+        " including 4 goals and 4 assists in 16 NWSL appearances."
+    )
+    assert "plays for" not in out["summary"]
+    # The page's club's matches are not told as hers.
+    assert out["last_game"] is None and out["next_game"] is None
+    assert out["unavailable"] == []
+
+
+def test_a_disagreement_with_an_unnamed_page_club_names_its_espn_id(world):
+    _kerr(world)
+    world["page:158683"]["athlete"]["team"] = {"id": "21391"}
+    out = answer("Sam Kerr")
+    assert out["club_conflict"]["player_page"] == {"id": "21391", "name": ""}
+    assert "the player page names ESPN team 21391, but" in out["summary"]
+
+
+def test_a_page_without_a_club_is_not_a_disagreement(world):
+    _kerr(world)
+    del world["page:158683"]["athlete"]["team"]
+    out = answer("Sam Kerr")
+    assert out["club_conflict"] is None
+    assert out["summary"].startswith("ESPN lists no current club for Sam Kerr.")
+
+
+def test_a_season_split_alone_does_not_dispute_the_page(world):
+    # ESPN can carry an old team id on a split while the search and the page agree (Son, LAFC).
+    _kerr(world, search_team=FLASH)
+    out = answer("Sam Kerr")
+    assert out["club_conflict"] is None
+    assert out["summary"].startswith("Sam Kerr plays for Western New York Flash (NWSL).")
+
+
+def test_a_third_club_in_the_search_is_not_a_disagreement(world):
+    # Only a search naming the season's club disputes the page.
+    _kerr(world, search_team=AUSTRALIA)
+    out = answer("Sam Kerr")
+    assert out["club_conflict"] is None
+    assert out["summary"].startswith("Sam Kerr plays for Western New York Flash (NWSL).")
+
+
+def test_the_unused_clubs_failed_schedule_is_not_named(world):
+    # As on ESPN for Sam Kerr: the page's club has no schedule to read. It is not her answer's.
+    _kerr(world)
+    world["schedule"] = world["fixtures"] = DOWN
+    out = answer("Sam Kerr")
+    assert out["club_conflict"] is not None
+    assert out["unavailable"] == [] and "Could not read" not in out["summary"]
+
+
+def test_a_national_team_in_the_search_is_not_a_disagreement(world):
+    # Alex Morgan: the search names the national team, the page has the club, no league season.
+    _kerr(world, search_team=AUSTRALIA)
+    world["overview"] = _overview([_split("2026 Women's International Friendly", "fifa.friendly.w", "2751", 7, 3, 2)])
+    out = answer("Sam Kerr")
+    assert out["club_conflict"] is None
+    assert out["summary"].startswith("Sam Kerr plays for Western New York Flash (NWSL).")
+
+
+def test_a_move_within_the_league_keeps_the_pages_club(world):
+    # Two splits in the same league: the page's club is one of them, so the page stands.
+    _kerr(world)
+    world["overview"]["statistics"]["splits"].append(_split("2026 NWSL", "usa.nwsl", "21391", 2, 0, 0))
+    out = answer("Sam Kerr")
+    assert out["club_conflict"] is None
+    assert out["team"]["name"] == "Western New York Flash"
+
+
 @pytest.mark.parametrize(
     "league,name", [("eng.w.1", "English Women's Super League"), ("usa.nwsl", "NWSL")], ids=["wsl", "nwsl"]
 )

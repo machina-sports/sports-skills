@@ -214,12 +214,21 @@ def _result(match):
     return f"{'won' if int(ours) > int(theirs) else 'lost'} {match['score']}"
 
 
-def _summary(out, asked, keeper, zone, late):
+def _summary(out, asked, keeper, zone, late, league_name):
     name, team, season = out["player"]["name"], out["team"], out["season_stats"]
     last, nxt, played = out["last_game"], out["next_game"], out["last_played"]
-    missing = out["unavailable"]
+    missing, conflict = out["unavailable"], out.get("club_conflict")
     league = f" ({team['league']})" if team and team["league"] else ""
-    if team:
+    if conflict:
+        page, counted = conflict["player_page"], conflict["season_stats"]
+        other = counted["name"]
+        said = [
+            f"ESPN's pages disagree on {name}'s club: the player page names {page['name'] or 'ESPN team ' + page['id']},"
+            f" but this season's {league_name or 'league'} numbers are for {other}. Check which is current."
+        ]
+        # The season's numbers are told for the club they were read for.
+        team = {"name": other, "league": league_name}
+    elif team:
         said = [f"{name} plays for {team['name']}{league}."]
     elif "player page" in missing:
         said = [f"{name}'s current club could not be read."]
@@ -390,18 +399,26 @@ def _lookup(name, params, timezone, zone, deadline, late):
         failed["team schedule"] = why or schedule.get("error")
         season, why = _wait(season_read, deadline)
         season = _as_dict(season)
-        competitions = [
-            c
-            for c in _as_dict(season.get("season_totals")).get("competitions") or []
-            if isinstance(c, dict)
-            and c.get("team_id") == team_id
-            and "friendly" not in str(c.get("league"))
-            and c.get("league") != "esp.joan_gamper"
-        ]
         listed_leagues = [_as_dict(c) for c in _as_dict(season.get("season_totals")).get("competitions") or []]
         league_row = next((c for c in listed_leagues if slug and c.get("league") == slug), None)
         readable = bool(listed_leagues or season.get("matches") or "stat_names" in season)
         failed["season stats"] = why or season.get("error") or not readable
+        # ESPN can leave an old club on the player's page (Sam Kerr: Western New York Flash) while
+        # this season's league numbers are for another (Gotham FC). Then neither is told as his club.
+        in_league = {c.get("team_id") for c in listed_leagues if slug and c.get("league") == slug and c.get("team_id")}
+        # Only when the search agrees with the season (a split alone can carry a stale team id).
+        hit = _as_dict(found.get("team"))
+        counted = team_id
+        if team_id and team_id not in in_league and str(hit.get("id") or "") in in_league:
+            counted = str(hit["id"])
+        competitions = [
+            c
+            for c in _as_dict(season.get("season_totals")).get("competitions") or []
+            if isinstance(c, dict)
+            and c.get("team_id") == counted
+            and "friendly" not in str(c.get("league"))
+            and c.get("league") != "esp.joan_gamper"
+        ]
         league_totals = _as_dict(season.get("league_totals"))
         if league_row and not failed["season stats"] and season.get("league") != slug:
             # The overview named another league first (a transfer): read the club's league itself.
@@ -417,6 +434,16 @@ def _lookup(name, params, timezone, zone, deadline, late):
         # A context manager would wait for a slow read even after the deadline.
         pool.shutdown(wait=False, cancel_futures=True)
 
+    conflict = None
+    if counted != team_id:
+        conflict = {
+            "player_page": {"id": team_id, "name": club.get("displayName", "")},
+            "season_stats": {"id": counted, "name": hit["name"]},
+        }
+        # The page's club cannot be told, so neither can its matches or its injury list.
+        schedule, coverage, listing = {}, False, None
+        for source in ("team schedule", "team fixtures", "injury list"):
+            failed[source] = None
     if coverage:
         # Only the upcoming fixtures were missing: the results still give the latest match.
         schedule = {**schedule, "last_game": schedule_bookends(schedule.get("events"))["last_game"], "next_game": None}
@@ -448,8 +475,9 @@ def _lookup(name, params, timezone, zone, deadline, late):
     out = {
         "player": {"player_id": player_id, "name": name, "position": position},
         "team": {"id": team_id, "name": club.get("displayName", ""), "league": league.get("name", "")}
-        if team_id
+        if team_id and not conflict
         else None,
+        "club_conflict": conflict,
         "last_game": last,
         "last_played": last_played,
         "next_game": _match(schedule.get("next_game"), team_id, zone),
@@ -470,7 +498,9 @@ def _lookup(name, params, timezone, zone, deadline, late):
         "timezone": timezone,
         "unavailable": [source for source in _SOURCES if failed.get(source)],
     }
-    out["summary"] = _summary(out, str(params["player_name"]), position == "Goalkeeper", zone, late)
+    out["summary"] = _summary(
+        out, str(params["player_name"]), position == "Goalkeeper", zone, late, league.get("name", "")
+    )
     return out
 
 

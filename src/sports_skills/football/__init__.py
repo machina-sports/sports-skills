@@ -172,6 +172,7 @@ def get_player_status(*, player_name: str, timezone: str | None = None) -> dict:
     adds up every competition for the club this season (not for Brazilian clubs, whose cups ESPN covers in part). Injuries are listed for Premier League players
     only: when ``injury_checked`` is false, nothing says whether the player is fit. ``unavailable`` names
     every source that could not be read; what it would have said is left out, never told as an absence.
+    When ESPN's pages disagree on the club, ``team`` is null and ``club_conflict`` names both.
 
     Args:
         player_name: Player name, full or as on the shirt (e.g. "Erling Haaland", "Vinicius Junior").
