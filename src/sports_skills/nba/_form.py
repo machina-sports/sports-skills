@@ -66,18 +66,62 @@ def _read(season, split):
     return players, None
 
 
-def _number(block, key):
-    """The finite number at ``key`` in a block of ESPN stats, or None when it is not one."""
-    value = block.get(key) if isinstance(block, dict) else None
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+def _real(value, low=0.0, high=math.inf):
+    """``value`` as a float when it is a finite number from ``low`` to ``high``, else None."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    return value
+    try:
+        value = float(value)
+    except OverflowError:
+        return None
+    return value if math.isfinite(value) and low <= value <= high else None
 
 
-def _averages(line):
-    """Our name -> the line's average, None for a stat ESPN sent no average for."""
-    averages = line.get("averageStats") if isinstance(line, dict) else None
-    return {name: _number(averages, number) for name, number in _STATS.items()}
+def _get(block, key):
+    return block.get(key) if isinstance(block, dict) else None
+
+
+def _usable(item, season, split, stat):
+    """ESPN's row for one player as the numbers we rank on, or None when it does not have them all.
+
+    A row counts only with an id, the window's own line with a whole number of at least two games,
+    and real averages of at least 0 for ``stat`` in that line and the season's. A rostered share
+    that is not a percent from 0 to 100 is unknown (None).
+    """
+    player = _get(item, "player")
+    lines = _get(player, "stats")
+    player_id = _get(player, "id")
+    if type(player_id) not in (int, str):
+        return None
+    found = {}
+    for line in lines if isinstance(lines, list) else []:
+        # Source 0 is games played; the others are projections.
+        ids = [_get(line, key) for key in ("statSourceId", "seasonId", "statSplitTypeId")]
+        if all(type(found_id) is int for found_id in ids) and ids[:2] == [0, season]:
+            found.setdefault(ids[2], line)
+    window, whole = found.get(split), found.get(0)
+    games = _real(_get(_get(window, "stats"), _GAMES), low=_MIN_GAMES)
+    now = {name: _real(_get(_get(window, "averageStats"), number)) for name, number in _STATS.items()}
+    usual = _real(_get(_get(whole, "averageStats"), _STATS[stat]))
+    if games is None or not games.is_integer() or now[stat] is None or usual is None:
+        return None
+    injury, name = _get(player, "injuryStatus"), _get(player, "fullName")
+    return {
+        "id": player_id,
+        "name": name if isinstance(name, str) else "",
+        "team": str(_get(player, "proTeamId")),
+        "games": int(games),
+        "now": now,
+        "usual": usual,
+        "share": _real(_get(_get(player, "ownership"), "percentOwned"), high=100.0),
+        "injury": injury.lower().replace("_", " ")
+        if injury and isinstance(injury, str) and injury != "ACTIVE"
+        else None,
+    }
+
+
+def _count(number, one, many):
+    return f"{number} {one if number == 1 else many}"
 
 
 def get_hot_players(request_data):
@@ -86,13 +130,13 @@ def get_hot_players(request_data):
     stat = str(params.get("stat") or "points").lower()
     limit = 10 if params.get("limit") is None else params["limit"]
     max_rostered = params.get("max_rostered")
-    if isinstance(days, bool) or not isinstance(days, int) or days not in _WINDOWS:
+    if type(days) is not int or days not in _WINDOWS:
         return {"error": True, "message": f"days must be 7, 15 or 30, got {days!r}."}
     if stat not in _STATS:
         return {"error": True, "message": f"stat must be one of points, rebounds, assists or threes, got {stat!r}."}
-    if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1:
+    if type(limit) is not int or limit < 1:
         return {"error": True, "message": f"limit must be a whole number of at least 1, got {limit!r}."}
-    if max_rostered is not None and (_number(params, "max_rostered") is None or not 0 <= max_rostered <= 100):
+    if max_rostered is not None and _real(max_rostered, high=100.0) is None:
         return {"error": True, "message": f"max_rostered must be a percent from 0 to 100, got {max_rostered!r}."}
     season = _end_year_season()
     listed, err = _read(season, _WINDOWS[days])
@@ -100,47 +144,29 @@ def get_hot_players(request_data):
         return err
     teams = {team["id"]: team["name"] for team in get_teams().get("teams") or []}
 
-    rows, hot, known, missing = [], 0, 0, 0
+    usable = {}
     for item in listed:
-        player = item.get("player") if isinstance(item, dict) else None
-        lines = player.get("stats") if isinstance(player, dict) else None
-        if not isinstance(lines, list):
-            missing += 1
-            continue
-        # Source 0 is games played; the others are projections.
-        splits = {
-            line.get("statSplitTypeId"): line
-            for line in lines
-            if isinstance(line, dict) and line.get("statSourceId") == 0 and line.get("seasonId") == season
-        }
-        window = splits.get(_WINDOWS[days])
-        if window is None:
-            continue  # no games in the window
-        games = _number(window.get("stats"), _GAMES)
-        now, usual = _averages(window), _averages(splits.get(0))
-        if games is not None and games < _MIN_GAMES:
-            continue
-        if games is None or now[stat] is None or usual[stat] is None:
-            missing += 1  # not known to be hot or not: said, not taken for no games
-            continue
-        hot += 1
-        rostered = _number(player.get("ownership"), "percentOwned")
-        known += rostered is not None
+        record = _usable(item, season, _WINDOWS[days], stat)
+        if record is not None:
+            usable.setdefault(record["id"], record)  # the first row of a repeated id
+    unknown = sum(record["share"] is None for record in usable.values())
+    rows = []
+    for record in usable.values():
         # An unknown share cannot be shown to be at most max_rostered.
-        if max_rostered is not None and (rostered is None or rostered > max_rostered):
+        if max_rostered is not None and (record["share"] is None or record["share"] > max_rostered):
             continue
+        now = {name: None if value is None else round(value, 1) for name, value in record["now"].items()}
         row = {
-            "name": player.get("fullName", ""),
-            "team": teams.get(str(player.get("proTeamId")), ""),
-            "games": int(games),
-            **{name: None if value is None else round(value, 1) for name, value in now.items()},
-            f"{stat}_season": round(usual[stat], 1),
-            f"{stat}_change": round(round(now[stat], 1) - round(usual[stat], 1), 1),
-            "rostered_percent": None if rostered is None else round(rostered),
+            "name": record["name"],
+            "team": teams.get(record["team"], ""),
+            "games": record["games"],
+            **now,
+            f"{stat}_season": round(record["usual"], 1),
+            f"{stat}_change": round(now[stat] - round(record["usual"], 1), 1),
+            "rostered_percent": None if record["share"] is None else round(record["share"]),
         }
-        injury = player.get("injuryStatus")
-        if isinstance(injury, str) and injury not in ("", "ACTIVE"):
-            row["injury_status"] = injury.lower().replace("_", " ")
+        if record["injury"]:
+            row["injury_status"] = record["injury"]
         rows.append(row)
 
     data = {
@@ -148,30 +174,31 @@ def get_hot_players(request_data):
         "days": days,
         "stat": stat,
         "players_received": len(listed),
-        "players_without_data": missing,
+        "players_usable": len(usable),
+        "players_left_out": len(listed) - len(usable),
         "players": sorted(rows, key=lambda row: -row[stat])[:limit],
         "biggest_rises": sorted(rows, key=lambda row: -row[f"{stat}_change"])[: min(limit, 5)],
     }
     # ESPN is asked for its most rostered players only, so a less rostered one is never seen.
     asked = "" if len(listed) == _PLAYERS else f" (asked for {_PLAYERS})"
     checked = f"the {len(listed)} most-rostered NBA players ESPN fantasy returned{asked}"
-    played = f"with two games in the last {days} days"
+    qualified = f"at least two games in the last {days} days and usable {stat} averages"
     if not listed:
-        message = "ESPN fantasy returned no players, so none was checked."
-    elif not hot:
-        message = (
-            f"None of {checked} has two games in the last {days} days and a {stat} average for them and the season."
-        )
-    elif max_rostered is not None and not known:
-        message = f"No player of {checked} {played} has a known rostered share."
-    elif max_rostered is not None and not rows:
-        message = f"None of {checked} {played} and a known share is rostered in at most {max_rostered}% of leagues."
+        return {"status": True, "data": data, "message": "ESPN fantasy returned no players, so none was checked."}
+    if not usable:
+        message = f"None of {checked} has {qualified}."
     else:
-        message = f"Checked {checked}."
-    if listed:
-        message += " Players outside that list were not checked."
-    if missing:
-        message += f" Left out {missing} without usable games or {stat} averages from ESPN."
-    if max_rostered is not None and hot > known:
-        message += f" Left out {hot - known} {played} whose rostered share is unknown."
+        message = f"Of {checked}, {_count(len(usable), 'has', 'have')} {qualified}."
+        known = len(usable) - unknown
+        if max_rostered is not None and not known:
+            message += " None of them has a known rostered share."
+        elif max_rostered is not None:
+            within = f"rostered in at most {max_rostered}% of leagues"
+            if rows:
+                message += f" {_count(len(rows), 'of them is', 'of them are')} {within}."
+            else:
+                message += f" None of the {known} of them with a known rostered share is {within}."
+            if unknown:
+                message += f" {_count(unknown, 'of them has', 'of them have')} an unknown share and {'was' if unknown == 1 else 'were'} left out."
+    message += " Players outside that list were not checked."
     return {"status": True, "data": data, "message": message}

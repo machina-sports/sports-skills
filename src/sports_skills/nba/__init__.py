@@ -684,8 +684,10 @@ def get_hot_players(
     window, each with the season average (``points_season``) and the difference (``points_change``).
     ``biggest_rises`` has the players furthest above their own season average; when every player is
     below it, the changes there are negative.
-    ``players_received`` counts the players ESPN returned, and ``players_without_data`` those left
-    out because ESPN sent no usable games or averages for them.
+    A player counts only with at least two games in the window and real averages of the stat for
+    the window and the season; ``players_received`` counts the players ESPN returned,
+    ``players_usable`` those that count, and ``players_left_out`` the rest. A share that is not a
+    percent from 0 to 100 is unknown (``rostered_percent`` null).
     ``rostered_percent`` is the share of ESPN fantasy leagues that roster the player.
     ``injury_status`` is on a row only when the player is listed as hurt.
 

@@ -27,7 +27,7 @@ def _player(name, team, season_points, week, games=3, status="ACTIVE", extra=(),
         stats.append(_split(1, 2027, float(games), week, rebounds=6.04, assists=10.666666666666666, threes=4.333333333))
     return {
         "player": {
-            "id": 1,
+            "id": name,
             "fullName": name,
             "proTeamId": team,
             "injuryStatus": status,
@@ -122,7 +122,7 @@ def test_a_waiver_pickup_is_hot_and_still_free_in_most_leagues(served):
         ("Free Agent", 31),
     ]
     assert [row["name"] for row in out["biggest_rises"]] == ["Hurt Free Agent", "Free Agent"]
-    assert out["players_received"] == 3 and out["players_without_data"] == 0
+    assert (out["players_received"], out["players_usable"], out["players_left_out"]) == (3, 3, 0)
 
 
 def test_a_rostered_filter_says_only_the_most_rostered_were_checked(served):
@@ -130,14 +130,16 @@ def test_a_rostered_filter_says_only_the_most_rostered_were_checked(served):
     out = nba.get_hot_players(max_rostered=10)
     assert out["status"] is True and out["data"]["players"] == [] and out["data"]["players_received"] == 2
     assert out["message"] == (
-        "None of the 2 most-rostered NBA players ESPN fantasy returned (asked for 250) with two games in the last 7"
-        " days and a known share is rostered in at most 10% of leagues. Players outside that list were not checked."
+        "Of the 2 most-rostered NBA players ESPN fantasy returned (asked for 250), 2 have at least two games in the last"
+        " 7 days and usable points averages. None of the 2 of them with a known rostered share is rostered in at most"
+        " 10% of leagues. Players outside that list were not checked."
     )
     found = nba.get_hot_players(max_rostered=75)
     assert [row["name"] for row in found["data"]["players"]] == ["Starter"]
     assert found["message"] == (
-        "Checked the 2 most-rostered NBA players ESPN fantasy returned (asked for 250)."
-        " Players outside that list were not checked."
+        "Of the 2 most-rostered NBA players ESPN fantasy returned (asked for 250), 2 have at least two games in the last"
+        " 7 days and usable points averages. 1 of them is rostered in at most 75% of leagues. Players outside that"
+        " list were not checked."
     )
 
 
@@ -177,6 +179,11 @@ def test_an_unknown_rostered_share_or_missing_averages_do_not_break_the_list(ser
         ({"max_rostered": True}, "max_rostered must be a percent from 0 to 100, got True."),
         ({"max_rostered": -1}, "max_rostered must be a percent from 0 to 100, got -1."),
         ({"max_rostered": 100.5}, "max_rostered must be a percent from 0 to 100, got 100.5."),
+        ({"max_rostered": float("nan")}, "max_rostered must be a percent from 0 to 100, got nan."),
+        ({"max_rostered": float("inf")}, "max_rostered must be a percent from 0 to 100, got inf."),
+        ({"max_rostered": 10**400}, f"max_rostered must be a percent from 0 to 100, got {10**400!r}."),
+        ({"days": True}, "days must be 7, 15 or 30, got True."),
+        ({"days": 7.5}, "days must be 7, 15 or 30, got 7.5."),
     ],
 )
 def test_a_limit_or_window_that_makes_no_sense_is_refused(served, params, message):
@@ -199,73 +206,177 @@ def test_no_games_and_no_answer_are_different(served):
     out = nba.get_hot_players()
     assert out["status"] is True and out["data"]["players"] == []
     assert out["message"] == (
-        "None of the 1 most-rostered NBA players ESPN fantasy returned (asked for 250) has two games in the last 7 days"
-        " and a points average for them and the season. Players outside that list were not checked."
+        "None of the 1 most-rostered NBA players ESPN fantasy returned (asked for 250) has at least two games in the"
+        " last 7 days and usable points averages. Players outside that list were not checked."
     )
     served(error={"error": True, "message": "HTTP 503"})
     assert nba.get_hot_players()["status"] is False
 
 
-def test_every_answer_says_which_players_were_checked(served):
-    served(_player("Steady", 30, 20.0, 22.0), _player("Star", 13, 25.0, 30.0))
-    assert nba.get_hot_players()["message"] == (
-        "Checked the 2 most-rostered NBA players ESPN fantasy returned (asked for 250)."
-        " Players outside that list were not checked."
-    )
-    assert [row["name"] for row in nba.get_hot_players(max_rostered=0)["data"]["players"]] == []
-
-
-def _without(change):
-    """A player with three games in the window, its stats changed by ``change(season, window, item)``."""
-    item = _player("Gap", 13, 13.0, 37.0, rostered=12.0)
-    change(*item["player"]["stats"], item["player"])
+def _changed(change, **kw):
+    """A player with three games in the window, 13 points a game on the season and a 12% share, then ``change``."""
+    item = _player("Changed", 13, 13.0, 37.0, rostered=12.0, **kw)
+    season, window = item["player"]["stats"]
+    change(item["player"], season, window)
     return item
 
 
+def _set(block, key, value):
+    return lambda player, season, window: {"player": player, "season": season, "window": window}[block].__setitem__(
+        key, value
+    )
+
+
+def _average(block, value, key="0"):
+    return lambda player, season, window: {"season": season, "window": window}[block]["averageStats"].__setitem__(
+        key, value
+    )
+
+
 @pytest.mark.parametrize(
-    "item",
+    ("change", "usable"),
     [
-        _without(lambda season, window, player: season.pop("averageStats")),
-        _without(lambda season, window, player: season.update(averageStats={})),
-        _without(lambda season, window, player: season["averageStats"].pop("0")),
-        _without(lambda season, window, player: season["averageStats"].update({"0": None})),
-        _without(lambda season, window, player: window.update(stats=None)),
-        _without(lambda season, window, player: window.update(averageStats=None)),
-        _without(lambda season, window, player: player["stats"].__setitem__(0, None)),
-        _without(lambda season, window, player: player.update(stats=None)),
-        None,
+        (lambda *_: None, True),
+        # the player's id
+        (_set("player", "id", 7), True),
+        (_set("player", "id", None), False),
+        (_set("player", "id", True), False),
+        (_set("player", "id", [7]), False),
+        # the window's line is found by its exact split id
+        (_set("window", "statSplitTypeId", []), False),
+        (_set("window", "statSplitTypeId", True), False),
+        (_set("window", "statSplitTypeId", "1"), False),
+        (_set("window", "statSplitTypeId", 1.0), False),
+        (_set("window", "statSourceId", False), False),
+        # games in the window: a whole number of at least two
+        (_set("window", "stats", {"42": 2}), True),
+        (_set("window", "stats", {"42": 2.0}), True),
+        (_set("window", "stats", {"42": 1}), False),
+        (_set("window", "stats", {"42": 2.5}), False),
+        (_set("window", "stats", {"42": "3"}), False),
+        (_set("window", "stats", {"42": True}), False),
+        (_set("window", "stats", {"42": float("inf")}), False),
+        (_set("window", "stats", {}), False),
+        (_set("window", "stats", None), False),
+        # the asked stat in the window and in the season: a real number of at least 0
+        (_average("window", 0), True),
+        (_average("season", 0.0), True),
+        (_average("window", -1), False),
+        (_average("season", -0.1), False),
+        (_average("window", "24.5"), False),
+        (_average("season", None), False),
+        (_average("window", float("nan")), False),
+        (_average("season", float("inf")), False),
+        (_average("window", 10**400), False),
+        (_average("season", True), False),
+        (_set("season", "averageStats", {}), False),
+        (_set("season", "averageStats", None), False),
+        (_set("window", "averageStats", None), False),
+        # another stat ESPN did not send is only shown as unknown
+        (_average("window", None, key="6"), True),
+        # the lines themselves
+        (lambda player, season, window: player["stats"].__setitem__(0, None), False),
+        (lambda player, season, window: player["stats"].pop(), False),
+        (_set("player", "stats", None), False),
+        (_set("player", "stats", {}), False),
     ],
 )
-def test_a_player_without_the_numbers_is_left_out_and_said_not_taken_for_no_games(served, item):
-    served(item, _player("Steady", 30, 20.0, 22.0, rostered=40.0))
-    out = nba.get_hot_players(max_rostered=50)
-    assert [row["name"] for row in out["data"]["players"]] == ["Steady"]
-    assert out["data"]["players_without_data"] == 1
-    assert out["message"].endswith(" Left out 1 without usable games or points averages from ESPN.")
+def test_a_player_counts_only_with_usable_numbers(served, change, usable):
+    served(_changed(change), _player("Steady", 30, 20.0, 22.0, rostered=40.0))
+    out = nba.get_hot_players()["data"]
+    assert sorted(row["name"] for row in out["players"]) == ["Changed", "Steady"][not usable :]
+    assert (out["players_received"], out["players_usable"], out["players_left_out"]) == (2, 1 + usable, 1 - usable)
 
 
-def test_no_season_average_is_never_a_season_of_zero(served):
-    empty = _player("Gap", 13, 13.0, 37.0)
-    empty["player"]["stats"][0]["averageStats"] = {}
-    served(empty)
-    out = nba.get_hot_players()
-    assert out["data"]["players"] == [] and out["data"]["biggest_rises"] == []
-    assert "has two games" in out["message"] and "Left out 1 without usable games" in out["message"]
-    # Another stat ESPN did not send is not shown as zero either.
-    partial = _player("Gap", 13, 13.0, 37.0)
-    del partial["player"]["stats"][1]["averageStats"]["6"]
-    served(partial)
+def test_a_stat_espn_did_not_send_is_not_shown_as_zero(served):
+    served(_changed(_average("window", None, key="6")))
     assert nba.get_hot_players()["data"]["players"][0]["rebounds"] is None
 
 
-def test_an_unknown_share_is_not_said_to_be_over_the_limit(served):
-    served(_player("Two Way", 13, 10.0, 24.0, rostered=None))
-    out = nba.get_hot_players(max_rostered=50)
-    assert out["data"]["players"] == [] and "is rostered in at most" not in out["message"]
-    assert out["message"] == (
-        "No player of the 1 most-rostered NBA players ESPN fantasy returned (asked for 250) with two games in the last"
-        " 7 days has a known rostered share. Players outside that list were not checked. Left out 1 with two games in"
-        " the last 7 days whose rostered share is unknown."
+@pytest.mark.parametrize(
+    ("share", "shown"),
+    [
+        (0, 0),
+        (12.4, 12),
+        (100, 100),
+        (None, None),
+        (-1, None),
+        (101, None),
+        (float("nan"), None),
+        (float("inf"), None),
+        (10**400, None),
+        ("12", None),
+        (True, None),
+    ],
+)
+def test_a_share_that_is_not_a_percent_is_unknown(served, share, shown):
+    served(_changed(_set("player", "ownership", {"percentOwned": share})))
+    assert [row["rostered_percent"] for row in nba.get_hot_players()["data"]["players"]] == [shown]
+    assert len(nba.get_hot_players(max_rostered=100)["data"]["players"]) == (shown is not None)
+
+
+def test_a_repeated_player_is_counted_once(served):
+    first, again = _player("Twice", 13, 10.0, 20.0), _player("Twice", 13, 10.0, 40.0)
+    served(first, again, _player("Once", 30, 10.0, 30.0))
+    out = nba.get_hot_players()["data"]
+    assert [(row["name"], row["points"]) for row in out["players"]] == [("Once", 30.0), ("Twice", 20.0)]
+    assert (out["players_usable"], out["players_left_out"]) == (2, 1)
+
+
+PLAYERS = "Of the 3 most-rostered NBA players ESPN fantasy returned (asked for 250), "
+OUTSIDE = " Players outside that list were not checked."
+NO_DATA = _changed(_set("season", "averageStats", None))
+
+
+@pytest.mark.parametrize(
+    ("shares", "max_rostered", "message"),
+    [
+        ([12.0, 80.0], None, "2 have at least two games in the last 7 days and usable points averages."),
+        (
+            [12.0, 80.0],
+            50,
+            "2 have at least two games in the last 7 days and usable points averages. 1 of them is rostered in at most"
+            " 50% of leagues.",
+        ),
+        (
+            [80.0, 90.0],
+            50,
+            "2 have at least two games in the last 7 days and usable points averages. None of the 2 of them with a"
+            " known rostered share is rostered in at most 50% of leagues.",
+        ),
+        (
+            [80.0, None],
+            50,
+            "2 have at least two games in the last 7 days and usable points averages. None of the 1 of them with a"
+            " known rostered share is rostered in at most 50% of leagues. 1 of them has an unknown share and was left"
+            " out.",
+        ),
+        (
+            [12.0, None],
+            50,
+            "2 have at least two games in the last 7 days and usable points averages. 1 of them is rostered in at most"
+            " 50% of leagues. 1 of them has an unknown share and was left out.",
+        ),
+        (
+            [None, None],
+            50,
+            "2 have at least two games in the last 7 days and usable points averages. None of them has a known"
+            " rostered share.",
+        ),
+    ],
+)
+def test_every_message_is_about_the_players_it_names(served, shares, max_rostered, message):
+    # Always with a player at 12% who has no season average: that player is no answer to the filter.
+    usable = [_player(f"Player {n}", 13, 10.0, 20.0, rostered=share) for n, share in enumerate(shares)]
+    served(NO_DATA, *usable)
+    assert nba.get_hot_players(max_rostered=max_rostered)["message"] == PLAYERS + message + OUTSIDE
+
+
+def test_no_usable_player_is_said_with_the_set_it_is_about(served):
+    served(NO_DATA, _player("One Night", 13, 10.0, 45.0, games=1, rostered=12.0))
+    assert nba.get_hot_players(max_rostered=50)["message"] == (
+        "None of the 2 most-rostered NBA players ESPN fantasy returned (asked for 250) has at least two games in the"
+        " last 7 days and usable points averages." + OUTSIDE
     )
 
 
@@ -294,15 +405,6 @@ def test_no_players_from_espn_is_said(served):
     assert out["message"] == "ESPN fantasy returned no players, so none was checked."
 
 
-
-@pytest.mark.parametrize("share", [float("nan"), float("inf"), "12", True])
-def test_a_share_that_is_not_a_number_is_unknown(served, share):
-    served(_player("Odd Share", 13, 10.0, 24.0, rostered=share), _player("Steady", 30, 20.0, 22.0, rostered=40.0))
-    rows = nba.get_hot_players()["data"]["players"]
-    assert [(row["name"], row["rostered_percent"]) for row in rows] == [("Odd Share", None), ("Steady", 40)]
-    assert [row["name"] for row in nba.get_hot_players(max_rostered=50)["data"]["players"]] == ["Steady"]
-
-
 def test_an_empty_injury_status_is_no_injury(served):
     served(_player("Blank", 13, 10.0, 24.0, status=""), _player("Unset", 13, 10.0, 23.0, status=None))
     assert ["injury_status" in row for row in nba.get_hot_players()["data"]["players"]] == [False, False]
@@ -311,7 +413,8 @@ def test_an_empty_injury_status_is_no_injury(served):
 def test_a_full_list_does_not_repeat_what_was_asked_for(served):
     served(*[_player(f"Player {n}", 13, 10.0, 12.0) for n in range(250)])
     assert nba.get_hot_players()["message"] == (
-        "Checked the 250 most-rostered NBA players ESPN fantasy returned. Players outside that list were not checked."
+        "Of the 250 most-rostered NBA players ESPN fantasy returned, 250 have at least two games in the last 7 days"
+        " and usable points averages." + OUTSIDE
     )
 
 
