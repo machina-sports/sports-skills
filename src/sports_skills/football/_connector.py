@@ -3476,6 +3476,8 @@ def get_team_schedule(request_data):
     tid = _resolve_team_id(team_id, params=params)
     if not tid:
         return {"team": {}, "events": [], "error": True, "message": "Missing team_id"}
+    if not tid.isdigit():
+        return {"team": {}, "events": [], "error": True, "message": f"No soccer team found for '{tid}'."}
     competition_id = params.get("competition_id") or params.get(
         "command_attribute", {}
     ).get("competition_id", "")
