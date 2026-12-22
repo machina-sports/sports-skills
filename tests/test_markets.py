@@ -504,6 +504,26 @@ class TestSearchProphetxMocked:
         assert results[0]["markets"][0]["outcomes"] == []
 
 
+    @patch("sports_skills.markets._connector._fetch_all_schedules")
+    @patch("sports_skills.markets._connector._run_parallel")
+    def test_a_slate_reads_only_each_leagues_own_games(self, mock_parallel, mock_schedules):
+        mock_schedules.return_value = (
+            [{"sport": "nfl", "event_id": "1", "name": "Bengals at Eagles", "status": "not_started",
+              "home": {"name": "Philadelphia Eagles"}, "away": {"name": "Cincinnati Bengals"}}],
+            [],
+        )
+        mock_parallel.side_effect = lambda calls: [(call(), None) for call in calls]
+        empty = {"status": True, "data": {"markets": []}}
+        with patch("sports_skills.prophetx.search_markets", return_value=empty) as search, patch(
+            "sports_skills.markets._connector._search_kalshi", return_value=[]
+        ), patch("sports_skills.markets._connector._search_polymarket", return_value=[]), patch(
+            "sports_skills.markets._connector._search_novig", return_value=[]
+        ), patch("sports_skills.markets._connector._search_gemini", return_value=[]):
+            assert get_todays_markets({"params": {"sport": "nfl"}})["status"] is True
+        search.assert_called_once()
+        assert search.call_args.kwargs["games_only"] is True
+
+
 # ============================================================
 # Mocked: Get Todays Markets
 # ============================================================

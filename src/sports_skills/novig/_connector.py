@@ -492,12 +492,25 @@ def search_markets(request_data):
         if len(matched) > _MAX_SEARCH_EVENTS:
             truncated = True
 
+        # One league's markets of one type usually fit a page, which every other game's search then
+        # finds cached. When they do not fit, each game is read on its own.
+        whole = None
+        if matched and league_query and params.get("market_type"):
+            page = get_markets(
+                {"params": {"league": params["league"], "market_type": params["market_type"], "limit": _MAX_LIMIT}}
+            )
+            if page["status"] and not page["data"].get("next"):
+                whole = page["data"]["markets"]
+
         markets, failures = [], []
         for event in matched[:_MAX_SEARCH_EVENTS]:
             market_params = {"event_id": event["id"], "limit": limit}
             if params.get("market_type"):
                 market_params["market_type"] = params["market_type"]
-            result = get_markets({"params": market_params})
+            if whole is not None:
+                result = _response.success({"markets": [m for m in whole if m["event_id"] == event["id"]]})
+            else:
+                result = get_markets({"params": market_params})
             if not result["status"]:
                 if result.get("replay_miss") or result.get("replay_error"):
                     return result
