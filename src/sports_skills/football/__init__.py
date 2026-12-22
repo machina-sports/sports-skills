@@ -85,6 +85,7 @@ from sports_skills.football._connector import (
 from sports_skills.football._connector import (
     search_team as _search_team,
 )
+from sports_skills.football._player_status import get_player_status as _get_player_status
 
 
 def _params(**kwargs):
@@ -159,6 +160,23 @@ def get_season_teams(*, season_id: str) -> dict:
         season_id: Season ID in "{competition}-{year}" form (e.g. "premier-league-2025"), from get_competition_seasons().
     """
     return wrap(_get_season_teams(_params(season_id=season_id)))
+
+
+def get_player_status(*, player_name: str, timezone: str | None = None) -> dict:
+    """Answer any question about one soccer player in one call: club, goals and assists, last match, next match, injury.
+
+    Call this first for "how many goals does he have?", "did he play?", "is he injured?" or "when does
+    he play next?", instead of search_player and three more lookups. ``summary`` says it in words.
+    ``last_game`` is the club's latest match, with the player's own numbers when they played in it;
+    otherwise ``last_played`` is the player's latest match, for club or country. ``season_stats.for_team``
+    adds up every competition for the club this season (not for Brazilian clubs, whose cups ESPN covers in part). Injuries are listed for Premier League players
+    only: when ``injury_checked`` is false, nothing says whether the player is fit.
+
+    Args:
+        player_name: Player name, full or as on the shirt (e.g. "Erling Haaland", "Vinicius Junior").
+        timezone: IANA zone for the days and times (default "America/New_York").
+    """
+    return wrap(_get_player_status(_params(player_name=player_name, timezone=timezone)))
 
 
 def search_player(*, query: str) -> dict:
