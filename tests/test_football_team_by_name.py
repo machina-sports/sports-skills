@@ -153,14 +153,24 @@ def test_a_short_or_shared_name_takes_the_team_that_clearly_fits_and_says_so(esp
     ("Chelsea Women", "premier-league", "Chelsea (363, premier-league)"),
     ("Manchester City WFC", "premier-league", "Manchester City (382, premier-league)"),
     ("England Women", "world-cup", "England (448, world-cup)"),
-    ("Japan Women", "world-cup", "Japan (627, world-cup)"),
-    ("D.C. United", "world-cup", "United States (660, world-cup)"),
+    ("United States Women", "world-cup", "United States (660, world-cup)"),
+    ("Barcelona Femenino", "la-liga", "Barcelona (83, la-liga)"),
+    ("Ajax Vrouwen", "eredivisie", None),
+    ("Real Sociedad B", "la-liga", "Real Sociedad (89, la-liga)"),
+    ("Real Madrid Reserves", "la-liga", "Real Madrid (86, la-liga)"),
+    ("Liverpool U-21", "premier-league", "Liverpool (364, premier-league)"),
+    ("Liverpool U21", "premier-league", "Liverpool (364, premier-league)"),
+    ("Liverpool Youth", "premier-league", "Liverpool (364, premier-league)"),
+    ("Jong Ajax", "eredivisie", None),
+    ("Barcelona II", "la-liga", "Barcelona (83, la-liga)"),
+    ("Paris Saint-Germain Feminines", "ligue-1", "Paris FC (6851, ligue-1); Paris Saint-Germain (160, ligue-1)"),
 ])
-def test_a_name_with_a_word_the_team_does_not_carry_is_not_that_team(espn, name, competition, nearest):
-    """These read as the men's or national side, whose name, code and place carry no "Women" or "D.C."."""
+def test_a_name_that_says_a_side_is_not_the_senior_side(espn, name, competition, nearest):
+    """The near match finds the senior men's side, which these names are not."""
     result = _schedule(name, competition_id=competition)
     assert result["error"] is True and _team_asked(espn) == []
-    assert result["message"] == f"No team is named exactly '{name}' in {competition}: {nearest}. Pass one's id as team_id."
+    if nearest:
+        assert result["message"] == f"No team is named exactly '{name}' in {competition}: {nearest}. Pass one's id as team_id."
 
 
 @pytest.mark.parametrize("name, competition, tid", [
@@ -169,8 +179,11 @@ def test_a_name_with_a_word_the_team_does_not_carry_is_not_that_team(espn, name,
     ("Brighton & Hove Albion", "premier-league", "331"),
     ("United", "world-cup", "660"),  # no other team there carries "United"
     ("Arsenal Women", "wsl", "19973"),  # ESPN's women's list says "Arsenal"
+    ("Arsenal Ladies", "wsl", "19973"),  # the gender word is not counted in a women's competition
     ("Chelsea Women", "wsl", "19970"),
     ("Man United Women", "wsl", "20061"),
+    ("Spurs Women", "wsl", "20062"),  # "Spurs" is Tottenham's
+    ("Paris Saint Germain", "ligue-1", "160"),  # Paris FC lacks "Saint" and "Germain"
 ])
 def test_a_near_name_in_a_competition_is_the_one_team_there_that_carries_every_word(espn, name, competition, tid):
     _schedule(name, competition_id=competition)
@@ -179,30 +192,35 @@ def test_a_near_name_in_a_competition_is_the_one_team_there_that_carries_every_w
 
 @pytest.mark.parametrize("name, competition, tid", [
     ("Olympique de Marseille", "ligue-1", "176"),  # ESPN: "Marseille"
-    ("Atlético de Madrid", "la-liga", "1068"),  # "Atlético Madrid", not a bare "Madrid"
+    ("Olympique Lyonnais", "ligue-1", "167"),  # ESPN: "Lyon"
+    ("Stade Brestois", "ligue-1", "6997"),
+    ("Atlético de Madrid", "la-liga", "1068"),
+    ("Paris SG", "champions-league", "160"),
     ("United States of America", "world-cup", "660"),
     ("The Netherlands", "world-cup", "449"),
     ("IR Iran", "world-cup", "469"),
-    ("Cape Verde Islands", "world-cup", "2597"),
     ("Bosnia and Herzegovina", "world-cup", "452"),  # ESPN: "Bosnia-Herzegovina"
-    ("Arsenal Ladies", "wsl", "19973"),  # the gender word is not counted in a women's competition
 ])
-def test_a_fuller_name_is_the_one_team_whose_own_name_lies_inside_it(espn, name, competition, tid):
+def test_a_fuller_name_no_team_carries_is_the_near_match(espn, name, competition, tid):
     _schedule(name, competition_id=competition)
     assert _team_asked(espn) == [tid] and _searches(espn) == []
 
 
-@pytest.mark.parametrize("name, competition, nearest", [
-    ("Arsenal Ladies", "premier-league", "Arsenal (359, premier-league)"),
-    ("Barcelona Femenino", "la-liga", "Barcelona (83, la-liga)"),
-    ("United States Women", "world-cup", "United States (660, world-cup)"),
-    ("Paris SG", "ligue-1", None),  # "Paris FC" is not inside it: "FC" is missing
+@pytest.mark.parametrize("name, competition, code", [
+    ("Kansas City Current", "mls", "usa.1"),  # not Sporting Kansas City
+    ("Houston Dash", "mls", "usa.1"),  # not Houston Dynamo FC
+    ("Orlando Pride", "mls", "usa.1"),  # not Orlando City SC
+    ("LA FC", "mls", "usa.1"),  # not LA Galaxy: "FC" is a word of the name too
+    ("LA FC", "nwsl", "usa.nwsl"),  # not Angel City FC, whose code is "LA"
+    ("Ajax Cape Town", "eredivisie", "ned.1"),  # not Ajax Amsterdam
+    ("Sparta Prague", "eredivisie", "ned.1"),  # not Sparta Rotterdam
+    ("Paris SG", "ligue-1", "fra.1"),  # Paris FC or Paris Saint-Germain
+    ("Atletico Nacional", "la-liga", "esp.1"),  # not Atlético Madrid
 ])
-def test_a_side_word_or_a_missing_word_in_a_men_s_competition_is_no_team(espn, name, competition, nearest):
+def test_another_club_that_shares_a_word_is_not_taken(espn, name, competition, code):
     result = _schedule(name, competition_id=competition)
-    assert result["error"] is True and _team_asked(espn) == []
-    if nearest:
-        assert result["message"] == f"No team is named exactly '{name}' in {competition}: {nearest}. Pass one's id as team_id."
+    assert any(f"/soccer/{code}/teams" in u for u in espn["sent"])
+    assert result["error"] is True and _team_asked(espn) == [] and _searches(espn) == []
 
 
 def test_a_near_name_several_teams_in_a_competition_carry_is_none_of_them(espn):

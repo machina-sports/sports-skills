@@ -3197,30 +3197,22 @@ _YOUTH_SIDE = re.compile(r"\b(?:U-?\d\d|II|B|2)$")
 
 
 #: Words that name a team's side, not the team: "Arsenal Women", "Barcelona Femení", "Willem II".
-_GENDER_WORDS = frozenset({"women", "womens", "ladies", "femenino", "femeni", "feminin", "feminine", "frauen",
-                           "wfc", "lfc", "girls"})
-_SIDE_WORDS = _GENDER_WORDS | {"youth", "reserves", "b", "ii"} | {f"u{n}" for n in range(17, 24)}
-#: Words no team needs to carry: "Olympique de Marseille", "Bosnia and Herzegovina".
-_FILLER_WORDS = frozenset({"the", "of", "de", "del", "da", "di", "do", "du", "la", "le", "el", "and"})
+_GENDER_WORDS = frozenset({"women", "womens", "ladies", "femenino", "femenina", "femeni", "feminin", "feminine",
+                           "feminines", "femminile", "frauen", "damen", "vrouwen", "wfc", "lfc", "girls"})
+_SIDE_WORDS = _GENDER_WORDS | {"youth", "reserves", "jong", "b", "ii"} | {f"u{n}" for n in range(17, 24)}
 
 
-def _name_words(value, whole=False):
-    """A name's words, folded and normalized ("FC" dropped unless ``whole``), with "&" read as "and"."""
-    folded = _fold_team_name(value)
-    found = (_normalize_name(folded) if not whole else re.sub(r"[.'’]", "", folded.replace("-", " "))).split()
+def _name_words(value):
+    """A name's whole words ("FC" kept), folded, with "&" read as "and" and "U-21" as "u21"."""
+    folded = re.sub(r"\bu[- ]?(\d\d)\b", r"u\1", _fold_team_name(value)) if isinstance(value, str) else ""
+    found = re.sub(r"[.'’]", "", folded.replace("-", " ")).split()
     return {"and" if w == "&" else w for w in found}
 
 
 def _owns_words(team, asked):
-    """True when every word in ``asked`` is in the team's own name, short name, code or location."""
-    own = set().union(*(_name_words(team.get(k)) for k in ("displayName", "shortDisplayName", "name", "location", "abbreviation")))
+    """True when every word in ``asked`` is in the team's own name, short name or location."""
+    own = set().union(*(_name_words(team.get(k)) for k in ("displayName", "shortDisplayName", "name", "location")))
     return bool(asked) and all(w in own or _ABBREV.get(w) in own for w in asked)
-
-
-def _name_inside(team, asked):
-    """Words of the team's longest full name wholly inside ``asked`` (whole words) with no side word left over, else 0."""
-    names = [_name_words(team.get(k), whole=True) - _FILLER_WORDS for k in ("displayName", "shortDisplayName", "name", "location")]
-    return max((len(n) for n in names if n and n <= asked and not (asked - n) & _SIDE_WORDS), default=0)
 
 
 def _schedule_team(team_id, competition_id, league_slug):
@@ -3229,7 +3221,7 @@ def _schedule_team(team_id, competition_id, league_slug):
     An id passes through. A name is looked up in the named competition's team list when
     one is given, otherwise in ESPN's team search, where a club's or country's women's
     side gives way to its men's side. A shared name ("Liverpool") or a short one
-    ("Tottenham") is taken when one team clearly fits and carries every word of it, and the
+    ("Tottenham") is taken when one team clearly fits, and the
     note says which and what else it can mean. A name that fits several ("Inter") is an error whose message lists
     the candidates (name, id, league), so the caller can pass an id; a search that
     failed says so rather than that no team exists.
@@ -3292,19 +3284,19 @@ def _schedule_team(team_id, competition_id, league_slug):
     covered = [t for t in fits if _resolve_competition(t["league"])[0]]
     # An exact name shared in two we cover ("Santos") is not settled; a near one from ESPN's search is
     # taken only in one we cover. In a competition's list the near match is ours: the one team there that
-    # carries every word of the name, or else whose own name lies inside it with no side word left over
+    # carries every word of the name, or else the near match as before, unless the name still says a side
     # ("Arsenal Women" is not Arsenal's men; in a women's competition the gender word is not counted).
     if mens:
         chosen = covered[0] if len(covered) == 1 else None if covered else mens[0]
     elif scope:
-        unsaid = _FILLER_WORDS | (_GENDER_WORDS if _is_womens_league(league["espn"]) else set())
-        asked = _name_words(tid) - unsaid
+        asked = _name_words(tid) - (_GENDER_WORDS if _is_womens_league(league["espn"]) else set())
         owners = [t for t in found if _owns_words(t["raw"], asked)]
-        if not owners:  # a fuller name: the one team whose own name lies inside it ("Juventus Turin")
-            inside = {t["id"]: _name_inside(t["raw"], _name_words(tid, whole=True) - unsaid) for t in found}
-            best = max(inside.values(), default=0)
-            owners = [t for t in found if best and inside[t["id"]] == best]
-        chosen = owners[0] if len(owners) == 1 else None
+        if len(owners) == 1:
+            chosen = owners[0]
+        elif asked & _SIDE_WORDS:  # "Arsenal Women", "Real Sociedad B": not the senior side the near match finds
+            chosen = None
+        else:
+            chosen = fits[0] if len(fits) == 1 else covered[0] if len(covered) == 1 else None
     else:
         chosen = covered[0] if len(covered) == 1 else None
     if chosen:

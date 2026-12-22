@@ -1741,6 +1741,1014 @@
 "shortDisplayName": "Villarreal"
 }
 }
+],
+"usa.1": [
+{
+"team": {
+"id": "18418",
+"location": "Atlanta United FC",
+"name": "Atlanta United FC",
+"abbreviation": "ATL",
+"displayName": "Atlanta United FC",
+"shortDisplayName": "Atlanta"
+}
+},
+{
+"team": {
+"id": "20906",
+"location": "Austin FC",
+"name": "Austin FC",
+"abbreviation": "ATX",
+"displayName": "Austin FC",
+"shortDisplayName": "Austin"
+}
+},
+{
+"team": {
+"id": "9720",
+"location": "CF Montréal",
+"name": "CF Montréal",
+"abbreviation": "MTL",
+"displayName": "CF Montréal",
+"shortDisplayName": "CF Montréal"
+}
+},
+{
+"team": {
+"id": "21300",
+"location": "Charlotte FC",
+"name": "Charlotte FC",
+"abbreviation": "CLT",
+"displayName": "Charlotte FC",
+"shortDisplayName": "Charlotte"
+}
+},
+{
+"team": {
+"id": "182",
+"location": "Chicago Fire FC",
+"name": "Chicago Fire FC",
+"abbreviation": "CHI",
+"displayName": "Chicago Fire FC",
+"shortDisplayName": "Chicago"
+}
+},
+{
+"team": {
+"id": "184",
+"location": "Colorado Rapids",
+"name": "Colorado Rapids",
+"abbreviation": "COL",
+"displayName": "Colorado Rapids",
+"shortDisplayName": "Colorado"
+}
+},
+{
+"team": {
+"id": "183",
+"location": "Columbus Crew",
+"name": "Columbus Crew",
+"abbreviation": "CLB",
+"displayName": "Columbus Crew",
+"shortDisplayName": "Columbus"
+}
+},
+{
+"team": {
+"id": "193",
+"location": "D.C. United",
+"name": "D.C. United",
+"abbreviation": "DC",
+"displayName": "D.C. United",
+"shortDisplayName": "D.C. United"
+}
+},
+{
+"team": {
+"id": "18267",
+"location": "FC Cincinnati",
+"name": "FC Cincinnati",
+"abbreviation": "CIN",
+"displayName": "FC Cincinnati",
+"shortDisplayName": "Cincinnati"
+}
+},
+{
+"team": {
+"id": "185",
+"location": "FC Dallas",
+"name": "FC Dallas",
+"abbreviation": "DAL",
+"displayName": "FC Dallas",
+"shortDisplayName": "Dallas"
+}
+},
+{
+"team": {
+"id": "6077",
+"location": "Houston Dynamo FC",
+"name": "Houston Dynamo FC",
+"abbreviation": "HOU",
+"displayName": "Houston Dynamo FC",
+"shortDisplayName": "Houston"
+}
+},
+{
+"team": {
+"id": "20232",
+"location": "Inter Miami CF",
+"name": "Inter Miami CF",
+"abbreviation": "MIA",
+"displayName": "Inter Miami CF",
+"shortDisplayName": "Miami"
+}
+},
+{
+"team": {
+"id": "187",
+"location": "LA Galaxy",
+"name": "LA Galaxy",
+"abbreviation": "LA",
+"displayName": "LA Galaxy",
+"shortDisplayName": "LA Galaxy"
+}
+},
+{
+"team": {
+"id": "18966",
+"location": "LAFC",
+"name": "LAFC",
+"abbreviation": "LAFC",
+"displayName": "LAFC",
+"shortDisplayName": "LAFC"
+}
+},
+{
+"team": {
+"id": "17362",
+"location": "Minnesota United FC",
+"name": "Minnesota United FC",
+"abbreviation": "MIN",
+"displayName": "Minnesota United FC",
+"shortDisplayName": "Minnesota"
+}
+},
+{
+"team": {
+"id": "18986",
+"location": "Nashville SC",
+"name": "Nashville SC",
+"abbreviation": "NSH",
+"displayName": "Nashville SC",
+"shortDisplayName": "Nashville"
+}
+},
+{
+"team": {
+"id": "189",
+"location": "New England Revolution",
+"name": "New England Revolution",
+"abbreviation": "NE",
+"displayName": "New England Revolution",
+"shortDisplayName": "New England"
+}
+},
+{
+"team": {
+"id": "17606",
+"location": "New York City FC",
+"name": "New York City FC",
+"abbreviation": "NYC",
+"displayName": "New York City FC",
+"shortDisplayName": "NYCFC"
+}
+},
+{
+"team": {
+"id": "12011",
+"location": "Orlando City SC",
+"name": "Orlando City SC",
+"abbreviation": "ORL",
+"displayName": "Orlando City SC",
+"shortDisplayName": "Orlando"
+}
+},
+{
+"team": {
+"id": "10739",
+"location": "Philadelphia Union",
+"name": "Philadelphia Union",
+"abbreviation": "PHI",
+"displayName": "Philadelphia Union",
+"shortDisplayName": "Philadelphia"
+}
+},
+{
+"team": {
+"id": "9723",
+"location": "Portland Timbers",
+"name": "Portland Timbers",
+"abbreviation": "POR",
+"displayName": "Portland Timbers",
+"shortDisplayName": "Portland"
+}
+},
+{
+"team": {
+"id": "4771",
+"location": "Real Salt Lake",
+"name": "Real Salt Lake",
+"abbreviation": "RSL",
+"displayName": "Real Salt Lake",
+"shortDisplayName": "Salt Lake"
+}
+},
+{
+"team": {
+"id": "190",
+"location": "Red Bull New York",
+"name": "Red Bull New York",
+"abbreviation": "RBNY",
+"displayName": "Red Bull New York",
+"shortDisplayName": "Red Bull NY"
+}
+},
+{
+"team": {
+"id": "22529",
+"location": "San Diego FC",
+"name": "San Diego FC",
+"abbreviation": "SD",
+"displayName": "San Diego FC",
+"shortDisplayName": "San Diego"
+}
+},
+{
+"team": {
+"id": "191",
+"location": "San Jose Earthquakes",
+"name": "San Jose Earthquakes",
+"abbreviation": "SJ",
+"displayName": "San Jose Earthquakes",
+"shortDisplayName": "San Jose"
+}
+},
+{
+"team": {
+"id": "9726",
+"location": "Seattle Sounders FC",
+"name": "Seattle Sounders FC",
+"abbreviation": "SEA",
+"displayName": "Seattle Sounders FC",
+"shortDisplayName": "Seattle"
+}
+},
+{
+"team": {
+"id": "186",
+"location": "Sporting Kansas City",
+"name": "Sporting Kansas City",
+"abbreviation": "SKC",
+"displayName": "Sporting Kansas City",
+"shortDisplayName": "Kansas City"
+}
+},
+{
+"team": {
+"id": "21812",
+"location": "St. Louis CITY SC",
+"name": "St. Louis CITY SC",
+"abbreviation": "STL",
+"displayName": "St. Louis CITY SC",
+"shortDisplayName": "St. Louis"
+}
+},
+{
+"team": {
+"id": "7318",
+"location": "Toronto FC",
+"name": "Toronto FC",
+"abbreviation": "TOR",
+"displayName": "Toronto FC",
+"shortDisplayName": "Toronto"
+}
+},
+{
+"team": {
+"id": "9727",
+"location": "Vancouver Whitecaps",
+"name": "Vancouver Whitecaps",
+"abbreviation": "VAN",
+"displayName": "Vancouver Whitecaps",
+"shortDisplayName": "Vancouver"
+}
+}
+],
+"ned.1": [
+{
+"team": {
+"id": "2726",
+"location": "ADO Den Haag",
+"name": "ADO Den Haag",
+"abbreviation": "ADO",
+"displayName": "ADO Den Haag",
+"shortDisplayName": "ADO Den Haag"
+}
+},
+{
+"team": {
+"id": "140",
+"location": "AZ Alkmaar",
+"name": "AZ Alkmaar",
+"abbreviation": "AZ",
+"displayName": "AZ Alkmaar",
+"shortDisplayName": "AZ Alkmaar"
+}
+},
+{
+"team": {
+"id": "139",
+"location": "Ajax Amsterdam",
+"name": "Ajax Amsterdam",
+"abbreviation": "AJA",
+"displayName": "Ajax Amsterdam",
+"shortDisplayName": "Ajax"
+}
+},
+{
+"team": {
+"id": "2566",
+"location": "Excelsior",
+"name": "Excelsior",
+"abbreviation": "EXC",
+"displayName": "Excelsior",
+"shortDisplayName": "Excelsior"
+}
+},
+{
+"team": {
+"id": "145",
+"location": "FC Groningen",
+"name": "FC Groningen",
+"abbreviation": "GRO",
+"displayName": "FC Groningen",
+"shortDisplayName": "FC Groningen"
+}
+},
+{
+"team": {
+"id": "152",
+"location": "FC Twente",
+"name": "FC Twente",
+"abbreviation": "TWE",
+"displayName": "FC Twente",
+"shortDisplayName": "FC Twente"
+}
+},
+{
+"team": {
+"id": "153",
+"location": "FC Utrecht",
+"name": "FC Utrecht",
+"abbreviation": "UTR",
+"displayName": "FC Utrecht",
+"shortDisplayName": "FC Utrecht"
+}
+},
+{
+"team": {
+"id": "142",
+"location": "Feyenoord Rotterdam",
+"name": "Feyenoord Rotterdam",
+"abbreviation": "FEY",
+"displayName": "Feyenoord Rotterdam",
+"shortDisplayName": "Feyenoord"
+}
+},
+{
+"team": {
+"id": "143",
+"location": "Fortuna Sittard",
+"name": "Fortuna Sittard",
+"abbreviation": "FOR",
+"displayName": "Fortuna Sittard",
+"shortDisplayName": "Fortuna"
+}
+},
+{
+"team": {
+"id": "3706",
+"location": "Go Ahead Eagles",
+"name": "Go Ahead Eagles",
+"abbreviation": "GAE",
+"displayName": "Go Ahead Eagles",
+"shortDisplayName": "Go Ahead Eagles"
+}
+},
+{
+"team": {
+"id": "146",
+"location": "Heerenveen",
+"name": "Heerenveen",
+"abbreviation": "HEE",
+"displayName": "Heerenveen",
+"shortDisplayName": "Heerenveen"
+}
+},
+{
+"team": {
+"id": "147",
+"location": "NEC Nijmegen",
+"name": "NEC Nijmegen",
+"abbreviation": "NEC",
+"displayName": "NEC Nijmegen",
+"shortDisplayName": "NEC"
+}
+},
+{
+"team": {
+"id": "2565",
+"location": "PEC Zwolle",
+"name": "PEC Zwolle",
+"abbreviation": "PEC",
+"displayName": "PEC Zwolle",
+"shortDisplayName": "PEC Zwolle"
+}
+},
+{
+"team": {
+"id": "148",
+"location": "PSV Eindhoven",
+"name": "PSV Eindhoven",
+"abbreviation": "PSV",
+"displayName": "PSV Eindhoven",
+"shortDisplayName": "PSV"
+}
+},
+{
+"team": {
+"id": "3736",
+"location": "SC Cambuur",
+"name": "SC Cambuur",
+"abbreviation": "CAM",
+"displayName": "SC Cambuur",
+"shortDisplayName": "Cambuur"
+}
+},
+{
+"team": {
+"id": "151",
+"location": "Sparta Rotterdam",
+"name": "Sparta Rotterdam",
+"abbreviation": "SPA",
+"displayName": "Sparta Rotterdam",
+"shortDisplayName": "Sparta"
+}
+},
+{
+"team": {
+"id": "3735",
+"location": "Telstar",
+"name": "Telstar",
+"abbreviation": "TEL",
+"displayName": "Telstar",
+"shortDisplayName": "Telstar"
+}
+},
+{
+"team": {
+"id": "156",
+"location": "Willem II",
+"name": "Willem II",
+"abbreviation": "WIL",
+"displayName": "Willem II",
+"shortDisplayName": "Willem II"
+}
+}
+],
+"uefa.champions": [
+{
+"team": {
+"id": "887",
+"location": "AEK Athens",
+"name": "AEK Athens",
+"abbreviation": "AEK",
+"displayName": "AEK Athens",
+"shortDisplayName": "AEK Athens"
+}
+},
+{
+"team": {
+"id": "104",
+"location": "AS Roma",
+"name": "AS Roma",
+"abbreviation": "ROMA",
+"displayName": "AS Roma",
+"shortDisplayName": "AS Roma"
+}
+},
+{
+"team": {
+"id": "359",
+"location": "Arsenal",
+"name": "Arsenal",
+"abbreviation": "ARS",
+"displayName": "Arsenal",
+"shortDisplayName": "Arsenal"
+}
+},
+{
+"team": {
+"id": "362",
+"location": "Aston Villa",
+"name": "Aston Villa",
+"abbreviation": "AVL",
+"displayName": "Aston Villa",
+"shortDisplayName": "Aston Villa"
+}
+},
+{
+"team": {
+"id": "1068",
+"location": "Atlético Madrid",
+"name": "Atlético Madrid",
+"abbreviation": "ATM",
+"displayName": "Atlético Madrid",
+"shortDisplayName": "Atlético"
+}
+},
+{
+"team": {
+"id": "83",
+"location": "Barcelona",
+"name": "Barcelona",
+"abbreviation": "BAR",
+"displayName": "Barcelona",
+"shortDisplayName": "Barcelona"
+}
+},
+{
+"team": {
+"id": "132",
+"location": "Bayern Munich",
+"name": "Bayern Munich",
+"abbreviation": "MUN",
+"displayName": "Bayern Munich",
+"shortDisplayName": "Bayern"
+}
+},
+{
+"team": {
+"id": "2980",
+"location": "Bodo/Glimt",
+"name": "Bodo/Glimt",
+"abbreviation": "BODO",
+"displayName": "Bodo/Glimt",
+"shortDisplayName": "Bodo/Glimt"
+}
+},
+{
+"team": {
+"id": "124",
+"location": "Borussia Dortmund",
+"name": "Borussia Dortmund",
+"abbreviation": "DOR",
+"displayName": "Borussia Dortmund",
+"shortDisplayName": "Dortmund"
+}
+},
+{
+"team": {
+"id": "570",
+"location": "Club Brugge",
+"name": "Club Brugge",
+"abbreviation": "BRU",
+"displayName": "Club Brugge",
+"shortDisplayName": "Club Brugge"
+}
+},
+{
+"team": {
+"id": "2572",
+"location": "Como",
+"name": "Como",
+"abbreviation": "COMO",
+"displayName": "Como",
+"shortDisplayName": "Como"
+}
+},
+{
+"team": {
+"id": "437",
+"location": "FC Porto",
+"name": "FC Porto",
+"abbreviation": "FCP",
+"displayName": "FC Porto",
+"shortDisplayName": "FC Porto"
+}
+},
+{
+"team": {
+"id": "436",
+"location": "Fenerbahce",
+"name": "Fenerbahce",
+"abbreviation": "FEN",
+"displayName": "Fenerbahce",
+"shortDisplayName": "Fenerbahce"
+}
+},
+{
+"team": {
+"id": "142",
+"location": "Feyenoord Rotterdam",
+"name": "Feyenoord Rotterdam",
+"abbreviation": "FEY",
+"displayName": "Feyenoord Rotterdam",
+"shortDisplayName": "Feyenoord"
+}
+},
+{
+"team": {
+"id": "432",
+"location": "Galatasaray",
+"name": "Galatasaray",
+"abbreviation": "GAL",
+"displayName": "Galatasaray",
+"shortDisplayName": "Galatasaray"
+}
+},
+{
+"team": {
+"id": "110",
+"location": "Internazionale",
+"name": "Internazionale",
+"abbreviation": "INT",
+"displayName": "Internazionale",
+"shortDisplayName": "Inter Milan"
+}
+},
+{
+"team": {
+"id": "4411",
+"location": "LASK Linz",
+"name": "LASK Linz",
+"abbreviation": "LAS",
+"displayName": "LASK Linz",
+"shortDisplayName": "LASK Linz"
+}
+},
+{
+"team": {
+"id": "175",
+"location": "Lens",
+"name": "Lens",
+"abbreviation": "RCL",
+"displayName": "Lens",
+"shortDisplayName": "Lens"
+}
+},
+{
+"team": {
+"id": "166",
+"location": "Lille",
+"name": "Lille",
+"abbreviation": "LILL",
+"displayName": "Lille",
+"shortDisplayName": "Lille"
+}
+},
+{
+"team": {
+"id": "364",
+"location": "Liverpool",
+"name": "Liverpool",
+"abbreviation": "LIV",
+"displayName": "Liverpool",
+"shortDisplayName": "Liverpool"
+}
+},
+{
+"team": {
+"id": "382",
+"location": "Manchester City",
+"name": "Manchester City",
+"abbreviation": "MNC",
+"displayName": "Manchester City",
+"shortDisplayName": "Man City"
+}
+},
+{
+"team": {
+"id": "360",
+"location": "Manchester United",
+"name": "Manchester United",
+"abbreviation": "MAN",
+"displayName": "Manchester United",
+"shortDisplayName": "Man Utd"
+}
+},
+{
+"team": {
+"id": "114",
+"location": "Napoli",
+"name": "Napoli",
+"abbreviation": "NAP",
+"displayName": "Napoli",
+"shortDisplayName": "Napoli"
+}
+},
+{
+"team": {
+"id": "148",
+"location": "PSV Eindhoven",
+"name": "PSV Eindhoven",
+"abbreviation": "PSV",
+"displayName": "PSV Eindhoven",
+"shortDisplayName": "PSV"
+}
+},
+{
+"team": {
+"id": "160",
+"location": "Paris Saint-Germain",
+"name": "Paris Saint-Germain",
+"abbreviation": "PSG",
+"displayName": "Paris Saint-Germain",
+"shortDisplayName": "PSG"
+}
+},
+{
+"team": {
+"id": "11420",
+"location": "RB Leipzig",
+"name": "RB Leipzig",
+"abbreviation": "RBL",
+"displayName": "RB Leipzig",
+"shortDisplayName": "RB Leipzig"
+}
+},
+{
+"team": {
+"id": "244",
+"location": "Real Betis",
+"name": "Real Betis",
+"abbreviation": "BET",
+"displayName": "Real Betis",
+"shortDisplayName": "Betis"
+}
+},
+{
+"team": {
+"id": "86",
+"location": "Real Madrid",
+"name": "Real Madrid",
+"abbreviation": "RMA",
+"displayName": "Real Madrid",
+"shortDisplayName": "Real Madrid"
+}
+},
+{
+"team": {
+"id": "21922",
+"location": "Sabah FK",
+"name": "Sabah FK",
+"abbreviation": "SAB",
+"displayName": "Sabah FK",
+"shortDisplayName": "Sabah"
+}
+},
+{
+"team": {
+"id": "493",
+"location": "Shakhtar Donetsk",
+"name": "Shakhtar Donetsk",
+"abbreviation": "SHK",
+"displayName": "Shakhtar Donetsk",
+"shortDisplayName": "Shakhtar"
+}
+},
+{
+"team": {
+"id": "494",
+"location": "Slavia Prague",
+"name": "Slavia Prague",
+"abbreviation": "SLP",
+"displayName": "Slavia Prague",
+"shortDisplayName": "Slavia Prague"
+}
+},
+{
+"team": {
+"id": "521",
+"location": "Slovan Bratislava",
+"name": "Slovan Bratislava",
+"abbreviation": "SLB",
+"displayName": "Slovan Bratislava",
+"shortDisplayName": "S Bratislava"
+}
+},
+{
+"team": {
+"id": "2250",
+"location": "Sporting CP",
+"name": "Sporting CP",
+"abbreviation": "SCP",
+"displayName": "Sporting CP",
+"shortDisplayName": "Sporting"
+}
+},
+{
+"team": {
+"id": "134",
+"location": "VfB Stuttgart",
+"name": "VfB Stuttgart",
+"abbreviation": "VFB",
+"displayName": "VfB Stuttgart",
+"shortDisplayName": "Stuttgart"
+}
+},
+{
+"team": {
+"id": "510",
+"location": "Viking FK",
+"name": "Viking FK",
+"abbreviation": "VFK",
+"displayName": "Viking FK",
+"shortDisplayName": "Viking FK"
+}
+},
+{
+"team": {
+"id": "102",
+"location": "Villarreal",
+"name": "Villarreal",
+"abbreviation": "VIL",
+"displayName": "Villarreal",
+"shortDisplayName": "Villarreal"
+}
+}
+],
+"usa.nwsl": [
+{
+"team": {
+"id": "21422",
+"location": "Angel City FC",
+"name": "Angel City FC",
+"abbreviation": "LA",
+"displayName": "Angel City FC",
+"shortDisplayName": "Angel City"
+}
+},
+{
+"team": {
+"id": "22187",
+"location": "Bay FC",
+"name": "Bay FC",
+"abbreviation": "BAY",
+"displayName": "Bay FC",
+"shortDisplayName": "Bay"
+}
+},
+{
+"team": {
+"id": "131562",
+"location": "Boston Legacy FC",
+"name": "Boston Legacy FC",
+"abbreviation": "BOS",
+"displayName": "Boston Legacy FC",
+"shortDisplayName": "Boston"
+}
+},
+{
+"team": {
+"id": "15360",
+"location": "Chicago Stars FC",
+"name": "Chicago Stars FC",
+"abbreviation": "CHI",
+"displayName": "Chicago Stars FC",
+"shortDisplayName": "Chicago"
+}
+},
+{
+"team": {
+"id": "131563",
+"location": "Denver Summit FC",
+"name": "Denver Summit FC",
+"abbreviation": "DEN",
+"displayName": "Denver Summit FC",
+"shortDisplayName": "Denver"
+}
+},
+{
+"team": {
+"id": "15364",
+"location": "Gotham FC",
+"name": "Gotham FC",
+"abbreviation": "GFC",
+"displayName": "Gotham FC",
+"shortDisplayName": "Gotham"
+}
+},
+{
+"team": {
+"id": "17346",
+"location": "Houston Dash",
+"name": "Houston Dash",
+"abbreviation": "HOU",
+"displayName": "Houston Dash",
+"shortDisplayName": "Houston"
+}
+},
+{
+"team": {
+"id": "20907",
+"location": "Kansas City Current",
+"name": "Kansas City Current",
+"abbreviation": "KC",
+"displayName": "Kansas City Current",
+"shortDisplayName": "Kansas City"
+}
+},
+{
+"team": {
+"id": "15366",
+"location": "North Carolina Courage",
+"name": "North Carolina Courage",
+"abbreviation": "NC",
+"displayName": "North Carolina Courage",
+"shortDisplayName": "North Carolina"
+}
+},
+{
+"team": {
+"id": "18206",
+"location": "Orlando Pride",
+"name": "Orlando Pride",
+"abbreviation": "ORL",
+"displayName": "Orlando Pride",
+"shortDisplayName": "Orlando"
+}
+},
+{
+"team": {
+"id": "15362",
+"location": "Portland Thorns FC",
+"name": "Portland Thorns FC",
+"abbreviation": "POR",
+"displayName": "Portland Thorns FC",
+"shortDisplayName": "Portland"
+}
+},
+{
+"team": {
+"id": "20905",
+"location": "Racing Louisville FC",
+"name": "Racing Louisville FC",
+"abbreviation": "LOU",
+"displayName": "Racing Louisville FC",
+"shortDisplayName": "Louisville"
+}
+},
+{
+"team": {
+"id": "21423",
+"location": "San Diego Wave FC",
+"name": "San Diego Wave FC",
+"abbreviation": "SD",
+"displayName": "San Diego Wave FC",
+"shortDisplayName": "San Diego"
+}
+},
+{
+"team": {
+"id": "15363",
+"location": "Seattle Reign FC",
+"name": "Seattle Reign FC",
+"abbreviation": "SEA",
+"displayName": "Seattle Reign FC",
+"shortDisplayName": "Seattle"
+}
+},
+{
+"team": {
+"id": "19141",
+"location": "Utah Royals",
+"name": "Utah Royals",
+"abbreviation": "UTA",
+"displayName": "Utah Royals",
+"shortDisplayName": "Utah"
+}
+},
+{
+"team": {
+"id": "15365",
+"location": "Washington Spirit",
+"name": "Washington Spirit",
+"abbreviation": "WAS",
+"displayName": "Washington Spirit",
+"shortDisplayName": "Washington"
+}
+}
 ]
 }
 }
