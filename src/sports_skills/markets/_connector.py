@@ -3311,8 +3311,99 @@ def get_upsets(request_data: dict) -> dict:
         date (str): YYYY-MM-DD, the day the games were played in US Eastern time. Omitted, None
             or "" is yesterday; anything else that is not such a date is refused.
         limit (int): How many upsets to show, biggest first. Defaults to 10.
+        days (int): 1 (default) to 7, the days ending on date, for one sport.
     """
-    return _get_upsets(_upsets_request(request_data))
+    params = request_data.get("params") or {}
+    days, problem = _upsets_days(params.get("days"))
+    if problem:
+        return _error(problem)
+    one_day = {**request_data, "params": {key: value for key, value in params.items() if key != "days"}}
+    return _get_upsets(_upsets_request(one_day)) if days == 1 else _upsets_of_days(one_day, days)
+
+
+def _upsets_days(value):
+    """(1 to 7, None), 1 when omitted, or (None, error)."""
+    if value is None or value == "":
+        return 1, None
+    if not isinstance(value, bool) and re.fullmatch(r"[1-7]", str(value).strip()):
+        return int(str(value).strip()), None
+    return None, f"days must be a whole number from 1 to 7, got {_said(value) if isinstance(value, str) else value!r}."
+
+
+def _upsets_of_days(request_data: dict, days: int) -> dict:
+    """The upsets of ``days`` days ending on ``date`` as one ranking, each day read and kept as its own answer."""
+    params = request_data["params"]
+    sport = params.get("sport")
+    if not isinstance(sport, str) or sport.strip().lower() not in SCOREBOARD_SPORTS:
+        return _error(f"More than one day is read for one sport at a time: {', '.join(sorted(SCOREBOARD_SPORTS))}.")
+    sport = sport.strip().lower()
+    date, problem = _upsets_date(params.get("date"))
+    if problem:
+        return _error(problem)
+    limit, problem = _upsets_limit(params.get("limit"))
+    if problem:
+        return _error(problem)
+    dates = [(dt_date.fromisoformat(date) - timedelta(days=back)).isoformat() for back in reversed(range(days))]
+    reads = _run_parallel(
+        [
+            functools.partial(_get_upsets, _upsets_request({"params": {"sport": sport, "date": day, "limit": limit}}))
+            for day in dates
+        ]
+    )
+    answers, gaps = [], []
+    for day, (answer, exc) in zip(dates, reads):
+        if exc is not None or answer.get("status") is not True:
+            gaps.append({"sport": sport, "date": day, "reason": str(exc or answer.get("message") or "not read")})
+            continue
+        answers.append((day, answer["data"]))
+        gaps += [{"date": day, **gap} for gap in answer["data"].get("incomplete", [])]
+    if not answers:
+        return _error("; ".join(dict.fromkeys(gap["reason"] for gap in gaps)))
+
+    def total(key):
+        return sum(data[key] for _, data in answers)
+
+    def rows(key):
+        return [row for _, data in answers for row in data[key]]
+
+    # Each day's biggest ``limit`` are enough for the biggest ``limit`` of them all.
+    shown = sorted(rows("upsets"), key=lambda upset: (upset["winner_price"], upset["winner"], upset["ticker"]))[:limit]
+    upsets, priced, finished, ties = total("total_upsets"), total("games_with_a_price"), total("finished_games"), rows("ties")
+    if finished:
+        message = (
+            f"{upsets} of {priced} finished games with a price from {dates[0]} to {date} were won by the underdog"
+            + (f" ({len(ties)} ended tied)" if ties else "")
+            + (f", showing {len(shown)} of {upsets}" if len(shown) < upsets else "")
+            + f", biggest upset first. {_UPSETS_PRICE_NOTE}"
+        )
+    else:
+        message = f"No finished games from {dates[0]} to {date}."
+    if gaps:
+        message += " Incomplete for " + "; ".join(f"{g['sport']} on {g['date']} ({g['reason']})" for g in gaps) + "."
+    return _success_partial(
+        {
+            "from_date": dates[0],
+            "date": date,
+            "days": days,
+            "upsets": shown,
+            "total_upsets": upsets,
+            "finished_games": finished,
+            "games_with_a_price": priced,
+            "ties": ties,
+            "without_a_price": [{"date": day, **row} for day, data in answers for row in data["without_a_price"]],
+            **({"incomplete": gaps} if gaps else {}),
+        },
+        [warning for _, data in answers for warning in data.get("warnings", [])]
+        + [f"{gap['sport']} on {gap['date']}: {gap['reason']}" for gap in gaps],
+        message,
+    )
+
+
+_UPSETS_PRICE_NOTE = (
+    "winner_chance_before is the winner's last Kalshi trade before the scheduled"
+    " start, in percent; price_time is the end of the minute (over an hour before the start, the hour)"
+    " it traded in."
+)
 
 
 @_odds_cached("get_upsets", ("sport", "date", "limit"))
@@ -3474,9 +3565,7 @@ def _get_upsets(request_data: dict) -> dict:
         f"{len(upsets)} of {priced} finished games with a price were won by the underdog"
         + (f" ({len(ties)} ended tied)" if ties else "")
         + (f", showing {len(shown)} of {len(upsets)}" if len(shown) < len(upsets) else "")
-        + ", biggest upset first. winner_chance_before is the winner's last Kalshi trade before the scheduled"
-        " start, in percent; price_time is the end of the minute (over an hour before the start, the hour)"
-        " it traded in."
+        + f", biggest upset first. {_UPSETS_PRICE_NOTE}"
     )
     if not closed:
         message = f"No finished games on {date}."
@@ -3760,8 +3849,11 @@ def _season_event(ticker: str, event: dict, series: str, rows: list) -> dict | N
         # An ask of 100 is no offer: Kalshi lists it when nobody sells.
         shown = sorted((row for row in rows if 0 < (row.get("yes_ask") or 0) < 100), key=lambda row: -row["yes_ask"])
     return {
+        "source": "kalshi",
         "event_ticker": ticker,
         "title": _season_text(event, "title", series),
+        "status": "active",  # only open rows are listed
+        "price_unit": "cents",
         "season": _season_text(event, "sub_title", ticker[len(series) + 1 :]),
         "names_listed": len(rows),
         "names_bid": len(priced),
@@ -3787,7 +3879,7 @@ def _season_line(event: dict) -> str:
 _SEASONS_SAID = 3
 
 
-@_odds_cached("get_season_odds", ("sport", "market"), version=4)
+@_odds_cached("get_season_odds", ("sport", "market"), version=5)
 @_one_kalshi_budget
 @_kalshi_gap_scope
 def get_season_odds(request_data: dict) -> dict:

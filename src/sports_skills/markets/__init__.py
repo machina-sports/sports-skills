@@ -149,8 +149,10 @@ def get_game_lines(
     return _get_game_lines(_req(sport=sport, query=query, line=line, date=date))
 
 
-def get_upsets(*, sport: str | None = None, date: str | None = None, limit: int | None = None) -> dict:
-    """Biggest upsets of a day ("last night's upsets"): finished games won by the underdog, by its last Kalshi trade before the start.
+def get_upsets(
+    *, sport: str | None = None, date: str | None = None, limit: int | None = None, days: int | None = None
+) -> dict:
+    """Biggest upsets of a day ("last night's upsets"), or of a week for one sport with days=7 ("NFL upsets this week"): finished games won by the underdog, by its last Kalshi trade before the start.
 
     Covers the NBA, NFL, NHL, MLB, WNBA and college football and basketball in one call. Each game is
     priced only from its own settled Kalshi listing, at the winner's last trade in a Kalshi candle
@@ -169,8 +171,11 @@ def get_upsets(*, sport: str | None = None, date: str | None = None, limit: int 
         date: YYYY-MM-DD, the day the games were played in US Eastern time. Omitted, None or ""
             is yesterday; anything else is refused.
         limit: How many upsets to show, biggest first (default 10); total_upsets counts them all.
+        days: 1 (default) to 7: that many days ending on ``date``, in one ranking. More than one
+            needs a ``sport``. from_date is the first day; a day that could not be read is named
+            in incomplete with its date.
     """
-    return _get_upsets(_req(sport=sport, date=date, limit=limit))
+    return _get_upsets(_req(sport=sport, date=date, limit=limit, days=days))
 
 
 def get_season_odds(*, sport: str, market: str | None = None) -> dict:
