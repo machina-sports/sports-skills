@@ -2839,6 +2839,43 @@ def _kalshi_lines(sport: str, query: str, date: str, series: dict[str, str], key
     return events, sorted(day for day in dates if day), warnings
 
 
+#: Leagues whose line titles name schools the way Kalshi writes them ("Arizona St. vs Washington").
+_COLLEGE_LINE_SPORTS = ("cfb", "cbb")
+
+
+def _kalshi_school_spelling(query: str) -> str:
+    """"Arizona State" as Kalshi writes it, "Arizona St.": only a "State" that ends a school's name ("Cal State
+    Northridge" is Kalshi's own spelling)."""
+    return re.sub(r"(?i)\bstate\b(?=\s*$|\s+(?:vs\.?|at)\s|\s*@)", "St.", query)
+
+
+def _school_key(name: str) -> str:
+    """A school's name with case and dots aside: "Arizona St." and "arizona st" are "arizona st"."""
+    return " ".join(re.findall(r"\w+(?:'\w+)?", str(name or "").lower()))
+
+
+def _the_school_asked(events: list[dict], query: str) -> list[dict]:
+    """The games of the school named, when a name matched more than one.
+
+    A game with a side named exactly as asked wins: "Arizona" is Duke vs Arizona, not Arizona St. vs
+    Washington. Without one, a game matched only through "<query> St." is another school's and is dropped.
+    """
+    asked = _school_key(query)
+
+    def sides(event):
+        return [_school_key(side) for side in re.split(r" (?:vs\.?|at|@) ", str(event.get("title") or "").partition(":")[0])]
+
+    exact = [event for event in events if asked in sides(event)]
+    if exact:
+        return exact
+    sibling = f"{asked} st"
+
+    def named_otherwise(side):
+        return side != sibling and re.search(rf"(?<!\w){re.escape(asked)}(?!\w)", side) is not None
+
+    return [event for event in events if sibling not in sides(event) or any(map(named_otherwise, sides(event)))]
+
+
 def _lines_counted(shown: int, listed: int, kind: str, warnings: list[str]) -> tuple[str, str]:
     """``("3 of 9 open Kalshi lines", "")``; with a list read in part, the count is of the lines returned and says so."""
     if not warnings:
@@ -2960,7 +2997,14 @@ def get_game_lines(request_data: dict) -> dict:
         return _error(f"Invalid date {params.get('date')!r}. Use YYYY-MM-DD.")
     if line:
         series = {line: series[line]}
-    events, dates, warnings = _kalshi_lines(sport, query, date, series, "line")
+    if sport in _COLLEGE_LINE_SPORTS and query:
+        query = _kalshi_school_spelling(query)
+        every, dates, warnings = _kalshi_lines(sport, query, "", series, "line")
+        every = _the_school_asked(every, query)
+        events = [event for event in every if not date or event["game_date"] == date]
+        dates = sorted({event["game_date"] for event in every if event["game_date"]})
+    else:
+        events, dates, warnings = _kalshi_lines(sport, query, date, series, "line")
     # Every list failed outright. A list read in part still has its dates and lines.
     if len(warnings) == len(series) and not dates:
         return _error("; ".join(warnings))
