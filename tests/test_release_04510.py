@@ -143,6 +143,8 @@ def test_every_active_version_surface_is_04510():
         assert name in current
     assert "`last_game` and `next_game`" in current and "`shootout`" in current
     assert "`get_championship_standings`" in current and "seasons without sprints" in current
+    assert "return an error if a results page fails to load" in current
+    assert "no games are dropped" not in current and "part of a season" not in current
     assert "## [Unreleased]" not in changelog
     entry, previous = changelog.split("\n## [0.45.7]\n", 1)
     assert "`nba.get_team_scoring`" in entry and "`kalshi_markets`" in entry
@@ -1014,13 +1016,104 @@ def test_artifacts_ship_dashboard_winners_and_nba_team_scoring(release_builds):
     assert "dashboard winner identity drift" in probe and "NBA scoring validation drift" in probe
 
 
+def _football_function(source, name, namespace):
+    """Compile one shipped football function, without its replay decorator, into ``namespace``."""
+    (node,) = [node for node in ast.parse(source).body if isinstance(node, ast.FunctionDef) and node.name == name]
+    node.decorator_list = []
+    exec(compile(ast.Module(body=[node], type_ignores=[]), FOOTBALL_CONNECTOR, "exec"), namespace)
+    return namespace[name]
+
+
+def _daily_reads(source):
+    """Daily schedule ids and per-league reads, for a combined read without and with a row lacking a league uid."""
+    outcomes = []
+    for uids in (["s:600~l:700~e:1", "s:600~l:700~e:2"], ["s:600~l:700~e:1", None]):
+        rows = [{"id": str(n), **({"uid": uid} if uid else {})} for n, uid in enumerate(uids, 1)]
+        reads = []
+        daily = _football_function(
+            source,
+            "get_daily_schedule",
+            {
+                "re": re,
+                "datetime": None,
+                "LEAGUES": {"premier-league": {"espn": "eng.1", "espn_id": "700"}},
+                "_espn_scoreboard_all": lambda slug, date_key, rows=rows: rows,
+                "_espn_request": lambda slug, resource, params, rows=rows, reads=reads: (
+                    reads.append(slug) or {"events": rows}
+                ),
+                "_normalize_espn_event": lambda event, slug: {"id": event["id"]},
+            },
+        )
+        day = daily({"params": {"date": "2026-09-01"}})
+        outcomes.append(([event["id"] for event in day.get("events", [])], len(reads)))
+    return outcomes
+
+
+def _team_schedule_ids(source):
+    """Team schedule ids for a league filter over a cup game, and for a named season answered with another year."""
+    from sports_skills import _espn_base
+
+    def game(event_id, competition, season):
+        sides = [
+            {"id": "819", "homeAway": "home", "team": {"id": "819"}, "score": {"value": 2.0}},
+            {"id": "7", "homeAway": "away", "team": {"id": "7"}, "score": {"value": 1.0}},
+        ]
+        status = {"type": {"name": "STATUS_FINAL", "state": "post", "completed": True}}
+        return {
+            "id": event_id,
+            "date": f"2026-0{event_id}-01T15:00Z",
+            "season": {"year": season},
+            "competition": competition,
+            "competitions": [{"id": event_id, "status": status, "competitors": sides}],
+        }
+
+    competitions = {"premier-league": ({"espn": "eng.1"}, "premier-league"), "fa-cup": ({"espn": "eng.fa"}, "fa-cup")}
+    outcomes = []
+    for params, rows in (
+        (
+            {"team_id": "819", "league_slug": "premier-league"},
+            [game("1", "premier-league", 2026), game("2", "fa-cup", 2026)],
+        ),
+        ({"team_id": "819", "season_year": "2024"}, [game("1", "premier-league", 2026)]),
+    ):
+        schedule = _football_function(
+            source,
+            "get_team_schedule",
+            {
+                "_resolve_team_id": lambda team_id, params=None: team_id,
+                "_resolve_competition": lambda wanted: competitions.get(wanted, (None, wanted)),
+                "_espn_request": lambda slug, resource, query, rows=rows: {
+                    "events": [] if query.get("fixture") else rows
+                },
+                "_as_dict": lambda value: value if isinstance(value, dict) else {},
+                "merge_schedule_pages": _espn_base.merge_schedule_pages,
+                "normalize_team_schedule": _espn_base.normalize_team_schedule,
+                "schedule_bookends": _espn_base.schedule_bookends,
+                "_normalize_espn_schedule_row": lambda row, slug: {
+                    "id": row["id"],
+                    "status": "closed",
+                    "start_time": row["date"],
+                    "competition": {"id": row["competition"]},
+                    "competitors": [],
+                },
+            },
+        )
+        result = schedule({"params": params})
+        outcomes.append(None if result.get("error") else [event["id"] for event in result["events"]])
+    return outcomes
+
+
 def test_artifacts_ship_the_football_season_and_daily_schedule_reads(release_builds):
     football = _shipped_source(release_builds, FOOTBALL_CONNECTOR)
     assert "_ESPN_SCOREBOARD_LIMIT = 1000" in football
     assert 'if not isinstance(data, dict) or data.get("error") or incomplete_page(data):' in football
     assert "season_events = _espn_season_by_year(espn_slug, slug, year)" in football
     assert 'for e in _espn_scoreboard_all("all", date_key) or []:' in football
-    assert "A row that cannot be filed under a league would be lost" in football
+    assert _daily_reads(football) == [(["1", "2"], 0), (["1", "2"], 1)]
+    # The fixture fails when the fallback is skipped or removed.
+    fallback = "            combined = {}\n            break\n"
+    assert fallback in football
+    assert _daily_reads(football.replace(fallback, "            continue\n")) != _daily_reads(football)
 
 
 def test_installed_probe_runs_the_installed_football_season_schedule_read():
@@ -1035,8 +1128,14 @@ def test_installed_probe_runs_the_installed_football_season_schedule_read():
 def test_artifacts_ship_the_all_competitions_team_schedule_and_one_search(release_builds):
     football = _shipped_source(release_builds, FOOTBALL_CONNECTOR)
     assert 'espn_slug = "all"' in football
-    assert "raw = merge_schedule_pages(pages, tid, season_year, mixed_seasons=not season_year)" in football
-    assert "for wanted in (league_slug, competition_id):" in football
+    assert _team_schedule_ids(football) == [["1"], None]
+    # Each fixture fails on the pre-review lines.
+    season = "mixed_seasons=not season_year)"
+    league = "    for wanted in (league_slug, competition_id):\n        if wanted:\n"
+    assert football.count(season) == 1 and football.count(league) == 1
+    assert _team_schedule_ids(football.replace(season, 'mixed_seasons=not season_year or espn_slug == "all")'))[1]
+    unfiltered = football.replace(league, "    for wanted in (competition_id,):\n        if wanted:\n")
+    assert _team_schedule_ids(unfiltered)[0] == ["1", "2"]
     assert "schedule_bookends(events)" in football and "def _espn_shootout(home, away):" in football
     assert "def _espn_search_teams(query):" in football and "def well_formed(item):" in football
     espn = _shipped_source(release_builds, ESPN_BASE)

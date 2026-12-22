@@ -573,8 +573,48 @@ for _second_year, _expected in (
     _season = _football_readers["_espn_season_by_year"]("eng.1", "premier-league", 2026)
     if [event["id"] for event in _season] != _expected:
         raise SystemExit(f"football season schedule read drift: {_second_year!r} {_season!r}")
-if "A row that cannot be filed under a league would be lost" not in football_source:
-    raise SystemExit("football daily schedule read drift")
+
+
+def _football_function(name, namespace):
+    """Compile one installed football function into ``namespace`` and return it."""
+    (node,) = [node for node in football_tree.body if isinstance(node, ast.FunctionDef) and node.name == name]
+    # Decorators (replay guards) need the full import graph; the body is what is checked.
+    bare = ast.FunctionDef(**{**{field: getattr(node, field) for field in node._fields}, "decorator_list": []})
+    node = ast.copy_location(bare, node)
+    exec(compile(ast.Module(body=[node], type_ignores=[]), str(football_path), "exec"), namespace)
+    return namespace[name]
+
+
+# The daily read files every combined row under its league; one row without a
+# league uid makes it read each league instead of dropping that game.
+def _daily_row(event_id, uid):
+    return {"id": event_id, **({"uid": uid} if uid else {})}
+
+
+for _combined, _expected_reads in (
+    ([_daily_row("1", "s:600~l:700~e:1"), _daily_row("2", "s:600~l:700~e:2")], 0),
+    ([_daily_row("1", "s:600~l:700~e:1"), _daily_row("2", None)], 1),
+):
+    _daily_reads = []
+    _daily = _football_function(
+        "get_daily_schedule",
+        {
+            "re": re,
+            "datetime": None,
+            "LEAGUES": {"premier-league": {"espn": "eng.1", "espn_id": "700"}},
+            "_espn_scoreboard_all": lambda slug, date_key, rows=_combined: rows,
+            "_espn_request": lambda slug, resource, params, rows=_combined: (
+                _daily_reads.append(slug) or {"events": rows}
+            ),
+            "_normalize_espn_event": lambda event, slug: {"id": event["id"]},
+        },
+    )
+    try:
+        _day = _daily({"params": {"date": "2026-09-01"}})
+    except Exception as exc:
+        raise SystemExit(f"football daily schedule read drift: {exc!r}") from None
+    if [event["id"] for event in _day.get("events", [])] != ["1", "2"] or len(_daily_reads) != _expected_reads:
+        raise SystemExit(f"football daily schedule read drift: {_day!r} {_daily_reads!r}")
 
 # 0.45.10: football team schedules keep a penalty shootout through the shared
 # schedule checks, and a named season refuses rows filed under another year.
@@ -615,11 +655,63 @@ _other_season = espn_base.merge_schedule_pages(
 )
 if not _other_season.get("error"):
     raise SystemExit("football named season drift")
-if (
-    "mixed_seasons=not season_year" not in football_source
-    or "for wanted in (league_slug, competition_id):" not in football_source
+
+
+# The installed team schedule keeps only the named league's games, and a named
+# season on the all-competitions feed refuses a row filed under another year.
+def _team_game(event_id, competition, season):
+    return {
+        "id": event_id,
+        "date": f"2026-0{event_id}-01T15:00Z",
+        "season": {"year": season},
+        "competition": competition,
+        "competitions": [
+            {
+                "id": event_id,
+                "status": {"type": {"name": "STATUS_FINAL", "state": "post", "completed": True}},
+                "competitors": [
+                    {"id": "819", "homeAway": "home", "team": {"id": "819"}, "score": {"value": 2.0}},
+                    {"id": "7", "homeAway": "away", "team": {"id": "7"}, "score": {"value": 1.0}},
+                ],
+            }
+        ],
+    }
+
+
+_competitions = {"premier-league": ({"espn": "eng.1"}, "premier-league"), "fa-cup": ({"espn": "eng.fa"}, "fa-cup")}
+for _team_params, _team_rows, _expected in (
+    (
+        {"team_id": "819", "league_slug": "premier-league"},
+        [_team_game("1", "premier-league", 2026), _team_game("2", "fa-cup", 2026)],
+        ["1"],
+    ),
+    ({"team_id": "819", "season_year": "2024"}, [_team_game("1", "premier-league", 2026)], None),
 ):
-    raise SystemExit("football team schedule filter drift")
+    _team_schedule = _football_function(
+        "get_team_schedule",
+        {
+            "_resolve_team_id": lambda team_id, params=None: team_id,
+            "_resolve_competition": lambda wanted: _competitions.get(wanted, (None, wanted)),
+            "_espn_request": lambda slug, resource, query, rows=_team_rows: {
+                "events": [] if query.get("fixture") else rows
+            },
+            "_as_dict": lambda value: value if isinstance(value, dict) else {},
+            "merge_schedule_pages": espn_base.merge_schedule_pages,
+            "normalize_team_schedule": espn_base.normalize_team_schedule,
+            "schedule_bookends": espn_base.schedule_bookends,
+            "_normalize_espn_schedule_row": lambda row, slug: {
+                "id": row["id"],
+                "status": "closed",
+                "start_time": row["date"],
+                "competition": {"id": row["competition"]},
+                "competitors": [],
+            },
+        },
+    )
+    _team = _team_schedule({"params": _team_params})
+    _found = None if _team.get("error") else [event["id"] for event in _team.get("events", [])]
+    if _found != _expected:
+        raise SystemExit(f"football team schedule filter drift: {_team_params!r} {_team!r}")
 
 # 0.45.10: one team search, and a reply that cannot be read falls back to the leagues.
 _search_reader = {

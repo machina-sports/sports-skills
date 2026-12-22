@@ -1,10 +1,10 @@
 ## [0.45.10]
 
 ### Changed
-- **football: faster season and daily schedules.** `get_season_schedule` reads a season from the two calendar years it spans instead of one request per team, and `get_daily_schedule` reads every covered league in one request instead of one per league. When either read is incomplete, cut off, or has a game that cannot be matched to its league, the previous per-team or per-league reads are used instead, so no games are dropped.
+- **football: faster season and daily schedules.** `get_season_schedule` reads a season from the two calendar years it spans instead of one request per team, and `get_daily_schedule` reads every covered league in one request instead of one per league. When either read is incomplete, cut off, or has a game that cannot be matched to its league, the previous per-team or per-league reads are used instead.
 - **football: a club's schedule across all competitions.** `get_team_schedule` covers league, cup, continental and friendly games and adds `last_game` and `next_game`, as the other ESPN team schedules do. Extra-time and penalty finals count as finished, and cup ties decided on penalties include `shootout`. `league_slug` and `competition_id` keep only that competition's games. With `season_year`, only that season's games are returned, or an error when the reply cannot confirm them.
 - **football: `search_team` uses one search.** A team name or nickname is looked up with one ESPN search instead of reading every league. When the search is unavailable or its reply cannot be read, every league is read as before.
-- **f1: standings, season stats and comparisons from full-season results.** `get_championship_standings`, `get_season_stats`, `get_team_comparison` and `get_driver_comparison` read the season's race and sprint results in pages instead of one request per race, and return an error rather than totals from part of a season. They work for seasons without sprints (every season before 2021).
+- **f1: standings, season stats and comparisons from full-season results.** `get_championship_standings`, `get_season_stats`, `get_team_comparison` and `get_driver_comparison` read the season's race and sprint results in pages instead of one request per race, and return an error if a results page fails to load. They work for seasons without sprints (every season before 2021).
 
 ### Fixed
 - Return the team names supplied by OpenDota in match details, including the winning side when available.
