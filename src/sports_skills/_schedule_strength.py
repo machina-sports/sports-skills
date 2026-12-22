@@ -113,13 +113,13 @@ def _remaining_game(event, comp, statuses, season, records, postponed):
         sides[place] = team
     if set(sides) != {"home", "away"} or sides["home"] == sides["away"]:
         raise ValueError("invalid home and away teams")
-    # A live game can establish a usable schedule, but not on state alone.
+    # ESPN adds live phases (e.g. shootouts) outside the shared status map.
+    # Require a named phase on both levels and rule out contradictory states.
     if all(
         s.get("state") == "in" and not s.get("completed")
         and isinstance(s.get("name"), str)
-        and (s["name"] == "STATUS_OVERTIME" or ESPN_STATUS_MAP.get(s["name"]) in (
-            "live", "halftime", "period_break", "delayed", "1st_half", "2nd_half",
-        ))
+        and s["name"].startswith("STATUS_") and s["name"] not in ("STATUS_", "STATUS_TBD", "STATUS_UNKNOWN")
+        and ESPN_STATUS_MAP.get(s["name"]) not in ("not_started", "closed", "suspended", "cancelled", "postponed")
         for s in statuses
     ):
         return None
@@ -127,7 +127,7 @@ def _remaining_game(event, comp, statuses, season, records, postponed):
         raise ValueError("missing or conflicting game status")
     if any(s.get("name") not in ("STATUS_SCHEDULED", "STATUS_DELAYED", "STATUS_RAIN_DELAY") for s in statuses):
         raise ValueError("not confirmed as scheduled")
-    return start, sides["home"], sides["away"], bool(comp.get("neutralSite")), comp.get("timeValid") is False
+    return start, sides["home"], sides["away"], comp.get("neutralSite") is True, comp.get("timeValid") is False
 
 
 def _games_left(sport_path, season, records, warnings, postponed):

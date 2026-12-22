@@ -500,7 +500,8 @@ def test_unconfirmed_times_apply_only_to_teams_in_the_result(served):
 @pytest.mark.parametrize("state, name", [
     ("post", "STATUS_SUSPENDED"), ("post", "STATUS_SCHEDULED"), ("post", "STATUS_DELAYED"), ("post", "STATUS_TBD"),
     ("in", "STATUS_SUSPENDED"), ("in", "STATUS_FINAL"), ("in", "STATUS_SCHEDULED"), ("in", "STATUS_TBD"),
-    ("in", "STATUS_NEW_PHASE"), ("in", "STATUS_CANCELED"), ("in", "STATUS_CANCELLED"), ("in", "unknown"),
+    ("in", "STATUS_CANCELED"), ("in", "STATUS_CANCELLED"), ("in", "unknown"), ("in", "STATUS_UNKNOWN"),
+    ("in", "STATUS_"), ("in", "   "),
 ])
 def test_matching_unfinished_statuses_still_warn(served, state, name):
     bad = _game(BILLS, PATS, state=state, status=name)
@@ -512,7 +513,10 @@ def test_matching_unfinished_statuses_still_warn(served, state, name):
     assert set(_by_team(data)) == {"New York Jets", "New England Patriots"}
 
 
-@pytest.mark.parametrize("status, completed", [("STATUS_FINAL", True), ("STATUS_FINAL", False), ("STATUS_TBD", True)])
+@pytest.mark.parametrize("status, completed", [
+    ("STATUS_FINAL", True), ("STATUS_FINAL", False), ("STATUS_TBD", True),
+    ("STATUS_FULL_TIME", False), ("STATUS_FINAL_AET", False), ("STATUS_FINAL_PEN", False),
+])
 @pytest.mark.parametrize("postponed_side", ["event", "competition"])
 def test_postponed_final_conflict_is_not_a_tombstone(served, postponed_side, status, completed):
     game = _game(BILLS, PATS, state="post")
@@ -584,6 +588,7 @@ def test_live_stub_does_not_make_a_schedule_usable(served, fault):
 @pytest.mark.parametrize("name", [
     "STATUS_HALFTIME", "STATUS_END_PERIOD", "STATUS_FIRST_HALF", "STATUS_SECOND_HALF", "STATUS_DELAYED",
     "STATUS_RAIN_DELAY", "STATUS_OVERTIME", "STATUS_IN_PROGRESS",
+    "STATUS_END_OF_REGULATION", "STATUS_SHOOTOUT", "STATUS_NEW_PHASE",
 ])
 def test_live_intervals_are_played_not_incomplete(served, name):
     served({"202612": _december(_game(BILLS, PATS, state="in", status=name))})
@@ -600,6 +605,17 @@ def test_one_conflicting_status_cannot_be_hidden_by_live_state(served, name, com
     served({"202612": _december(game)})
     answer = nfl.get_schedule_strength()
     assert not answer["status"] and not answer["data"]["complete"] and len(answer["data"]["warnings"]) == 1
+
+
+@pytest.mark.parametrize("live_side", ["event", "competition"])
+def test_cancellation_cannot_hide_live_play_on_the_other_level(served, live_side):
+    game = _game(BILLS, PATS, status="STATUS_CANCELED")
+    live = game if live_side == "event" else game["competitions"][0]
+    live["status"]["type"].update(state="in", name="STATUS_IN_PROGRESS")
+    served({"202612": _december(game, _game(JETS, PATS))})
+    answer = nfl.get_schedule_strength()
+    assert answer["status"] and not answer["data"]["complete"]
+    assert "conflicting canceled and live status" in answer["data"]["warnings"][0]
 
 
 def test_a_finished_makeup_and_original_postponement_leave_a_complete_empty_schedule(served):
@@ -673,6 +689,7 @@ def test_invalid_record_names_team_and_game(served, wins):
 def test_neutral_site_counts_for_neither_side_and_eastern_dates_are_adjacent(served):
     games = [_game(BILLS, PATS, start) for start in ("2026-12-23T18:00Z", "2026-12-25T03:00Z")]
     games[0]["competitions"][0]["neutralSite"] = True
+    games[1]["competitions"][0]["neutralSite"] = "false"
     served({"202612": games})
     for row in nba.get_schedule_strength()["data"]["teams"]:
         assert row["back_to_backs_left"] == 1
