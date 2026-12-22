@@ -8,6 +8,7 @@ from __future__ import annotations
 from sports_skills._espn_player import espn_player_status as _espn_player_status
 from sports_skills._response import wrap
 from sports_skills._schedule_strength import schedule_strength as _schedule_strength
+from sports_skills._team_rankings import team_rankings as _team_rankings
 from sports_skills.nfl._connector import SPORT_PATH as _SPORT_PATH
 from sports_skills.nfl._connector import (
     get_depth_chart as _get_depth_chart,
@@ -262,6 +263,16 @@ def get_team_stats(
             _params(team_id=team_id, season_year=season_year, season_type=season_type)
         )
     )
+
+
+def get_team_rankings(*, stat: str, season: int | None = None) -> dict:
+    """Every NFL team ranked by one stat (best team at it, worst, a team's league rank): points, points_allowed, yards, yards_allowed, passing, passing_allowed, rushing, rushing_allowed, third_down, third_down_allowed, sacks, sacks_allowed, takeaways, giveaways, turnover_differential.
+
+    Args:
+        stat: One of the stats above, e.g. "points_allowed".
+        season: Season year. Defaults to the current one. Regular season only.
+    """
+    return wrap(_team_rankings(_SPORT_PATH, _params(stat=stat, season=season)))
 
 
 def get_player_stats(

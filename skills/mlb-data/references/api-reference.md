@@ -93,6 +93,13 @@ Get depth chart for a specific team.
 
 Returns `charts[]` with positional depth (lineup, rotation, bullpen) and player depth order.
 
+### get_team_rankings
+Every MLB team ranked by one stat, from the teams' own figures.
+- `stat` (str, required): `runs`, `home_runs`, `batting_average`, `on_base_pct`, `slugging`, `ops`, `stolen_bases`, `era`, `whip`, `strikeouts`, `opponent_average`, `errors`
+- `season` (int, optional): Season year. Defaults to current. Regular season only.
+
+Returns `stat`, `order` (`highest first` or `lowest first`), `season`, `season_type` and `teams[]` with `rank`, `team` and `value`. Teams that are level share a rank.
+
 ### get_team_stats
 Get full team statistical profile for a season.
 - `team_id` (str, required): ESPN team ID, abbreviation or name

@@ -9,6 +9,7 @@ from sports_skills._espn_base import espn_player_game_log
 from sports_skills._espn_player import espn_player_status as _espn_player_status
 from sports_skills._response import wrap
 from sports_skills._schedule_strength import schedule_strength as _schedule_strength
+from sports_skills._team_rankings import team_rankings as _team_rankings
 from sports_skills.nhl._connector import SPORT_PATH as _SPORT_PATH
 from sports_skills.nhl._connector import (
     get_futures as _get_futures,
@@ -296,6 +297,16 @@ def get_player_game_log(
             )["params"],
         )
     )
+
+
+def get_team_rankings(*, stat: str, season: int | None = None) -> dict:
+    """Every NHL team ranked by one stat (best team at it, worst, a team's league rank): goals, goals_allowed, power_play, penalty_kill, shooting_pct, save_pct, shutouts, penalty_minutes.
+
+    Args:
+        stat: One of the stats above, e.g. "power_play".
+        season: Season year. Defaults to the current one. Regular season only.
+    """
+    return wrap(_team_rankings(_SPORT_PATH, _params(stat=stat, season=season)))
 
 
 def get_player_stats(

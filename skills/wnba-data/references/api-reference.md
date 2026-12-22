@@ -88,6 +88,13 @@ Get WNBA futures/odds markets (Championship winner, MVP, etc.).
 
 Returns `futures[]` with market name and entries (team/player name + odds value). Each market reports one provider: the group with usable entries and the lowest finite numeric priority. Numeric strings are accepted; missing/invalid priorities rank after numeric priorities, and ties use ESPN response order. `provider` is included only when the selected group has a name.
 
+### get_team_rankings
+Every WNBA team ranked by one stat, from the teams' own figures.
+- `stat` (str, required): `points`, `points_allowed`, `point_differential`, `field_goal_pct`, `field_goal_pct_allowed`, `three_point_pct`, `threes_made`, `free_throw_pct`, `rebounds`, `assists`, `turnovers`, `steals`, `blocks`
+- `season` (int, optional): Season year. Defaults to current. Regular season only.
+
+Returns `stat`, `order` (`highest first` or `lowest first`), `season`, `season_type` and `teams[]` with `rank`, `team` and `value`. Teams that are level share a rank.
+
 ### get_team_stats
 Get full team statistical profile for a season.
 - `team_id` (str, required): ESPN team ID, abbreviation or name

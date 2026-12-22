@@ -76,6 +76,7 @@ ESPN names an NBA season by the year it ends: 2026-27 is `2027`, so in February 
 | `get_futures` | Futures/odds markets |
 | `get_depth_chart` | Depth chart for a team |
 | `get_team_stats` | Team statistical profile |
+| `get_team_rankings` | Every team ranked by one stat, such as points allowed |
 | `get_player_status` | One player now: current team, season and career stats, injury listing, latest game with stat line, next game. Use it first for any question about one player |
 | `get_hot_players` | Who is hot: players ranked by their averages over the last 7, 15 or 30 days, next to their season averages, and the biggest rises. `max_rostered=50` finds fantasy waiver pickups |
 | `get_player_stats` | Player statistical profile |

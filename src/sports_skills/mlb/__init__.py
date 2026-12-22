@@ -8,6 +8,7 @@ from __future__ import annotations
 from sports_skills._espn_base import espn_player_game_log
 from sports_skills._espn_player import espn_player_status as _espn_player_status
 from sports_skills._response import wrap
+from sports_skills._team_rankings import team_rankings as _team_rankings
 from sports_skills.mlb._connector import SPORT_PATH as _SPORT_PATH
 from sports_skills.mlb._connector import (
     get_depth_chart as _get_depth_chart,
@@ -295,6 +296,16 @@ def get_player_game_log(
             )["params"],
         )
     )
+
+
+def get_team_rankings(*, stat: str, season: int | None = None) -> dict:
+    """Every MLB team ranked by one stat (best team at it, worst, a team's league rank): runs, home_runs, batting_average, on_base_pct, slugging, ops, stolen_bases, era, whip, strikeouts, opponent_average, errors.
+
+    Args:
+        stat: One of the stats above, e.g. "era".
+        season: Season year. Defaults to the current one. Regular season only.
+    """
+    return wrap(_team_rankings(_SPORT_PATH, _params(stat=stat, season=season)))
 
 
 def get_player_stats(

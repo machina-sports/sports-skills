@@ -119,6 +119,13 @@ Get depth chart for a specific team.
 
 Returns `charts[]` with offense/defense/special teams positions and player depth order.
 
+### get_team_rankings
+Every NFL team ranked by one stat, from the teams' own figures.
+- `stat` (str, required): `points`, `points_allowed`, `yards`, `yards_allowed`, `passing`, `passing_allowed`, `rushing`, `rushing_allowed`, `third_down`, `third_down_allowed`, `sacks`, `sacks_allowed`, `takeaways`, `giveaways`, `turnover_differential`
+- `season` (int, optional): Season year. Defaults to current. Regular season only.
+
+Returns `stat`, `order` (`highest first` or `lowest first`), `season`, `season_type` and `teams[]` with `rank`, `team` and `value`. Teams that are level share a rank.
+
 ### get_team_stats
 Get full team statistical profile for a season.
 - `team_id` (str, required): ESPN team ID, abbreviation or name

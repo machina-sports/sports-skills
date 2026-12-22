@@ -92,6 +92,7 @@ Derive the current year from the system prompt's date (e.g., `currentDate: 2026-
 | `get_futures` | Futures/odds markets |
 | `get_depth_chart` | Depth chart for a team |
 | `get_team_stats` | Team statistical profile |
+| `get_team_rankings` | Every team ranked by one stat, such as points allowed |
 | `get_player_status` | One player now: current team, season and career stats, injury listing, latest game with stat line, next game. Use it first for any question about one player |
 | `get_player_stats` | Player statistical profile |
 | `get_player_game_log` | One player's games in a season via ESPN, by ESPN athlete id (opponent, home/away, result, stat line) |
