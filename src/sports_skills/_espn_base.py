@@ -23,6 +23,7 @@ import urllib.request
 from contextvars import ContextVar
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as _pkg_version
+from zoneinfo import ZoneInfo
 
 from sports_skills import _replay
 from sports_skills._shaping import ShapingError, shape_rows
@@ -677,6 +678,26 @@ def _only_at(pick, pairs):
     return found[0] if len(found) == 1 else None
 
 
+def _days_off(last, nxt):
+    """The days without a game between two games ("No game on Mon, Dec 21. ..."), or None."""
+    if not last or not nxt:
+        return None
+    eastern = ZoneInfo("America/New_York")
+    played, plays = (
+        datetime.datetime.fromtimestamp(epoch_seconds(game["start_time"]), eastern).date() for game in (last, nxt)
+    )
+    gap = (plays - played).days - 1
+    if gap < 1:
+        return None
+
+    def named(date):
+        return f"{date:%a}, {date:%b} {date.day}" + (f", {date.year}" if played.year != plays.year else "")
+
+    first, final = named(played + datetime.timedelta(days=1)), named(plays - datetime.timedelta(days=1))
+    off = f"on {first}" if gap == 1 else f"on {first} or {final}" if gap == 2 else f"from {first} to {final}"
+    return f"No game {off}. Last game: {named(played)}. Next game: {named(plays)}."
+
+
 def schedule_bookends(events):
     """The team's latest finished game and its next one, from normalized events.
 
@@ -685,25 +706,26 @@ def schedule_bookends(events):
     name the right rows: ``last_game`` is the finished game with the latest
     start, ``next_game`` the earliest game not yet finished (live counts).
     Either is None when there is no such game, or when two games share its start.
+    ``days_off`` says in words which days between the two have no game.
     """
     finished = []
     upcoming = []
     for event in events or []:
         if not isinstance(event, dict):
-            return {"last_game": None, "next_game": None}
+            return {"last_game": None, "next_game": None, "days_off": None}
         start = epoch_seconds(event.get("start_time"))
         status = event.get("status")
         if status in ("postponed", "cancelled"):
             continue
         if start is None or status not in ESPN_STATUS_MAP.values():
-            return {"last_game": None, "next_game": None}
+            return {"last_game": None, "next_game": None, "days_off": None}
         if status == "closed":
             finished.append((start, event))
         else:
             upcoming.append((start, event))
     last = _only_at(max, finished)
     nxt = _only_at(min, upcoming)
-    return {"last_game": last, "next_game": nxt}
+    return {"last_game": last, "next_game": nxt, "days_off": _days_off(last, nxt)}
 
 
 def article_team_ids(article, sport_id):

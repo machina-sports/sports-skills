@@ -47,9 +47,9 @@ def test_live_game_is_next_not_last():
 
 
 def test_empty_and_bad_rows():
-    assert schedule_bookends([]) == {"last_game": None, "next_game": None}
-    assert schedule_bookends(None) == {"last_game": None, "next_game": None}
-    assert schedule_bookends(["x", None]) == {"last_game": None, "next_game": None}
+    assert schedule_bookends([]) == {"last_game": None, "next_game": None, "days_off": None}
+    assert schedule_bookends(None) == {"last_game": None, "next_game": None, "days_off": None}
+    assert schedule_bookends(["x", None]) == {"last_game": None, "next_game": None, "days_off": None}
 
 
 def _espn_event(event_id, date, status_name):
