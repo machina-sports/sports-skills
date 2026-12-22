@@ -1688,7 +1688,7 @@ def get_todays_markets(request_data: dict) -> dict:
     Gemini is searched only for leagues it lists (every sport here except cbb); cbb skips it.
 
     Params:
-        sport (str): Sport key (nba, nfl, etc.). Omit for all sports.
+        sport (str): Sport key (nba, nfl, etc.). Omit, or "all", for all sports.
         date (str): Date in YYYY-MM-DD format. Defaults to today.
         view (str): "full" (default) or "board": only Kalshi is searched and each game is
             a short summary, for slate-wide questions. The full dashboard of a big slate
@@ -1701,7 +1701,7 @@ def get_todays_markets(request_data: dict) -> dict:
     if view not in ("full", "board"):
         return _error(f"Invalid view {params.get('view')!r}. Use 'full' or 'board'.")
 
-    if sport:
+    if sport and str(sport).lower() != "all":
         sport = str(sport).lower()
         if sport not in SCOREBOARD_SPORTS:
             return _error(f"Unknown sport '{sport}'. Available: {', '.join(sorted(SCOREBOARD_SPORTS))}")

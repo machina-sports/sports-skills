@@ -97,7 +97,7 @@ def get_todays_markets(*, sport: str | None = None, date: str | None = None, vie
     ``incomplete_sports`` lists the affected sports excluded from the ranking.
 
     Args:
-        sport: Sport key (nba, nfl, mlb, nhl, wnba, cfb, cbb). Omit for all sports.
+        sport: Sport key (nba, nfl, mlb, nhl, wnba, cfb, cbb). Omit, or "all", for all sports.
         date: Date in YYYY-MM-DD format. Defaults to today.
         view: "board" for slate-wide questions (closest odds, biggest favorite, toss-ups),
             Kalshi only, a short summary per game and moneyline_board ranked by the gap
