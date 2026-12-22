@@ -18,7 +18,7 @@ import unicodedata
 import urllib.parse
 from pathlib import Path
 
-VERSION = "0.45.13"
+VERSION = "0.45.14"
 SCOREBOARD_SPORTS = ("nba", "nfl", "mlb", "nhl", "wnba", "cfb", "cbb")
 POLYMARKET_TODAYS_PARAMS = ("offset", "date", "timezone", "sports_market_types", "compact")
 GLEAGUE_SOURCES = ("__init__.py", "_cdn.py", "_connector.py", "_stats.py")
@@ -329,6 +329,38 @@ if _book_prices != [0.35, 0.405, None, None, None, None] or _book_quotes != [
     raise SystemExit(f"polymarket book price drift: {_book_prices!r} {_book_quotes!r}")
 if [outcome["price"] for outcome in _book_listing["outcomes"]] != [0.265, 0.735]:
     raise SystemExit(f"polymarket listing price overwritten: {_book_listing!r}")
+
+# 0.45.14: seven seeds of a conference are playoff places, and a standings row says so.
+nfl_package = types.ModuleType("sports_skills.nfl")
+nfl_package.__path__ = [str(root / "sports_skills/nfl")]
+nfl_package.__package__ = "sports_skills.nfl"
+sys.modules["sports_skills.nfl"] = nfl_package
+nfl_connector = importlib.import_module("sports_skills.nfl._connector")
+nfl_connector.espn_web_request = lambda *args, **kwargs: {
+    "season": {"year": 2026},
+    "children": [
+        {
+            "name": "American Football Conference",
+            "standings": {
+                "season": 2026,
+                "entries": [
+                    {"team": {"id": str(seed)}, "stats": [{"name": "playoffSeed", "displayValue": str(seed)}]}
+                    for seed in range(1, 17)
+                ],
+            },
+        }
+    ],
+}
+_seeds = [
+    entry["playoff_seed"]
+    for group in nfl_connector.get_standings({"params": {"season": 2026}}).get("groups", [])
+    for entry in group["entries"]
+    if entry.get("in_playoff_position")
+]
+if sorted(_seeds) != ["1", "2", "3", "4", "5", "6", "7"]:
+    raise SystemExit(f"nfl playoff place drift: {_seeds!r}")
+for name in [name for name in sys.modules if name == "sports_skills.nfl" or name.startswith("sports_skills.nfl.")]:
+    del sys.modules[name]
 
 # 0.45.13: college bowls and the playoff are asked for by name, and leaders name their season.
 cfb_package = types.ModuleType("sports_skills.cfb")

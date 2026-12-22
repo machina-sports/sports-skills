@@ -1,4 +1,4 @@
-"""Release gates for the sports-skills 0.45.13 distribution candidate."""
+"""Release gates for the sports-skills 0.45.14 distribution candidate."""
 
 import ast
 import email
@@ -17,11 +17,11 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "0.45.13"
+VERSION = "0.45.14"
 TAG = f"v{VERSION}"
-REVIEWED_SOURCE_COMMIT = "8bf0d0806bf4d4361cc8c6df777497b5398f5d9d"
-REVIEWED_SOURCE_TREE = "e7abe382532dfd996c73f04b888c9bf119911173"
-SOURCE_DATE_EPOCH = 1797923501
+REVIEWED_SOURCE_COMMIT = "c1fccc3a9db7f3ea7958a7291fb894886a1bbdb4"
+REVIEWED_SOURCE_TREE = "52dae3265c066e6ec03afd0268b3260eedd3007b"
+SOURCE_DATE_EPOCH = 1797927032
 AUTHORITY = ROOT / "release" / VERSION / "SHA256SUMS"
 REVIEW_RECEIPT = ROOT / "release" / VERSION / "review-receipt.json"
 WHEEL_NAME = f"sports_skills-{VERSION}-py3-none-any.whl"
@@ -124,18 +124,21 @@ def release_builds(tmp_path_factory):
     return _build(first), _build(second)
 
 
-def test_every_active_version_surface_is_04513():
+def test_every_active_version_surface_is_04514():
     pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     package = (ROOT / "src/sports_skills/__init__.py").read_text(encoding="utf-8")
     phase1 = (ROOT / "src/sports_skills/canonical/_phase1.py").read_text(encoding="utf-8")
     lock = (ROOT / "uv.lock").read_text(encoding="utf-8")
     changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
 
-    assert re.search(r'^version = "0\.45\.13"$', pyproject, re.MULTILINE)
-    assert re.search(r'^__version__ = "0\.45\.13"$', package, re.MULTILINE)
-    assert '"package_version": "0.45.13"' in phase1
-    assert re.search(r'(?ms)^name = "sports-skills"\nversion = "0\.45\.13"$', lock)
-    assert changelog.startswith("## [0.45.13]\n")
+    assert re.search(r'^version = "0\.45\.14"$', pyproject, re.MULTILINE)
+    assert re.search(r'^__version__ = "0\.45\.14"$', package, re.MULTILINE)
+    assert '"package_version": "0.45.14"' in phase1
+    assert re.search(r'(?ms)^name = "sports-skills"\nversion = "0\.45\.14"$', lock)
+    assert changelog.startswith("## [0.45.14]\n")
+    current, changelog = changelog.split("\n## [0.45.13]\n", 1)
+    assert "0.45.10 to 0.45.13 were tagged but not published" in current
+    assert "`in_playoff_position`" in current and "`round_name`" in current and "Too Many Requests" in current
     current, changelog = changelog.split("\n## [0.45.12]\n", 1)
     assert "0.45.10, 0.45.11 and 0.45.12 were tagged but not published" in current
     assert "`get_player_status`" in current and "`season_type`" in current and "`next_race`" in current
@@ -716,7 +719,7 @@ def test_installed_wheel_imports_resources_wrappers_and_owner_inventory(release_
 def test_installed_probe_checks_polymarket_surface_without_importing_it():
     probe = (ROOT / "packaging/probe_installed.py").read_text(encoding="utf-8")
     tree = ast.parse(probe)
-    assert 'VERSION = "0.45.13"' in probe
+    assert 'VERSION = "0.45.14"' in probe
     assert 'POLYMARKET_TODAYS_PARAMS = ("offset", "date", "timezone", "sports_market_types", "compact")' in probe
     assert '"sports_skills/polymarket/__init__.py"' in probe
     imported = {
@@ -1056,6 +1059,14 @@ def test_artifacts_ship_the_player_lookup_and_the_next_games(release_builds):
     assert "metadata_updated_time" in _shipped_source(release_builds, "sports_skills/kalshi/_connector.py")
     probe = (ROOT / "packaging/probe_installed.py").read_text(encoding="utf-8")
     assert "college postseason drift" in probe and "season name drift" in probe
+
+
+def test_artifacts_ship_the_playoff_places_the_cup_round_and_the_busy_source_retry(release_builds):
+    """0.45.14 (#410, #411)."""
+    assert 'entry["in_playoff_position"]' in _shipped_source(release_builds, "sports_skills/nfl/_connector.py")
+    assert '"round_name"' in _shipped_source(release_builds, FOOTBALL_CONNECTOR)
+    assert _shipped_source(release_builds, F1_CONNECTOR).count("_when_free(") == 5
+    assert "nfl playoff place drift" in (ROOT / "packaging/probe_installed.py").read_text(encoding="utf-8")
 
 
 def test_artifacts_ship_dashboard_winners_and_nba_team_scoring(release_builds):
