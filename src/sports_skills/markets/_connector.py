@@ -3571,15 +3571,15 @@ def get_sport_schedule(request_data: dict) -> dict:
     """Unified ESPN schedule across one or all sports.
 
     Params:
-        sport (str): Sport key. Omit for all sports.
+        sport (str): Sport key. Omit, or "all", for all sports.
         date (str): Date in YYYY-MM-DD format. Defaults to today.
     """
     params = request_data.get("params", {})
     sport = params.get("sport")
     date = params.get("date")
 
-    if sport:
-        sport = sport.lower()
+    if sport and str(sport).lower() != "all":
+        sport = str(sport).lower()
         if sport not in SCOREBOARD_SPORTS:
             return _error(
                 f"Unknown sport '{sport}'. Available: {', '.join(sorted(SCOREBOARD_SPORTS))}. For soccer, use the "
