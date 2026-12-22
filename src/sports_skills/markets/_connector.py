@@ -4319,8 +4319,11 @@ def _lookup_poly_us_event(global_slug: str) -> tuple[dict | None, str, str]:
     return data["us_event"], "", ""
 
 
-def _poly_book_mid(token_id: str) -> float | None:
-    """The midpoint of a Polymarket outcome's order book, or None when the book is wide or empty."""
+def _poly_buy_prices(token_id: str) -> tuple[float, float] | None:
+    """What a buyer pays for a Polymarket outcome and for the other one, or None when the book is wide or empty.
+
+    One book serves both outcomes: buying the other one meets this one's best bid.
+    """
     from sports_skills import polymarket
 
     book = polymarket.get_order_book(token_id=token_id).get("data") or {}
@@ -4332,12 +4335,12 @@ def _poly_book_mid(token_id: str) -> float | None:
     # Compare in cents, so a spread of exactly the limit is not lost to float error (0.40 - 0.30).
     if not 0 < bid <= ask < 1 or round((ask - bid) * 100, 6) > round(_MAX_BOOK_SPREAD * 100, 6):
         return None
-    mid = round((bid + ask) / 2, 4)
-    return mid if 0 < mid < 1 else None
+    prices = round(ask, 4), round(1 - bid, 4)
+    return prices if all(0 < price < 1 for price in prices) else None
 
 
 def _poly_us_legs(us_event: dict, identity: dict, side_for_label) -> tuple[list, dict | None, str]:
-    """Per-side (side, mid, label, provenance) legs for this game's US moneyline, or ([], market, reason)."""
+    """Per-side (side, ask, label, provenance) legs for this game's US moneyline, or ([], market, reason)."""
     market, reason = _poly_us_moneyline(us_event)
     if market is None:
         return [], None, reason
@@ -4347,10 +4350,10 @@ def _poly_us_legs(us_event: dict, identity: dict, side_for_label) -> tuple[list,
     legs, seen = [], set()
     for side in market["sides"]:
         team_side = side_for_label(side.get("team") or side.get("name"))
-        mid = side.get("mid")
+        ask = side.get("ask")
         if team_side is None or team_side in seen:
             return [], market, f"Polymarket US market '{market.get('slug')}' sides do not name both teams"
-        if not isinstance(mid, (int, float)) or not 0 < mid < 1:
+        if side.get("mid") is None or not isinstance(ask, (int, float)) or not 0 < ask < 1:
             return [], market, f"Polymarket US market '{market.get('slug')}' has no two-sided quote"
         seen.add(team_side)
         provenance = _provenance(
@@ -4358,10 +4361,10 @@ def _poly_us_legs(us_event: dict, identity: dict, side_for_label) -> tuple[list,
             # One instrument per market; the side picks long or short.
             contract_id=market.get("slug") or None,
             outcome_id=side.get("side") or None,
-            # Midpoint of the long book's best bid/ask (short side mirrored).
-            price_kind="book_mid",
+            # What a buyer pays: the long book's best ask (short side mirrored).
+            price_kind="book_ask",
         )
-        legs.append((team_side, float(mid), f"polyus_{side.get('name', '')}", provenance))
+        legs.append((team_side, float(ask), f"polyus_{side.get('name', '')}", provenance))
     return legs, market, ""
 
 
@@ -4587,12 +4590,12 @@ def compare_odds(request_data: dict) -> dict:
     # Gamma's outcomePrices trail the order book by several cents during a game,
     # so a tight book prices both outcomes.
     poly_price_kind = "outcome_price"
-    poly_mid = _poly_book_mid(poly_outcomes[0].get("token_id")) if poly_outcomes else None
-    if poly_mid is not None:
+    poly_buy = _poly_buy_prices(poly_outcomes[0].get("token_id")) if poly_outcomes else None
+    if poly_buy is not None:
         # Price copies: the listed rows in polymarket_markets keep what the listing returned.
         poly_outcomes = [dict(outcome) for outcome in poly_outcomes]
-        poly_outcomes[0]["price"], poly_outcomes[1]["price"] = poly_mid, round(1 - poly_mid, 4)
-        poly_price_kind = "book_mid"
+        poly_outcomes[0]["price"], poly_outcomes[1]["price"] = poly_buy
+        poly_price_kind = "book_ask"
     for outcome in poly_outcomes:
         side = _side_for_label(outcome.get("outcome"))
         if side:
@@ -4625,8 +4628,8 @@ def compare_odds(request_data: dict) -> dict:
             legs, _market, reason = _poly_us_legs(us_event, identity, _side_for_label)
             if reason:
                 _reject("polymarket_us", reason)
-            for side, mid, label, provenance in legs:
-                side_prices[side].append((mid, label, provenance))
+            for side, ask, label, provenance in legs:
+                side_prices[side].append((ask, label, provenance))
 
     # ProphetX exposes odds only when a public order book exists. Only the
     # exact full-game "Moneyline" of a date-compatible event joins the pool:
