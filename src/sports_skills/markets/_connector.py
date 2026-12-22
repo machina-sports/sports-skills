@@ -452,8 +452,9 @@ def _search_kalshi(
 ) -> list[dict]:
     """Use kalshi.search_markets for sport-filtered search with fuzzy matching.
 
-    With ``series_ticker`` only that series is read, in full, and ``entity``
-    may be empty to return every event in it.
+    With ``series_ticker`` only that series is read, in full, every match is
+    kept (``limit`` is not applied), and ``entity`` may be empty to return
+    every event in it.
     """
     try:
         from sports_skills import kalshi
@@ -464,10 +465,11 @@ def _search_kalshi(
 
     try:
         if series_ticker:
-            from sports_skills.kalshi._connector import search_markets as _kalshi_search
+            from sports_skills.kalshi._connector import _find_markets
 
-            result = _kalshi_search(
-                {"params": {"series_ticker": series_ticker, "sport": sport, "query": entity, "limit": limit}}
+            result = _find_markets(
+                {"params": {"series_ticker": series_ticker, "sport": sport, "query": entity, "limit": limit}},
+                cap=False,
             )
         else:
             result = kalshi.search_markets(sport=sport, query=entity)
@@ -482,6 +484,9 @@ def _search_kalshi(
     _note(report, "ok")
 
     data = result.get("data", {})
+    # A listing read only part of the way: what was found is returned, and the gap is said.
+    if report is not None and data.get("truncated_series"):
+        report["incomplete"] = result.get("message", "")
     markets = data.get("markets", [])
     if not isinstance(markets, list):
         markets = []
@@ -1938,6 +1943,8 @@ def _kalshi_lines(sport: str, query: str, date: str, series: dict[str, str], key
         if exc is not None or report.get("transport") == "error":
             warnings.append(f"{name} lines could not be read: {exc or report.get('detail')}")
             continue
+        if report.get("incomplete"):
+            warnings.append(f"{name} lines were read only in part: {report['incomplete']}")
         for event in found or []:
             game_date, _ = _kalshi_event_date_pair(event["event_ticker"].partition("-")[2])
             lines = [m for m in event["markets"] if _market_open(m) and 0 < m["yes_price"] < 100]
@@ -1994,7 +2001,7 @@ def get_player_props(request_data: dict) -> dict:
     if stat:
         series = {stat: series[stat]}
     events, dates, warnings = _kalshi_lines(sport, query, date, series, "stat")
-    if len(warnings) == len(series):
+    if len(warnings) == len(series) and not dates:
         return _error("; ".join(warnings))
 
     listed = sum(len(event["markets"]) for event in events)
@@ -2047,7 +2054,7 @@ def get_game_lines(request_data: dict) -> dict:
     if line:
         series = {line: series[line]}
     events, dates, warnings = _kalshi_lines(sport, query, date, series, "line")
-    if len(warnings) == len(series):
+    if len(warnings) == len(series) and not dates:
         return _error("; ".join(warnings))
 
     listed = sum(len(event["markets"]) for event in events)

@@ -593,3 +593,95 @@ def test_the_time_kalshi_edited_a_listing_is_not_passed_off_as_the_quote_time():
     with patch("sports_skills.kalshi._connector._http_fetch", return_value=(body, None)):
         market = get_markets({"params": {"series_ticker": "KXMARMAD-EDIT-TIME"}})["data"]["markets"][0]
     assert market == {"ticker": "M", "metadata_updated_time": "2026-11-30T23:32:36Z"}
+
+
+class TestASearchReadsTheWholeListing:
+    """A keyword search follows the cursor past its result limit, within a stated bound."""
+
+    @staticmethod
+    def _listing(monkeypatch, length, match_at, title="Furman vs Duke", endless=False, repeat=False):
+        """Fake ``/events`` of ``length`` events, 200 a page; event ``match_at`` is titled ``title``."""
+        import urllib.parse
+
+        from sports_skills.kalshi import _connector as k
+
+        asked = []
+
+        def fetch(url, **kwargs):
+            query = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)
+            start = int(query.get("cursor", ["0"])[0])
+            end = start + int(query["limit"][0])
+            asked.append(start)
+            events = [
+                {
+                    "event_ticker": f"E{i}",
+                    "title": title if i == match_at else "Other vs Other",
+                    "markets": [{"ticker": f"E{i}-M"}],
+                }
+                for i in range(start, end if endless else min(end, length))
+            ]
+            more = endless or end < length
+            cursor = "0" if repeat else str(end) if more else ""
+            return json.dumps({"events": events, "cursor": cursor}).encode(), None
+
+        monkeypatch.setattr(k, "_cache", {})
+        monkeypatch.setattr(k, "_http_fetch", fetch)
+        return asked
+
+    def test_the_global_feed_is_read_past_the_result_limit(self, monkeypatch):
+        from sports_skills.kalshi._connector import search_markets
+
+        self._listing(monkeypatch, length=51, match_at=50)
+        result = search_markets({"params": {"query": "Furman", "status": "settled"}})
+        assert result["status"] is True
+        assert result["message"] == "Found 1 markets"
+        assert [m["ticker"] for m in result["data"]["markets"]] == ["E50-M"]
+
+    def test_a_series_is_read_past_a_thousand_events(self, monkeypatch):
+        from sports_skills.kalshi._connector import search_markets
+
+        asked = self._listing(monkeypatch, length=1001, match_at=1000)
+        result = search_markets({"params": {"series_ticker": "KXNCAAMBGAME", "query": "Furman"}})
+        assert result["message"] == "Found 1 markets"
+        assert asked == [0, 200, 400, 600, 800, 1000]
+
+    def test_a_listing_past_the_bound_is_said_to_be_incomplete(self, monkeypatch):
+        from sports_skills.kalshi._connector import _MAX_LISTING_PAGES, search_markets
+
+        asked = self._listing(monkeypatch, length=0, match_at=-1, endless=True)
+        result = search_markets({"params": {"series_ticker": "KXNCAAMBGAME", "query": "Furman"}})
+        assert len(asked) == _MAX_LISTING_PAGES
+        assert result["status"] is False
+        assert "Found 0" not in result["message"]
+        assert result["message"] == (
+            "No match in the events read; the search is incomplete: KXNCAAMBGAME stopped after 25 pages (5000 events)"
+        )
+
+    def test_a_match_inside_the_bound_is_returned_with_the_gap_said(self, monkeypatch):
+        from sports_skills.kalshi._connector import search_markets
+
+        self._listing(monkeypatch, length=0, match_at=3, endless=True)
+        result = search_markets({"params": {"query": "Furman"}})
+        assert result["status"] is True
+        assert result["message"] == (
+            "Found 1 markets; the search is incomplete: the events feed stopped after 25 pages (5000 events)"
+        )
+        assert result["data"]["truncated_series"] == ["the events feed stopped after 25 pages (5000 events)"]
+
+    def test_a_repeated_cursor_ends_the_read(self, monkeypatch):
+        from sports_skills.kalshi._connector import search_markets
+
+        asked = self._listing(monkeypatch, length=400, match_at=-1, repeat=True)
+        result = search_markets({"params": {"series_ticker": "KXNCAAMBGAME", "query": "Furman"}})
+        assert asked == [0, 0]
+        assert result["status"] is False
+        assert result["message"].endswith("KXNCAAMBGAME Kalshi repeated a page cursor")
+
+    def test_the_limit_cuts_only_the_shown_matches_and_says_so(self, monkeypatch):
+        from sports_skills.kalshi._connector import search_markets
+
+        self._listing(monkeypatch, length=300, match_at=-1)
+        result = search_markets({"params": {"series_ticker": "KXNCAAMBGAME", "query": "Other", "limit": 120}})
+        assert result["data"]["count"] == 120
+        assert result["message"] == "Found 120 markets (the first 120 of 300 matches)"
+        assert "truncated_series" not in result["data"]

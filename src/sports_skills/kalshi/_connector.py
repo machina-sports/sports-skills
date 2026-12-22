@@ -185,7 +185,11 @@ def _check_error(response):
     return None
 
 
-def _fetch_events_paged(base_query, max_events, ttl=60):
+#: How far one listing is read: 25 pages of 200 events. A search past it says so.
+_MAX_LISTING_PAGES = 25
+
+
+def _fetch_events_paged(base_query, max_events, ttl=60, report=None):
     """Collect `/events` pages, following Kalshi's cursor until exhaustion.
 
     Kalshi caps `/events` at 200 items per page; a single un-paged call
@@ -194,12 +198,19 @@ def _fetch_events_paged(base_query, max_events, ttl=60):
 
     Returns (events, error): error is non-None only when the first page fails
     (later page failures return the partial result instead of nothing).
+
+    ``max_events=None`` reads the whole listing, up to ``_MAX_LISTING_PAGES``.
+    A listing left unread (that bound, or a cursor Kalshi repeats) is named in
+    ``report["cut"]``.
     """
     events = []
     cursor = ""
-    while len(events) < max_events:
+    seen = set()
+    for _ in range(_MAX_LISTING_PAGES):
+        if max_events is not None and len(events) >= max_events:
+            break
         query = dict(base_query)
-        query["limit"] = min(200, max_events - len(events))
+        query["limit"] = 200 if max_events is None else min(200, max_events - len(events))
         if cursor:
             query["cursor"] = cursor
         response = _request("/events", params=query, ttl=ttl)
@@ -213,7 +224,19 @@ def _fetch_events_paged(base_query, max_events, ttl=60):
         cursor = response.get("cursor", "")
         if not cursor or not page:
             break
+        if cursor in seen:
+            _cut(report, "Kalshi repeated a page cursor")
+            break
+        seen.add(cursor)
+    else:
+        if max_events is None or len(events) < max_events:
+            _cut(report, f"stopped after {_MAX_LISTING_PAGES} pages ({len(events)} events)")
     return events[:max_events], None
+
+
+def _cut(report, why):
+    if report is not None:
+        report["cut"] = why
 
 
 # ============================================================
@@ -1063,8 +1086,14 @@ def search_markets(request_data):
         limit (int): Max markets returned, and without a query the max events
             fetched per series (default: 50, max: 1000). A query reads each
             series in full (cursor-following), so a multi-series sport like
-            'worldcup' is not cut off at one page.
+            'worldcup' is not cut off at one page. A listing longer than
+            ``_MAX_LISTING_PAGES`` pages is read that far, and the reply says so.
     """
+    return _find_markets(request_data)
+
+
+def _find_markets(request_data, cap=True):
+    """``search_markets``; ``cap=False`` reads every listing whole and returns every match."""
     try:
         params = request_data.get("params", {})
         sport = _sport_code(params.get("sport"))
@@ -1086,6 +1115,8 @@ def search_markets(request_data):
         all_events = []
         seen_event_tickers = set()
         failed_series = []
+        cut_lists = []
+        read_to = None if query or not cap else limit
 
         if series_tickers:
             last_err = None
@@ -1095,7 +1126,10 @@ def search_markets(request_data):
                     "with_nested_markets": "true",
                     "series_ticker": series_ticker,
                 }
-                events, err = _fetch_events_paged(event_query, max_events=1000 if query else limit, ttl=60)
+                read = {}
+                events, err = _fetch_events_paged(event_query, max_events=read_to, ttl=60, report=read)
+                if read.get("cut"):
+                    cut_lists.append(f"{series_ticker} {read['cut']}")
                 if err:
                     last_err = err
                     failed_series.append(series_ticker)
@@ -1114,9 +1148,12 @@ def search_markets(request_data):
                 "status": status,
                 "with_nested_markets": "true",
             }
-            all_events, err = _fetch_events_paged(event_query, max_events=limit, ttl=60)
+            read = {}
+            all_events, err = _fetch_events_paged(event_query, max_events=read_to, ttl=60, report=read)
             if err:
                 return err
+            if read.get("cut"):
+                cut_lists.append(f"the events feed {read['cut']}")
 
         # Filter by query if provided
         all_markets = []
@@ -1198,7 +1235,7 @@ def search_markets(request_data):
         # "Oklahoma vs Wisconsin bowl game": no title has the last words. The lists are read already.
         teams_only = " ".join(word for word in query.split() if word.strip("?,.") not in _EXTRA_WORDS)
         if not all_markets and teams_only and teams_only != query:
-            return search_markets({"params": {**params, "query": teams_only}})
+            return _find_markets({"params": {**params, "query": teams_only}}, cap)
 
         # "0 markets" would say they do not exist; a list that failed cannot.
         if failed_series and not all_markets:
@@ -1206,15 +1243,27 @@ def search_markets(request_data):
                 f"No match in the lists that answered; {', '.join(failed_series)} failed: {last_err['message']}"
             )
 
+        # A listing read only in part cannot show that nothing matches.
+        cut = "; ".join(cut_lists)
+        if cut and not all_markets:
+            return _error(f"No match in the events read; the search is incomplete: {cut}")
+
+        shown = all_markets[:limit] if cap else all_markets
+        message = f"Found {len(shown)} markets"
+        if len(shown) < len(all_markets):
+            message += f" (the first {len(shown)} of {len(all_markets)} matches)"
+        if cut:
+            message += f"; the search is incomplete: {cut}"
         return _success(
             {
-                "markets": all_markets[:limit],
-                "count": len(all_markets[:limit]),
+                "markets": shown,
+                "count": len(shown),
                 "query": query or None,
                 "sport": sport or None,
                 **({"failed_series": failed_series} if failed_series else {}),
+                **({"truncated_series": cut_lists} if cut_lists else {}),
             },
-            f"Found {len(all_markets[:limit])} markets",
+            message,
         )
 
     except Exception as e:

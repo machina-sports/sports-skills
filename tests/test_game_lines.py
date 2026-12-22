@@ -38,7 +38,7 @@ def venue(monkeypatch):
     """Fake Kalshi; ``venue[series]`` is its open events, or an error message."""
     series = {}
 
-    def fetch(query, max_events, ttl=60):
+    def fetch(query, max_events, ttl=60, report=None):
         events = series.get(query["series_ticker"], [])
         return ([], {"error": True, "message": events}) if isinstance(events, str) else (events, None)
 
@@ -96,3 +96,23 @@ def test_a_line_that_could_not_be_read_is_named_and_a_full_outage_is_an_error(ve
 def test_an_unknown_sport_or_line_lists_the_choices(venue, bad, choice):
     result = markets.get_game_lines(**bad)
     assert result["status"] is False and choice in result["message"]
+
+
+def test_a_slate_past_a_thousand_lines_keeps_every_game(monkeypatch):
+    # 101 college games of ten rungs each: a thousand-line cut before grouping lost a game.
+    import json
+
+    rungs = [(f"Full Game: Over {n}.5 points scored", 56 - (n - 145) * 2, 42 + (n - 145) * 2) for n in range(145, 155)]
+    games = [_event("KXNCAAMBTOTAL", "26DEC23", f"ABC{n:03d}Z", f"Game {n}", rungs) for n in range(101)]
+
+    def fetch(url, **kwargs):
+        body = {"events": games if "KXNCAAMBTOTAL" in url else [], "cursor": ""}
+        return json.dumps(body).encode(), None
+
+    monkeypatch.setattr(kalshi, "_cache", {})
+    monkeypatch.setattr(kalshi, "_http_fetch", fetch)
+    monkeypatch.setenv("SPORTS_SKILLS_ODDS_CACHE_SECONDS", "0")
+    result = markets.get_game_lines(sport="cbb", line="total")
+    assert result["message"] == "101 of 1010 open Kalshi lines: each game's line nearest an even price."
+    assert len(result["data"]["kalshi"]) == 101
+    assert "warnings" not in result["data"]
