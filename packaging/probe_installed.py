@@ -14,6 +14,8 @@ import re
 import sys
 import tempfile
 import types
+import unicodedata
+import urllib.parse
 from pathlib import Path
 
 VERSION = "0.45.10"
@@ -195,6 +197,58 @@ _tonight = {"event_ticker": "KXNHLGAME-26NOV27SEAEDM"}
 _rematch = {"event_ticker": "KXNHLGAME-26NOV28EDMSEA"}
 if connector._on_the_venue_day([_rematch], _identity) or connector._on_the_venue_day([_tonight], _identity) != [_tonight]:
     raise SystemExit("dashboard winner identity drift")
+# 0.45.10: each moneyline board row names the Kalshi market behind each price.
+_board_game = {
+    "sport": "nba",
+    "event_id": "401900000",
+    "name": "Miami Heat at Philadelphia 76ers",
+    "short_name": "MIA @ PHI",
+    "start_time": "2026-11-25T22:00Z",
+    "status": "scheduled",
+    "status_detail": "",
+    "home": {"name": "Philadelphia 76ers", "abbreviation": "PHI", "id": "1"},
+    "away": {"name": "Miami Heat", "abbreviation": "MIA", "id": "2"},
+    "espn_odds": {},
+}
+_board_event = {
+    "source": "kalshi",
+    "event_ticker": "KXNBAGAME-26NOV25MIAPHI",
+    "title": "Miami vs Philadelphia",
+    "status": "active",
+    "markets": [
+        {"ticker": f"KXNBAGAME-26NOV25MIAPHI-{side}", "title": "Winner?", "yes_price": price}
+        for side, price in (("MIA", 30), ("PHI", 71))
+    ],
+}
+_board_stubs = {
+    "_fetch_all_schedules": lambda *args, **kwargs: ([_board_game], []),
+    "_search_kalshi": lambda *args, **kwargs: [_board_event],
+    # The board view reads Kalshi only; the other venues stay offline if that changes.
+    **{
+        name: lambda *args, **kwargs: []
+        for name in ("_search_polymarket", "_search_prophetx", "_search_novig", "_search_gemini")
+    },
+}
+_board_saved = {name: getattr(connector, name) for name in _board_stubs}
+# A cache of 0 seconds neither serves another process's live slate nor stores this fixture.
+_board_cache = os.environ.get(connector.ODDS_CACHE_ENV)
+os.environ[connector.ODDS_CACHE_ENV] = "0"
+try:
+    for _name, _stub in _board_stubs.items():
+        setattr(connector, _name, _stub)
+    _board = connector.get_todays_markets({"params": {"sport": "nba", "date": "2026-11-25", "view": "board"}})
+finally:
+    for _name, _original in _board_saved.items():
+        setattr(connector, _name, _original)
+    if _board_cache is None:
+        os.environ.pop(connector.ODDS_CACHE_ENV, None)
+    else:
+        os.environ[connector.ODDS_CACHE_ENV] = _board_cache
+_board_rows = (_board.get("data") or {}).get("moneyline_board") or []
+if [(row.get("home_ticker"), row.get("away_ticker")) for row in _board_rows] != [
+    ("KXNBAGAME-26NOV25MIAPHI-PHI", "KXNBAGAME-26NOV25MIAPHI-MIA")
+]:
+    raise SystemExit(f"moneyline board ticker drift: {_board!r}")
 
 for name in [name for name in sys.modules if name == "sports_skills.nba" or name.startswith("sports_skills.nba.")]:
     del sys.modules[name]
@@ -526,6 +580,243 @@ for _query in ("NBA champion", "NBA championship", "NBA title", "2027 winner"):
     _found = kalshi.search_markets({"params": {"sport": "nba", "query": _query}})
     if [m["event_ticker"] for m in _found["data"]["markets"]] != ["KXNBA-27"]:
         raise SystemExit("kalshi champion search drift")
+
+# 0.45.10: football season schedules are read by calendar year, and only a
+# complete, non-empty read of both years replaces the per-team path. The
+# installed readers are compiled from the installed bytes (requests is absent).
+_football_readers = {
+    "incomplete_page": espn_base.incomplete_page,
+    "_normalize_espn_event": lambda event, slug: {"id": event["id"], "start_time": event["date"]},
+}
+exec(
+    compile(
+        ast.Module(
+            body=[
+                node
+                for node in football_tree.body
+                if (isinstance(node, ast.FunctionDef) and node.name in ("_espn_scoreboard_all", "_espn_season_by_year"))
+                or (
+                    isinstance(node, ast.Assign)
+                    and [getattr(target, "id", None) for target in node.targets] == ["_ESPN_SCOREBOARD_LIMIT"]
+                )
+            ],
+            type_ignores=[],
+        ),
+        str(football_path),
+        "exec",
+    ),
+    _football_readers,
+)
+
+
+def _season_year_rows(year, date, season=2026):
+    return {"id": f"{year}-{date}", "date": f"{year}-{date}T15:00Z", "season": {"year": season}}
+
+
+for _second_year, _expected in (
+    ({"events": [_season_year_rows(2027, "03-01")]}, ["2026-09-01", "2027-03-01"]),
+    ({"events": []}, []),
+    ({"events": [_season_year_rows(2027, "03-01")], "hasMore": True}, []),
+    ({"error": True}, []),
+):
+    _football_readers["_espn_request"] = lambda slug, resource, params, second=_second_year: (
+        second if params["dates"] == "2027" else {"events": [_season_year_rows(2026, "09-01")]}
+    )
+    _season = _football_readers["_espn_season_by_year"]("eng.1", "premier-league", 2026)
+    if [event["id"] for event in _season] != _expected:
+        raise SystemExit(f"football season schedule read drift: {_second_year!r} {_season!r}")
+
+
+def _football_function(name, namespace):
+    """Compile one installed football function into ``namespace`` and return it."""
+    (node,) = [node for node in football_tree.body if isinstance(node, ast.FunctionDef) and node.name == name]
+    # Decorators (replay guards) need the full import graph; the body is what is checked.
+    bare = ast.FunctionDef(**{**{field: getattr(node, field) for field in node._fields}, "decorator_list": []})
+    node = ast.copy_location(bare, node)
+    exec(compile(ast.Module(body=[node], type_ignores=[]), str(football_path), "exec"), namespace)
+    return namespace[name]
+
+
+# The daily read files every combined row under its league; one row without a
+# league uid makes it read each league instead of dropping that game.
+def _daily_row(event_id, uid):
+    return {"id": event_id, **({"uid": uid} if uid else {})}
+
+
+for _combined, _expected_reads in (
+    ([_daily_row("1", "s:600~l:700~e:1"), _daily_row("2", "s:600~l:700~e:2")], 0),
+    ([_daily_row("1", "s:600~l:700~e:1"), _daily_row("2", None)], 1),
+):
+    _daily_reads = []
+    _daily = _football_function(
+        "get_daily_schedule",
+        {
+            "re": re,
+            "datetime": None,
+            "LEAGUES": {"premier-league": {"espn": "eng.1", "espn_id": "700"}},
+            "_espn_scoreboard_all": lambda slug, date_key, rows=_combined: rows,
+            "_espn_request": lambda slug, resource, params, rows=_combined: (
+                _daily_reads.append(slug) or {"events": rows}
+            ),
+            "_normalize_espn_event": lambda event, slug: {"id": event["id"]},
+        },
+    )
+    try:
+        _day = _daily({"params": {"date": "2026-09-01"}})
+    except Exception as exc:
+        raise SystemExit(f"football daily schedule read drift: {exc!r}") from None
+    if [event["id"] for event in _day.get("events", [])] != ["1", "2"] or len(_daily_reads) != _expected_reads:
+        raise SystemExit(f"football daily schedule read drift: {_day!r} {_daily_reads!r}")
+
+# 0.45.10: football team schedules keep a penalty shootout through the shared
+# schedule checks, and a named season refuses rows filed under another year.
+_cup_side = {"id": "819", "homeAway": "home", "team": {"id": "819"}}
+_cup_tie = {
+    "id": "2",
+    "date": "2026-10-23T00:30Z",
+    "competitions": [
+        {
+            "id": "2",
+            "date": "2026-10-23T00:30Z",
+            "status": {"type": {"name": "STATUS_FINAL_PEN", "state": "post", "completed": True}},
+            "competitors": [
+                {**_cup_side, "score": {"value": 1.0, "displayValue": "1", "shootoutScore": 4.0}},
+                {
+                    "id": "7",
+                    "homeAway": "away",
+                    "team": {"id": "7"},
+                    "score": {"value": 1.0, "displayValue": "1", "shootoutScore": 3.0},
+                },
+            ],
+        }
+    ],
+}
+_kept = []
+
+
+def _keep_shootout(row):
+    _kept.append([side.get("shootoutScore") for side in row["competitions"][0]["competitors"]])
+    return {"status": "closed", "start_time": row["date"]}
+
+
+_checked = espn_base.normalize_team_schedule({"events": [_cup_tie]}, "819", "soccer", _keep_shootout)
+if _checked.get("error") or _kept != [[4.0, 3.0]]:
+    raise SystemExit(f"football shootout drift: {_checked!r} {_kept!r}")
+_other_season = espn_base.merge_schedule_pages(
+    [{"events": [{"id": "20", "date": "2026-08-15T19:00Z", "season": {"year": 2026}}]}], "819", 2024
+)
+if not _other_season.get("error"):
+    raise SystemExit("football named season drift")
+
+
+# The installed team schedule keeps only the named league's games, and a named
+# season on the all-competitions feed refuses a row filed under another year.
+def _team_game(event_id, competition, season):
+    return {
+        "id": event_id,
+        "date": f"2026-0{event_id}-01T15:00Z",
+        "season": {"year": season},
+        "competition": competition,
+        "competitions": [
+            {
+                "id": event_id,
+                "status": {"type": {"name": "STATUS_FINAL", "state": "post", "completed": True}},
+                "competitors": [
+                    {"id": "819", "homeAway": "home", "team": {"id": "819"}, "score": {"value": 2.0}},
+                    {"id": "7", "homeAway": "away", "team": {"id": "7"}, "score": {"value": 1.0}},
+                ],
+            }
+        ],
+    }
+
+
+_competitions = {"premier-league": ({"espn": "eng.1"}, "premier-league"), "fa-cup": ({"espn": "eng.fa"}, "fa-cup")}
+for _team_params, _team_rows, _expected in (
+    (
+        {"team_id": "819", "league_slug": "premier-league"},
+        [_team_game("1", "premier-league", 2026), _team_game("2", "fa-cup", 2026)],
+        ["1"],
+    ),
+    ({"team_id": "819", "season_year": "2024"}, [_team_game("1", "premier-league", 2026)], None),
+):
+    _team_schedule = _football_function(
+        "get_team_schedule",
+        {
+            "_resolve_team_id": lambda team_id, params=None: team_id,
+            "_resolve_competition": lambda wanted: _competitions.get(wanted, (None, wanted)),
+            "_espn_request": lambda slug, resource, query, rows=_team_rows: {
+                "events": [] if query.get("fixture") else rows
+            },
+            "_as_dict": lambda value: value if isinstance(value, dict) else {},
+            "merge_schedule_pages": espn_base.merge_schedule_pages,
+            "normalize_team_schedule": espn_base.normalize_team_schedule,
+            "schedule_bookends": espn_base.schedule_bookends,
+            "_normalize_espn_schedule_row": lambda row, slug: {
+                "id": row["id"],
+                "status": "closed",
+                "start_time": row["date"],
+                "competition": {"id": row["competition"]},
+                "competitors": [],
+            },
+        },
+    )
+    _team = _team_schedule({"params": _team_params})
+    _found = None if _team.get("error") else [event["id"] for event in _team.get("events", [])]
+    if _found != _expected:
+        raise SystemExit(f"football team schedule filter drift: {_team_params!r} {_team!r}")
+
+# 0.45.10: one team search, and a reply that cannot be read falls back to the leagues.
+_search_reader = {
+    "json": json,
+    "unicodedata": unicodedata,
+    "urllib": urllib,
+    "_USER_AGENT": "probe",
+    "_espn_rate_limiter": None,
+    "_resolve_competition": lambda slug: (None, slug),
+    "_detect_current_season": lambda slug, espn_slug: None,
+    "_normalize_espn_team": lambda item: {"id": str(item["id"]), "name": item["displayName"]},
+    "_teams_match": lambda query, name: False,
+    "_is_womens_league": lambda slug: False,
+}
+exec(
+    compile(
+        ast.Module(
+            body=[
+                node
+                for node in football_tree.body
+                if isinstance(node, ast.FunctionDef) and node.name == "_espn_search_teams"
+            ],
+            type_ignores=[],
+        ),
+        str(football_path),
+        "exec",
+    ),
+    _search_reader,
+)
+for _reply, _expected in (
+    ({"items": []}, []),
+    ({"items": [{"id": "819", "displayName": "Flamengo", "defaultLeagueSlug": "bra.1"}]}, ["819"]),
+    ({"error": True}, None),
+    ({"items": [{}]}, None),
+    ({"items": [{"id": "819", "displayName": "Flamengo", "logos": [None]}]}, None),
+):
+    _search_reader["_http_fetch"] = lambda url, reply=_reply, **kwargs: (json.dumps(reply).encode(), None)
+    _found = _search_reader["_espn_search_teams"]("Flamengo")
+    if (None if _found is None else [r["team"]["id"] for r in _found]) != _expected:
+        raise SystemExit(f"football team search reply drift: {_reply!r} {_found!r}")
+
+# 0.45.10: F1 standings, season stats and comparisons total full-season results
+# (fastf1 and pandas are absent after --no-deps, so the installed source is read).
+f1_source = (root / "sports_skills/f1/_connector.py").read_text(encoding="utf-8")
+for _needle in (
+    "def _season_results(kind, year):",
+    "def _result_rows(kind, year, rounds=None):",
+    'season_rows = _result_rows("race_results", year)',
+    "did not take part in the",
+    'return rows[column].fillna("").astype(str)',
+):
+    if _needle not in f1_source:
+        raise SystemExit(f"f1 season results drift: {_needle}")
 
 request = b'{"requires":[],"optional":[]}'
 successes = (

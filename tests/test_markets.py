@@ -2604,6 +2604,9 @@ class TestTodaysMarketsMoneylineBoard:
         ]
         assert board[0]["home_probability"] == 0.52 and board[0]["away_probability"] == 0.49
         assert board[0]["gap"] == 0.03 and board[1]["gap"] == 0.41
+        # A caller can go from a ranked price to its market without another lookup.
+        assert board[1]["home_ticker"] == "KXNBAGAME-26NOV25MIAPHI-PHI"
+        assert board[1]["away_ticker"] == "KXNBAGAME-26NOV25MIAPHI-MIA"
         assert data["games"][0]["kalshi_moneyline"]["home"]["ticker"] == "KXNBAGAME-26NOV25MIAPHI-PHI"
         assert "kalshi_moneyline" not in data["games"][2]
 

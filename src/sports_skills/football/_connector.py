@@ -12,6 +12,7 @@ import re
 import tempfile
 import threading
 import time
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -25,9 +26,11 @@ from sports_skills._espn_base import (
     _as_dict,
     _summarize_http_error,
     espn_player_game_log,
+    incomplete_page,
     merge_schedule_pages,
     normalize_odds,
     normalize_team_schedule,
+    schedule_bookends,
 )
 from sports_skills._espn_base import _USER_AGENT as _SHARED_USER_AGENT
 from sports_skills._premium import UPGRADE_MARKER
@@ -42,6 +45,7 @@ logger = logging.getLogger("sports_skills.football")
 LEAGUES = {
     "premier-league": {
         "espn": "eng.1",
+        "espn_id": "700",
         "fduk": "E0",
         "clubelo": "ENG",
         "understat": "EPL",
@@ -53,6 +57,7 @@ LEAGUES = {
     },
     "la-liga": {
         "espn": "esp.1",
+        "espn_id": "740",
         "fduk": "SP1",
         "clubelo": "ESP",
         "understat": "La_Liga",
@@ -64,6 +69,7 @@ LEAGUES = {
     },
     "bundesliga": {
         "espn": "ger.1",
+        "espn_id": "720",
         "fduk": "D1",
         "clubelo": "GER",
         "understat": "Bundesliga",
@@ -75,6 +81,7 @@ LEAGUES = {
     },
     "serie-a": {
         "espn": "ita.1",
+        "espn_id": "730",
         "fduk": "I1",
         "clubelo": "ITA",
         "understat": "Serie_A",
@@ -86,6 +93,7 @@ LEAGUES = {
     },
     "serie-b": {
         "espn": "ita.2",
+        "espn_id": "3931",
         "fduk": "I2",
         "clubelo": "ITA",
         "understat": None,  # Understat has no Serie B
@@ -97,6 +105,7 @@ LEAGUES = {
     },
     "ligue-1": {
         "espn": "fra.1",
+        "espn_id": "710",
         "fduk": "F1",
         "clubelo": "FRA",
         "understat": "Ligue_1",
@@ -108,6 +117,7 @@ LEAGUES = {
     },
     "championship": {
         "espn": "eng.2",
+        "espn_id": "3914",
         "fduk": "E1",
         "clubelo": "ENG",
         "understat": None,
@@ -119,6 +129,7 @@ LEAGUES = {
     },
     "eredivisie": {
         "espn": "ned.1",
+        "espn_id": "725",
         "fduk": "N1",
         "clubelo": "NED",
         "understat": None,
@@ -130,6 +141,7 @@ LEAGUES = {
     },
     "primeira-liga": {
         "espn": "por.1",
+        "espn_id": "715",
         "fduk": "P1",
         "clubelo": "POR",
         "understat": None,
@@ -141,6 +153,7 @@ LEAGUES = {
     },
     "serie-a-brazil": {
         "espn": "bra.1",
+        "espn_id": "630",
         "understat": None,
         "fpl": None,
         "transfermarkt": "campeonato-brasileiro-serie-a",
@@ -150,6 +163,7 @@ LEAGUES = {
     },
     "mls": {
         "espn": "usa.1",
+        "espn_id": "770",
         "understat": None,
         "fpl": None,
         "transfermarkt": "major-league-soccer",
@@ -160,6 +174,7 @@ LEAGUES = {
     # ---- Additional men's leagues ----
     "liga-mx": {
         "espn": "mex.1",
+        "espn_id": "760",
         "understat": None,
         "fpl": None,
         "transfermarkt": "liga-mx",
@@ -171,6 +186,7 @@ LEAGUES = {
     },
     "liga-argentina": {
         "espn": "arg.1",
+        "espn_id": "745",
         "understat": None,
         "fpl": None,
         "transfermarkt": "superliga",
@@ -180,6 +196,7 @@ LEAGUES = {
     },
     "scottish-premiership": {
         "espn": "sco.1",
+        "espn_id": "735",
         "fduk": "SC0",
         "clubelo": "SCO",
         "understat": None,
@@ -190,6 +207,7 @@ LEAGUES = {
     },
     "belgian-pro-league": {
         "espn": "bel.1",
+        "espn_id": "3901",
         "fduk": "B1",
         "clubelo": "BEL",
         "understat": None,
@@ -200,6 +218,7 @@ LEAGUES = {
     },
     "super-lig": {
         "espn": "tur.1",
+        "espn_id": "3946",
         "fduk": "T1",
         "clubelo": "TUR",
         "understat": None,
@@ -210,6 +229,7 @@ LEAGUES = {
     },
     "russian-premier-league": {
         "espn": "rus.1",
+        "espn_id": "3939",
         "understat": None,  # Understat dropped RFPL — no xG data
         "fpl": None,
         "transfermarkt": "premier-liga",
@@ -219,6 +239,7 @@ LEAGUES = {
     },
     "j-league": {
         "espn": "jpn.1",
+        "espn_id": "750",
         "understat": None,
         "fpl": None,
         "transfermarkt": "j1-league",
@@ -228,6 +249,7 @@ LEAGUES = {
     },
     "a-league": {
         "espn": "aus.1",
+        "espn_id": "3906",
         "understat": None,
         "fpl": None,
         "transfermarkt": "a-league-men",
@@ -237,6 +259,7 @@ LEAGUES = {
     # ---- Women's leagues ----
     "nwsl": {
         "espn": "usa.nwsl",
+        "espn_id": "8301",
         "understat": None,
         "fpl": None,
         "transfermarkt": "nwsl",
@@ -246,6 +269,7 @@ LEAGUES = {
     },
     "wsl": {
         "espn": "eng.w.1",
+        "espn_id": "8097",
         "understat": None,
         "fpl": None,
         "transfermarkt": "womens-super-league",
@@ -254,6 +278,7 @@ LEAGUES = {
     },
     "liga-f": {
         "espn": "esp.w.1",
+        "espn_id": "20956",
         "understat": None,
         "fpl": None,
         "transfermarkt": "liga-f",
@@ -262,6 +287,7 @@ LEAGUES = {
     },
     "premiere-ligue-feminine": {
         "espn": "fra.w.1",
+        "espn_id": "20955",
         "understat": None,
         "fpl": None,
         "transfermarkt": "premiere-ligue",
@@ -270,6 +296,7 @@ LEAGUES = {
     },
     "a-league-women": {
         "espn": "aus.w.1",
+        "espn_id": "18992",
         "understat": None,
         "fpl": None,
         "transfermarkt": "a-league-women",
@@ -278,6 +305,7 @@ LEAGUES = {
     },
     "womens-champions-league": {
         "espn": "uefa.wchampions",
+        "espn_id": "19483",
         "understat": None,
         "fpl": None,
         "transfermarkt": None,
@@ -286,6 +314,7 @@ LEAGUES = {
     },
     "womens-world-cup": {
         "espn": "fifa.wwc",
+        "espn_id": "795",
         "understat": None,
         "fpl": None,
         "transfermarkt": None,
@@ -295,6 +324,7 @@ LEAGUES = {
     # ---- European & international competitions ----
     "champions-league": {
         "espn": "uefa.champions",
+        "espn_id": "775",
         "understat": None,
         "fpl": None,
         "transfermarkt": None,
@@ -303,6 +333,7 @@ LEAGUES = {
     },
     "europa-league": {
         "espn": "uefa.europa",
+        "espn_id": "776",
         "understat": None,
         "fpl": None,
         "transfermarkt": None,
@@ -311,6 +342,7 @@ LEAGUES = {
     },
     "conference-league": {
         "espn": "uefa.europa.conf",
+        "espn_id": "20296",
         "understat": None,
         "fpl": None,
         "transfermarkt": None,
@@ -319,6 +351,7 @@ LEAGUES = {
     },
     "european-championship": {
         "espn": "uefa.euro",
+        "espn_id": "781",
         "understat": None,
         "fpl": None,
         "transfermarkt": None,
@@ -327,6 +360,7 @@ LEAGUES = {
     },
     "copa-libertadores": {
         "espn": "conmebol.libertadores",
+        "espn_id": "783",
         "understat": None,
         "fpl": None,
         "transfermarkt": None,
@@ -335,6 +369,7 @@ LEAGUES = {
     },
     "world-cup": {
         "espn": "fifa.world",
+        "espn_id": "606",
         "understat": None,
         "fpl": None,
         "transfermarkt": None,
@@ -343,6 +378,7 @@ LEAGUES = {
     },
     "international-friendly": {
         "espn": "fifa.friendly",
+        "espn_id": "3922",
         "understat": None,
         "fpl": None,
         "transfermarkt": None,
@@ -372,6 +408,8 @@ ESPN_STATUS_MAP = {
     "STATUS_HALFTIME": "halftime",
     "STATUS_FINAL": "closed",
     "STATUS_FULL_TIME": "closed",
+    "STATUS_FINAL_AET": "closed",
+    "STATUS_FINAL_PEN": "closed",
     "STATUS_POSTPONED": "postponed",
     "STATUS_CANCELED": "cancelled",
     "STATUS_SUSPENDED": "suspended",
@@ -2126,6 +2164,17 @@ def _parse_espn_score(score):
         return 0
 
 
+def _espn_shootout(home, away):
+    """Penalty shootout goals for each side, or None when there was no shootout."""
+    goals = {}
+    for side, row in (("home", home), ("away", away)):
+        value = row.get("shootoutScore", _as_dict(row.get("score")).get("shootoutScore"))
+        if value is None:
+            return None
+        goals[side] = int(value)
+    return goals
+
+
 def _normalize_espn_event(espn_event, league_slug=""):
     """Normalize ESPN scoreboard event to Machina event format."""
     comp = espn_event.get("competitions", [{}])[0]
@@ -2138,6 +2187,7 @@ def _normalize_espn_event(espn_event, league_slug=""):
     hs = _parse_espn_score(home.get("score"))
     as_ = _parse_espn_score(away.get("score"))
     venue = comp.get("venue", {})
+    shootout = _espn_shootout(home, away)
     return {
         "id": str(espn_event.get("id", "")),
         "status": ESPN_STATUS_MAP.get(status_type, "not_started"),
@@ -2186,6 +2236,8 @@ def _normalize_espn_event(espn_event, league_slug=""):
             "home": hs,
             "away": as_,
         },
+        # Level after extra time: ``scores`` alone would read as a draw.
+        **({"shootout": shootout} if shootout else {}),
         "odds": normalize_odds(comp.get("odds", [])),
         "referees": [],
     }
@@ -2731,6 +2783,40 @@ def get_competition_seasons(request_data):
     return {"competition": comp_info, "seasons": seasons}
 
 
+# Events asked for in one scoreboard read. A full page may have been cut off.
+_ESPN_SCOREBOARD_LIMIT = 1000
+
+
+def _espn_scoreboard_all(espn_slug, dates):
+    """Every event for ``dates`` (a year or a day), or None when the read fails or may be cut off."""
+    data = _espn_request(
+        espn_slug, "scoreboard", {"dates": dates, "limit": str(_ESPN_SCOREBOARD_LIMIT)}
+    )
+    if not isinstance(data, dict) or data.get("error") or incomplete_page(data):
+        return None
+    events = data["events"]
+    if len(events) >= _ESPN_SCOREBOARD_LIMIT:
+        return None
+    return events
+
+
+def _espn_season_by_year(espn_slug, slug, year):
+    """A season's matches from the two calendar years it can span, oldest first.
+
+    Two requests instead of two per team. Empty when either year is unusable,
+    including a year with no games, so the caller reads each team instead.
+    """
+    matches = {}
+    for calendar_year in (int(year), int(year) + 1):
+        events = _espn_scoreboard_all(espn_slug, str(calendar_year))
+        if not events:
+            return []
+        for e in events:
+            if e.get("id") and str((e.get("season") or {}).get("year")) == str(year):
+                matches[e["id"]] = _normalize_espn_event(e, slug)
+    return sorted(matches.values(), key=lambda e: e.get("start_time", ""))
+
+
 @_replay_fails_closed
 def get_season_schedule(request_data):
     """Get full season match schedule."""
@@ -2783,6 +2869,9 @@ def get_season_schedule(request_data):
                 "leagues)."
             ),
         }
+    season_events = _espn_season_by_year(espn_slug, slug, year)
+    if season_events:
+        return {"schedules": season_events}
     all_events = {}
     expected_total = len(team_ids) * (len(team_ids) - 1)
     for tid in team_ids:
@@ -2955,6 +3044,74 @@ def get_season_teams(request_data):
     return {"teams": []}
 
 
+def _is_womens_league(espn_slug):
+    """True for ESPN slugs such as eng.w.1, uefa.wchampions, fifa.wwc and usa.nwsl."""
+    return bool(re.search(r"\.(w\.|wchampions|wwc|nwsl)", espn_slug))
+
+
+def _espn_search_teams(query):
+    """Teams for a name or nickname from one ESPN search, or None when it can't be read.
+
+    Reading every league instead takes a request per league, about 16 s. An
+    exact name or abbreviation goes first and leaves out unrelated names.
+    Without one, ESPN's order stands: it knows nicknames that spelling can't match.
+    """
+    raw, err = _http_fetch(
+        "https://site.api.espn.com/apis/common/v3/search"
+        f"?query={urllib.parse.quote_plus(query)}&type=team&sport=soccer&limit=10",
+        headers={"User-Agent": _USER_AGENT},
+        rate_limiter=_espn_rate_limiter,
+        max_retries=1,
+    )
+    if err:
+        return None
+    try:
+        items = json.loads(raw.decode()).get("items")
+    except (AttributeError, json.JSONDecodeError, ValueError):
+        return None
+
+    def well_formed(item):
+        if not isinstance(item, dict) or item.get("id") in (None, ""):
+            return False
+        if not isinstance(item.get("displayName"), str) or not item["displayName"]:
+            return False
+        if not all(isinstance(item.get(k, ""), str) for k in ("abbreviation", "defaultLeagueSlug")):
+            return False
+        logos = item.get("logos")
+        return not logos or (isinstance(logos, list) and isinstance(logos[0], dict))
+
+    # An error or a reply in another shape is not an empty result: read the
+    # leagues instead. Only a well-formed empty list means no team matched.
+    if not isinstance(items, list) or not all(map(well_formed, items)):
+        return None
+
+    def folded(name):
+        letters = unicodedata.normalize("NFKD", name.strip().casefold())
+        return "".join(ch for ch in letters if not unicodedata.combining(ch))
+
+    def exact(item):
+        names = (item.get("displayName", ""), item.get("abbreviation", ""))
+        return folded(query) in map(folded, names)
+
+    if any(map(exact, items)):
+        items = [i for i in items if exact(i) or _teams_match(query, i.get("displayName", ""))]
+        # A club's men's and women's sides can share a name: men's first, both kept.
+        items.sort(key=lambda i: (not exact(i), _is_womens_league(i.get("defaultLeagueSlug", ""))))
+    results = []
+    for item in items:
+        league, slug = _resolve_competition(item.get("defaultLeagueSlug"))
+        season = _detect_current_season(slug, league["espn"]) if league else None
+        year = str(season["year"]) if season else ""
+        results.append(
+            {
+                "team": _normalize_espn_team(item),
+                "competition": {"id": slug or "", "name": league["name"] if league else ""},
+                "season": {"id": f"{slug}-{year}" if year else "", "year": year},
+            }
+        )
+    return results
+
+
 @_replay_fails_closed
 def search_team(request_data):
     """Search for a team by name across all leagues (or a specific one)."""
@@ -2977,6 +3134,9 @@ def search_team(request_data):
                 "message": f"Unknown competition: {competition_id}",
             }
     else:
+        found = _espn_search_teams(query)
+        if found is not None:
+            return {"results": found}
         leagues_to_search = list(LEAGUES.items())
     results = []
     for slug, league in leagues_to_search:
@@ -3088,12 +3248,25 @@ def get_daily_schedule(request_data):
     attempted = 0
     failed = []
     last_message = ""
+    combined = {}
+    for e in _espn_scoreboard_all("all", date_key) or []:
+        uid = e.get("uid") if isinstance(e, dict) else None
+        league_id = re.search(r"~l:(\d+)", uid) if isinstance(uid, str) else None
+        if not league_id:
+            # A row that cannot be filed under a league would be lost: read each league instead.
+            combined = {}
+            break
+        # Leagues this package does not cover are ignored below.
+        combined.setdefault(league_id.group(1), []).append(e)
     for slug, league in LEAGUES.items():
         espn_slug = league.get("espn")
         if not espn_slug:
             continue
         attempted += 1
-        data = _espn_request(espn_slug, "scoreboard", {"dates": date_key})
+        if combined:
+            data = {"events": combined.get(league["espn_id"], [])}
+        else:
+            data = _espn_request(espn_slug, "scoreboard", {"dates": date_key})
         if data.get("error"):
             failed.append(slug)
             last_message = data.get("message", "") or last_message
@@ -3247,8 +3420,18 @@ def get_event_timeline(request_data):
     return {"timeline": []}
 
 
+def _normalize_espn_schedule_row(row, read_from):
+    """A team schedule row, named for the competition it was played in."""
+    espn_league = _as_dict(row.get("league")) or {"slug": read_from}
+    league, slug = _resolve_competition(espn_league.get("slug"))
+    event = _normalize_espn_event(row, slug or "")
+    if not league:
+        event["competition"]["name"] = espn_league.get("name", "")
+    return event
+
+
 def get_team_schedule(request_data):
-    """Get schedule for a specific team."""
+    """Get a team's schedule in every competition (or a specific one)."""
     params = request_data.get("params", {})
     team_id = params.get("team_id") or params.get("command_attribute", {}).get(
         "team_id", ""
@@ -3259,74 +3442,75 @@ def get_team_schedule(request_data):
     competition_id = params.get("competition_id") or params.get(
         "command_attribute", {}
     ).get("competition_id", "")
-    # Resolve competition_id to a slug for filtering
-    comp_filter_slug = None
-    if competition_id:
-        _, comp_filter_slug = _resolve_competition(competition_id)
-    # ESPN path: try with league hint first
     league_slug = params.get("league_slug") or params.get("command_attribute", {}).get(
         "league_slug", ""
     )
     season_year = params.get("season_year") or params.get("command_attribute", {}).get(
         "season_year", ""
     )
-    leagues_to_try = []
-    if league_slug:
-        league, _ = _resolve_competition(league_slug)
+    # "all" is ESPN's feed of every competition, cups and friendlies included.
+    espn_slug = "all"
+    for wanted in (league_slug, competition_id):
+        league, _ = _resolve_competition(wanted)
         if league and league.get("espn"):
-            leagues_to_try.append((_, league))
-    if not leagues_to_try:
-        leagues_to_try = [(s, lg) for s, lg in LEAGUES.items() if lg.get("espn")]
-    # When probing multiple leagues, skip retries (ESPN returns 500 for wrong league)
-    probe_retries = 0 if len(leagues_to_try) > 1 else _MAX_RETRIES
-    for slug, league in leagues_to_try:
-        espn_slug = league["espn"]
-        espn_params = {"season": str(season_year)} if season_year else {}
-        # Fetch past results
-        data = _espn_request(
-            espn_slug, f"teams/{tid}/schedule", espn_params, max_retries=probe_retries
-        )
-        if not isinstance(data, dict) or data.get("error"):
-            continue
-        fixture_params = {**espn_params, "fixture": "true"}
-        fixture_data = _espn_request(
-            espn_slug,
-            f"teams/{tid}/schedule",
-            fixture_params,
-            max_retries=probe_retries,
-        )
-        # fixture=true can ignore a historical season filter.
-        pages = [data]
-        partial = not isinstance(fixture_data, dict) or fixture_data.get("error")
-        if not partial:
-            fixture_season = _as_dict(fixture_data.get("requestedSeason")).get("year")
-            if not (season_year and fixture_season and str(fixture_season) != str(season_year)):
-                pages.append(fixture_data)
-        if not any(page.get("events") for page in pages):
-            continue
-        raw = merge_schedule_pages(pages, tid, season_year)
-        checked = normalize_team_schedule(raw, tid, "soccer", lambda row: _normalize_espn_event(row, slug))
-        if checked.get("error"):
-            return checked
-        events = checked["events"]
-        if comp_filter_slug:
-            events = [
-                e
-                for e in events
-                if e.get("competition", {}).get("id") == comp_filter_slug
-            ]
-        events.sort(key=lambda e: e.get("start_time", ""))
-        team_data = {}
-        if events and events[0].get("competitors"):
-            for comp in events[0]["competitors"]:
-                if comp.get("team", {}).get("id") == tid:
-                    team_data = comp["team"]
-                    break
-        result = {"team": team_data, "events": events}
+            espn_slug = league["espn"]
+            break
+
+    def read(**query):
+        data = _espn_request(espn_slug, f"teams/{tid}/schedule", query)
+        return data if isinstance(data, dict) else {"error": True, "message": "Unreadable team schedule"}
+
+    espn_params = {"season": str(season_year)} if season_year else {}
+    data = read(**espn_params)
+    if data.get("error"):
+        return data
+    fixture_data = read(**espn_params, fixture="true")
+    partial = bool(fixture_data.get("error"))
+    fixture_season = _as_dict(fixture_data.get("requestedSeason")).get("year")
+    if not season_year and fixture_season:
+        # Between seasons, or halves of one, ESPN returns no results unless asked for a season.
+        for year in (int(fixture_season), int(fixture_season) - 1):
+            if data.get("events"):
+                break
+            data = read(season=str(year))
+            if data.get("error"):
+                return data
+    pages = [data]
+    # fixture=true can ignore a historical season filter.
+    if not partial and not (season_year and fixture_season and str(fixture_season) != str(season_year)):
+        pages.append(fixture_data)
+    if not any(page.get("events") for page in pages):
+        result = {"team": {}, "events": [], "message": "Team schedule not found", "last_game": None, "next_game": None}
         if partial:
             result["coverage"] = {"completeness": "partial", "reason": "Upcoming fixtures unavailable."}
         return result
-    return {"team": {}, "events": [], "message": "Team schedule not found"}
+    # Rows filed under different years are expected only when no season was named.
+    raw = merge_schedule_pages(pages, tid, season_year, mixed_seasons=not season_year)
+    checked = normalize_team_schedule(
+        raw, tid, "soccer", lambda row: _normalize_espn_schedule_row(row, espn_slug)
+    )
+    if checked.get("error"):
+        return checked
+    events = checked["events"]
+    for wanted in (league_slug, competition_id):
+        if wanted:
+            _, comp_slug = _resolve_competition(wanted)
+            events = [e for e in events if e["competition"]["id"] == comp_slug]
+    events.sort(key=lambda e: e.get("start_time", ""))
+    team_data = {}
+    if events:
+        for comp in events[0]["competitors"]:
+            if comp.get("team", {}).get("id") == tid:
+                team_data = comp["team"]
+                break
+    result = {
+        "team": team_data,
+        "events": events,
+        **({"last_game": None, "next_game": None} if partial else schedule_bookends(events)),
+    }
+    if partial:
+        result["coverage"] = {"completeness": "partial", "reason": "Upcoming fixtures unavailable."}
+    return result
 
 
 # ============================================================

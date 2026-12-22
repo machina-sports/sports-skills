@@ -237,3 +237,19 @@ def test_phase_and_season_must_agree_with_selection(monkeypatch):
     assert _espn_base.merge_schedule_pages(
         [{"events": [event]}, {"requestedSeason": {"year": 2027}, "events": []}], "7"
     )["error"]
+
+
+def test_a_later_clash_does_not_hide_the_next_game():
+    """Unconfirmed dates can put two far-off games at one time (Palmeiras, 2027-02-17)."""
+    rows = [
+        {"id": "1", "status": "closed", "start_time": "2026-01-01T00:00Z"},
+        {"id": "2", "status": "closed", "start_time": "2026-01-01T00:00Z"},
+        {"id": "3", "status": "closed", "start_time": "2026-02-01T00:00Z"},
+        {"id": "4", "status": "not_started", "start_time": "2027-01-10T20:00Z"},
+        {"id": "5", "status": "not_started", "start_time": "2027-02-17T20:00Z"},
+        {"id": "6", "status": "not_started", "start_time": "2027-02-17T20:00Z"},
+    ]
+    ends = _espn_base.schedule_bookends(rows)
+    assert ends["last_game"]["id"] == "3" and ends["next_game"]["id"] == "4"
+    assert _espn_base.schedule_bookends(rows[4:])["next_game"] is None
+    assert _espn_base.schedule_bookends(rows[:2])["last_game"] is None

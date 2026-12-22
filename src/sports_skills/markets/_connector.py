@@ -1770,8 +1770,10 @@ def get_todays_markets(request_data: dict) -> dict:
                     "status_detail": game.get("status_detail"),
                     "home": moneyline["home"]["team"],
                     "home_probability": moneyline["home"]["implied_probability"],
+                    "home_ticker": moneyline["home"]["ticker"],
                     "away": moneyline["away"]["team"],
                     "away_probability": moneyline["away"]["implied_probability"],
+                    "away_ticker": moneyline["away"]["ticker"],
                     "gap": moneyline["gap"],
                 }
             )
