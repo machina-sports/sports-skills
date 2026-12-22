@@ -392,6 +392,46 @@ def _live_http_fetch(
 # ============================================================
 
 
+#: Set to a list by a caller that needs the scoreboard pages as ESPN sent them, before normalizing: a
+#: normalized event defaults a missing score to "0". Each scoreboard page read is appended.
+scoreboard_pages = ContextVar("espn_scoreboard_pages", default=None)
+
+
+_PLAIN_SCORE = re.compile(r"[0-9]+")
+
+
+def plain_score(value):
+    """A score as its whole-number text, or None when ESPN sent none: left out, blank, or not a plain number.
+
+    ``{"value": 7}`` and ``{"displayValue": "7"}`` are 7; ``"N/A"``, ``"2.0"``, ``[]`` and ``False`` are none.
+    """
+    if isinstance(value, dict):
+        value = value.get("displayValue") if value.get("displayValue") is not None else value.get("value")
+    if isinstance(value, int) and not isinstance(value, bool):
+        return str(value) if value >= 0 else None
+    if isinstance(value, str) and _PLAIN_SCORE.fullmatch(value.strip()):
+        return value.strip()
+    return None
+
+
+def play_began(event):
+    """Whether an ESPN scoreboard event says play began: a period under way, or a period's score on the board."""
+    comps = event.get("competitions") if isinstance(event, dict) else None
+    comp = comps[0] if isinstance(comps, list) and comps and isinstance(comps[0], dict) else {}
+    status = comp.get("status") if isinstance(comp.get("status"), dict) else (event or {}).get("status")
+    period = status.get("period") if isinstance(status, dict) else None
+    if isinstance(period, (int, float)) and not isinstance(period, bool) and period > 0:
+        return True
+    sides = comp.get("competitors") if isinstance(comp.get("competitors"), list) else []
+    return any(isinstance(side, dict) and side.get("linescores") for side in sides)
+
+
+def _keep_scoreboard(resource, data):
+    pages = scoreboard_pages.get()
+    if pages is not None and resource == "scoreboard" and isinstance(data, dict):
+        pages.append(data)
+
+
 def espn_request(sport_path, resource="scoreboard", params=None, max_retries=_MAX_RETRIES, *, cache=True):
     """ESPN public site API request. Rate-limited and cached.
 
@@ -405,6 +445,7 @@ def espn_request(sport_path, resource="scoreboard", params=None, max_retries=_MA
     cache_key = f"espn:{sport_path}:{resource}:{json.dumps(params or {}, sort_keys=True)}"
     cached = _cache_get(cache_key) if cache else None
     if cached is not None:
+        _keep_scoreboard(resource, cached)
         return cached
     query = "?" + urllib.parse.urlencode(params) if params else ""
     headers = {"User-Agent": _USER_AGENT}
@@ -423,6 +464,7 @@ def espn_request(sport_path, resource="scoreboard", params=None, max_retries=_MA
             data = json.loads(raw.decode())
             if cache:
                 _cache_set(cache_key, data, ttl=120)
+            _keep_scoreboard(resource, data)
             return data
         except (json.JSONDecodeError, ValueError):
             return {"error": True, "message": "ESPN returned invalid JSON"}
