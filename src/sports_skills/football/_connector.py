@@ -500,7 +500,10 @@ _RETRYABLE_CODES = {429, 500, 502, 503, 504}
 _MAX_RETRIES = 2  # up to 2 retries (3 total attempts)
 _RETRY_BASE_DELAY = 1.0  # 1s, 2s (exponential)
 _RETRY_MAX_DELAY = 4.0  # cap delay at 4s
-_FIRST_TRY_TIMEOUT = 3  # seconds
+_FIRST_TRY_TIMEOUT = 3  # seconds to connect and get the reply's headers on a first ESPN try
+_DEFAULT_TIMEOUT = 30  # seconds, when the caller does not name a limit
+#: Default ``timeout``: tells "no limit named" apart from an explicit ``timeout=30``.
+_UNSET = object()
 
 
 def _is_retryable(exc):
@@ -513,11 +516,28 @@ def _is_retryable(exc):
     return False
 
 
+def _is_timeout(exc):
+    """True for a read or connect that ran out of time (not a reset, DNS failure or HTTP error)."""
+    if isinstance(exc, urllib.error.URLError):  # an HTTPError's reason is its text
+        exc = exc.reason
+    return isinstance(exc, TimeoutError)
+
+
+def _allow_full_read(resp, timeout):
+    """Give the rest of a reply that has started the full ``timeout`` per read; False if not possible."""
+    sock = getattr(getattr(getattr(resp, "fp", None), "raw", None), "_sock", None)
+    try:
+        sock.settimeout(timeout)
+    except (AttributeError, OSError, ValueError, TypeError):
+        return False
+    return True
+
+
 def _http_fetch(
     url,
     headers=None,
     rate_limiter=None,
-    timeout=30,
+    timeout=_UNSET,
     max_retries=_MAX_RETRIES,
     decode_gzip=False,
 ):
@@ -543,7 +563,7 @@ def _live_http_fetch(
     url,
     headers=None,
     rate_limiter=None,
-    timeout=30,
+    timeout=_UNSET,
     max_retries=_MAX_RETRIES,
     decode_gzip=False,
 ):
@@ -552,25 +572,34 @@ def _live_http_fetch(
     Returns (data_bytes, None) on success or (None, error_dict) on failure.
     Only retries on transient errors (5xx, 429, timeouts, connection errors).
     Client errors (4xx except 429) fail immediately.
-    An ESPN read that stalls is asked again at once: it usually answers in a tenth of a second.
-    A caller that names its own ``timeout`` expects a slow page, and keeps it.
+    An ESPN read that gets no reply within three seconds is asked again at once:
+    ESPN usually starts answering in a tenth of a second. A reply that has started
+    is read to the end with the full limit, so a large or slow page is not asked twice.
+    A caller that names its own ``timeout`` (even 30) expects a slow page, and keeps it.
     """
-    quick_first_try = rate_limiter is _espn_rate_limiter and timeout == 30 and max_retries > 0
+    quick_first_try = rate_limiter is _espn_rate_limiter and timeout is _UNSET and max_retries > 0
+    if timeout is _UNSET:
+        timeout = _DEFAULT_TIMEOUT
     last_error = None
     for attempt in range(1 + max_retries):
         if rate_limiter:
             rate_limiter.acquire()
-        limit = _FIRST_TRY_TIMEOUT if quick_first_try and attempt == 0 else timeout
+        # Only the wait for the reply to start is short; see _allow_full_read.
+        short = quick_first_try and attempt == 0
+        limit = _FIRST_TRY_TIMEOUT if short else timeout
         req = urllib.request.Request(url)
         for key, value in (headers or {}).items():
             req.add_header(key, value)
         try:
             with urllib.request.urlopen(req, timeout=limit) as resp:
+                if short:
+                    short = not _allow_full_read(resp, timeout)
                 raw = resp.read()
                 if decode_gzip and resp.headers.get("Content-Encoding") == "gzip":
                     raw = gzip.decompress(raw)
                 return raw, None
         except urllib.error.HTTPError as e:
+            error = e
             body = ""
             try:
                 body = e.read().decode() if e.fp else ""
@@ -593,6 +622,7 @@ def _live_http_fetch(
                 url,
             )
         except Exception as e:
+            error = e
             last_error = {"error": True, "message": str(e)}
             if not _is_retryable(e):
                 logger.debug("Non-retryable error for %s: %s", url, e)
@@ -606,7 +636,7 @@ def _live_http_fetch(
             )
 
         # Exponential backoff before retry
-        if attempt == 0 and quick_first_try and "status_code" not in last_error:
+        if short and _is_timeout(error):
             continue
         if attempt < max_retries:
             delay = min(_RETRY_BASE_DELAY * (2**attempt), _RETRY_MAX_DELAY)

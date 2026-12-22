@@ -171,7 +171,10 @@ _HOST_FALLBACK_CODES = {401, 403, 451}
 _MAX_RETRIES = 2
 _RETRY_BASE_DELAY = 1.0
 _RETRY_MAX_DELAY = 4.0
-_FIRST_TRY_TIMEOUT = 3  # seconds
+_FIRST_TRY_TIMEOUT = 3  # seconds to connect and get the reply's headers on a first ESPN try
+_DEFAULT_TIMEOUT = 30  # seconds, when the caller does not name a limit
+#: Default ``timeout``: tells "no limit named" apart from an explicit ``timeout=30``.
+_UNSET = object()
 
 
 def _unwrap_json_error(text):
@@ -235,11 +238,28 @@ def _is_retryable(exc):
     return False
 
 
+def _is_timeout(exc):
+    """True for a read or connect that ran out of time (not a reset, DNS failure or HTTP error)."""
+    if isinstance(exc, urllib.error.URLError):  # an HTTPError's reason is its text
+        exc = exc.reason
+    return isinstance(exc, TimeoutError)
+
+
+def _allow_full_read(resp, timeout):
+    """Give the rest of a reply that has started the full ``timeout`` per read; False if not possible."""
+    sock = getattr(getattr(getattr(resp, "fp", None), "raw", None), "_sock", None)
+    try:
+        sock.settimeout(timeout)
+    except (AttributeError, OSError, ValueError, TypeError):
+        return False
+    return True
+
+
 def _http_fetch(
     url,
     headers=None,
     rate_limiter=None,
-    timeout=30,
+    timeout=_UNSET,
     max_retries=_MAX_RETRIES,
     decode_gzip=False,
     ssl_context=None,
@@ -267,7 +287,7 @@ def _live_http_fetch(
     url,
     headers=None,
     rate_limiter=None,
-    timeout=30,
+    timeout=_UNSET,
     max_retries=_MAX_RETRIES,
     decode_gzip=False,
     ssl_context=None,
@@ -277,13 +297,17 @@ def _live_http_fetch(
     Returns (data_bytes, None) on success or (None, error_dict) on failure.
     Only retries on transient errors (5xx, 429, timeouts, connection errors).
     Client errors (4xx except 429) fail immediately.
-    An ESPN read that stalls is asked again at once: it usually answers in a tenth of a second.
-    A caller that names its own ``timeout`` expects a slow page, and keeps it.
+    An ESPN read that gets no reply within three seconds is asked again at once:
+    ESPN usually starts answering in a tenth of a second. A reply that has started
+    is read to the end with the full limit, so a large or slow page is not asked twice.
+    A caller that names its own ``timeout`` (even 30) expects a slow page, and keeps it.
     """
     deadline = _request_deadline.get()
     if deadline is not None:
         max_retries = 0
-    quick_first_try = rate_limiter is _espn_rate_limiter and timeout == 30 and max_retries > 0
+    quick_first_try = rate_limiter is _espn_rate_limiter and timeout is _UNSET and max_retries > 0
+    if timeout is _UNSET:
+        timeout = _DEFAULT_TIMEOUT
     last_error = None
     for attempt in range(1 + max_retries):
         if rate_limiter:
@@ -292,17 +316,22 @@ def _live_http_fetch(
             timeout = min(timeout, deadline - time.monotonic())
             if timeout <= 0:
                 raise TimeoutError("ESPN read budget exhausted")
-        limit = _FIRST_TRY_TIMEOUT if quick_first_try and attempt == 0 else timeout
+        # Only the wait for the reply to start is short; see _allow_full_read.
+        short = quick_first_try and attempt == 0
+        limit = _FIRST_TRY_TIMEOUT if short else timeout
         req = urllib.request.Request(url)
         for key, value in (headers or {}).items():
             req.add_header(key, value)
         try:
             with urllib.request.urlopen(req, timeout=limit, context=ssl_context or _tls.shared_context()) as resp:
+                if short:
+                    short = not _allow_full_read(resp, timeout)
                 raw = resp.read()
                 if decode_gzip and resp.headers.get("Content-Encoding") == "gzip":
                     raw = gzip.decompress(raw)
                 return raw, None
         except urllib.error.HTTPError as e:
+            error = e
             body = ""
             try:
                 body = e.read().decode() if e.fp else ""
@@ -324,6 +353,7 @@ def _live_http_fetch(
                 url,
             )
         except Exception as e:
+            error = e
             last_error = {"error": True, "message": str(e)}
             if not _is_retryable(e):
                 logger.debug("Non-retryable error for %s: %s", url, e)
@@ -336,7 +366,7 @@ def _live_http_fetch(
                 e,
             )
 
-        if attempt == 0 and quick_first_try and "status_code" not in last_error:
+        if short and _is_timeout(error):
             continue
         if attempt < max_retries:
             delay = min(_RETRY_BASE_DELAY * (2**attempt), _RETRY_MAX_DELAY)
@@ -781,14 +811,14 @@ def espn_news(sport_path, sport_id, team_id, normalize):
     return result
 
 
-def espn_web_request(sport_path, resource, params=None, *, timeout=30, max_retries=_MAX_RETRIES):
+def espn_web_request(sport_path, resource, params=None, *, timeout=_UNSET, max_retries=_MAX_RETRIES):
     """ESPN web API (standings, season lists). Different host from site API.
 
     Args:
         sport_path: e.g. "football/nfl", "basketball/nba"
         resource: API resource, e.g. "standings"
         params: Optional query parameters dict.
-        timeout: Seconds per attempt.
+        timeout: Seconds per attempt (30 when not given).
         max_retries: Retries on transient errors; 0 for an optional extra request.
     """
     cache_key = f"espn_web:{sport_path}:{resource}:{json.dumps(params or {}, sort_keys=True)}"
