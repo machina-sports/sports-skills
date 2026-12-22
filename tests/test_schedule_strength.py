@@ -6,12 +6,14 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 import pytest
-from test_espn_standings import CONFERENCES, DIVISIONS
 
 from sports_skills import _espn_base, _schedule_strength, nba, nfl, nhl
 from sports_skills.cli import _INT_PARAMS, _REGISTRY
 
 NOW = 1798034400.0  # Dec 23, 2026, 9:00 AM Eastern
+FIXTURES = Path(__file__).parent / "fixtures"
+CONFERENCES = json.loads((FIXTURES / "nfl_standings_2025.json").read_text())
+DIVISIONS = json.loads((FIXTURES / "nfl_standings_level3_2025.json").read_text())
 
 BILLS, PATS, JETS, SAINTS, FALCONS = "2", "17", "20", "18", "1"
 NAMES = {
@@ -582,7 +584,7 @@ REPLAYS = [
 @pytest.mark.parametrize("offset", [-60, 0, 3600, None], ids=["before", "at", "after", "as-recorded"])
 def test_real_month_replay(served, monkeypatch, module, month, end, scheduled, recorded, offset):
     sport = module.__name__.split(".")[-1]
-    fixture = Path(__file__).parent / "fixtures" / "schedule_strength" / f"{sport}_{month}.json"
+    fixture = FIXTURES / "schedule_strength" / f"{sport}_{month}.json"
     page = json.loads(fixture.read_text())
     first = page["events"][0]
     now = _espn_base.epoch_seconds(first["date"]) + (offset or 0)
