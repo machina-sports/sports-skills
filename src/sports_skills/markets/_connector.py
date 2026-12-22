@@ -5715,8 +5715,13 @@ def _parse_kalshi_event_tail(event_ticker: str):
     return start_et.astimezone(timezone.utc), pair, game_num
 
 
-def _kalshi_game_search(series_ticker: str, query: str, status: str, limit: int = 200) -> list[dict]:
-    """Search one Kalshi series for game markets. Thin seam for tests."""
+def _kalshi_game_search(
+    series_ticker: str, query: str, status: str, limit: int = 200, report: dict | None = None
+) -> list[dict]:
+    """Search one Kalshi series for game markets. Thin seam for tests.
+
+    ``report["gaps"]`` collects why the listing is not whole: a search that failed, or one read only in part.
+    """
     from sports_skills.kalshi._connector import search_markets as _kalshi_search
 
     result = _kalshi_search(
@@ -5729,10 +5734,20 @@ def _kalshi_game_search(series_ticker: str, query: str, status: str, limit: int 
             }
         }
     )
+    gap = _kalshi_gap(result) if result.get("status") else result.get("message") or "Kalshi search failed"
+    if gap and report is not None:
+        report.setdefault("gaps", []).append(gap)
     if not result.get("status"):
         return []
     markets = (result.get("data") or {}).get("markets", [])
     return markets if isinstance(markets, list) else []
+
+
+def _unresolved(report: dict) -> None:
+    """No market resolved; with a gap in the listing, say the market may be in the part not read."""
+    if report.get("gaps"):
+        report["reason"] = f"the Kalshi listing was read only in part: {'; '.join(report['gaps'])}"
+    return None
 
 
 def _resolve_kalshi_game_market(
@@ -5741,6 +5756,7 @@ def _resolve_kalshi_game_market(
     away: dict,
     start_utc,
     statuses: tuple = ("open",),
+    report: dict | None = None,
 ) -> dict | None:
     """Find the Kalshi game-winner market for the HOME team of one ESPN game.
 
@@ -5763,8 +5779,11 @@ def _resolve_kalshi_game_market(
          (pair "TBBOS" ends with "BOS" → -BOS is the home market).
 
     Returns {ticker, event_ticker, title, status, yes_cents, market_start}
-    for the home market, or None when no market resolves.
+    for the home market, or None when no market resolves. When a search
+    failed or read its listing only in part, only a market whose start is
+    this game's start resolves; ``report["reason"]`` says why another did not.
     """
+    report = {} if report is None else report
     series = KALSHI_SERIES.get(sport)
     if not series:
         return None
@@ -5782,12 +5801,12 @@ def _resolve_kalshi_game_market(
     # lookup to the open game regardless of start time.
     events: dict[str, dict] = {}
     for status in statuses:
-        for m in _kalshi_game_search(game_series, home_loc, status):
+        for m in _kalshi_game_search(game_series, home_loc, status, report=report):
             et = m.get("event_ticker", "")
             ev = events.setdefault(et, {"event_ticker": et, "title": m.get("event_title", ""), "markets": []})
             ev["markets"].append(m)
     if not events:
-        return None
+        return _unresolved(report)
 
     candidates = []
     for ev in events.values():
@@ -5800,7 +5819,7 @@ def _resolve_kalshi_game_market(
         candidates.append((ev, start, pair))
 
     if not candidates:
-        return None
+        return _unresolved(report)
 
     # Drop candidates whose embedded start is a different day from the ESPN
     # game. The sort below only disambiguates when several candidates survive,
@@ -5816,13 +5835,16 @@ def _resolve_kalshi_game_market(
             c for c in candidates if c[1] is None or abs((c[1] - start_utc).total_seconds()) <= _MAX_MARKET_START_SKEW
         ]
         if not candidates:
-            return None
+            return _unresolved(report)
 
     # Doubleheaders: two events share a team pair; the embedded start time
     # disambiguates. Events without a parseable start sort last.
     if len(candidates) > 1 and start_utc is not None:
         candidates.sort(key=lambda c: abs((c[1] - start_utc).total_seconds()) if c[1] else float("inf"))
     event, market_start, pair = candidates[0]
+    # The pages not read may hold this game's own market: with a gap, only an exact start proves it.
+    if report.get("gaps") and (market_start is None or market_start != start_utc):
+        return _unresolved(report)
 
     # Home side by ticker-suffix structure (never by title — titles are
     # identical for both sides of a winner market).
@@ -5839,7 +5861,7 @@ def _resolve_kalshi_game_market(
         if score > best_score:
             best, best_score = m, score
     if best is None:
-        return None
+        return _unresolved(report)
 
     # Prefer the live bid; fall back to last trade for thin or settled books.
     # _price_cents reads either the legacy integer-cent field or the newer
@@ -5945,15 +5967,17 @@ def resolve_game_market(request_data: dict) -> dict:
         return _error(err)
 
     statuses = ("open", "settled", "closed") if status == "any" else (status,)
+    found: dict = {}
     market = _resolve_kalshi_game_market(
-        sport, frame["teams"]["home"], frame["teams"]["away"], frame["start_utc"], statuses
+        sport, frame["teams"]["home"], frame["teams"]["away"], frame["start_utc"], statuses, report=found
     )
     if market is None:
         home = frame["teams"]["home"]
         away = frame["teams"]["away"]
         return _error(
             f"No Kalshi game-winner market resolved for {away['name']} @ {home['name']} "
-            f"(searched {KALSHI_SERIES.get(sport, '?')}GAME, statuses {', '.join(statuses)})."
+            f"(searched {KALSHI_SERIES.get(sport, '?')}GAME, statuses {', '.join(statuses)})"
+            + (f": {found['reason']}." if found.get("reason") else ".")
         )
 
     return _success(
@@ -6012,11 +6036,13 @@ def get_live_tick(request_data: dict) -> dict:
     home = frame["teams"]["home"]
     away = frame["teams"]["away"]
 
-    market = _resolve_kalshi_game_market(sport, home, away, frame["start_utc"], ("open",))
+    found: dict = {}
+    market = _resolve_kalshi_game_market(sport, home, away, frame["start_utc"], ("open",), report=found)
     if market is None:
         return _error(
             f"No Kalshi game-winner market resolved for {away['name']} @ {home['name']} "
-            f"(searched {KALSHI_SERIES.get(sport, '?')}GAME, status open)."
+            f"(searched {KALSHI_SERIES.get(sport, '?')}GAME, status open)"
+            + (f": {found['reason']}." if found.get("reason") else ".")
         )
 
     timestamp = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")

@@ -48,6 +48,7 @@ def _cache_get(key, wait=False):
 
 
 def _cache_set(key, value, ttl=300):
+    # Stored as is: the one caller, _request, owns this freshly decoded value and hands out copies.
     with _cache_lock:
         if len(_cache) > 500:
             now = time.monotonic()
