@@ -204,13 +204,13 @@ def test_the_official_listing_for_the_next_game_is_said_and_wins_over_no_listing
     assert "no injury" not in out["summary"] and "on track" not in out["summary"]
 
 
-def test_a_player_the_filed_report_leaves_out_is_on_track_even_after_a_rest_day(ask):
+def test_a_filed_report_omission_does_not_confirm_availability(ask):
     rest = {"status": "Out", "type": "Rest", "detail": "", "return_date": "2026-12-23", "updated": "2026-12-21"}
     for injury in (None, rest):
         out = ask("Moses Brown", GSW, injury=injury, played=False)
         assert out["official_report"]["status"] == "Not listed"
-        assert "does not list Moses Brown, so Moses Brown is on track to play" in out["summary"]
-        assert "Injury listing" not in out["summary"]
+        assert "does not list Moses Brown" in out["summary"] and "on track" not in out["summary"]
+        assert ("Injury listing: Out (Rest)" in out["summary"]) is bool(injury)
 
 
 def test_an_injury_on_espn_that_the_report_leaves_out_is_still_said(ask):
@@ -224,7 +224,7 @@ def test_a_team_that_has_not_filed_says_so(ask):
     out = ask("Donovan Mitchell", CLE, start="2026-12-24T00:00Z")
     assert out["official_report"]["status"] == "Not filed yet"
     assert "The Cleveland Cavaliers have not filed the NBA's official injury report for that game yet" in out["summary"]
-    assert "Donovan Mitchell is on track to play" in out["summary"]
+    assert "ESPN lists no injury" in out["summary"] and "on track" not in out["summary"]
 
 
 def test_a_game_the_report_does_not_cover_leaves_the_answer_as_it_was(ask):

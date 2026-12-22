@@ -9,7 +9,8 @@ import json
 
 import pytest
 
-from sports_skills import _espn_player, mlb, nba, nfl, nhl, wnba
+from sports_skills import _espn_base, _espn_player, mlb, nba, nfl, nhl, wnba
+from sports_skills.nba import _injury_report
 
 NOW = datetime.datetime(2026, 12, 22, 5, 0, tzinfo=datetime.timezone.utc)  # Dec 21, 9 PM in Los Angeles
 
@@ -128,11 +129,8 @@ def test_names_the_current_team_and_both_games_in_the_callers_day(ask):
     assert out["summary"] == (
         "Patrick Mahomes plays for the Kansas City Chiefs. Last game: today, Mon, Dec 21, 5:15 PM PST, home against the"
         " New England Patriots, lost 20-23; Patrick Mahomes played in it. Next game: Sun, Dec 27, 1:25 PM PST, home"
-        " against the San Francisco 49ers. Patrick Mahomes is on track to play: ESPN lists no injury and Patrick Mahomes"
-        " played in the last game. Teams confirm lineups on game day."
+        " against the San Francisco 49ers. ESPN lists no injury. Teams confirm lineups on game day."
     )
-    # Without the last game there is less to go on: say only what the listing says.
-    assert "ESPN lists no injury, so nothing rules Patrick Mahomes out" in ask([MAHOMES], log=None)["summary"]
 
 
 def test_carries_the_season_and_career_numbers(ask):
@@ -183,7 +181,10 @@ def test_a_team_game_without_the_player_is_not_called_the_players_game(ask):
     out = ask([MAHOMES], log=earlier)
     assert out["last_game"]["played"] is False and out["last_game"]["stats"] is None
     assert out["last_played"]["event_id"] == "390"
-    assert "no stat line from it" in out["summary"] and "last played Sun, Dec 13" in out["summary"]
+    assert (
+        "no stat line from it" in out["summary"]
+        and "Latest stat line for Patrick Mahomes: Sun, Dec 13" in out["summary"]
+    )
 
 
 def test_a_game_from_long_ago_names_its_year(ask):
@@ -222,6 +223,7 @@ def test_the_injury_comes_from_the_players_own_page(ask):
         "detail": "Surgery",
         "return_date": "2026-12-27",
         "updated": "2026-12-16",
+        "updated_at": listed["date"],
     }
     assert (
         "Injury listing: Injured Reserve (Thumb), ESPN's estimated return Sun, Dec 27 (often only the team's next"
@@ -230,16 +232,78 @@ def test_the_injury_comes_from_the_players_own_page(ask):
     assert ask([MAHOMES], injuries=[{**listed, "status": "Active"}])["injury"] is None
 
 
-def test_a_rest_day_does_not_read_as_out_of_the_next_game(ask):
-    # A star rested on Monday: "Is he playing tomorrow?" was answered "Probably not, ESPN lists him out".
+@pytest.fixture
+def missing_line(monkeypatch):
+    """A final at 8:15 PM Eastern on Dec 21, with no player stats posted."""
+    player = _found("1", "Test Player", {"id": "12", "name": "Home", "abbreviation": "HOM"})
+
+    def game(eid, start, status):
+        sides = [
+            {"homeAway": "home", "team": {"id": "12", "displayName": "Home"}, "score": "3"},
+            {"homeAway": "away", "team": {"id": "17", "displayName": "Away"}, "score": "2"},
+        ]
+        return {
+            "id": eid,
+            "competitions": [{"date": start, "competitors": sides, "status": {"type": {"name": status}}}],
+        }
+
+    def run(module, updated=None):
+        def fetch(url, **kwargs):
+            if "/search?" in url:
+                data = {"items": [player]}
+            elif "/schedule" in url:
+                events = [
+                    game("401", LAST["start_time"], "STATUS_FINAL"),
+                    game("402", NEXT["start_time"], "STATUS_SCHEDULED"),
+                ]
+                data = {"events": [] if "seasontype" in url else events}
+            elif "/overview" in url or "/gamelog" in url:
+                data = {}
+            elif url.endswith(".pdf"):
+                return None, {"error": True, "message": "Not published"}
+            else:
+                assert url.endswith("/athletes/1")
+                rest = {"status": "Out", "date": updated, "details": {"type": "Rest", "returnDate": "2026-12-27"}}
+                data = {"athlete": {"injuries": [rest] if updated else []}}
+            return json.dumps(data).encode(), None
+
+        monkeypatch.setattr(_espn_base, "_cache", {})
+        for source in (_espn_base, _espn_player, _injury_report):
+            monkeypatch.setattr(source, "_http_fetch", fetch)
+        return module.get_player_status(player_name="Test Player")["data"]
+
+    return run
+
+
+@pytest.mark.parametrize("module", [nba, nfl, nhl, mlb, wnba])
+@pytest.mark.parametrize(
+    "updated, before",
+    [
+        ("2026-12-22T04:45:00Z", False),  # after the game, same Eastern day
+        ("2026-12-22T13:00:00Z", False),  # next Eastern day, still the same UTC date
+        ("2026-12-22T00:45:00Z", True),
+        ("2026-12-21T21:00:00-05:00", False),  # earlier calendar date, later instant
+    ],
+)
+def test_rest_listing_is_not_a_prediction(missing_line, module, updated, before):
+    out = missing_line(module, updated)
+    assert out["last_game"]["event_id"] == "401" and out["next_game"]["event_id"] == "402"
+    assert out["rested_last_game"] is False
+    assert out["injury"]["status"] == "Out" and out["injury"]["type"] == "Rest"
+    assert "Injury listing: Out (Rest)" in out["summary"]
+    assert ("before the last game" in out["summary"]) is before
+    assert "sat out" not in out["summary"] and "on track" not in out["summary"]
+
+
+def test_missing_stat_line_and_no_listing_do_not_establish_availability(missing_line):
+    out = missing_line(nfl)
+    assert out["injury"] is None and out["last_game"]["stats"] is None
+    assert "no stat line" in out["summary"] and "ESPN lists no injury" in out["summary"]
+    assert "nothing rules" not in out["summary"] and "sat out" not in out["summary"]
+
+
+def test_a_rest_listing_is_preserved_even_when_the_player_has_a_stat_line(ask):
     rest = {"status": "Out", "date": "2026-12-21T19:00:00Z", "details": {"type": "Rest", "returnDate": "2026-12-27"}}
-    out = ask([MAHOMES], log=None, injuries=[rest])
-    assert out["injury"] is None and out["rested_last_game"] is True
-    assert (
-        "Patrick Mahomes sat out the last game for rest, not an injury, and is on track to play the next one: ESPN"
-        " expects a return by then." in out["summary"]
-    )
-    assert "Injury listing" not in out["summary"]
     for listed, log in (
         ({**rest, "date": "2026-12-26T19:00:00Z"}, None),  # a new rest day
         ({**rest, "details": {"type": "Rest", "returnDate": "2026-12-30"}}, None),  # back after the next game
