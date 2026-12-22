@@ -62,7 +62,10 @@ SEASON = {
         ],
     }
 }
-LINE = {"game_id": "401", "game_date": "2026-12-22T01:15:00.000+00:00", "stats": {"passingYards": "109"}}
+LINE = {
+    "game_id": "401", "game_date": "2026-12-22T01:15:00.000+00:00", "season_type": "regular",
+    "stats": {"passingYards": "109"},
+}
 
 
 @pytest.fixture
@@ -160,6 +163,15 @@ def test_inferred_year_requires_both_a_season_split_and_games(ask, split, log):
     stats = {"displayName": "Stats", "names": ["GP"], "splits": [{"displayName": split, "stats": ["10"]}]}
     out = ask([MAHOMES], season={"statistics": stats}, log=log)
     assert out["season_stats"] == {"season": None, split.lower().replace(" ", "_"): {"GP": "10"}}
+
+
+def test_preseason_cannot_date_carried_stats_but_postseason_can_date_a_playoff_split(ask):
+    stats = {"displayName": "Stats", "names": ["GP"], "splits": [{"displayName": "Regular Season", "stats": ["68"]}]}
+    out = ask([MAHOMES], season={"statistics": stats}, log={**LINE, "season_type": "preseason"})
+    assert out["season_stats"]["season"] is None
+    stats["splits"][0]["displayName"] = "Postseason"
+    out = ask([MAHOMES], season={"statistics": stats}, log={**LINE, "season_type": "postseason"})
+    assert out["season_stats"]["season"] == "2026-27"
 
 
 def test_a_dated_heading_does_not_turn_career_totals_into_season_stats(ask):
@@ -379,8 +391,30 @@ def test_rostered_namesake_beats_a_retired_exact_match(ask):
     assert ask([son, _found("3", "Gary Payton", SF)], name="Gary Payton")["player"]["player_id"] == "3"
 
 
-def test_initials_count_as_an_exact_match(ask):
-    out = ask([_found("1", "AJ Brown Jr.", KC), _found("2", "A.J. Brown", SF)], name="AJ Brown")
+def test_a_requested_generation_beats_a_rostered_namesake(ask):
+    players = [_found("1", "Gary Payton", KC), _found("2", "Gary Payton II", None, active=False)]
+    out = ask(players, name="Gary Payton II")
+    assert out["player"]["player_id"] == "2"
+
+
+def test_active_free_agents_beat_retired_or_less_exact_namesakes(ask):
+    retired = _found("1", "Kevin Porter", None, active=False)
+    active = _found("2", "Kevin Porter Jr.", None)
+    assert ask([retired, active], name="Kevin Porter")["player"]["player_id"] == "2"
+    exact = _found("3", "Ben Simmons", None)
+    assert ask([_found("4", "Ben Simmons II", KC), exact], name="Ben Simmons")["player"]["player_id"] == "3"
+
+
+def test_senior_can_match_an_omitted_generation_but_not_a_son(ask):
+    son = _found("1", "Gary Payton II", KC)
+    father = _found("2", "Gary Payton", None, active=False)
+    assert ask([son, father], name="Gary Payton Sr.")["player"]["player_id"] == "2"
+    assert ask([son], name="Gary Payton Sr.")["error"] is True
+
+
+@pytest.mark.parametrize("query", ["AJ Brown", "A. J. Brown"])
+def test_initials_count_as_an_exact_match(ask, query):
+    out = ask([_found("1", "AJ Brown Jr.", KC), _found("2", "A.J. Brown", SF)], name=query)
     assert out["player"]["player_id"] == "2"
 
 

@@ -191,7 +191,10 @@ def ask(league, monkeypatch):
 
 
 def _report_rows(*names):
-    rows = [(120 + i * 30, [(426, name), (587, "Out"), (667, "Ankle")]) for i, name in enumerate(names)]
+    rows = [
+        (120 + i * 30, [(426, name), (587, "Questionable" if i else "Out"), (667, "Ankle")])
+        for i, name in enumerate(names)
+    ]
     rows[0][1][:0] = [(24, "12/22/2026"), (201, "DAL@GSW"), (265, GSW["name"])]
     return {SLOT: _pdf([TITLE, HEADER, *rows])}
 
@@ -200,8 +203,10 @@ def _report_rows(*names):
     "espn, report",
     [
         ("PJ Washington", "Washington, P.J."),
+        ("AJ Green", "Green, A. J."),
         ("P.J. Washington", "Washington, PJ"),
         ("Jimmy Butler", "Butler III, Jimmy"),
+        ("Michael Porter, Jr.", "Porter Jr., Michael"),
         ("Royce O’Neale", "ONeale, Royce"),
         ("Jean Luc Smith", "Smith, Jean-Luc"),
     ],
@@ -224,6 +229,12 @@ def test_report_does_not_guess_between_generations(ask, espn, rows):
     out = ask(espn, GSW, files=_report_rows(*rows))
     assert out["official_report"]["status"] == "Ambiguous name"
     assert "could not match" in out["summary"] and "does not list" not in out["summary"]
+
+
+def test_explicit_generation_selects_the_one_matching_row(ask):
+    files = _report_rows("Payton, Gary", "Payton II, Gary")
+    out = ask("Gary Payton II", GSW, files=files)
+    assert out["official_report"]["status"] == "Questionable"
 
 
 def test_the_official_listing_for_the_next_game_is_said_and_wins_over_no_listing(ask):
