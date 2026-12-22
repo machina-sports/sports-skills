@@ -174,6 +174,31 @@ class TestScanEv:
         rows = [row for row in rows["opportunities"] + rows["closest"] if row["venue"] == "polymarket"]
         assert rows and all("other_ask" not in row for row in rows)
 
+    @staticmethod
+    def _asks(kalshi, polymarket):
+        """The recorded game with Indiana (a 48.7% fair chance) for sale at these prices."""
+        fx = copy.deepcopy(FIXTURE)
+        fx["books"][HOME]["no_dollars"] = [[f"{1 - kalshi:.4f}", "900.00"]]
+        fx["books"][POLY_HOME]["asks"] = [{"price": polymarket, "size": 900.0}]
+        return fx
+
+    def test_a_line_both_venues_left_behind_is_no_value(self):
+        """The Warriors fell from 59 to 49 cents on news; the bookmaker's line took minutes, and a scan sold 7 points."""
+        fx = self._asks(0.42, 0.43)
+        data = _run(scan_ev, {"sport": "nba"}, fx)["data"]
+        assert data["opportunities"] == [] and data["closest"] == []
+        (left_out,) = data["skipped"]
+        assert left_out["reason"].startswith("both venues sell Indiana Pacers far under the bookmaker's fair chance")
+        named = _run(scan_ev, {"sport": "nba", "query": "Pacers"}, fx)["data"]
+        assert named["opportunities"] == []
+        assert [row["team"] for row in named["closest"]] == ["Indiana Pacers", "Detroit Pistons"]
+        assert all("has not caught up" in row["line_behind"] for row in named["closest"])
+
+    @pytest.mark.parametrize("asks", [(0.42, 0.46), (0.45, 0.45)])
+    def test_one_cheap_venue_or_a_small_gap_is_still_value(self, asks):
+        data = _run(scan_ev, {"sport": "nba"}, self._asks(*asks))["data"]
+        assert data["opportunities"] and all("line_behind" not in row for row in data["opportunities"])
+
     def test_a_longshot_is_not_listed_as_value(self):
         """Every 1 to 4 cent team of a college night was "value": removing the margin in proportion overstates them."""
         fx = copy.deepcopy(FIXTURE)
