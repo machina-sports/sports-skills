@@ -55,6 +55,9 @@ metadata:
       - name: get_play_by_play
         summary: Full drive + play-by-play breakdown for a game.
         returns: drives[]
+      - name: get_game_part
+        summary: One quarter or the last minutes of a game, play by play.
+        returns: game, part, score_before, score_after, plays[]
       - name: get_win_probability
         summary: Win probability timeline for a completed game.
         returns: timeline[]
@@ -152,6 +155,7 @@ Derive the current year from the system prompt's date (e.g., `currentDate: 2026-
 | `get_leaders` | Season player leaders by category (passing, rushing, receiving), FBS only by default |
 | `get_news` | College football news |
 | `get_play_by_play` | Full play-by-play for a game |
+| `get_game_part` | One quarter or the last minutes of a game, play by play |
 | `get_win_probability` | Win probability timeline for a completed game |
 | `get_schedule` | Schedule by regular-season week, the bowls (`season_type=postseason`) or the College Football Playoff (`season_type=playoff`) |
 | `get_injuries` | Injury reports across all teams |

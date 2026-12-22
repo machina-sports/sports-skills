@@ -503,6 +503,15 @@ class TestGuard:
             _stats._request("leaguegamelog", {"Season": "2024-25"})
         assert len(calls) == 1
 
+    def test_the_host_is_left_alone_for_an_hour(self, monkeypatch):
+        """At ten minutes, a server it never answers waited out the full timeout six times an hour."""
+        import os
+
+        _stats._start_cooldown()
+        marked = os.path.getmtime(_stats._cooldown_file())
+        monkeypatch.setattr(_stats.time, "time", lambda: marked + 3_500)
+        assert _stats._cooling_down()
+
     def test_cooldown_expires(self, monkeypatch):
         import os
 

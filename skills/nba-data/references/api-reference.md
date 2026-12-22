@@ -14,6 +14,14 @@ Get NBA standings by conference.
 
 Returns `groups[]` with Eastern/Western conferences and team standings including W-L, PCT, GB, streak, home/away/conference records, and PPG.
 
+### get_schedule_strength
+Rank remaining regular-season schedules by opponents' combined win percentage, hardest first.
+- `conference` (str, optional): East or West, or a division such as Atlantic. Defaults to the whole league.
+
+Returns `hardest`, `easiest` and `teams[]` with games left, home, away and neutral counts, opponents' records, back-to-backs left (Eastern dates) and rank. Repeat opponents count each time. Teams with no games left are omitted. A combined record with no games played has no percentage or rank.
+
+Check `complete`, `warnings` and `note` for missing games or an assumed season end. If standings defaulted to last season, the call declines to rank and reports `season` and `defaulted_from`.
+
 ### get_teams
 Get all 30 NBA teams. No parameters.
 
@@ -27,7 +35,7 @@ Returns `athletes[]` with name, position, jersey number, height, weight, experie
 
 ### get_team_schedule
 Get schedule for a specific team.
-- `team_id` (str, required): ESPN team ID
+- `team_id` (str, required): ESPN team ID, abbreviation or name
 - `season` (int, optional): Season year
 - `season_type` (str, optional): `regular`, `postseason` (alias `playoffs`), `playin`, `preseason`, or `all` (regular + play-in + playoffs). Omitted, ESPN returns the regular season only, so playoff and play-in games need `postseason`/`playin` or `all`.
 
@@ -72,6 +80,16 @@ Get full play-by-play data for a game.
 
 Returns play-by-play detail including period, clock, team, play description, and scoring plays. `teams` names the `home` and `away` sides (`id`, `abbreviation`, `name`) that `home_score` and `away_score` refer to, and each play's `team` is the acting team's abbreviation (empty when no team acted). A live game served from the NBA CDN keeps its own `actions[]` shape.
 
+### get_game_part
+Get one part of a game: a quarter, the last minutes, or the last minutes of a quarter. Give `period`, `last_minutes` or both.
+- `team_id` (str, optional): ESPN team ID, abbreviation or name, for the team's latest started game
+- `event_id` (str, optional): ESPN event ID, for any other game. One of `team_id` and `event_id` is required.
+- `period` (int, optional): Which quarter. `5` is the 1st overtime.
+- `last_minutes` (int, optional): The last minutes of the game so far, or of `period`
+- `player` (str, optional): Player name, such as "Jalen Brunson", for that player's numbers and plays only
+
+Returns `game`, `part`, `score_before`, `score_after` and `plays[]`. A part with more than 60 plays gives its scoring plays only, and `plays_shown` says so. `top_scorers[]` has the five highest scorers of the part. `player` has `in_this_part`, counted from ESPN's plays: each number is there only when the same count over the whole game equals the box score, and `not_counted` names the others. For a player who sat out, `played` is false and `note` gives ESPN's reason.
+
 ### get_event_summary
 Get one game as its scoreboard event plus its play-by-play, from one ESPN read.
 - `event_id` (str, required): ESPN event ID
@@ -115,13 +133,19 @@ Get depth chart for a specific team.
 
 Returns `charts[]` with positional depth and player depth order.
 
+### get_team_rankings
+Every NBA team ranked by one stat, from the teams' own figures. Current regular season only.
+- `stat` (str, required): `points`, `points_allowed`, `point_differential`, `field_goal_pct`, `field_goal_pct_allowed`, `three_point_pct`, `threes_made`, `free_throw_pct`, `rebounds`, `assists`, `turnovers`, `steals`, `blocks`
+
+Returns `stat`, `order` (`highest first` or `lowest first`), `season` (such as `2026-27`), `season_type` and `teams[]` with `rank`, `team` and `value`. Teams that are level share a rank.
+
 ### get_team_stats
 Get full team statistical profile for a season.
-- `team_id` (str, required): ESPN team ID
+- `team_id` (str, required): ESPN team ID, abbreviation or name
 - `season_year` (int, optional): Season year. Defaults to current.
 - `season_type` (int, optional): 1=preseason, 2=regular (default), 3=postseason.
 
-Returns `categories[]` with detailed stats including value, rank, and per-game averages.
+Returns `key_stats` (the main numbers, with a league rank where ESPN's ranks the league) and `categories[]` with detailed stats including value and per-game averages.
 
 ### get_player_status
 Find one player's current team, latest game, next game and injury listing in one call. Use it first for "is he playing tonight?", "how did he do?" or "what team is he on?": players change teams, so never assume the team.

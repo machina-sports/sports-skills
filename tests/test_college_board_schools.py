@@ -562,9 +562,17 @@ def test_cost_one_scoreboard_read_cold_none_warm(venues):
 
 def test_a_series_that_does_not_end_is_not_read(venues, monkeypatch):
     """A list Kalshi keeps paging past every limit is an error, not a slate."""
-    monkeypatch.setattr(kalshi, "_request", lambda endpoint, params=None, ttl=0: {"events": [FLORIDA_MIAMI], "cursor": "more"})
+    cursors = itertools.count()
+    monkeypatch.setattr(connector, "_SERIES_PAGES", 5)
+    monkeypatch.setattr(kalshi, "_request", lambda endpoint, params=None, ttl=0: {"events": [FLORIDA_MIAMI], "cursor": f"more{next(cursors)}"})
     events, error = connector._kalshi_series_events("cbb")
     assert events == [] and "did not end" in error
+
+
+def test_a_series_whose_cursor_repeats_is_not_read(venues, monkeypatch):
+    monkeypatch.setattr(kalshi, "_request", lambda endpoint, params=None, ttl=0: {"events": [FLORIDA_MIAMI], "cursor": "more"})
+    events, error = connector._kalshi_series_events("cbb")
+    assert events == [] and "repeated a page cursor" in error
 
 
 def test_two_different_copies_of_one_listing_are_refused_whole(venues):

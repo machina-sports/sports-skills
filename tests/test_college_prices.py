@@ -84,7 +84,7 @@ def board(monkeypatch):
 )
 def test_a_game_is_found_by_its_schools_when_the_codes_differ(board, game, listing):
     rows, _ = board([_game(*game)], [_listing("26DEC22", *listing)])
-    assert rows == {f"{game[0]} at {game[2]}": (f"-{listing[0]}"[-4:], 0.4)}
+    assert rows == {f"{game[0]} at {game[2]}": (f"-{listing[0]}"[-4:], 0.41)}
 
 
 def test_another_day_or_another_opponent_is_not_this_game(board):
@@ -103,7 +103,7 @@ def test_a_busy_saturday_reads_every_listing(board):
     game = _game("Oklahoma Sooners", "OU", "SMU Mustangs", "SMU")
     others = [_listing("26DEC22", f"A{n:03d}", f"H{n:03d}", f"Away {n}", f"Home {n}") for n in range(150)]
     rows, asked = board([game], others + [_listing("26DEC22", "OKLA", "SMU", "Oklahoma", "SMU")], page=100)
-    assert rows == {"Oklahoma Sooners at SMU Mustangs": ("OKLA", 0.4)}
+    assert rows == {"Oklahoma Sooners at SMU Mustangs": ("OKLA", 0.41)}
     pages = [params for endpoint, params in asked if endpoint == "/events" and params["status"] == "open"]
     assert [params.get("cursor", "") for params in pages] == ["", "100"]
     assert {params["series_ticker"] for params in pages} == {"KXNCAAMBGAME"}

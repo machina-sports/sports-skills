@@ -30,7 +30,7 @@ Returns `athletes[]` with name, position, jersey number, height, weight.
 
 ### get_team_schedule
 Get schedule for a specific college basketball team.
-- `team_id` (str, required): ESPN team ID.
+- `team_id` (str, required): ESPN team ID, abbreviation or name
 - `season` (int, optional): Season year. Defaults to current.
 - `season_type` (str, optional): `regular`, `postseason` (alias `playoffs`), `preseason`, or `all` (regular + postseason). Omitted, ESPN returns the regular season only, so NCAA-tournament (and NIT/CBI) games need `postseason` or `all`.
 
@@ -61,6 +61,16 @@ Get full play-by-play data for a game.
 
 Returns play-by-play detail including period, clock, team, play description, and scoring plays.
 
+### get_game_part
+Get one part of a game: a half, the last minutes, or the last minutes of a half. Give `period`, `last_minutes` or both.
+- `team_id` (str, optional): ESPN team ID, abbreviation or name, for the team's latest started game
+- `event_id` (str, optional): ESPN event ID, for any other game. One of `team_id` and `event_id` is required.
+- `period` (int, optional): Which half. `3` is the 1st overtime.
+- `last_minutes` (int, optional): The last minutes of the game so far, or of `period`
+- `player` (str, optional): Player name, such as "Cooper Flagg", for that player's numbers and plays only
+
+Returns `game`, `part`, `score_before`, `score_after` and `plays[]`. A part with more than 60 plays gives its scoring plays only, and `plays_shown` says so. `top_scorers[]` has the five highest scorers of the part. `player` has `in_this_part`, counted from ESPN's plays: each number is there only when the same count over the whole game equals the box score, and `not_counted` names the others. For a player who sat out, `played` is false and `note` gives ESPN's reason.
+
 ### get_win_probability
 Get win probability chart data for a game.
 - `event_id` (str, required): ESPN event ID.
@@ -84,11 +94,11 @@ Returns `futures[]` with market name and entries (team/player name + odds value)
 
 ### get_team_stats
 Get full team statistical profile for a season.
-- `team_id` (str, required): ESPN team ID.
+- `team_id` (str, required): ESPN team ID, abbreviation or name
 - `season_year` (int, optional): Season year. Defaults to current.
 - `season_type` (int, optional): 2=regular (default), 3=postseason.
 
-Returns `categories[]` with detailed stats including value, rank, and per-game averages.
+Returns `key_stats` (the main numbers, with a league rank where ESPN's ranks the league) and `categories[]` with detailed stats including value, rank, and per-game averages.
 
 ### get_player_stats
 Get full player statistical profile for a season.

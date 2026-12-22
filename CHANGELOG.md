@@ -1,3 +1,37 @@
+## [0.45.21]
+
+0.45.10 to 0.45.20 were tagged but not published. Their changes, listed below, are first published in 0.45.21.
+
+### Added
+- **nfl, nba, wnba, nhl, mlb: `get_team_rankings`.** Every team of the league ranked by one stat, from the teams' own figures, for the current regular season.
+- **nfl, nba, wnba, nhl, mlb: `playoff_race`.** `get_standings` lists who has clinched and who is out, in ESPN's own words.
+- **US leagues: `key_stats`.** `get_team_stats` starts with a team's main numbers.
+
+### Changed
+- **US leagues: `get_team_schedule` and `get_team_stats` take a team's name or abbreviation** as well as its ESPN id.
+- **markets: a value scan and a slate of game lines describe themselves:** the order, whose odds, what depth counts, and that no game is missing.
+- **nba: stats.nba.com is left alone for an hour after a timeout,** up from ten minutes.
+
+### Fixed
+- **nba: team ranks.** ESPN's ranks in `get_team_stats` were up to 24 places off the league order and are left out.
+
+## [0.45.20]
+
+0.45.10 to 0.45.19 were tagged but not published. Their changes, listed below, are first published in 0.45.20.
+
+### Added
+- **football: a shootout's winner.** A match decided on penalties gives each side's `shootout_score` and `winner`.
+- **mma: `next_event`.** `get_events` for the running year names the next card, next year's first after the last one.
+
+### Changed
+- **markets: `yes_price` and `no_price` on Kalshi game, line, player and season markets are what a buyer pays.** They were the best bids, about a cent lower.
+- **football: `get_team_schedule` takes a team's name,** and says so. An unknown team and an unknown competition are each named.
+
+### Fixed
+- **football: the next game after a season that is over.** Asked for that season, `get_team_schedule` had no `next_game`.
+- **football: days off within one competition.** `get_team_schedule` for one competition no longer calls a day free on which the team may play in another.
+- **markets: the value scan.** A side shown at the minimum edge is no longer left out, and the message names that minimum.
+
 ## [0.45.19]
 
 0.45.10 to 0.45.18 were tagged but not published. Their changes, listed below, are first published in 0.45.19.

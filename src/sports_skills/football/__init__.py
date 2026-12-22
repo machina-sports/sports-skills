@@ -170,7 +170,10 @@ def get_player_status(*, player_name: str, timezone: str | None = None) -> dict:
     ``last_game`` is the club's latest match, with the player's own numbers when they played in it;
     otherwise ``last_played`` is the player's latest match, for club or country. ``season_stats.for_team``
     adds up every competition for the club this season (not for Brazilian clubs, whose cups ESPN covers in part). Injuries are listed for Premier League players
-    only: when ``injury_checked`` is false, nothing says whether the player is fit.
+    only: when ``injury_checked`` is false, nothing says whether the player is fit. ``unavailable`` names
+    every source that could not be read; what it would have said is left out, never told as an absence.
+    When ESPN's pages disagree on the club, ``team`` is null and ``club_conflict`` names both;
+    when the season that would settle it could not be read, ``club_unconfirmed`` names both instead.
 
     Args:
         player_name: Player name, full or as on the shirt (e.g. "Erling Haaland", "Vinicius Junior").
@@ -265,15 +268,20 @@ def get_team_schedule(
     season_year: str | None = None,
     competition_id: str | None = None,
 ) -> dict:
-    """Get a team's results and fixtures, with its ``last_game`` and ``next_game``.
+    """Get a team's results and fixtures, with its ``last_game`` and ``next_game``, from its id or its name ("Flamengo"); no search needed first.
+
+    ``name_note`` says how a shared or short name was read, and what else it can mean (the
+    men's side is taken over a women's side of the same name). A name that fits several
+    teams, such as "Inter", is an error that lists the candidates (name, id, league); pass
+    one's id as ``team_id``.
 
     Covers every competition, cups and friendlies included. Name a competition
     only when the question is about that competition.
 
     Args:
-        team_id: ESPN team ID (numeric string), from search_team().
+        team_id: The club or national team's full name (e.g. "Flamengo", "Inter Milan"), or its ESPN team ID.
         league_slug: ESPN league slug (e.g. "eng.1", "esp.1"); narrows the lookup to one league.
-        season_year: 4-digit season year (e.g. "2025"). NOT a season/league slug.
+        season_year: Only for an earlier season, as a 4-digit year (e.g. "2025"). NOT a season/league slug.
         competition_id: Competition slug from get_competitions() (e.g. "premier-league", "la-liga"). Optional — filters the schedule to one competition.
     """
     return wrap(

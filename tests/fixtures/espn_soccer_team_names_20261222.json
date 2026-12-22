@@ -1,0 +1,1220 @@
+{
+"recorded": "2026-12-22, site.api.espn.com, trimmed to the fields read",
+"search": {
+"England": [
+{
+"id": "189",
+"displayName": "New England Revolution",
+"name": "New England Revolution",
+"location": "New England Revolution",
+"abbreviation": "NE",
+"defaultLeagueSlug": "usa.1",
+"league": "usa.1",
+"type": "team",
+"sport": "soccer"
+},
+{
+"id": "5159",
+"displayName": "England",
+"name": "England",
+"location": "England",
+"abbreviation": "ENG",
+"defaultLeagueSlug": "fifa.wworldq.uefa",
+"league": "fifa.wworldq.uefa",
+"type": "team",
+"sport": "soccer"
+},
+{
+"id": "448",
+"displayName": "England",
+"name": "England",
+"location": "England",
+"abbreviation": "ENG",
+"defaultLeagueSlug": "uefa.nations",
+"league": "uefa.nations",
+"type": "team",
+"sport": "soccer"
+},
+{
+"id": "4150",
+"displayName": "England U21",
+"name": "England U21",
+"location": "England U21",
+"abbreviation": "ENG",
+"defaultLeagueSlug": "uefa.euro_u21_qual",
+"league": "uefa.euro_u21_qual",
+"type": "team",
+"sport": "soccer"
+},
+{
+"id": "5054",
+"displayName": "England U17",
+"name": "England U17",
+"location": "England U17",
+"abbreviation": "ENG",
+"defaultLeagueSlug": "fifa.world.u17",
+"league": "fifa.world.u17",
+"type": "team",
+"sport": "soccer"
+},
+{
+"id": "8450",
+"displayName": "England U20",
+"name": "England U20",
+"location": "England U20",
+"abbreviation": "ENG",
+"defaultLeagueSlug": "fifa.world.u20",
+"league": "fifa.world.u20",
+"type": "team",
+"sport": "soccer"
+},
+{
+"id": "9777",
+"displayName": "England U19",
+"name": "England U19",
+"location": "England U19",
+"abbreviation": "ENG",
+"defaultLeagueSlug": "uefa.euro.u19",
+"league": "uefa.euro.u19",
+"type": "team",
+"sport": "soccer"
+},
+{
+"id": "22308",
+"displayName": "England U17",
+"name": "England U17",
+"location": "England U17",
+"abbreviation": "ENG",
+"defaultLeagueSlug": "fifa.wworld.u17",
+"league": "fifa.wworld.u17",
+"type": "team",
+"sport": "soccer"
+}
+],
+"Liverpool": [
+{
+"id": "364",
+"displayName": "Liverpool",
+"name": "Liverpool",
+"location": "Liverpool",
+"abbreviation": "LIV",
+"defaultLeagueSlug": "eng.1",
+"league": "eng.1",
+"type": "team",
+"sport": "soccer"
+},
+{
+"id": "19971",
+"displayName": "Liverpool",
+"name": "Liverpool",
+"location": "Liverpool",
+"abbreviation": "LIV",
+"defaultLeagueSlug": "eng.w.1",
+"league": "eng.w.1",
+"type": "team",
+"sport": "soccer"
+},
+{
+"id": "5492",
+"displayName": "Liverpool",
+"name": "Liverpool",
+"location": "Liverpool",
+"abbreviation": "LIV",
+"defaultLeagueSlug": "uru.1",
+"league": "uru.1",
+"type": "team",
+"sport": "soccer"
+},
+{
+"id": "131936",
+"displayName": "AFC Liverpool",
+"name": "AFC Liverpool",
+"location": "AFC Liverpool",
+"abbreviation": "AFC",
+"defaultLeagueSlug": "eng.fa_qual",
+"league": "eng.fa_qual",
+"type": "team",
+"sport": "soccer"
+},
+{
+"id": "21080",
+"displayName": "Liverpool Feds",
+"name": "Liverpool Feds",
+"location": "Liverpool Feds",
+"abbreviation": "LVF",
+"defaultLeagueSlug": "eng.w.fa",
+"league": "eng.w.fa",
+"type": "team",
+"sport": "soccer"
+},
+{
+"id": "16728",
+"displayName": "Liverpool U21",
+"name": "Liverpool U21",
+"location": "Liverpool U21",
+"abbreviation": "LIV",
+"defaultLeagueSlug": "eng.trophy",
+"league": "eng.trophy",
+"type": "team",
+"sport": "soccer"
+},
+{
+"id": "131948",
+"displayName": "South Liverpool",
+"name": "South Liverpool",
+"location": "South Liverpool",
+"abbreviation": "SOL",
+"defaultLeagueSlug": "eng.fa_qual",
+"league": "eng.fa_qual",
+"type": "team",
+"sport": "soccer"
+}
+],
+"Arsenal": [
+{
+"id": "359",
+"displayName": "Arsenal",
+"name": "Arsenal",
+"location": "Arsenal",
+"abbreviation": "ARS",
+"defaultLeagueSlug": "eng.1",
+"league": "eng.1",
+"type": "team",
+"sport": "soccer"
+},
+{
+"id": "19973",
+"displayName": "Arsenal",
+"name": "Arsenal",
+"location": "Arsenal",
+"abbreviation": "ARS",
+"defaultLeagueSlug": "eng.w.1",
+"league": "eng.w.1",
+"type": "team",
+"sport": "soccer"
+},
+{
+"id": "2635",
+"displayName": "Arsenal Sarandi",
+"name": "Arsenal Sarandi",
+"location": "Arsenal Sarandi",
+"abbreviation": "ARS",
+"defaultLeagueSlug": "arg.3",
+"league": "arg.3",
+"type": "team",
+"sport": "soccer"
+},
+{
+"id": "133781",
+"displayName": "Arsenal Ceská Lípa",
+"name": "Arsenal Ceská Lípa",
+"location": "Arsenal Ceská Lípa",
+"abbreviation": "ACL",
+"defaultLeagueSlug": "club.friendly",
+"league": "club.friendly",
+"type": "team",
+"sport": "soccer"
+},
+{
+"id": "132471",
+"displayName": "FK Arsenal Dzyarzhysnk",
+"name": "FK Arsenal Dzyarzhysnk",
+"location": "FK Arsenal Dzyarzhysnk",
+"abbreviation": "DZY",
+"defaultLeagueSlug": "club.friendly",
+"league": "club.friendly",
+"type": "team",
+"sport": "soccer"
+},
+{
+"id": "17495",
+"displayName": "FC Arsenal Tula",
+"name": "FC Arsenal Tula",
+"location": "FC Arsenal Tula",
+"abbreviation": "TULA",
+"defaultLeagueSlug": "rus.1.promotion.relegation",
+"league": "club.friendly",
+"type": "team",
+"sport": "soccer"
+},
+{
+"id": "19299",
+"displayName": "Arsenal U21",
+"name": "Arsenal U21",
+"location": "Arsenal U21",
+"abbreviation": "ARS",
+"defaultLeagueSlug": "eng.trophy",
+"league": "eng.trophy",
+"type": "team",
+"sport": "soccer"
+},
+{
+"id": "21942",
+"displayName": "Arsenal Tivat",
+"name": "Arsenal Tivat",
+"location": "Arsenal Tivat",
+"abbreviation": "ART",
+"defaultLeagueSlug": "uefa.europa.conf_qual",
+"league": "uefa.europa.conf_qual",
+"type": "team",
+"sport": "soccer"
+}
+],
+"Inter": [
+{
+"id": "20232",
+"displayName": "Inter Miami CF",
+"name": "Inter Miami CF",
+"location": "Inter Miami CF",
+"abbreviation": "MIA",
+"defaultLeagueSlug": "usa.1",
+"league": "usa.1",
+"type": "team",
+"sport": "soccer"
+},
+{
+"id": "1936",
+"displayName": "Internacional",
+"name": "Internacional",
+"location": "Internacional",
+"abbreviation": "INT",
+"defaultLeagueSlug": "bra.1",
+"league": "bra.1",
+"type": "team",
+"sport": "soccer"
+},
+{
+"id": "110",
+"displayName": "Internazionale",
+"name": "Internazionale",
+"location": "Internazionale",
+"abbreviation": "INT",
+"defaultLeagueSlug": "ita.1",
+"league": "ita.1",
+"type": "team",
+"sport": "soccer"
+},
+{
+"id": "131635",
+"displayName": "Internazionale",
+"name": "Internazionale",
+"location": "Internazionale",
+"abbreviation": "INT",
+"defaultLeagueSlug": "uefa.wchampions",
+"league": "uefa.wchampions",
+"type": "team",
+"sport": "soccer"
+},
+{
+"id": "7445",
+"displayName": "Internacional de Bogotá",
+"name": "Internacional de Bogotá",
+"location": "Internacional de Bogotá",
+"abbreviation": "BOG",
+"defaultLeagueSlug": "col.1",
+"league": "col.1",
+"type": "team",
+"sport": "soccer"
+},
+{
+"id": "131295",
+"displayName": "Internacional Santa Tecla",
+"name": "Internacional Santa Tecla",
+"location": "Internacional Santa Tecla",
+"abbreviation": "IST",
+"defaultLeagueSlug": "slv.1",
+"league": "slv.1",
+"type": "team",
+"sport": "soccer"
+},
+{
+"id": "22069",
+"displayName": "Inter Kashi",
+"name": "Inter Kashi",
+"location": "Inter Kashi",
+"abbreviation": "ITKA",
+"defaultLeagueSlug": "ind.1",
+"league": "ind.1",
+"type": "team",
+"sport": "soccer"
+},
+{
+"id": "20703",
+"displayName": "Inter D'Escaldes",
+"name": "Inter D'Escaldes",
+"location": "Inter D'Escaldes",
+"abbreviation": "IDE",
+"defaultLeagueSlug": "uefa.europa.conf",
+"league": "uefa.europa.conf",
+"type": "team",
+"sport": "soccer"
+},
+{
+"id": "18963",
+"displayName": "Inter de Limeira",
+"name": "Inter de Limeira",
+"location": "Inter de Limeira",
+"abbreviation": "ILI",
+"defaultLeagueSlug": "bra.camp.paulista",
+"league": "bra.camp.paulista",
+"type": "team",
+"sport": "soccer"
+},
+{
+"id": "20914",
+"displayName": "Venezuela",
+"name": "Venezuela",
+"location": "Venezuela",
+"abbreviation": "VEN",
+"defaultLeagueSlug": "conmebol.america.femenina",
+"league": "conmebol.america.femenina",
+"type": "team",
+"sport": "soccer"
+}
+],
+"Japan": [
+{
+"id": "2758",
+"displayName": "Japan",
+"name": "Japan",
+"location": "Japan",
+"abbreviation": "JPN",
+"defaultLeagueSlug": "fifa.shebelieves",
+"league": "fifa.shebelieves",
+"type": "team",
+"sport": "soccer"
+},
+{
+"id": "627",
+"displayName": "Japan",
+"name": "Japan",
+"location": "Japan",
+"abbreviation": "JPN",
+"defaultLeagueSlug": "afc.asian.cup",
+"league": "afc.asian.cup",
+"type": "team",
+"sport": "soccer"
+},
+{
+"id": "5171",
+"displayName": "Japan U20",
+"name": "Japan U20",
+"location": "Japan U20",
+"abbreviation": "JPN",
+"defaultLeagueSlug": "global.toulon",
+"league": "global.toulon",
+"type": "team",
+"sport": "soccer"
+},
+{
+"id": "18214",
+"displayName": "Japan U23",
+"name": "Japan U23",
+"location": "Japan U23",
+"abbreviation": "JPN",
+"defaultLeagueSlug": "fifa.olympics",
+"league": "fifa.olympics",
+"type": "team",
+"sport": "soccer"
+},
+{
+"id": "8420",
+"displayName": "Japan U17",
+"name": "Japan U17",
+"location": "Japan U17",
+"abbreviation": "JPN",
+"defaultLeagueSlug": "fifa.world.u17",
+"league": "fifa.world.u17",
+"type": "team",
+"sport": "soccer"
+},
+{
+"id": "9252",
+"displayName": "Japan U19",
+"name": "Japan U19",
+"location": "Japan U19",
+"abbreviation": "JPN",
+"defaultLeagueSlug": "global.toulon",
+"league": "global.toulon",
+"type": "team",
+"sport": "soccer"
+},
+{
+"id": "21570",
+"displayName": "Japan U17",
+"name": "Japan U17",
+"location": "Japan U17",
+"abbreviation": "JPN",
+"defaultLeagueSlug": "fifa.wworld.u17",
+"league": "fifa.wworld.u17",
+"type": "team",
+"sport": "soccer"
+},
+{
+"id": "134136",
+"displayName": "Japan Soccer College",
+"name": "Japan Soccer College",
+"location": "Japan Soccer College",
+"abbreviation": "JSC",
+"defaultLeagueSlug": "club.friendly",
+"league": "club.friendly",
+"type": "team",
+"sport": "soccer"
+},
+{
+"id": "19209",
+"displayName": "Japan U21",
+"name": "Japan U21",
+"location": "Japan U21",
+"abbreviation": "JPN",
+"defaultLeagueSlug": "global.toulon",
+"league": "fifa.friendly_u21",
+"type": "team",
+"sport": "soccer"
+},
+{
+"id": "20014",
+"displayName": "Japan U22",
+"name": "Japan U22",
+"location": "Japan U22",
+"abbreviation": "JPN",
+"defaultLeagueSlug": "global.toulon",
+"league": "global.toulon",
+"type": "team",
+"sport": "soccer"
+}
+],
+"Flamengo": [
+{
+"id": "819",
+"displayName": "Flamengo",
+"name": "Flamengo",
+"location": "Flamengo",
+"abbreviation": "FLA",
+"defaultLeagueSlug": "bra.1",
+"league": "bra.1",
+"type": "team",
+"sport": "soccer"
+},
+{
+"id": "18866",
+"displayName": "Flamengo U17",
+"name": "Flamengo U17",
+"location": "Flamengo U17",
+"abbreviation": "FLA",
+"defaultLeagueSlug": "bra.copa_do_brazil_u17",
+"league": "bra.copa_do_brazil_u17",
+"type": "team",
+"sport": "soccer"
+},
+{
+"id": "18467",
+"displayName": "Flamengo U20",
+"name": "Flamengo U20",
+"location": "Flamengo U20",
+"abbreviation": "FLA",
+"defaultLeagueSlug": "global.u20.intercontinental_cup",
+"league": "bra.brasileiro_u20",
+"type": "team",
+"sport": "soccer"
+},
+{
+"id": "18503",
+"displayName": "Flamengo SP U20",
+"name": "Flamengo SP U20",
+"location": "Flamengo SP U20",
+"abbreviation": "FSP",
+"defaultLeagueSlug": "bra.saopaulo_youth_cup",
+"league": "bra.saopaulo_youth_cup",
+"type": "team",
+"sport": "soccer"
+}
+]
+},
+"teams": {
+"fifa.world": [
+{
+"team": {
+"id": "624",
+"location": "Algeria",
+"name": "Algeria",
+"abbreviation": "ALG",
+"displayName": "Algeria",
+"shortDisplayName": "Algeria"
+}
+},
+{
+"team": {
+"id": "202",
+"location": "Argentina",
+"name": "Argentina",
+"abbreviation": "ARG",
+"displayName": "Argentina",
+"shortDisplayName": "Argentina"
+}
+},
+{
+"team": {
+"id": "628",
+"location": "Australia",
+"name": "Australia",
+"abbreviation": "AUS",
+"displayName": "Australia",
+"shortDisplayName": "Australia"
+}
+},
+{
+"team": {
+"id": "474",
+"location": "Austria",
+"name": "Austria",
+"abbreviation": "AUT",
+"displayName": "Austria",
+"shortDisplayName": "Austria"
+}
+},
+{
+"team": {
+"id": "459",
+"location": "Belgium",
+"name": "Belgium",
+"abbreviation": "BEL",
+"displayName": "Belgium",
+"shortDisplayName": "Belgium"
+}
+},
+{
+"team": {
+"id": "452",
+"location": "Bosnia-Herzegovina",
+"name": "Bosnia-Herzegovina",
+"abbreviation": "BIH",
+"displayName": "Bosnia-Herzegovina",
+"shortDisplayName": "Bosnia-Herz"
+}
+},
+{
+"team": {
+"id": "205",
+"location": "Brazil",
+"name": "Brazil",
+"abbreviation": "BRA",
+"displayName": "Brazil",
+"shortDisplayName": "Brazil"
+}
+},
+{
+"team": {
+"id": "206",
+"location": "Canada",
+"name": "Canada",
+"abbreviation": "CAN",
+"displayName": "Canada",
+"shortDisplayName": "Canada"
+}
+},
+{
+"team": {
+"id": "2597",
+"location": "Cape Verde",
+"name": "Cape Verde",
+"abbreviation": "CPV",
+"displayName": "Cape Verde",
+"shortDisplayName": "Cape Verde"
+}
+},
+{
+"team": {
+"id": "208",
+"location": "Colombia",
+"name": "Colombia",
+"abbreviation": "COL",
+"displayName": "Colombia",
+"shortDisplayName": "Colombia"
+}
+},
+{
+"team": {
+"id": "2850",
+"location": "Congo DR",
+"name": "Congo DR",
+"abbreviation": "COD",
+"displayName": "Congo DR",
+"shortDisplayName": "Congo DR"
+}
+},
+{
+"team": {
+"id": "477",
+"location": "Croatia",
+"name": "Croatia",
+"abbreviation": "CRO",
+"displayName": "Croatia",
+"shortDisplayName": "Croatia"
+}
+},
+{
+"team": {
+"id": "11678",
+"location": "Curaçao",
+"name": "Curaçao",
+"abbreviation": "CUW",
+"displayName": "Curaçao",
+"shortDisplayName": "Curaçao"
+}
+},
+{
+"team": {
+"id": "450",
+"location": "Czechia",
+"name": "Czechia",
+"abbreviation": "CZE",
+"displayName": "Czechia",
+"shortDisplayName": "Czechia"
+}
+},
+{
+"team": {
+"id": "209",
+"location": "Ecuador",
+"name": "Ecuador",
+"abbreviation": "ECU",
+"displayName": "Ecuador",
+"shortDisplayName": "Ecuador"
+}
+},
+{
+"team": {
+"id": "2620",
+"location": "Egypt",
+"name": "Egypt",
+"abbreviation": "EGY",
+"displayName": "Egypt",
+"shortDisplayName": "Egypt"
+}
+},
+{
+"team": {
+"id": "448",
+"location": "England",
+"name": "England",
+"abbreviation": "ENG",
+"displayName": "England",
+"shortDisplayName": "England"
+}
+},
+{
+"team": {
+"id": "478",
+"location": "France",
+"name": "France",
+"abbreviation": "FRA",
+"displayName": "France",
+"shortDisplayName": "France"
+}
+},
+{
+"team": {
+"id": "481",
+"location": "Germany",
+"name": "Germany",
+"abbreviation": "GER",
+"displayName": "Germany",
+"shortDisplayName": "Germany"
+}
+},
+{
+"team": {
+"id": "4469",
+"location": "Ghana",
+"name": "Ghana",
+"abbreviation": "GHA",
+"displayName": "Ghana",
+"shortDisplayName": "Ghana"
+}
+},
+{
+"team": {
+"id": "2654",
+"location": "Haiti",
+"name": "Haiti",
+"abbreviation": "HAI",
+"displayName": "Haiti",
+"shortDisplayName": "Haiti"
+}
+},
+{
+"team": {
+"id": "469",
+"location": "Iran",
+"name": "Iran",
+"abbreviation": "IRN",
+"displayName": "Iran",
+"shortDisplayName": "Iran"
+}
+},
+{
+"team": {
+"id": "4375",
+"location": "Iraq",
+"name": "Iraq",
+"abbreviation": "IRQ",
+"displayName": "Iraq",
+"shortDisplayName": "Iraq"
+}
+},
+{
+"team": {
+"id": "4789",
+"location": "Ivory Coast",
+"name": "Ivory Coast",
+"abbreviation": "CIV",
+"displayName": "Ivory Coast",
+"shortDisplayName": "Ivory Coast"
+}
+},
+{
+"team": {
+"id": "627",
+"location": "Japan",
+"name": "Japan",
+"abbreviation": "JPN",
+"displayName": "Japan",
+"shortDisplayName": "Japan"
+}
+},
+{
+"team": {
+"id": "2917",
+"location": "Jordan",
+"name": "Jordan",
+"abbreviation": "JOR",
+"displayName": "Jordan",
+"shortDisplayName": "Jordan"
+}
+},
+{
+"team": {
+"id": "203",
+"location": "Mexico",
+"name": "Mexico",
+"abbreviation": "MEX",
+"displayName": "Mexico",
+"shortDisplayName": "Mexico"
+}
+},
+{
+"team": {
+"id": "2869",
+"location": "Morocco",
+"name": "Morocco",
+"abbreviation": "MAR",
+"displayName": "Morocco",
+"shortDisplayName": "Morocco"
+}
+},
+{
+"team": {
+"id": "449",
+"location": "Netherlands",
+"name": "Netherlands",
+"abbreviation": "NED",
+"displayName": "Netherlands",
+"shortDisplayName": "Netherlands"
+}
+},
+{
+"team": {
+"id": "2666",
+"location": "New Zealand",
+"name": "New Zealand",
+"abbreviation": "NZL",
+"displayName": "New Zealand",
+"shortDisplayName": "New Zealand"
+}
+},
+{
+"team": {
+"id": "464",
+"location": "Norway",
+"name": "Norway",
+"abbreviation": "NOR",
+"displayName": "Norway",
+"shortDisplayName": "Norway"
+}
+},
+{
+"team": {
+"id": "2659",
+"location": "Panama",
+"name": "Panama",
+"abbreviation": "PAN",
+"displayName": "Panama",
+"shortDisplayName": "Panama"
+}
+},
+{
+"team": {
+"id": "210",
+"location": "Paraguay",
+"name": "Paraguay",
+"abbreviation": "PAR",
+"displayName": "Paraguay",
+"shortDisplayName": "Paraguay"
+}
+},
+{
+"team": {
+"id": "482",
+"location": "Portugal",
+"name": "Portugal",
+"abbreviation": "POR",
+"displayName": "Portugal",
+"shortDisplayName": "Portugal"
+}
+},
+{
+"team": {
+"id": "4398",
+"location": "Qatar",
+"name": "Qatar",
+"abbreviation": "QAT",
+"displayName": "Qatar",
+"shortDisplayName": "Qatar"
+}
+},
+{
+"team": {
+"id": "655",
+"location": "Saudi Arabia",
+"name": "Saudi Arabia",
+"abbreviation": "KSA",
+"displayName": "Saudi Arabia",
+"shortDisplayName": "Saudi Arabia"
+}
+},
+{
+"team": {
+"id": "580",
+"location": "Scotland",
+"name": "Scotland",
+"abbreviation": "SCO",
+"displayName": "Scotland",
+"shortDisplayName": "Scotland"
+}
+},
+{
+"team": {
+"id": "654",
+"location": "Senegal",
+"name": "Senegal",
+"abbreviation": "SEN",
+"displayName": "Senegal",
+"shortDisplayName": "Senegal"
+}
+},
+{
+"team": {
+"id": "467",
+"location": "South Africa",
+"name": "South Africa",
+"abbreviation": "RSA",
+"displayName": "South Africa",
+"shortDisplayName": "South Africa"
+}
+},
+{
+"team": {
+"id": "451",
+"location": "South Korea",
+"name": "South Korea",
+"abbreviation": "KOR",
+"displayName": "South Korea",
+"shortDisplayName": "South Korea"
+}
+},
+{
+"team": {
+"id": "164",
+"location": "Spain",
+"name": "Spain",
+"abbreviation": "ESP",
+"displayName": "Spain",
+"shortDisplayName": "Spain"
+}
+},
+{
+"team": {
+"id": "466",
+"location": "Sweden",
+"name": "Sweden",
+"abbreviation": "SWE",
+"displayName": "Sweden",
+"shortDisplayName": "Sweden"
+}
+},
+{
+"team": {
+"id": "475",
+"location": "Switzerland",
+"name": "Switzerland",
+"abbreviation": "SUI",
+"displayName": "Switzerland",
+"shortDisplayName": "Switzerland"
+}
+},
+{
+"team": {
+"id": "659",
+"location": "Tunisia",
+"name": "Tunisia",
+"abbreviation": "TUN",
+"displayName": "Tunisia",
+"shortDisplayName": "Tunisia"
+}
+},
+{
+"team": {
+"id": "465",
+"location": "Türkiye",
+"name": "Türkiye",
+"abbreviation": "TUR",
+"displayName": "Türkiye",
+"shortDisplayName": "Türkiye"
+}
+},
+{
+"team": {
+"id": "660",
+"location": "United States",
+"name": "United States",
+"abbreviation": "USA",
+"displayName": "United States",
+"shortDisplayName": "USA"
+}
+},
+{
+"team": {
+"id": "212",
+"location": "Uruguay",
+"name": "Uruguay",
+"abbreviation": "URU",
+"displayName": "Uruguay",
+"shortDisplayName": "Uruguay"
+}
+},
+{
+"team": {
+"id": "2570",
+"location": "Uzbekistan",
+"name": "Uzbekistan",
+"abbreviation": "UZB",
+"displayName": "Uzbekistan",
+"shortDisplayName": "Uzbekistan"
+}
+}
+],
+"eng.1": [
+{
+"team": {
+"id": "349",
+"location": "AFC Bournemouth",
+"name": "AFC Bournemouth",
+"abbreviation": "BOU",
+"displayName": "AFC Bournemouth",
+"shortDisplayName": "Bournemouth"
+}
+},
+{
+"team": {
+"id": "359",
+"location": "Arsenal",
+"name": "Arsenal",
+"abbreviation": "ARS",
+"displayName": "Arsenal",
+"shortDisplayName": "Arsenal"
+}
+},
+{
+"team": {
+"id": "362",
+"location": "Aston Villa",
+"name": "Aston Villa",
+"abbreviation": "AVL",
+"displayName": "Aston Villa",
+"shortDisplayName": "Aston Villa"
+}
+},
+{
+"team": {
+"id": "337",
+"location": "Brentford",
+"name": "Brentford",
+"abbreviation": "BRE",
+"displayName": "Brentford",
+"shortDisplayName": "Brentford"
+}
+},
+{
+"team": {
+"id": "331",
+"location": "Brighton & Hove Albion",
+"name": "Brighton & Hove Albion",
+"abbreviation": "BHA",
+"displayName": "Brighton & Hove Albion",
+"shortDisplayName": "Brighton"
+}
+},
+{
+"team": {
+"id": "363",
+"location": "Chelsea",
+"name": "Chelsea",
+"abbreviation": "CHE",
+"displayName": "Chelsea",
+"shortDisplayName": "Chelsea"
+}
+},
+{
+"team": {
+"id": "388",
+"location": "Coventry City",
+"name": "Coventry City",
+"abbreviation": "COV",
+"displayName": "Coventry City",
+"shortDisplayName": "Coventry"
+}
+},
+{
+"team": {
+"id": "384",
+"location": "Crystal Palace",
+"name": "Crystal Palace",
+"abbreviation": "CRY",
+"displayName": "Crystal Palace",
+"shortDisplayName": "C Palace"
+}
+},
+{
+"team": {
+"id": "368",
+"location": "Everton",
+"name": "Everton",
+"abbreviation": "EVE",
+"displayName": "Everton",
+"shortDisplayName": "Everton"
+}
+},
+{
+"team": {
+"id": "370",
+"location": "Fulham",
+"name": "Fulham",
+"abbreviation": "FUL",
+"displayName": "Fulham",
+"shortDisplayName": "Fulham"
+}
+},
+{
+"team": {
+"id": "306",
+"location": "Hull City",
+"name": "Hull City",
+"abbreviation": "HUL",
+"displayName": "Hull City",
+"shortDisplayName": "Hull"
+}
+},
+{
+"team": {
+"id": "373",
+"location": "Ipswich Town",
+"name": "Ipswich Town",
+"abbreviation": "IPS",
+"displayName": "Ipswich Town",
+"shortDisplayName": "Ipswich"
+}
+},
+{
+"team": {
+"id": "357",
+"location": "Leeds United",
+"name": "Leeds United",
+"abbreviation": "LEE",
+"displayName": "Leeds United",
+"shortDisplayName": "Leeds"
+}
+},
+{
+"team": {
+"id": "364",
+"location": "Liverpool",
+"name": "Liverpool",
+"abbreviation": "LIV",
+"displayName": "Liverpool",
+"shortDisplayName": "Liverpool"
+}
+},
+{
+"team": {
+"id": "382",
+"location": "Manchester City",
+"name": "Manchester City",
+"abbreviation": "MNC",
+"displayName": "Manchester City",
+"shortDisplayName": "Man City"
+}
+},
+{
+"team": {
+"id": "360",
+"location": "Manchester United",
+"name": "Manchester United",
+"abbreviation": "MAN",
+"displayName": "Manchester United",
+"shortDisplayName": "Man Utd"
+}
+},
+{
+"team": {
+"id": "361",
+"location": "Newcastle United",
+"name": "Newcastle United",
+"abbreviation": "NEW",
+"displayName": "Newcastle United",
+"shortDisplayName": "Newcastle"
+}
+},
+{
+"team": {
+"id": "393",
+"location": "Nottingham Forest",
+"name": "Nottingham Forest",
+"abbreviation": "NFO",
+"displayName": "Nottingham Forest",
+"shortDisplayName": "Nottm Forest"
+}
+},
+{
+"team": {
+"id": "366",
+"location": "Sunderland",
+"name": "Sunderland",
+"abbreviation": "SUN",
+"displayName": "Sunderland",
+"shortDisplayName": "Sunderland"
+}
+},
+{
+"team": {
+"id": "367",
+"location": "Tottenham Hotspur",
+"name": "Tottenham Hotspur",
+"abbreviation": "TOT",
+"displayName": "Tottenham Hotspur",
+"shortDisplayName": "Spurs"
+}
+}
+]
+}
+}

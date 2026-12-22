@@ -75,7 +75,8 @@ def venues(monkeypatch):
                 return body([{"sport": "nba", "series": "42"}])
             return body([state["poly"]] if state["poly"] else [])
         if "clob" in parsed.netloc and state["poly"]:
-            return body([{"asset_id": t, "asks": [{"price": p, "size": "100"}]} for t, p in (("123", ".59"), ("456", ".475"))])
+            books = [{"asset_id": t, "bids": [], "asks": [{"price": p, "size": "100"}]} for t, p in (("123", ".59"), ("456", ".475"))]
+            return body(books)
         return body([])
 
     monkeypatch.setattr(_replay, "fetch", fetch)
@@ -214,7 +215,7 @@ def test_the_closest_price_is_ranked_before_rounding(venues):
         games=[_espn_game(*PACERS, "2026-12-13T21:00Z")],
         listing=_listing("26DEC13DETIND", ("IND", "DET"), "NBA"),
         bids={"IND": ".53", "DET": ".42"},
-        poly={"title": "Detroit Pistons vs Indiana Pacers", "markets": [market]},
+        poly={"id": "7", "slug": "nba-det-ind-2026-12-13", "title": "Detroit Pistons vs Indiana Pacers", "markets": [market]},
     )
     closest = markets.scan_ev(sport="nba", date="2026-12-13", query="Pacers", min_edge=0)["data"]["closest"]
     pacers = [(row["venue"], row["cost"]) for row in closest if row["team"] == "Indiana Pacers"]

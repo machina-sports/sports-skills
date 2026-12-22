@@ -1,6 +1,7 @@
 import gzip
 import hashlib
 import json
+import math
 import re
 import threading
 import time
@@ -9,6 +10,7 @@ import urllib.parse
 import urllib.request
 from datetime import date as _date
 from datetime import datetime
+from decimal import Decimal, InvalidOperation
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sports_skills import _replay, _shared_cache, _tls
@@ -114,82 +116,360 @@ _data_rate_limiter = _RateLimiter(max_tokens=10, refill_rate=10.0)
 _USER_AGENT = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36"
 
 
-def _gamma_request(endpoint, params=None, ttl=120):
-    """Gamma API request (public, no auth). Cached."""
-    cache_key = f"gamma:{endpoint}:{json.dumps(params or {}, sort_keys=True)}"
-    cached = _cache_get(cache_key, wait=True)
-    if cached is not None:
-        return cached
+def _cached_read(api, base_url, limiter, endpoint, params, ttl, body=None):
+    """A public read through the cache. Never raises; an error dict for a failed read.
 
-    url = f"{GAMMA_BASE_URL}{endpoint}"
+    A cached entry is checked against the read's shape too: one of another shape (kept by an
+    older version, or by another process) is dropped and read again, not served or refused forever.
+    """
+    url = f"{base_url}{endpoint}"
     if params:
         clean_params = {k: v for k, v in params.items() if v is not None and v != ""}
         if clean_params:
             url += "?" + urllib.parse.urlencode(clean_params, doseq=True)
+    cache_key = f"{api}:{endpoint}:{json.dumps(body or params or {}, sort_keys=True)}"
+    cached = _cache_get(cache_key, wait=True)
+    if cached is not None and _shape_error(api, endpoint, cached) is None:
+        return cached
+    # Not cached, or cached in another shape: read again (a good reply replaces the stale entry).
+    return _get_json(url, limiter, cache_key, ttl, body, read=(api, endpoint))
 
-    return _get_json(url, _gamma_rate_limiter, cache_key, ttl)
+
+def _gamma_request(endpoint, params=None, ttl=120):
+    """Gamma API request (public, no auth). Cached."""
+    return _cached_read("gamma", GAMMA_BASE_URL, _gamma_rate_limiter, endpoint, params, ttl)
 
 
 def _clob_request(endpoint, params=None, ttl=30, body=None):
     """CLOB API request (public reads, no auth). Cached with shorter TTL. ``body`` is what a batch read asks for."""
-    cache_key = f"clob:{endpoint}:{json.dumps(body or params or {}, sort_keys=True)}"
-    cached = _cache_get(cache_key, wait=True)
-    if cached is not None:
-        return cached
-
-    url = f"{CLOB_BASE_URL}{endpoint}"
-    if params:
-        clean_params = {k: v for k, v in params.items() if v is not None and v != ""}
-        if clean_params:
-            url += "?" + urllib.parse.urlencode(clean_params, doseq=True)
-
-    return _get_json(url, _clob_rate_limiter, cache_key, ttl, body)
+    return _cached_read("clob", CLOB_BASE_URL, _clob_rate_limiter, endpoint, params, ttl, body)
 
 
 def _us_request(endpoint, params=None, ttl=60):
     """Polymarket US public gateway request (no auth). Cached."""
-    cache_key = f"us:{endpoint}:{json.dumps(params or {}, sort_keys=True)}"
-    cached = _cache_get(cache_key, wait=True)
-    if cached is not None:
-        return cached
-
-    url = f"{US_GATEWAY_BASE_URL}{endpoint}"
-    if params:
-        clean_params = {k: v for k, v in params.items() if v is not None and v != ""}
-        if clean_params:
-            url += "?" + urllib.parse.urlencode(clean_params, doseq=True)
-
-    return _get_json(url, _us_rate_limiter, cache_key, ttl)
+    return _cached_read("us", US_GATEWAY_BASE_URL, _us_rate_limiter, endpoint, params, ttl)
 
 
 def _data_request(endpoint, params=None, ttl=30):
     """Data API v2 request (public reads, no auth). Cached."""
-    cache_key = f"data:{endpoint}:{json.dumps(params or {}, sort_keys=True)}"
-    cached = _cache_get(cache_key, wait=True)
-    if cached is not None:
-        return cached
-
-    url = f"{DATA_BASE_URL}{endpoint}"
-    if params:
-        clean_params = {k: v for k, v in params.items() if v is not None and v != ""}
-        if clean_params:
-            url += "?" + urllib.parse.urlencode(clean_params, doseq=True)
-
-    return _get_json(url, _data_rate_limiter, cache_key, ttl)
+    return _cached_read("data", DATA_BASE_URL, _data_rate_limiter, endpoint, params, ttl)
 
 
-def _get_json(url, rate_limiter, cache_key, ttl, body=None):
-    raw, err = _http_fetch(url, rate_limiter, json.dumps(body).encode() if body else None)
-    if err is not None:
-        _shared_cache.release(f"polymarket:{cache_key}")
-        return err
+# ============================================================
+# Response Shapes
+# ============================================================
+# Every public read states the shape it expects. A reply of another shape (a decoded error
+# document, a maintenance page, schema drift) is a failed read: it is returned as the same
+# error object a 503 gives and is never cached, so it cannot be read as "no markets" or a 0 price.
+
+
+_DECIMAL = re.compile(r"\s*[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?\s*")
+
+
+def _exact(value):
+    """The exact value of a JSON number or a plain decimal string, else None. Never raises.
+
+    ``True``/``False``, ``NaN``, ``Infinity`` and strings such as ``"0.5_0"`` are not numbers.
+    """
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, str):
+        if not _DECIMAL.fullmatch(value):
+            return None
+    elif not isinstance(value, (int, float)):
+        return None
     try:
-        data = json.loads(raw.decode())
+        exact = Decimal(value.strip() if isinstance(value, str) else value)
+    except (InvalidOperation, ValueError, TypeError):
+        return None
+    return exact if exact.is_finite() else None
+
+
+def _number(value):
+    """A finite float from a JSON number or a plain decimal string, else None (also for one too large for a float)."""
+    exact = _exact(value)
+    if exact is None:
+        return None
+    number = float(exact)
+    return number if math.isfinite(number) else None
+
+
+def _shown(exact):
+    """The float shown for an exact value, or None when it is not that value's float.
+
+    A value too small for a float (``"1e-400"``) would show as 0 while it is not 0, so it is refused;
+    a zero is always shown as ``0.0``, never ``-0.0``.
+    """
+    number = float(exact)
+    if not math.isfinite(number) or (number == 0) != (exact == 0):
+        return None
+    return number + 0.0
+
+
+def _unit(value, zero_ok=True):
+    """The one reader for every Polymarket price: a float in [0, 1] (in (0, 1] without ``zero_ok``), else None.
+
+    The range is checked on the exact value and on the float that will be shown, so ``"1.0000000000000001"``
+    and ``"-1e-400"`` are outside it rather than rounded to 1.0 and -0.0, and ``"1e-400"`` is not shown as 0.
+    """
+    exact = _exact(value)
+    if exact is None or exact < 0 or exact > 1 or (exact == 0 and not zero_ok):
+        return None
+    return _shown(exact)
+
+
+def _size(value):
+    """A size or amount: a number of at least 0, the sign read on the exact value, else None."""
+    exact = _exact(value)
+    if exact is None or exact < 0:
+        return None
+    return _shown(exact)
+
+
+def _in_unit(value, zero_ok=False):
+    return _unit(value, zero_ok=zero_ok) is not None
+
+
+def _rows(key, row_ok, what):
+    """A list whose every row passes ``row_ok``, or (when ``key``) an object with such a list under ``key``."""
+
+    def ok(d):
+        if key and isinstance(d, dict):
+            d = d.get(key)
+        return isinstance(d, list) and all(row_ok(row) for row in d)
+
+    return (f"a list of {what}" + (f" (or an object with a '{key}' list of them)" if key else ""), ok)
+
+
+def _ident(value):
+    """A usable id: non-empty text or an integer (not a boolean)."""
+    return (isinstance(value, str) and bool(value.strip())) or (isinstance(value, int) and not isinstance(value, bool))
+
+
+def _has_any(*keys):
+    return lambda row: isinstance(row, dict) and any(_ident(row.get(k)) for k in keys)
+
+
+def _absent(row, key):
+    return row.get(key) is None
+
+
+def _list_of(row, key, item_ok, optional=True):
+    """``row[key]`` is a list whose items pass ``item_ok``; absent is fine when ``optional`` (a null is not)."""
+    if optional and key not in row:
+        return True
+    value = row.get(key)
+    return isinstance(value, list) and all(map(item_ok, value))
+
+
+def _prices(value):
+    """Gamma ``outcomePrices``: absent, or a list (or JSON text of one) of prices. A supplied but bad price is refused."""
+    if value is None or value == "":
+        return True
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except ValueError:
+            return False
+    return isinstance(value, list) and all(_unit(price) is not None for price in value)
+
+
+def _market_row(row):
+    return (
+        _has_any("id", "conditionId", "slug")(row)
+        and _prices(row.get("outcomePrices"))
+        and (_absent(row, "events") or _list_of(row, "events", lambda e: isinstance(e, dict)))
+    )
+
+
+def _text(value):
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _market_detail(row):
+    """A market detail: a market row carrying what its readers use (its question or its condition id).
+
+    An error document that happens to carry an ``id`` (``{"id": ..., "code": 503, "message": ...}``) has neither.
+    """
+    return _market_row(row) and (_text(row.get("question")) or _ident(row.get("conditionId")))
+
+
+def _event_row(row):
+    return (
+        _has_any("id", "slug")(row)
+        and _list_of(row, "markets", _market_row)
+        and _list_of(row, "tags", lambda t: isinstance(t, (dict, str)))
+    )
+
+
+def _level(row):
+    """A book level: a price in [0, 1] and a size that is a number of at least 0 (a size of 0 is no depth)."""
+    size = _size(row.get("size")) if isinstance(row, dict) else None
+    return isinstance(row, dict) and _unit(row.get("price")) is not None and size is not None
+
+
+def _book(d):
+    return isinstance(d, dict) and all(isinstance(d.get(side), list) and all(map(_level, d[side])) for side in ("bids", "asks"))
+
+
+def _object(key_ok, what):
+    return (what, lambda d: isinstance(d, dict) and key_ok(d))
+
+
+def _priced(key, zero_ok=False):
+    """A price field: a finite number in (0, 1] (or [0, 1] with ``zero_ok``). A missing or non-numeric price, a boolean, NaN or one outside the range is not a price."""
+    span = "[0, 1]" if zero_ok else "(0, 1]"
+    return _object(lambda d: _in_unit(d.get(key), zero_ok=zero_ok), f"an object with a '{key}' price in {span}")
+
+
+def _point(row):
+    return isinstance(row, dict) and _number(row.get("t")) is not None and _in_unit(row.get("p"), zero_ok=True)
+
+
+def _quote_ok(quote):
+    """A US quote, ``{value, currency}`` or a bare price: absent is no quote; supplied, it must be a price."""
+    if quote is None:
+        return True
+    return _quote_value(quote) is not None
+
+
+def _quotes_ok(row, *keys):
+    return all(_quote_ok(row.get(key)) for key in keys)
+
+
+def _us_event_row(row):
+    return _has_any("id", "slug")(row) and _list_of(
+        row, "markets", lambda m: isinstance(m, dict) and _quotes_ok(m, "bestBidQuote", "bestAskQuote")
+    )
+
+
+def _trade_row(row):
+    return (
+        isinstance(row, dict)
+        and isinstance(row.get("side"), str)
+        and _unit(row.get("price")) is not None
+        and _size(row.get("size")) is not None
+    )
+
+
+_SPORT_FIELDS = ("series", "tags", "ordering")
+
+
+def _sport_field(value):
+    return isinstance(value, str) or (isinstance(value, int) and not isinstance(value, bool))
+
+
+def _sport_row(row):
+    """A /sports row: a non-blank code, and its series, tags and ordering (when sent) as text or a number."""
+    return isinstance(row, dict) and _text(row.get("sport")) and all(_sport_field(row.get(k, "")) for k in _SPORT_FIELDS)
+
+
+def _sports(d):
+    # Polymarket always lists its sports: an empty list is a broken reply, not "no sports".
+    return isinstance(d, list) and bool(d) and all(map(_sport_row, d))
+
+
+def _market_types(d):
+    types = d.get("marketTypes") if isinstance(d, dict) else d
+    return isinstance(types, list) and all(isinstance(t, str) and t for t in types)
+
+
+_SHAPES = (
+    ("gamma", re.compile(r"/markets"), _rows("markets", _market_row, "markets with an id or slug")),
+    ("gamma", re.compile(r"/events"), _rows("events", _event_row, "events with an id or slug")),
+    ("gamma", re.compile(r"/series"), _rows("series", _has_any("id"), "series with an id")),
+    ("gamma", re.compile(r"/sports"), ("a non-empty list of sports with a code", _sports)),
+    ("gamma", re.compile(r"/sports/market-types"), ("a list (or an object with a 'marketTypes' list) of type names", _market_types)),
+    ("gamma", re.compile(r"/markets/[^/]+"), _object(_market_detail, "a market with an id or slug and its question or condition id")),
+    ("gamma", re.compile(r"/events/[^/]+"), _object(_event_row, "an event with an id or slug")),
+    ("clob", re.compile(r"/midpoint"), _priced("mid")),
+    # A midpoint of 0 is no market; a side or last-trade price of 0 is still a price.
+    ("clob", re.compile(r"/price"), _priced("price", zero_ok=True)),
+    ("clob", re.compile(r"/last-trade-price"), _priced("price", zero_ok=True)),
+    ("clob", re.compile(r"/books"), _rows(None, lambda row: _book(row) and _has_any("asset_id")(row), "order books with an asset id")),
+    ("clob", re.compile(r"/book"), ("an order book with 'bids' and 'asks' levels", _book)),
+    ("clob", re.compile(r"/prices-history"), _rows("history", _point, "price points")),
+    (
+        "us",
+        re.compile(r"/v1/markets/[^/]+/bbo"),
+        _object(
+            lambda d: isinstance(d.get("marketData"), dict) and _quotes_ok(d["marketData"], "bestBid", "bestAsk", "lastTradePx"),
+            "an object with a 'marketData' object of prices",
+        ),
+    ),
+    ("us", re.compile(r"/v1/events"), _object(lambda d: _list_of(d, "events", _us_event_row, optional=False), "an object with an 'events' list")),
+    ("data", re.compile(r"/v2/trades"), _object(lambda d: _list_of(d, "data", _trade_row, optional=False), "an object with a 'data' list of trades")),
+)
+
+
+def _shape_error(api, endpoint, data):
+    """None for a reply of the expected shape, else the error a failed read gives."""
+    if isinstance(data, dict) and data.get("error"):
+        return data
+    for name, pattern, (expected, ok) in _SHAPES:
+        if name == api and pattern.fullmatch(endpoint):
+            try:
+                fits = ok(data)
+            except Exception:
+                fits = False
+            if fits:
+                return None
+            return {"error": True, "status_code": "unexpected reply", "message": f"Polymarket {endpoint} did not return {expected}"}
+    return {"error": True, "status_code": "unexpected reply", "message": f"No expected shape is known for Polymarket {endpoint}"}
+
+
+def _read(api, request, endpoint, kwargs):
+    response = request(endpoint, **kwargs)
+    return _shape_error(api, endpoint, response) or response
+
+
+def _gamma(endpoint, **kwargs):
+    """A Gamma read checked against the shape it should have (see _SHAPES)."""
+    return _read("gamma", _gamma_request, endpoint, kwargs)
+
+
+def _clob(endpoint, **kwargs):
+    """A CLOB read checked against the shape it should have (see _SHAPES)."""
+    return _read("clob", _clob_request, endpoint, kwargs)
+
+
+def _us(endpoint, **kwargs):
+    """A Polymarket US read checked against the shape it should have (see _SHAPES)."""
+    return _read("us", _us_request, endpoint, kwargs)
+
+
+def _data(endpoint, **kwargs):
+    """A Data API read checked against the shape it should have (see _SHAPES)."""
+    return _read("data", _data_request, endpoint, kwargs)
+
+
+def _get_json(url, rate_limiter, cache_key, ttl, body=None, read=None):
+    """The decoded reply, cached; or an error dict. Never raises, and never keeps the shared-cache claim.
+
+    The caller claimed ``polymarket:{cache_key}`` in the shared cache; it is released here
+    unless the reply was kept (keeping it releases the claim).
+    """
+    kept = False
+    try:
+        raw, err = _http_fetch(url, rate_limiter, json.dumps(body).encode() if body else None)
+        if err is not None:
+            return err
+        try:
+            data = json.loads(raw.decode())
+        except Exception as e:
+            return {"error": True, "message": str(e)}
+        # Checked before caching: a reply of the wrong shape is not kept for the next call.
+        shape = _shape_error(*read, data) if read else None
+        if shape:
+            return shape
+        _cache_set(cache_key, data, ttl=ttl)
+        kept = True
+        return data
     except Exception as e:
-        _shared_cache.release(f"polymarket:{cache_key}")
-        return {"error": True, "message": str(e)}
-    _cache_set(cache_key, data, ttl=ttl)
-    return data
+        return {"error": True, "message": f"Polymarket read failed: {e}"}
+    finally:
+        if not kept:
+            _shared_cache.release(f"polymarket:{cache_key}")
 
 
 def _http_fetch(url, rate_limiter, body=None):
@@ -282,13 +562,8 @@ def _normalize_market(market):
     outcome_prices = _parse_json_field(market.get("outcomePrices", []))
 
     # Parse outcome prices to floats
-    parsed_prices = []
-    if outcome_prices:
-        for p in outcome_prices:
-            try:
-                parsed_prices.append(float(p) if isinstance(p, str) else p)
-            except (ValueError, TypeError):
-                parsed_prices.append(None)
+    # The same price reader as every other Polymarket price (a bad one was refused with the reply).
+    parsed_prices = [_unit(p) for p in outcome_prices]
 
     # Build outcomes list
     normalized_outcomes = []
@@ -363,11 +638,11 @@ def _normalize_event(event):
 
 
 def _safe_float(value, default=0.0):
-    """Safely convert a value to float."""
+    """Safely convert a value to float. A zero is shown as ``0.0``, never ``-0.0``."""
     if value is None:
         return default
     try:
-        return float(value)
+        return float(value) + 0.0
     except (ValueError, TypeError):
         return default
 
@@ -413,7 +688,7 @@ def get_sports_markets(request_data):
         if params.get("game_id"):
             query["game_id"] = params["game_id"]
 
-        response = _gamma_request("/markets", params=query)
+        response = _gamma("/markets", params=query)
         err = _check_error(response)
         if err:
             return err
@@ -470,10 +745,11 @@ def get_sports_events(request_data):
             query["series_id"] = params["series_id"]
 
         if sport:
-            series_id = _get_sports_config().get(sport, {}).get("series")
+            config = _get_sports_config()
+            series_id = config.get(sport, {}).get("series")
             # Never widen a league listing to every sport.
             if not series_id:
-                return _error(f"Could not resolve Polymarket sport '{sport}' to a series; see get_sports_config()")
+                return _unresolved_sport(sport, config) or _error(f"Could not resolve Polymarket sport '{sport}' to a series; see get_sports_config()")
             if query.get("series_id") and str(query["series_id"]) != str(series_id):
                 return _error(f"series_id {query['series_id']!r} does not match sport '{sport}' ({series_id})")
             query["series_id"] = series_id
@@ -481,7 +757,7 @@ def get_sports_events(request_data):
             if "tag_id" not in params:
                 del query["tag_id"]
 
-        response = _gamma_request("/events", params=query)
+        response = _gamma("/events", params=query)
         err = _check_error(response)
         if err:
             return err
@@ -516,7 +792,7 @@ def get_series(request_data):
             "offset": int(params.get("offset", 0)),
         }
 
-        response = _gamma_request("/series", params=query, ttl=600)
+        response = _gamma("/series", params=query, ttl=600)
         err = _check_error(response)
         if err:
             return err
@@ -564,7 +840,7 @@ def get_market_details(request_data):
             return _error("Either market_id or slug is required")
 
         endpoint = f"/markets/{slug}" if slug else f"/markets/{market_id}"
-        response = _gamma_request(endpoint, ttl=60)
+        response = _gamma(endpoint, ttl=60)
         err = _check_error(response)
         if err:
             return err
@@ -598,11 +874,11 @@ def get_event_details(request_data):
         if slug:
             # Gamma resolves slugs via query param, not path (the path
             # segment must be a numeric id).
-            response = _gamma_request("/events", params={"slug": slug}, ttl=60)
+            response = _gamma("/events", params={"slug": slug}, ttl=60)
             if isinstance(response, list):
                 response = response[0] if response else {}
         else:
-            response = _gamma_request(f"/events/{event_id}", ttl=60)
+            response = _gamma(f"/events/{event_id}", ttl=60)
         err = _check_error(response)
         if err:
             return err
@@ -635,13 +911,13 @@ def get_market_prices(request_data):
 
         if token_id and not token_ids:
             # Single price lookup
-            midpoint = _clob_request("/midpoint", params={"token_id": token_id})
+            midpoint = _clob("/midpoint", params={"token_id": token_id})
             err = _check_error(midpoint)
             if err:
                 return err
 
-            buy_price = _clob_request("/price", params={"token_id": token_id, "side": "BUY"})
-            sell_price = _clob_request("/price", params={"token_id": token_id, "side": "SELL"})
+            buy_price = _clob("/price", params={"token_id": token_id, "side": "BUY"})
+            sell_price = _clob("/price", params={"token_id": token_id, "side": "SELL"})
 
             price_data = {
                 "token_id": token_id,
@@ -654,24 +930,44 @@ def get_market_prices(request_data):
 
         else:
             # Batch price lookup
-            prices = []
+            prices, failed = [], []
             for tid in token_ids[:20]:  # Cap at 20 to avoid rate limits
-                midpoint = _clob_request("/midpoint", params={"token_id": tid})
-                if not _check_error(midpoint):
-                    prices.append(
-                        {
-                            "token_id": tid,
-                            "midpoint": _safe_float(midpoint.get("mid")),
-                        }
-                    )
-
+                midpoint = _clob("/midpoint", params={"token_id": tid})
+                err = _check_error(midpoint)
+                if err:
+                    failed.append({"token_id": tid, "message": err["message"]})
+                    continue
+                prices.append(
+                    {
+                        "token_id": tid,
+                        "midpoint": _safe_float(midpoint.get("mid")),
+                    }
+                )
+            # A token whose read failed has an unknown price, not none: say which.
+            if failed and not prices:
+                return _error(f"Price reads failed for every token: {failed[0]['message']}", {"failed": failed})
+            data = {"prices": prices, "count": len(prices)}
+            if failed:
+                data["warnings"] = failed
             return _success(
-                {"prices": prices, "count": len(prices)},
-                f"Retrieved prices for {len(prices)} tokens",
+                data,
+                f"Retrieved prices for {len(prices)} tokens"
+                + (f" ({len(failed)} token reads failed; results incomplete)" if failed else ""),
             )
 
     except Exception as e:
         return _error(f"Error fetching market prices: {str(e)}")
+
+
+def _depth(levels):
+    """Book levels with a price and a positive size, as floats."""
+    depth = []
+    for level in levels:
+        price = _unit(level.get("price")) if isinstance(level, dict) else None
+        size = _size(level.get("size")) if isinstance(level, dict) else None
+        if price is not None and size is not None and size > 0:
+            depth.append({"price": price, "size": size})
+    return depth
 
 
 def _order_book(token_id, response):
@@ -683,15 +979,9 @@ def _order_book(token_id, response):
     # each array (bids ascending, asks descending). Never assume order:
     # best bid is the highest bid, best ask is the lowest ask. Returned
     # arrays are sorted best-first so consumers reading [0] get the touch.
-    norm_bids = sorted(
-        ({"price": _safe_float(b.get("price")), "size": _safe_float(b.get("size"))} for b in bids),
-        key=lambda level: level["price"],
-        reverse=True,
-    )
-    norm_asks = sorted(
-        ({"price": _safe_float(a.get("price")), "size": _safe_float(a.get("size"))} for a in asks),
-        key=lambda level: level["price"],
-    )
+    # A level without a positive size is no depth: it neither sets the touch nor counts.
+    norm_bids = sorted(_depth(bids), key=lambda level: level["price"], reverse=True)
+    norm_asks = sorted(_depth(asks), key=lambda level: level["price"])
     best_bid = norm_bids[0]["price"] if norm_bids else 0
     best_ask = norm_asks[0]["price"] if norm_asks else 0
     spread = round(best_ask - best_bid, 4) if best_bid and best_ask else None
@@ -703,8 +993,8 @@ def _order_book(token_id, response):
         "best_bid": best_bid,
         "best_ask": best_ask,
         "spread": spread,
-        "bid_depth": len(bids),
-        "ask_depth": len(asks),
+        "bid_depth": len(norm_bids),
+        "ask_depth": len(norm_asks),
         # When the CLOB stamped this book (epoch milliseconds, as sent); absent if it did not.
         "timestamp": response.get("timestamp"),
     }
@@ -717,7 +1007,7 @@ def market_orderbooks(token_ids, read_at=None):
     """
     books = {}
     for start in range(0, len(token_ids), 100):
-        response = _clob_request("/books", body=[{"token_id": token_id} for token_id in token_ids[start : start + 100]])
+        response = _clob("/books", body=[{"token_id": token_id} for token_id in token_ids[start : start + 100]])
         if _check_error(response):
             continue
         for entry in response:
@@ -740,7 +1030,7 @@ def get_order_book(request_data):
         if not token_id:
             return _error("token_id is required")
 
-        response = _clob_request("/book", params={"token_id": token_id})
+        response = _clob("/book", params={"token_id": token_id})
         err = _check_error(response)
         if err:
             return err
@@ -758,7 +1048,7 @@ def get_sports_market_types(request_data):
     No params required.
     """
     try:
-        response = _gamma_request("/sports/market-types", ttl=3600)
+        response = _gamma("/sports/market-types", ttl=3600)
         err = _check_error(response)
         if err:
             return err
@@ -798,10 +1088,12 @@ def search_markets(request_data):
             series_id = config.get(sport, {}).get("series")
             if not series_id:
                 # Never widen a league search to every sport.
-                return _error(f"Could not resolve Polymarket sport '{sport}' to a series; see get_sports_config()")
+                return _unresolved_sport(sport, config) or _error(f"Could not resolve Polymarket sport '{sport}' to a series; see get_sports_config()")
 
         all_markets = []
         seen_ids = set()
+        # Reads that failed beside others: what the others found is kept, and the gap is said.
+        failed_reads, attempted = [], 0
 
         def _add(m):
             # An open event can hold closed markets: each market's own flags
@@ -825,7 +1117,7 @@ def search_markets(request_data):
                 "order": "volume",
                 "ascending": "false",
             }
-            response = _gamma_request("/events", params=event_params, ttl=60)
+            response = _gamma("/events", params=event_params, ttl=60)
             # Sole source for a league search: a provider error is not "no markets".
             err = _check_error(response)
             if err:
@@ -855,8 +1147,12 @@ def search_markets(request_data):
             if smt:
                 market_params["sports_market_types"] = smt
 
-            response = _gamma_request("/markets", params=market_params, ttl=60)
-            if not _check_error(response):
+            attempted += 1
+            response = _gamma("/markets", params=market_params, ttl=60)
+            err = _check_error(response)
+            if err:
+                failed_reads.append({"stage": "markets", "message": err["message"]})
+            else:
                 markets = response if isinstance(response, list) else response.get("markets", response)
                 if isinstance(markets, list):
                     for m in markets:
@@ -876,8 +1172,12 @@ def search_markets(request_data):
                 "order": "volume",
                 "ascending": "false",
             }
-            response = _gamma_request("/events", params=event_params, ttl=60)
-            if not _check_error(response):
+            attempted += 1
+            response = _gamma("/events", params=event_params, ttl=60)
+            err = _check_error(response)
+            if err:
+                failed_reads.append({"stage": "events", "message": err["message"]})
+            else:
                 events = response if isinstance(response, list) else response.get("events", response)
                 if isinstance(events, list):
                     for e in events:
@@ -889,14 +1189,21 @@ def search_markets(request_data):
                         for m in markets:
                             _add(m)
 
+        if attempted and len(failed_reads) == attempted:
+            # Every read failed: that is an outage, not "no markets".
+            return _error("Polymarket search failed: " + "; ".join(f"{f['stage']}: {f['message']}" for f in failed_reads))
+        data = {
+            "markets": all_markets[:limit],
+            "count": len(all_markets[:limit]),
+            "query": query or "(all sports)",
+            "sport": sport or None,
+        }
+        if failed_reads:
+            data["warnings"] = failed_reads
         return _success(
-            {
-                "markets": all_markets[:limit],
-                "count": len(all_markets[:limit]),
-                "query": query or "(all sports)",
-                "sport": sport or None,
-            },
-            f"Found {len(all_markets[:limit])} markets",
+            data,
+            f"Found {len(all_markets[:limit])} markets"
+            + (f" ({len(failed_reads)} of {attempted} reads failed; results incomplete)" if failed_reads else ""),
         )
 
     except Exception as e:
@@ -949,7 +1256,8 @@ def get_sports_config(request_data):
     try:
         config = _get_sports_config()
         if not config:
-            return _error("Failed to fetch sports configuration")
+            cause = getattr(config, "failure", None)
+            return _error("Failed to fetch sports configuration" + (f": {cause}" if cause else ""))
 
         sports = []
         for code, info in sorted(config.items()):
@@ -970,27 +1278,57 @@ def get_sports_config(request_data):
         return _error(f"Error fetching sports config: {str(e)}")
 
 
+class _UnreadConfig(dict):
+    """The empty mapping from a /sports read that failed, carrying why: an outage is not an unknown sport."""
+
+    def __init__(self, failure):
+        super().__init__()
+        self.failure = failure
+
+
+def _unresolved_sport(sport, config):
+    """The error for a sport with no series: the failed /sports read when there was one."""
+    failure = getattr(config, "failure", None)
+    if failure:
+        return _error(f"Could not read Polymarket's sports list to resolve '{sport}': {failure}")
+    return None
+
+
 def _get_sports_config():
-    """Fetch and cache the /sports endpoint mapping sport→series."""
+    """Fetch and cache the /sports endpoint mapping sport→series. A failed read is not cached."""
     cache_key = "sports_config"
     cached = _cache_get(cache_key)
-    if cached is not None:
+    # The derived mapping is checked like a raw entry: one that is empty or of another shape is built again.
+    if _sports_config_ok(cached):
         return cached
 
-    response = _gamma_request("/sports", ttl=3600)
-    if isinstance(response, list):
-        config = {}
-        for s in response:
-            code = s.get("sport", "")
-            if code:
-                config[code] = {
-                    "series": s.get("series", ""),
-                    "tags": s.get("tags", ""),
-                    "ordering": s.get("ordering", ""),
-                }
-        _cache_set(cache_key, config, ttl=3600)
-        return config
-    return {}
+    response = _gamma("/sports", ttl=3600)
+    err = _check_error(response)
+    if err or not isinstance(response, list):
+        return _UnreadConfig(err["message"] if err else "Unexpected Polymarket /sports response")
+    config = {}
+    for s in response:
+        code = s.get("sport", "")
+        if code:
+            config[code] = {
+                "series": s.get("series", ""),
+                "tags": s.get("tags", ""),
+                "ordering": s.get("ordering", ""),
+            }
+    _cache_set(cache_key, config, ttl=3600)
+    return config
+
+
+def _sports_config_ok(config):
+    """A derived config holds what a /sports reply that passed its check gives: non-blank codes and their fields."""
+    return (
+        isinstance(config, dict)
+        and bool(config)
+        and all(
+            _text(code) and isinstance(v, dict) and all(_sport_field(v.get(k)) for k in _SPORT_FIELDS)
+            for code, v in config.items()
+        )
+    )
 
 
 _KICKOFF_RE = re.compile(r"(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}(?::\d{2})?)(?:\.\d+)?(Z|[+-]\d{2}(?::?\d{2})?)")
@@ -1144,6 +1482,9 @@ def get_todays_events(request_data):
         config = _get_sports_config()
         series_id = config.get(sport, {}).get("series")
         if not series_id:
+            unread = _unresolved_sport(sport, config)
+            if unread:
+                return unread
             available = ", ".join(sorted(config.keys()))
             return _error(f"Unknown sport '{sport}'. Available: {available}")
 
@@ -1162,7 +1503,7 @@ def get_todays_events(request_data):
         if offset:
             event_params["offset"] = offset
 
-        response = _gamma_request("/events", params=event_params, ttl=60)
+        response = _gamma("/events", params=event_params, ttl=60)
         err = _check_error(response)
         if err:
             return err
@@ -1258,7 +1599,7 @@ def get_price_history(request_data):
                 query["endTs"] = int(end_time)
         query["fidelity"] = int(params.get("fidelity", 120))
 
-        response = _clob_request("/prices-history", params=query, ttl=60)
+        response = _clob("/prices-history", params=query, ttl=60)
         err = _check_error(response)
         if err:
             return err
@@ -1289,18 +1630,20 @@ def get_last_trade_price(request_data):
         if not token_id:
             return _error("token_id is required")
 
-        response = _clob_request("/last-trade-price", params={"token_id": token_id}, ttl=15)
+        response = _clob("/last-trade-price", params={"token_id": token_id}, ttl=15)
         err = _check_error(response)
         if err:
             return err
 
+        price = _safe_float(response.get("price"))
         return _success(
             {
                 "token_id": token_id,
-                "price": _safe_float(response.get("price")),
+                "price": price,
                 "side": response.get("side", ""),
             },
-            f"Last trade price: {response.get('price', 'N/A')}",
+            # A zero is shown as 0.0, never -0.0; any other price as sent.
+            f"Last trade price: {price if price == 0 else response.get('price', 'N/A')}",
         )
 
     except Exception as e:
@@ -1325,7 +1668,7 @@ def get_esports_events(request_data):
             "order": "volume",
             "ascending": "false",
         }
-        response = _gamma_request("/events", params=q, ttl=60)
+        response = _gamma("/events", params=q, ttl=60)
         err = _check_error(response)
         if err:
             return err
@@ -1375,11 +1718,7 @@ def _quote_value(quote):
     """A US ``{value, currency}`` quote as a float in [0, 1], else None."""
     if isinstance(quote, dict):
         quote = quote.get("value")
-    try:
-        value = float(quote)
-    except (TypeError, ValueError):
-        return None
-    return value if 0.0 <= value <= 1.0 else None
+    return _unit(quote)
 
 
 def _price(value):
@@ -1431,7 +1770,7 @@ def _us_sides(market, bid, ask):
 def _us_bbo(market_slug):
     """Live best bid/offer for a US market, or an error dict. Short cache."""
     slug = urllib.parse.quote(market_slug, safe="")
-    response = _us_request(f"/v1/markets/{slug}/bbo", ttl=5)
+    response = _us(f"/v1/markets/{slug}/bbo", ttl=5)
     if isinstance(response, dict) and response.get("error"):
         return None, response
     data = response.get("marketData") if isinstance(response, dict) else None
@@ -1523,7 +1862,7 @@ def _global_event_summary(event):
 
 def _us_events(params):
     """US events for a filter, or an error dict. Never treats an outage as 'no match'."""
-    response = _us_request("/v1/events", params=params, ttl=60)
+    response = _us("/v1/events", params=params, ttl=60)
     if isinstance(response, dict) and response.get("error"):
         return None, response
     events = response.get("events") if isinstance(response, dict) else None
@@ -1548,7 +1887,7 @@ def _load_global_event(params):
     market_slug = str(params.get("market_slug") or "").strip()
 
     if market_slug and not (event_id or event_slug):
-        response = _gamma_request("/markets", params={"slug": market_slug}, ttl=60)
+        response = _gamma("/markets", params={"slug": market_slug}, ttl=60)
         err = _check_error(response)
         if err:
             return None, err
@@ -1560,11 +1899,11 @@ def _load_global_event(params):
         event_id = "" if event_slug else str(events[0].get("id") or "")
 
     if event_slug:
-        response = _gamma_request("/events", params={"slug": event_slug}, ttl=60)
+        response = _gamma("/events", params={"slug": event_slug}, ttl=60)
         if isinstance(response, list):
             response = response[0] if response else {}
     elif event_id:
-        response = _gamma_request(f"/events/{event_id}", ttl=60)
+        response = _gamma(f"/events/{event_id}", ttl=60)
     else:
         return None, _error("One of event_slug, event_id or market_slug is required")
 

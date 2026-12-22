@@ -90,6 +90,38 @@ def test_schedule_covers_every_competition_in_a_few_requests(monkeypatch):
     assert len(calls) == 4
 
 
+def test_a_season_that_is_over_still_has_a_next_game(monkeypatch):
+    """The next Flamengo game, asked with the 2026 season in December, came back as none."""
+    _install(monkeypatch, _between_seasons)
+    result = _schedule(season_year="2026")
+    assert [e["id"] for e in result["events"]] == ["2", "1"], "the season's own games only"
+    assert (result["last_game"]["id"], result["next_game"]["id"]) == ("1", "3")
+    assert _schedule(season_year="2026", competition_id="serie-a-brazil")["next_game"]["id"] == "4"
+
+
+def test_one_competitions_games_do_not_say_when_the_team_is_off(monkeypatch):
+    """Its next league game is on January 27, but it plays in the state championship on January 13."""
+    _install(monkeypatch, _between_seasons)
+    one = _schedule(competition_id="serie-a-brazil")
+    assert one["days_off"] is None
+    assert one["note"].startswith("One competition's games only.")
+    every = _schedule()
+    assert every["days_off"].endswith("Next game: Wed, Jan 13, 2027.")
+    assert "note" not in every
+
+
+def test_an_unknown_competition_is_not_an_empty_schedule_or_an_unknown_team(monkeypatch):
+    """"ucl" read as a club without games by its id."""
+    _install(monkeypatch, _between_seasons)
+    result = _schedule(competition_id="ucl")
+    assert result["error"] is True
+    assert result["message"].startswith("Unknown competition: ucl. This team plays in: ")
+    assert "serie-a-brazil" in result["message"]
+    # One league's rows do not say where else the team plays.
+    one_league = _schedule(league_slug="bra.1", competition_id="ucl")
+    assert one_league["message"] == "Unknown competition: ucl."
+
+
 def test_schedule_names_the_last_and_next_game(monkeypatch):
     _install(monkeypatch, _between_seasons)
     result = _schedule()
@@ -218,6 +250,9 @@ def test_cup_ties_settled_late_are_finished(status, shootout, expected):
     assert event["status"] == "closed"
     assert event["scores"] == {"home": 1, "away": 1}
     assert event.get("shootout") == expected
+    # "No winner shown", an answer said of a final won on penalties: it had read the teams and the score only.
+    sides = [(c.get("shootout_score"), c.get("winner")) for c in event["competitors"]]
+    assert sides == ([(4, True), (3, False)] if expected else [(None, None), (None, None)])
 
 
 # ---- search_team ----

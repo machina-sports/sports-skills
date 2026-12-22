@@ -46,7 +46,7 @@ def venue(monkeypatch):
     """Fake Kalshi; ``venue[series]`` is its open events, or an error message."""
     series = {}
 
-    def fetch(query, max_events, ttl=60):
+    def fetch(query, max_events, ttl=60, report=None, budget=None):
         events = series.get(query["series_ticker"], [])
         return ([], {"error": True, "message": events}) if isinstance(events, str) else (events, None)
 
@@ -76,7 +76,7 @@ def test_a_night_lists_the_line_nearest_even_for_each_games_top_players(venue):
         "points",
         "2026-12-22",
     )
-    assert (event["markets"][0]["yes_price"], event["markets"][0]["no_price"]) == (61, 38)
+    assert (event["markets"][0]["yes_price"], event["markets"][0]["no_price"]) == (62, 39)
     assert result["data"]["lines_listed"] == 8
 
 
@@ -165,3 +165,67 @@ def test_an_unknown_sport_stat_or_date_is_an_error_that_lists_the_choices(venue,
     result = markets.get_player_props(**bad)
     assert result["status"] is False
     assert {"nhl": "nba, nfl", "nba": "points" if "stat" in bad else "YYYY-MM-DD"}[bad["sport"]] in result["message"]
+
+
+def _kalshi_answers(monkeypatch, events, cursor=lambda start: ""):
+    """Kalshi's ``/events`` over HTTP: ``events``, then one empty game a page; ``cursor(start)`` names the next."""
+    import json
+    import urllib.parse
+
+    def fetch(url, **kwargs):
+        start = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query).get("cursor", ["0"])[0]
+        page = events if start == "0" else [_event("KXNBAPTS", "26DEC29", f"G{start}", "Later game", "Points", [])]
+        return json.dumps({"events": page, "cursor": cursor(int(start))}).encode(), None
+
+    monkeypatch.setattr(kalshi, "_cache", {})
+    monkeypatch.setattr(kalshi, "_http_fetch", fetch)
+
+
+def _hundred_lines(pair):
+    players = [(f"Player {n // 5} {pair}", f"{5 + n % 5 * 5}+ points", 51, 47) for n in range(100)]
+    return _event("KXNBAPTS", "26DEC22", pair, pair, "Points", players)
+
+
+def test_a_slate_past_a_thousand_lines_keeps_every_game(monkeypatch):
+    # Eleven games of 100 lines each: a thousand-line cut before grouping lost the last game.
+    pairs = ["DALDEN", "BOSMIA", "LALGSW", "NYKBKN", "PHIATL", "HOUDET"]
+    pairs += ["INDCHI", "PHXLAC", "TORMEM", "UTASAC", "POROKC"]
+    _kalshi_answers(monkeypatch, [_hundred_lines(pair) for pair in pairs])
+    data = markets.get_player_props(sport="nba", stat="points", date="2026-12-22")["data"]
+    assert data["lines_listed"] == 1100
+    assert len(data["kalshi"]) == 11
+    assert "warnings" not in data
+
+
+def test_a_slate_read_only_in_part_says_so(monkeypatch):
+    _kalshi_answers(monkeypatch, [_hundred_lines("DALDEN")], cursor=lambda start: str(start + 1))
+    data = markets.get_player_props(sport="nba", stat="points", date="2026-12-22")["data"]
+    assert len(data["kalshi"]) == 1
+    assert data["warnings"] == ["points lines were read only in part: KXNBAPTS stopped after 25 pages (25 events)"]
+
+
+def test_a_team_is_matched_by_its_game_never_by_a_players_name(venue):
+    # "Washington Wizards" returned P.J. Washington's line from Dallas vs Denver.
+    lines = [("P.J. Washington", "15+ points", 51, 47)]
+    venue["KXNBAPTS"] = [_event("KXNBAPTS", "26DEC22", "DALDEN", "Dallas vs Denver", "Points", lines)]
+
+    def players(query):
+        result = markets.get_player_props(sport="nba", stat="points", query=query)
+        return [m["title"] for event in (result["data"] or {}).get("kalshi", []) for m in event["markets"]]
+
+    assert players("Washington Wizards") == [] == players("Wizards")
+    assert players("P.J. Washington") == ["P.J. Washington: 15+ points"] == players("Dallas Mavericks")
+    found = kalshi.search_markets({"params": {"sport": "nba", "query": "Washington Wizards"}})
+    assert found["data"]["markets"] == []
+    # What a line counts is not a name: the team is still all the query names.
+    assert players("Washington Wizards points") == []
+    found = kalshi.search_markets({"params": {"sport": "nba", "query": "Washington Wizards points"}})
+    assert found["data"]["markets"] == []
+
+
+def test_a_team_total_is_still_the_teams_line(venue):
+    # A team's own total has a player line's shape, "Washington: 110+ points"; it is the team's.
+    lines = [("Washington", "110+ points", 50, 48)]
+    venue["KXNBATEAMTOTAL"] = [_event("KXNBATEAMTOTAL", "26DEC22", "WASBOS", "Pro Basketball", "Team Points", lines)]
+    found = kalshi.search_markets({"params": {"sport": "nba", "query": "Washington Wizards"}})
+    assert [m["title"] for m in found["data"]["markets"]] == ["Washington: 110+ points"]

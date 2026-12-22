@@ -5,6 +5,7 @@ Wraps ESPN public endpoints. No API keys required. Zero config.
 
 from __future__ import annotations
 
+from sports_skills._game_part import game_part as _game_part
 from sports_skills._ncaa import (
     fetch_boxscore as _fetch_ncaa_boxscore,
 )
@@ -30,6 +31,7 @@ from sports_skills._ncaa import (
     guard as _ncaa_guard,
 )
 from sports_skills._response import wrap
+from sports_skills.cfb._connector import SPORT_PATH as _SPORT_PATH
 from sports_skills.cfb._connector import (
     get_futures as _get_futures,
 )
@@ -125,10 +127,10 @@ def get_team_roster(*, team_id: str) -> dict:
 
 
 def get_team_schedule(*, team_id: str, season: int | None = None, season_type: str | None = None) -> dict:
-    """Get schedule for a specific college football team.
+    """Get schedule for a specific college football team, by name, abbreviation or ESPN id.
 
     Args:
-        team_id: ESPN team ID.
+        team_id: ESPN team ID, abbreviation or name (e.g. "Alabama").
         season: Season year. Defaults to current.
         season_type: "regular", "postseason" (alias "playoffs"), "preseason", or "all"
             (regular + postseason). Omitted, ESPN's default (regular season) is returned.
@@ -186,6 +188,27 @@ def get_schedule(
     return wrap(_get_schedule(_params(season=season, week=week, group=group, season_type=season_type)))
 
 
+def get_game_part(
+    *,
+    team_id: str | None = None,
+    event_id: str | None = None,
+    period: int | None = None,
+    last_minutes: int | None = None,
+    player: str | None = None,
+) -> dict:
+    """What happened in one part of a college football game (a quarter or the last minutes), play by play: give the team for its latest or current game.
+
+    Args:
+        team_id: ESPN team ID, abbreviation or name (e.g. "Alabama"), for the team's latest started game.
+        event_id: ESPN event ID, for any other game.
+        period: Which quarter (5 = 1st overtime).
+        last_minutes: The last minutes of the game, or of ``period`` when both are given.
+        player: Not available for football.
+    """
+    params = _params(team_id=team_id, event_id=event_id, period=period, last_minutes=last_minutes, player=player)
+    return wrap(_game_part(_SPORT_PATH, params, _get_team_schedule))
+
+
 def get_play_by_play(*, event_id: str) -> dict:
     """Get drive-by-drive play-by-play data for a college football game.
 
@@ -222,10 +245,10 @@ def get_futures(*, limit: int | None = None, season_year: int | None = None) -> 
 def get_team_stats(
     *, team_id: str, season_year: int | None = None, season_type: int | None = None
 ) -> dict:
-    """Get college football team season statistics.
+    """Get college football team season statistics, main numbers first, by team name, abbreviation or ESPN id.
 
     Args:
-        team_id: ESPN team ID.
+        team_id: ESPN team ID, abbreviation or name (e.g. "Alabama").
         season_year: Season year. Defaults to current.
         season_type: 2 = regular season (default), 3 = postseason.
     """
