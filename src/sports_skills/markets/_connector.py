@@ -460,39 +460,88 @@ def _unique_dashboard_rows(rows: list[dict]) -> list[dict]:
     return [row for ticker, row in selected.items() if ticker not in conflicts]
 
 
-#: A note that a Kalshi listing was read only in part, or not at all, and what is missing.
-_KALSHI_CUT_NOTE = re.compile(
-    r"^Kalshi (?:search(?: for '[^']*')? read a listing only in part|listing is incomplete): (.+)$"
-)
-_KALSHI_FAILED_NOTE = re.compile(r"^Kalshi (?:search|fetch) failed(?: for '[^']*')?: (.+)$")
+class _KalshiGaps:
+    """Each Kalshi list one answer read only in part (``cut``) or not at all (``failed``), and why."""
+
+    def __init__(self):
+        self.cut: dict[str, None] = {}
+        self.failed: dict[str, None] = {}
+        self._lock = threading.Lock()
+
+    def add(self, cut=(), failed=()) -> None:
+        with self._lock:
+            self.cut.update(dict.fromkeys(cut))
+            self.failed.update(dict.fromkeys(failed))
+
+    def view(self) -> dict:
+        """``{"cut": [...], "failed": [...]}``, each reason once; {} when every list was read whole."""
+        with self._lock:
+            return {key: list(found) for key, found in (("cut", self.cut), ("failed", self.failed)) if found}
 
 
-def _with_listing_gaps(message: str, notes) -> str:
-    """``message`` plus, once each, what the notes say Kalshi left unread: an answer built
-    on a cut or failed listing says so where it is read first, not only in data. A cut
-    counts whether or not anything matched."""
-    cut, failed = _listing_gaps(notes)
-    if cut:
-        message += f" Kalshi listing read only in part: {'; '.join(cut)}."
-    if failed:
-        message += f" Kalshi could not be read: {'; '.join(failed)}."
+#: The gaps of the answer under way (``_kalshi_gap_scope``), shared by the threads it starts.
+_KALSHI_GAPS = contextvars.ContextVar("markets_kalshi_gaps", default=None)
+
+
+def _kalshi_gap_scope(fn):
+    """Every public markets answer that reads Kalshi: what its reads left out is collected
+    (an outer answer gets it too) and said once, in data as ``listing_gaps`` and in the
+    message. An answer with a gap is never cached (``_cacheable_odds``)."""
+
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        outer, gaps = _KALSHI_GAPS.get(), _KalshiGaps()
+        token = _KALSHI_GAPS.set(gaps)
+        try:
+            result = fn(*args, **kwargs)
+        finally:
+            _KALSHI_GAPS.reset(token)
+            if outer is not None:
+                outer.add(gaps.cut, gaps.failed)
+        _say_gaps(result, gaps.view())
+        return result
+
+    return wrapper
+
+
+def _say_gaps(result, gaps: dict) -> None:
+    """Put ``gaps`` in the answer's data and, each reason it does not already say, in its message."""
+    if not gaps or not isinstance(result, dict):
+        return
+    data = result.get("data")
+    if isinstance(data, dict):
+        data["listing_gaps"] = gaps
+    else:
+        result["data"] = {"listing_gaps": gaps}
+    message = str(result.get("message") or "")
+    unsaid = {key: [why for why in gaps.get(key, []) if why not in message] for key in ("cut", "failed")}
+    result["message"] = _with_listing_gaps(message, unsaid).strip()
+
+
+def _with_listing_gaps(message: str, gaps: dict) -> str:
+    """``message`` plus, once each, what Kalshi left unread: an answer built on a cut or
+    failed listing says so where it is read first, not only in data. A cut counts whether
+    or not anything matched."""
+    if (gaps.get("cut") or gaps.get("failed")) and message and message.rstrip()[-1] not in ".!?:":
+        message = message.rstrip() + "."
+    if gaps.get("cut"):
+        message += f" Kalshi listing read only in part: {'; '.join(gaps['cut'])}."
+    if gaps.get("failed"):
+        message += f" Kalshi could not be read: {'; '.join(gaps['failed'])}."
     return message
 
 
-def _listing_gaps(notes) -> tuple[list[str], list[str]]:
-    """(what was cut, why a read failed), each once, from notes in any of their forms."""
-    cut: dict[str, None] = {}
-    failed: dict[str, None] = {}
-    for note in notes:
-        if found := _KALSHI_CUT_NOTE.match(note):
-            cut[found.group(1)] = None
-        elif found := _KALSHI_FAILED_NOTE.match(note):
-            failed[found.group(1)] = None
-    return list(cut), list(failed)
+def _kalshi_gaps(result: dict) -> tuple[list[str], list[str]]:
+    """(each list a Kalshi reply read only in part, and why; each list that failed, and why).
 
-
-def _game_notes(games) -> list[str]:
-    return [note for game in games for note in game.get("notes") or []]
+    Read from the reply's gap fields (``truncated_reasons``, ``failed_reasons``,
+    ``matched``), never from its message.
+    """
+    data = result.get("data") if isinstance(result.get("data"), dict) else {}
+    cut = [str(why) for why in data.get("truncated_reasons") or []]
+    if data.get("matched"):
+        cut.append(f"the first {data.get('count')} of {data['matched']} matches")
+    return cut, [str(why) for why in data.get("failed_reasons") or []]
 
 
 def _kalshi_gap(result: dict) -> str:
@@ -501,15 +550,20 @@ def _kalshi_gap(result: dict) -> str:
     The lists and why ("KXNBAGAME Kalshi repeated a page cursor"), not the whole
     message: a note built on it would say "the listing is incomplete" twice.
     """
-    data = result.get("data") or {}
-    gap = data.get("failed_series") or data.get("partial_series") or data.get("truncated_series") or data.get("matched")
-    if not gap:
-        return ""
-    message = result.get("message", "")
-    for lead in ("the listing is incomplete, ", "No match in the lists that answered; "):
-        if lead in message:
-            return message.split(lead, 1)[1]
-    return message
+    cut, failed = _kalshi_gaps(result)
+    return "; ".join([*failed, *cut])
+
+
+def _record_kalshi(result: dict | None = None, failure: str = "") -> None:
+    """Add what one Kalshi read left out to the answer under way: its gaps, or the whole
+    read when it failed with none named (an outage)."""
+    gaps = _KALSHI_GAPS.get()
+    if gaps is None:
+        return
+    cut, failed = _kalshi_gaps(result or {})
+    if failure or (result is not None and not result.get("status") and not cut and not failed):
+        failed = [failure or (result or {}).get("message") or "Kalshi search failed"]
+    gaps.add(cut, failed)
 
 
 def _search_kalshi(
@@ -546,8 +600,10 @@ def _search_kalshi(
     except Exception as exc:
         logger.warning("Kalshi search failed: %s", exc)
         _note(report, "error", str(exc))
+        _record_kalshi(failure=str(exc))
         return []
 
+    _record_kalshi(result)
     if not result.get("status") and not _kalshi_gap(result):
         _note(report, "error", result.get("message", "Kalshi search returned an error"))
         return []
@@ -1702,8 +1758,8 @@ def _cacheable_odds(result) -> bool:
     if not isinstance(result, dict) or result.get("status") is not True:
         return False
     data = result.get("data")
-    if not isinstance(data, dict) or data.get("warnings"):
-        return False
+    if not isinstance(data, dict) or data.get("warnings") or data.get("listing_gaps"):
+        return False  # a Kalshi list read only in part, or not at all, is read again next time
     sources = data.get("sources", {})
     return isinstance(sources, dict) and all(
         isinstance(source, dict) and source.get("outcome") != "error" and not source.get("warnings")
@@ -1758,6 +1814,7 @@ def _odds_cached(name: str, fields: tuple[str, ...]):
 
 @_odds_cached("get_todays_markets", ("sport", "date", "view"))
 @_one_kalshi_budget
+@_kalshi_gap_scope
 def get_todays_markets(request_data: dict) -> dict:
     """Fetch ESPN schedule, search Kalshi, Polymarket, ProphetX, Novig and Gemini, return unified dashboard.
 
@@ -1956,7 +2013,7 @@ def get_todays_markets(request_data: dict) -> dict:
             ),
         },
         warnings,
-        _with_listing_gaps(f"Found {len(dashboard)} game(s) with market data.", warnings),
+        f"Found {len(dashboard)} game(s) with market data.",
     )
 
 
@@ -2069,6 +2126,7 @@ def _main_player_lines(lines: list[dict], players_shown: int) -> list[dict]:
 
 @_odds_cached("get_player_props", ("sport", "query", "stat", "date"))
 @_one_kalshi_budget
+@_kalshi_gap_scope
 def get_player_props(request_data: dict) -> dict:
     """Kalshi's player lines for a night's games, or every line for one player.
 
@@ -2126,6 +2184,7 @@ def get_player_props(request_data: dict) -> dict:
 
 @_odds_cached("get_game_lines", ("sport", "query", "line", "date"))
 @_one_kalshi_budget
+@_kalshi_gap_scope
 def get_game_lines(request_data: dict) -> dict:
     """Kalshi's over/unders and spreads: each game's main line, or the ladder of a named game.
 
@@ -2627,6 +2686,7 @@ def _poly_us_legs(us_event: dict, identity: dict, side_for_label) -> tuple[list,
 
 @_odds_cached("compare_odds", ("sport", "event_id"))
 @_one_kalshi_budget
+@_kalshi_gap_scope
 def compare_odds(request_data: dict) -> dict:
     """ESPN odds + prediction market prices, normalized side-by-side.
 
@@ -3698,6 +3758,7 @@ def _resolve_espn_game(sport: str, date: str, check) -> tuple[str | None, str]:
 
 
 @_one_kalshi_budget
+@_kalshi_gap_scope
 def compare_market_url(request_data: dict) -> dict:
     """Pasted Polymarket, Polymarket US or Kalshi game URL -> compare_odds for the same ESPN game.
 
@@ -3791,6 +3852,7 @@ def _get_meta_sport_markets(sport: str, status: str, limit: int) -> dict:
                 from sports_skills import kalshi
 
                 result = kalshi.search_markets(sport=league, status=status, limit=limit)
+                _record_kalshi(result)
                 if result.get("status"):
                     items = result.get("data", {}).get("markets", []) or []
                     if isinstance(items, list):
@@ -3800,6 +3862,7 @@ def _get_meta_sport_markets(sport: str, status: str, limit: int) -> dict:
                 else:
                     warnings.append(f"Kalshi {league} fetch failed: {result.get('message', '')}")
             except Exception as exc:
+                _record_kalshi(failure=str(exc))
                 warnings.append(f"Kalshi {league} fetch failed: {exc}")
 
         if league in POLYMARKET_SPORTS:
@@ -3854,6 +3917,7 @@ def _get_meta_sport_markets(sport: str, status: str, limit: int) -> dict:
 
 
 @_one_kalshi_budget
+@_kalshi_gap_scope
 def get_sport_markets(request_data: dict) -> dict:
     """Sports-filtered market listing on Kalshi and Polymarket.
 
@@ -3890,6 +3954,7 @@ def get_sport_markets(request_data: dict) -> dict:
             from sports_skills import kalshi
 
             result = kalshi.search_markets(sport=sport, status=status, limit=limit)
+            _record_kalshi(result)
             if result.get("status"):
                 kalshi_markets = result.get("data", {}).get("markets", [])
                 if not isinstance(kalshi_markets, list):
@@ -3900,6 +3965,7 @@ def get_sport_markets(request_data: dict) -> dict:
             else:
                 warnings.append(f"Kalshi fetch failed: {result.get('message', '')}")
         except Exception as exc:
+            _record_kalshi(failure=str(exc))
             warnings.append(f"Kalshi fetch failed: {exc}")
 
     # Polymarket: filter by sport code via series_id
@@ -4296,8 +4362,6 @@ def _game_contracts(sport: str, identity: dict) -> tuple[dict, list[str]]:
             for side in sides:
                 if not _kalshi_ticker_identity(ticker, sport, identity, side):
                     sides[side][ticker] = str(event.get("event_ticker") or "")
-    if report.get("incomplete"):
-        notes.append(f"Kalshi search read a listing only in part: {report['incomplete']}")
     if report.get("transport") == "error":
         notes.append(f"Kalshi search failed: {report.get('detail', '')}")
     elif all(len(found) == 1 for found in sides.values()):
@@ -4308,6 +4372,9 @@ def _game_contracts(sport: str, identity: dict) -> tuple[dict, list[str]]:
         notes.append(f"Kalshi: ambiguous full-game candidates {tickers}; refusing to pick one")
     elif sides["home"] or sides["away"]:
         notes.append("Kalshi: only one side of the game validated; half a market is skipped")
+    if "kalshi" not in contracts and report.get("incomplete"):
+        # Only a game left without its market: one that has it was not skipped for the gap.
+        notes.append(f"Kalshi search read a listing only in part: {report['incomplete']}")
 
     poly_report: dict = {}
     market, reason, refuse = _find_poly_game_market(sport, identity, "home", poly_report)
@@ -4511,6 +4578,7 @@ def _with_quote_ages(result: dict) -> dict:
 
 
 @_one_kalshi_budget
+@_kalshi_gap_scope
 def scan_ev(request_data: dict) -> dict:
     """Executable asks below ESPN's de-vigged line, with quote ages as of this call."""
     params = dict(request_data.get("params", {}))
@@ -4521,6 +4589,7 @@ def scan_ev(request_data: dict) -> dict:
     return _with_quote_ages(_scan_ev({"params": params}))
 
 
+@_kalshi_gap_scope
 def _scan_ev_all(params: dict) -> dict:
     """One value scan over every sport, its rows named by sport and ranked together."""
     sports = sorted(SCOREBOARD_SPORTS)
@@ -4541,15 +4610,9 @@ def _scan_ev_all(params: dict) -> dict:
     if not params.get("query"):
         closest = [] if opportunities else closest[:3]
     games = sum(data["games_priced"] for data in done)
-    gaps = [
-        note
-        for note in dict.fromkeys([*warnings, *(gap for data in done for gap in data.get("listing_gaps") or [])])
-        if any(_listing_gaps([note]))
-    ]
     return _success_partial(
         {
             **done[0],
-            **({"listing_gaps": gaps} if gaps else {}),
             "sport": "all",
             "opportunities": opportunities,
             "closest": closest,
@@ -4559,20 +4622,19 @@ def _scan_ev_all(params: dict) -> dict:
             "skipped": [row for data in done for row in data["skipped"]],
         },
         warnings,
-        _with_listing_gaps(
-            f"{len(opportunities)} side(s) priced below ESPN's fair probability across {games} pregame game(s).",
-            gaps,
-        ),
+        f"{len(opportunities)} side(s) priced below ESPN's fair probability across {games} pregame game(s).",
     )
 
 
 @_one_kalshi_budget
+@_kalshi_gap_scope
 def scan_arbitrage(request_data: dict) -> dict:
     """Game-winner pairs costing under $1, with quote ages as of this call."""
     return _with_quote_ages(_scan_arbitrage(request_data))
 
 
 @_odds_cached("scan_ev", ("sport", "date", "query"))
+@_kalshi_gap_scope
 def _scan_ev(request_data: dict) -> dict:
     """Executable asks on the slate's game-winner contracts vs ESPN's de-vigged line.
 
@@ -4683,16 +4745,13 @@ def _scan_ev(request_data: dict) -> dict:
             "disclaimer": _SCAN_DISCLAIMER,
         },
         warnings,
-        _with_listing_gaps(message, [*warnings, *_game_notes(games)]),
+        message,
     )
-    # The notes of a listing read only in part or not at all, for the all-sport scan to say too.
-    gaps = [note for note in [*warnings, *_game_notes(games)] if any(_listing_gaps([note]))]
-    if gaps:
-        result["data"]["listing_gaps"] = gaps
     return result
 
 
 @_odds_cached("scan_arbitrage", ("sport", "date"))
+@_kalshi_gap_scope
 def _scan_arbitrage(request_data: dict) -> dict:
     """Games whose cheapest home ask + cheapest away ask cost less than $1.
 
@@ -4755,10 +4814,7 @@ def _scan_arbitrage(request_data: dict) -> dict:
             "disclaimer": _SCAN_DISCLAIMER,
         },
         warnings,
-        _with_listing_gaps(
-            f"{len(opportunities)} game(s) where both sides cost under $1 across {len(games)} game(s).",
-            [*warnings, *_game_notes(games)],
-        ),
+        f"{len(opportunities)} game(s) where both sides cost under $1 across {len(games)} game(s).",
     )
 
 
@@ -4895,6 +4951,7 @@ def _ticker_date(ticker: str) -> str | None:
 
 @_odds_cached("smart_money", ("sport", "date", "ticker"))
 @_one_kalshi_budget
+@_kalshi_gap_scope
 def smart_money(request_data: dict) -> dict:
     """Large and block trades on the slate's game-winner contracts, summed per side.
 
@@ -5239,6 +5296,7 @@ def _attach_other_venues(matches: list[dict], sport: str, warnings: list[str]) -
 
 
 @_one_kalshi_budget
+@_kalshi_gap_scope
 def match_markets(request_data: dict) -> dict:
     """Pair the same game across Kalshi and Polymarket, then Novig, ProphetX and Gemini.
 
@@ -5406,7 +5464,7 @@ def match_markets(request_data: dict) -> dict:
             },
         },
         warnings,
-        _with_listing_gaps(f"Matched {len(matches)} game(s) across venues for {sport}.", warnings),
+        f"Matched {len(matches)} game(s) across venues for {sport}.",
     )
 
 
@@ -6077,6 +6135,7 @@ def _kalshi_game_search(
         },
         cap=False,
     )
+    _record_kalshi(result)
     gap = _kalshi_gap(result) if result.get("status") else result.get("message") or "Kalshi search failed"
     if gap and report is not None:
         report.setdefault("gaps", []).append(gap)
@@ -6089,7 +6148,7 @@ def _kalshi_game_search(
 def _unresolved(report: dict) -> None:
     """No market resolved; with a gap in the listing, say the market may be in the part not read."""
     if report.get("gaps"):
-        report["reason"] = f"the Kalshi listing was read only in part: {'; '.join(report['gaps'])}"
+        report["reason"] = f"the Kalshi listing was read only in part: {'; '.join(dict.fromkeys(report['gaps']))}"
     return None
 
 
@@ -6279,6 +6338,7 @@ def _espn_game_frame(sport: str, event_id: str) -> tuple[dict | None, str]:
 
 
 @_one_kalshi_budget
+@_kalshi_gap_scope
 def resolve_game_market(request_data: dict) -> dict:
     """Resolve one ESPN game to its Kalshi game-winner market (home side).
 
@@ -6343,6 +6403,7 @@ def resolve_game_market(request_data: dict) -> dict:
 
 
 @_one_kalshi_budget
+@_kalshi_gap_scope
 def get_live_tick(request_data: dict) -> dict:
     """Live market tick for an in-progress game — Kalshi home price + ESPN frame.
 
