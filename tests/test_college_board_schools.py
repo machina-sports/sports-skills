@@ -255,6 +255,7 @@ NCCU_MICHIGAN = (("North Carolina Central", "Eagles", "NCCU"), ("Michigan", "Wol
 # ESPN's short name for Miami (OH) is "Miami OH"; "Miami" is Miami (FL)'s.
 _MIAMI_OH_SHORT = _with_short(_game(1, MIAMI_OH, DUKE), "Miami OH", "Duke")
 _MIAMI_OH_FAKE_SHORT = _with_short(_game(1, MIAMI_OH, DUKE), "Miami", "Duke")
+PENN_ESPN = ("Penn", "Quakers", "PENN")
 AMERICAN, PENN = ("American University", "Eagles", "AMER"), ("Pennsylvania", "Quakers", "PENN")
 _AMERICAN_PENN = _with_short(_game(1, AMERICAN, PENN), "American", "Penn")
 WASHINGTON, WASHINGTON_STATE = ("Washington", "Huskies", "WASH"), ("Washington State", "Cougars", "WSU")
@@ -297,7 +298,9 @@ ROWS = [
     ("another game's title", [(FLORIDA, MIAMI)], [_variant(title="Florida Atlantic vs Miami (OH)")], "-1 -1 -1", False),
     ("another school in the title", [(FLORIDA, MIAMI)], [_variant(title="Florida State vs Miami", labels=[SILENT, SILENT])], "-1 -1 -1", False),
     ("three schools", [(FLORIDA, MIAMI)], [_variant(title="Florida vs Miami vs Duke")], "-1 -1 -1", False),
-    ("a qualifier ESPN does not give", [(FLORIDA, MIAMI)], [_variant(title="Florida vs Miami (FL)", labels=["Florida", "Miami (FL)"])], "-1 -1 -1", False),
+    ("Kalshi's (FL) on ESPN's Miami", [(FLORIDA, MIAMI)], [_variant(title="Florida vs Miami (FL)", labels=["Florida", "Miami (FL)"])], "P0 P0 -1", False),
+    ("Kalshi's (OH) on ESPN's Miami, Kalshi's code", [(FLORIDA, MIAMI)], [_listing(("Florida", "FLA"), ("Miami (OH)", "MOH"))], "-1 -1 -0", False),
+    ("Kalshi's (FL), named in the title only", [(FLORIDA, MIAMI)], [_variant(title="Florida vs Miami (FL)", labels=[SILENT, SILENT])], "-1 -1 -1", False),
     ("another school in the subtitle", [(FLORIDA, MIAMI)], [_variant(subtitle="Florida State")], "-1 -1 -1", False),
     ("a longer school in a label", [(FLORIDA, MIAMI)], [_variant(labels=["North Florida", "Miami"])], "-1 -1 -1", False),
     ("a code of nobody", [(FLORIDA, MIAMI)], [_retick(FLORIDA_MIAMI, "FLAMIA-MIA", "FLAMIA-XYZ")], "-1 -1 -1", False),
@@ -346,12 +349,32 @@ ROWS = [
     ("Miami is not Miami (OH)", [(MIAMI_OH, DUKE)], [_listing(("Miami", "MIA"), ("Duke", "DUKE"))], "-1 -1 -1", False),
     ("ESPN's short name Miami is not Miami (OH)", [_MIAMI_OH_SHORT], [_listing(("Miami", "MIA"), ("Duke", "DUKE"))], "-1 -1 -1", False),
     ("ESPN's short name Miami OH", [_MIAMI_OH_SHORT], [_listing(("Miami OH", "MOH"), ("Duke", "DUKE"))], "P0 P0 P0", False),
-    ("a short name another team of the day has", [_MIAMI_OH_FAKE_SHORT, _with_short(_game(2, FLORIDA, MIAMI), "Florida", "Miami")], [_listing(("Miami", "MOH"), ("Duke", "DUKE"))], "-1 -1 -1", False),
-    ("a day's other name, St. for State", [_with_short(_game(1, ("Alpha State", "Cats", "ALST"), DUKE), "Alpha St", "Duke"), _with_short(_game(2, ("Alpha State University", "Owls", "ASU"), ("Baylor", "Bears", "BAY")), "Alpha State", "Baylor")], [_listing(("Alpha St.", "ALST"), ("Duke", "DUKE"))], "-1 -1 -1", False),
+    ("another team's short name, its game ruled out by the opponent", [_MIAMI_OH_FAKE_SHORT, _with_short(_game(2, FLORIDA, MIAMI), "Florida", "Miami")], [_listing(("Miami", "MOH"), ("Duke", "DUKE"))], "P0 P0 P0", False),
+    ("another team's short name, its game not ruled out", [_MIAMI_OH_FAKE_SHORT, _game(2, ("Duke Tech", "Bolts", "DKT", "Duke"), (*MIAMI, "Miami"))], [_listing(("Miami", "MOH"), ("Duke", "DUKE"))], "-1 -1 -1", False),
+    ("another team's short name, in the contracts only", [_MIAMI_OH_FAKE_SHORT, _game(2, ("Duke Tech", "Bolts", "DKT", "Duke"), (*MIAMI, "Miami"))], [_variant(_listing(("Miami", "MOH"), ("Duke", "DUKE")), title=SILENT)], "-1 -1 -1", False),
+    ("a day's other name, St. for State, ruled out by the opponent", [_with_short(_game(1, ("Alpha State", "Cats", "ALST"), DUKE), "Alpha St", "Duke"), _with_short(_game(2, ("Alpha State University", "Owls", "ASU"), ("Baylor", "Bears", "BAY")), "Alpha State", "Baylor")], [_listing(("Alpha St.", "ALST"), ("Duke", "DUKE"))], "P0 P0 P0", False),
+    ("a day's other name, St. for State, not ruled out", [_with_short(_game(1, ("Alpha State", "Cats", "ALST"), DUKE), "Alpha St", "Duke"), _game(2, ("Alpha State University", "Owls", "ASU", "Alpha State"), ("Duke Tech", "Bolts", "DKT", "Duke"))], [_listing(("Alpha St.", "ALST"), ("Duke", "DUKE"))], "-1 -1 -1", False),
     ("a short name only this team has", [_MIAMI_OH_FAKE_SHORT], [_listing(("Miami", "MOH"), ("Duke", "DUKE"))], "P0 P0 P0", False),
     ("ESPN's short name American", [_AMERICAN_PENN], [_live(("American", "AMER"), ("Penn", "PENN"))], "P0 P0 P0", False),
     ("Washington St. is not Washington", [(WASHINGTON, DUKE)], [_listing(("Washington St.", "WSU"), ("Duke", "DUKE"))], "-1 -1 -1", False),
     ("Washington is not Washington State", [(WASHINGTON_STATE, DUKE)], [_listing(("Washington", "WASH"), ("Duke", "DUKE"))], "-1 -1 -1", False),
+    ("Grambling St. is ESPN's Grambling", [(("Grambling", "Tigers", "GRAM"), DUKE)], [_live(("Grambling St.", "GRAM"), ("Duke", "DUKE"))], "P0 P0 -1", False),
+    ("Grambling St. under another code", [(("Grambling", "Tigers", "GRAM"), DUKE)], [_live(("Grambling St.", "GRST"), ("Duke", "DUKE"))], "-1 -1 -1", False),
+    ("Seattle is ESPN's Seattle U", [(("Seattle U", "Redhawks", "SEA"), DUKE)], [_live(("Seattle", "SEA"), ("Duke", "DUKE"))], "P0 P0 -1", False),
+    ("Southern University is ESPN's Southern", [(("Southern", "Jaguars", "SOU"), DUKE)], [_live(("Southern University", "SOU"), ("Duke", "DUKE"))], "P0 P0 -1", False),
+    ("Grambling St. when two teams are Grambling", [(("Grambling", "Tigers", "GRAM"), DUKE), (("Grambling State", "Owls", "GRST"), ("Baylor", "Bears", "BAY"))], [_live(("Grambling St.", "GRAM"), ("Duke", "DUKE"))], "-1 -1 -1", False),
+    ("Grambling St. on a day not checked whole", [(("Grambling", "Tigers", "GRAM"), DUKE)], [_live(("Grambling St.", "GRAM"), ("Duke", "DUKE"))], "P0 P0 -1", True),
+    ("Appalachian St. is ESPN's App State", [(("App State", "Mountaineers", "APP"), DUKE)], [_live(("Appalachian St.", "APP"), ("Duke", "DUKE"))], "P0 P0 -1", False),
+    ("Appalachian St. under another code", [(("App State", "Mountaineers", "APP"), DUKE)], [_live(("Appalachian St.", "APPS"), ("Duke", "DUKE"))], "-1 -1 -1", False),
+    ("Penn St. is not Penn", [(PENN_ESPN, DUKE)], [_live(("Penn St.", "PSU"), ("Duke", "DUKE"))], "-1 -1 -1", False),
+    ("a day's other name, St. for State, on a day not checked whole", [_with_short(_game(1, ("Alpha State", "Cats", "ALST"), DUKE), "Alpha St", "Duke"), _with_short(_game(2, ("Alpha State University", "Owls", "ASU"), ("Baylor", "Bears", "BAY")), "Alpha State", "Baylor")], [_listing(("Alpha St.", "ALST"), ("Duke", "DUKE"))], "-1 -1 -1", True),
+    ("a loose name two teams of the day carry", [(("Alpha", "Cats", "ALP"), DUKE), (("Alpha U", "Owls", "ALU"), ("Baylor", "Bears", "BAY"))], [_live(("Alpha St.", "ALP"), ("Duke", "DUKE"))], "-1 -1 -1", False),
+    ("a loose name that is another team's exact name", [(("Cal", "Bears", "CALB"), DUKE), (("Cal Poly", "Mustangs", "CALP"), ("Baylor", "Bears", "BAY"))], [_live(("CALP", "CALB"), ("Duke", "DUKE"))], "-1 -1 -1", False),
+    ("a one-letter word is not the start of Kalshi's", [(("N Alpha", "Cats", "NAL"), DUKE)], [_live(("North Alpha", "NAL"), ("Duke", "DUKE"))], "-1 -1 -1", False),
+    ("USC is not USC Upstate", [(("USC Upstate", "Spartans", "UPST"), DUKE)], [_live(("USC", "USC"), ("Duke", "DUKE"))], "-1 -1 -1", False),
+    ("USC Upstate is not USC", [(("USC", "Trojans", "USC"), DUKE)], [_live(("USC Upstate", "UPST"), ("Duke", "DUKE"))], "-1 -1 -1", False),
+    ("UMass is not UMass Lowell", [(("UMass Lowell", "River Hawks", "UML"), DUKE)], [_live(("UMass", "MASS"), ("Duke", "DUKE"))], "-1 -1 -1", False),
+    ("UMass Boston is not UMass", [(("Massachusetts", "Minutemen", "MASS", "UMass"), DUKE)], [_live(("UMass Boston", "MBOS"), ("Duke", "DUKE"))], "-1 -1 -1", False),
     ("FAU is not Florida", [(FAU, DUKE)], [_listing(("Florida", "FLA"), ("Duke", "DUKE"))], "-1 -1 -1", False),
     # -- the ticker's pair: at a neutral site Kalshi lists the two teams either way round
     ("neutral site, Kalshi's other order", [_neutral(_game(1, DUKE, TTU))], [DUKE_TTU], "P0 P0 -1", False),
@@ -457,7 +480,8 @@ def test_each_refusal_says_why(venues):
         (_variant(title="Women's Basketball: Florida vs Miami", labels=[SILENT, SILENT]), "names 'Women's Basketball: Florida' in its title, which is not a name ESPN gives a team of 'Florida Gators @ Miami Hurricanes'"),
         (_variant(title="Florida", labels=[SILENT, SILENT]), "is titled 'Florida', which is not two teams of 'Florida Gators @ Miami Hurricanes'"),
         (_variant(title="Miami at Florida", labels=[SILENT, SILENT]), "with a home team other than ESPN's"),
-        (_variant(subtitle="Florida State"), "names 'Florida State', which is not a name ESPN gives a team of"),
+        (_variant(subtitle="Florida Atlantic"), "names 'Florida Atlantic', which is not a name ESPN gives a team of"),
+        (_listing(("Florida", "FLA"), ("Miami (OH)", "MOH")), "names 'Miami (OH)', which is a name ESPN gives a team of 'Florida Gators @ Miami Hurricanes' only with a qualifier dropped, and that team's contract does not both say it and carry ESPN's code"),
         (_variant(stamp="9999"), "cannot be read as the start of"),
         (_duplicate(False), "does not carry exactly two contracts of its own"),
         (_retick(FLORIDA_MIAMI, "FLAMIA", "MIAFLA"), "lists MIAFLA in its ticker, not 'Florida Gators @ Miami Hurricanes' away then home"),
@@ -557,6 +581,17 @@ def test_two_different_copies_of_one_listing_are_refused_whole(venues):
             assert said == ([] if priced_as else [said[0]]) and (priced_as or "exactly two contracts" in said[0]), (entry, said)
 
 
+@pytest.mark.parametrize("row", [None, 3, {"event_ticker": "OTHER", "markets": 3}, {"event_ticker": "KXNCAAMBGAME-26DEC22ABCD", "markets": 7}])
+def test_a_row_of_the_series_that_is_no_listing_is_named_and_the_others_still_count(venues, row):
+    """A row of Kalshi's read that is not an event with a list of contracts gets one warning; Florida at Miami is still priced."""
+    venues.update(games=[_game(1, FLORIDA, MIAMI)], listings=[FLORIDA_MIAMI, row])
+    for entry in ENTRY_POINTS:
+        priced, warnings = _priced(entry, "cbb")
+        assert priced == {"KXNCAAMBGAME-26DEC22FLAMIA"}, entry
+        unread = [w for w in warnings if "is not an event with a list of contracts" in w]
+        assert len(unread) == 1, (entry, warnings)
+
+
 def test_a_listing_priced_for_its_game_is_not_refused_for_another(venues):
     """Duke at Miami the same day does not warn about the Florida at Miami listing Florida at Miami took."""
     venues.update(games=[_game(1, FLORIDA, MIAMI), _game(2, DUKE, MIAMI, start="2026-12-22T17:00Z")], listings=[FLORIDA_MIAMI])
@@ -574,3 +609,18 @@ def test_a_game_missing_from_espns_day_is_not_checked_against_it(venues):
         assert not priced, entry
         (warning,) = [w for w in warnings if "FLAMIA" in w]
         assert "by its codes alone, and the day's other games could not all be checked" in warning
+
+
+@pytest.mark.parametrize("value, neutral", [(True, True), (False, False), (None, False), ("false", False), ("true", False), (1, False)])
+def test_a_neutral_site_is_only_espn_s_true(value, neutral):
+    """Only the JSON ``true`` ESPN sends marks a neutral site, in both college sports and in the board's rows."""
+    from sports_skills.cbb import _connector as cbb
+    from sports_skills.cfb import _connector as cfb
+
+    game = _neutral(_game(1, DUKE, TTU), value)
+    for league, normalize in (("cbb", cbb._normalize_event), ("cfb", cfb._normalize_event)):
+        event = normalize(game)
+        assert event["neutral_site"] is neutral
+        row = connector._extract_games(league, {"status": True, "data": {"events": [{**event, "neutral_site": value}]}})[0]
+        assert row["neutral_site"] is neutral
+        assert connector._college_identity({**row, "neutral_site": value})["neutral"] is neutral

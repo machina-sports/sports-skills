@@ -180,14 +180,38 @@ def test_a_neutral_site_game_kalshi_lists_the_other_way_round_is_priced(night, m
 
 
 def test_a_settled_listing_of_another_school_with_the_same_codes_is_not_priced(night, monkeypatch):
-    # ESPN's Miami is MIA; this listing's MIA is Miami (OH), so the price is not this game's.
+    # ESPN's Florida is FLA; this listing's FLA is Florida Atlantic, so the price is not this game's.
     duke = {**_team("Duke Blue Devils", "DUKE", "70"), "location": "Duke"}
-    miami = {**_team("Miami Hurricanes", "MIA", "75"), "location": "Miami"}
-    listing = ("KXNCAAMBGAME-26DEC21DUKEMIA", (("Duke", "DUKE"), ("Miami (OH)", "MIA")))
-    night["prices"] = {"MIA": 30}
-    result = _college_night(monkeypatch, night, duke, miami, listing)
+    florida = {**_team("Florida Gators", "FLA", "75"), "location": "Florida"}
+    listing = ("KXNCAAMBGAME-26DEC21DUKEFLA", (("Duke", "DUKE"), ("Florida Atlantic", "FLA")))
+    night["prices"] = {"FLA": 30}
+    result = _college_night(monkeypatch, night, duke, florida, listing)
     assert result["data"]["upsets"] == []
-    assert any("KXNCAAMBGAME-26DEC21DUKEMIA" in w and "Miami (OH)" in w for w in result["data"]["warnings"])
+    assert any("KXNCAAMBGAME-26DEC21DUKEFLA" in w and "Florida Atlantic" in w for w in result["data"]["warnings"])
+
+
+def test_a_college_game_of_the_next_venue_day_does_not_unprice_this_one(night, monkeypatch):
+    # ESPN's list for a date may carry a game played on the next day; each day is judged on its own.
+    illinois = {**_team("Illinois Fighting Illini", "ILL", "80"), "location": "Illinois"}
+    missouri = {**_team("Missouri Tigers", "MIZ", "84"), "location": "Missouri"}
+    later = {
+        **_game({**_team("Duke Blue Devils", "DUKE", "70"), "location": "Duke"}, {**_team("Baylor Bears", "BAY", "60"), "location": "Baylor"}, sport="cbb"),
+        "event_id": "2",
+        "start_time": "2026-12-22T17:00Z",
+    }
+    games = [_game(illinois, missouri, sport="cbb"), later]
+    monkeypatch.setattr(connector, "_fetch_schedule", lambda sport, date, warnings=None: games if sport == "cbb" else [])
+    ticker = "KXNCAAMBGAME-26DEC21ILLMIZ"  # codes only: priced only on a day checked whole
+    night["events"] = [
+        {
+            "event_ticker": ticker,
+            "title": "",
+            "markets": [{"ticker": f"{ticker}-ILL", "title": ""}, {"ticker": f"{ticker}-MIZ", "title": ""}],
+        }
+    ]
+    night["prices"] = {"MIZ": 30}
+    result = markets.get_upsets(sport="cbb", date="2026-12-21")
+    assert [(u["winner"], u["winner_chance_before"]) for u in result["data"]["upsets"]] == [("Missouri Tigers", 30)]
 
 def test_a_day_without_finished_games_says_so(night):
     night["games"] = []
@@ -216,3 +240,58 @@ def test_an_unknown_sport_is_refused(night):
 def test_the_command_line_and_the_first_line_name_it():
     assert _REGISTRY["markets"]["get_upsets"] == {"optional": ["sport", "date"]}
     assert "Biggest upsets" in markets.get_upsets.__doc__.splitlines()[0]
+
+
+@pytest.mark.parametrize("sport, series", [("cbb", "KXNCAAMBGAME"), ("cfb", "KXNCAAFGAME")])
+@pytest.mark.parametrize(
+    "row, named",
+    [
+        (None, "Kalshi listing {series}-row2 is"),
+        (3, "Kalshi listing {series}-row2 is"),
+        ({"event_ticker": "OTHER", "markets": 3}, "Kalshi listing {series}-row2 (OTHER) is"),
+        ({"event_ticker": "{series}-26DEC22ABCD", "markets": 7}, "Kalshi listing {series}-26DEC22ABCD is"),
+    ],
+)
+def test_a_row_of_the_settled_read_that_is_no_listing_is_named_and_the_others_still_count(sport, series, row, named, monkeypatch):
+    import json
+
+    from sports_skills import _espn_base, _replay
+
+    if isinstance(row, dict):
+        row = {**row, "event_ticker": row["event_ticker"].format(series=series)}
+    prefix = f"{series}-26DEC22FLAMIA"
+    sides = [("away", "FLA", "Florida", "83"), ("home", "MIA", "Miami", "72")]
+    competitors = [
+        {"homeAway": side, "winner": side == "away", "score": score, "team": {"id": code, "abbreviation": code, "displayName": name, "location": name}}
+        for side, code, name, score in sides
+    ]
+    competition = {"status": {"type": {"name": "STATUS_FINAL", "completed": True}}, "date": "2026-12-23T01:00Z", "competitors": competitors}
+    listing = {
+        "event_ticker": prefix,
+        "title": "Florida vs Miami",
+        "markets": [
+            {"ticker": f"{prefix}-{code}", "title": f"{name} wins", "yes_sub_title": name, "result": "yes" if side == "away" else "no"}
+            for side, code, name, _ in sides
+        ],
+    }
+
+    def fetch(url, live_fetch, recordable=None):
+        if "scoreboard" in url:
+            body = {"events": [{"id": "10", "name": "Florida at Miami", "competitions": [competition]}]} if f"/{'basketball' if sport == 'cbb' else 'football'}/" in url else {"events": []}
+        elif "candlesticks" in url:
+            body = {"markets": [{"market_ticker": f"{prefix}-FLA", "candlesticks": [{"price": {"close_dollars": "0.23"}, "end_period_ts": 1797984000}]}]}
+        else:
+            body = {"events": [listing, row], "cursor": ""}
+        return json.dumps(body).encode(), None
+
+    monkeypatch.setenv("SPORTS_SKILLS_SHARED_CACHE", "off")
+    monkeypatch.setenv("SPORTS_SKILLS_ODDS_CACHE_SECONDS", "0")
+    monkeypatch.setattr(_espn_base, "_cache", {})
+    monkeypatch.setattr(kalshi, "_cache", {})
+    monkeypatch.setattr(_replay, "fetch", fetch)
+    result = markets.get_upsets(sport=sport, date="2026-12-22")
+    assert result["status"] is True
+    data = result["data"]
+    assert [(u["winner"], u["winner_chance_before"]) for u in data["upsets"]] == [("Florida", 23)]
+    unread = [w for w in data.get("warnings") or [] if "is not an event with a list of contracts" in w]
+    assert len(unread) == 1 and unread[0].startswith(named.format(series=series))
