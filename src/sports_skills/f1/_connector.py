@@ -386,16 +386,22 @@ def _espn_race_schedule(year):
 
 
 def _next_race(year, races):
-    """The first race still ahead when ``year`` is the running season; next season's once it is over."""
+    """The first race still ahead when ``year`` is the running season, plus any next-season warning."""
     now = datetime.now(timezone.utc)
     if year != now.year:
-        return None
+        return None, None
     now = now.strftime("%Y-%m-%dT%H:%MZ")
 
     def ahead(calendar):
         return next((race for race in calendar if race["race_start"] > now), None)
 
-    return ahead(races) or ahead(_espn_race_schedule(year + 1)[0])
+    found = ahead(races)
+    if found:
+        return found, None
+    next_season, espn_error = _espn_race_schedule(year + 1)
+    if espn_error:
+        return None, f"Could not fetch Formula 1 calendar for {year + 1} from ESPN: {espn_error}"
+    return ahead(next_season), None
 
 
 def get_race_schedule(request_data):
@@ -436,10 +442,11 @@ def get_race_schedule(request_data):
             }
             events.append(event_data)
 
-        next_race = _next_race(year, events)
+        next_race, next_race_warning = _next_race(year, events)
         return {
             "status": True,
             **({"next_race": next_race} if next_race else {}),
+            **({"warnings": [next_race_warning]} if next_race_warning else {}),
             "data": events,
             "message": f"Race schedule for {year} retrieved successfully",
         }

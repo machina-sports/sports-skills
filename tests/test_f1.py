@@ -656,3 +656,11 @@ def test_next_season_outage_keeps_the_current_season_calendar(monkeypatch):
     assert result["status"] is True
     assert "next_race" not in result
     assert len(result["data"]) == 2
+    assert len(result["warnings"]) == 1
+    assert "2027" in result["warnings"][0] and "HTTP 503" in result["warnings"][0]
+
+    monkeypatch.setattr(f1, "espn_request", lambda *a, **k: {"events": []})
+    empty = f1.get_race_schedule({"params": {"year": 2026}})
+    assert empty["status"] is True
+    assert "next_race" not in empty
+    assert "warnings" not in empty
