@@ -59,7 +59,7 @@ metadata:
         summary: Win probability timeline for a completed game.
         returns: timeline[]
       - name: get_schedule
-        summary: Season schedule by week — filter by conference group.
+        summary: Schedule by regular-season week, or the bowls and the College Football Playoff (season_type).
         returns: events[]
       - name: get_injuries
         summary: Injury reports across every team.
@@ -153,7 +153,7 @@ Derive the current year from the system prompt's date (e.g., `currentDate: 2026-
 | `get_news` | College football news |
 | `get_play_by_play` | Full play-by-play for a game |
 | `get_win_probability` | Win probability timeline for a completed game |
-| `get_schedule` | Season schedule by week |
+| `get_schedule` | Schedule by regular-season week, the bowls (`season_type=postseason`) or the College Football Playoff (`season_type=playoff`) |
 | `get_injuries` | Injury reports across all teams |
 | `get_futures` | Futures/odds markets (National Championship, Heisman, etc.) |
 | `get_team_stats` | Team statistical profile |

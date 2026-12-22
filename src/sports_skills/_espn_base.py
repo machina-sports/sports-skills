@@ -1327,6 +1327,16 @@ def broadcast_names(competition):
     return names
 
 
+def event_note(competition):
+    """What the game is, e.g. "College Football Playoff Quarterfinal at the Vrbo Fiesta Bowl"; "" for most games."""
+    return next((note["headline"] for note in competition.get("notes") or [] if note.get("headline")), "")
+
+
+def season_span(year):
+    """The name of a season known by the year it ends: 2026 is "2025-26"."""
+    return f"{int(year) - 1}-{int(year) % 100:02d}"
+
+
 def normalize_odds(odds_list):
     """Normalize ESPN odds data from a competition into a structured format.
 
