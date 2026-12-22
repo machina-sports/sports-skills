@@ -110,6 +110,26 @@ def test_one_competitions_games_do_not_say_when_the_team_is_off(monkeypatch):
     assert "note" not in every
 
 
+def test_one_competitions_games_name_a_sooner_game_in_another(monkeypatch):
+    """"When do they play next?", asked of the league alone, gave January 27 and hid January 13."""
+    _install(monkeypatch, _between_seasons)
+    one = _schedule(competition_id="serie-a-brazil")
+    assert one["next_game"]["id"] == "4"
+    assert one["next_game_any_competition"]["id"] == "3"
+    assert "plays sooner in another" in one["note"]
+    # Nothing to add when the league's game is the next one, a season was named, or the other feed fails.
+    for answer, params in (
+        (lambda league, asked: _between_seasons("bra.1", asked), {}),
+        (_between_seasons, {"season_year": "2026"}),
+        (lambda league, asked: DOWN if league == "all" else _between_seasons(league, asked), {}),
+    ):
+        monkeypatch.setattr(fc, "_cache", {})
+        _install(monkeypatch, answer)
+        same = _schedule(competition_id="serie-a-brazil", **params)
+        assert same["next_game"]["id"] == "4" and "next_game_any_competition" not in same
+        assert "sooner" not in same["note"]
+
+
 def test_an_unknown_competition_is_not_an_empty_schedule_or_an_unknown_team(monkeypatch):
     """"ucl" read as a club without games by its id."""
     _install(monkeypatch, _between_seasons)
@@ -165,7 +185,8 @@ def test_a_competition_outside_the_registry_keeps_only_its_games(monkeypatch, ke
 
 def test_a_league_slug_keeps_only_that_league(monkeypatch):
     def answer(league, params):
-        assert league == "bra.1"
+        if league == "all":  # read only for a sooner game elsewhere
+            return {"events": []}
         rows = [NEXT_STATE, NEXT_LEAGUE] if params.get("fixture") else [CUP, LAST]
         return {"requestedSeason": {"year": 2026}, "events": rows}
 
@@ -188,7 +209,8 @@ def test_a_requested_competition_is_read_directly(monkeypatch):
     calls = _install(monkeypatch, _between_seasons)
     result = _schedule(competition_id="serie-a-brazil")
     assert [e["id"] for e in result["events"]] == ["1", "4"]
-    assert {league for league, _, _ in calls} == {"bra.1"}
+    # The every-competition feed is read once, for a sooner game elsewhere.
+    assert [params for league, _, params in calls if league != "bra.1"] == [{"fixture": "true"}]
 
 
 def test_seasons_of_one_calendar_overlap_across_competitions(monkeypatch):

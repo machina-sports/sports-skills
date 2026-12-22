@@ -3914,6 +3914,16 @@ def get_team_schedule(request_data):
         # The days between two league games can hold a cup game.
         note = "One competition's games only. Leave the competition out for the team's last or next game in any of them."
         result = {"note": note, **result, "days_off": None}
+        if espn_slug != "all" and not season_year and not partial:
+            every = _espn_request("all", f"teams/{tid}/schedule", {"fixture": "true"})
+            rows = [] if _as_dict(every).get("error") else normalize_team_schedule(
+                every, tid, "soccer", lambda row: _normalize_espn_schedule_row(row, "all")
+            ).get("events")
+            sooner, here = schedule_bookends(rows)["next_game"], result["next_game"]
+            if sooner and (not here or sooner["start_time"] < here["start_time"]):
+                result["note"] = ("One competition's games only. The team plays sooner in another: "
+                                  "next_game_any_competition is its next game.")
+                result["next_game_any_competition"] = sooner
     if name_note:
         result["name_note"] = name_note
     if partial:
