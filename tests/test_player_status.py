@@ -169,6 +169,7 @@ def test_preseason_cannot_date_carried_stats_but_postseason_can_date_a_playoff_s
     stats = {"displayName": "Stats", "names": ["GP"], "splits": [{"displayName": "Regular Season", "stats": ["68"]}]}
     out = ask([MAHOMES], season={"statistics": stats}, log={**LINE, "season_type": "preseason"})
     assert out["season_stats"]["season"] is None
+    assert ask([MAHOMES], season={"statistics": stats}, log={**LINE, "season_type": ""})["season_stats"]["season"] is None
     stats["splits"][0]["displayName"] = "Postseason"
     out = ask([MAHOMES], season={"statistics": stats}, log={**LINE, "season_type": "postseason"})
     assert out["season_stats"]["season"] == "2026-27"
@@ -180,12 +181,21 @@ def test_a_dated_heading_does_not_turn_career_totals_into_season_stats(ask):
     assert ask([MAHOMES], log=None)["season_stats"]["season"] == "2026"
 
 
-def test_wnba_uses_the_game_log_year_without_a_span(monkeypatch):
+@pytest.mark.parametrize(
+    "league, pid, season",
+    [
+        pytest.param(wnba, "2999101", "2025", id="wnba-single-year"),
+        pytest.param(nba, "4869342", "2024-25", id="nba-play-in"),
+    ],
+)
+def test_season_from_game_log(monkeypatch, league, pid, season):
+    fixture = f"{league.__name__.split('.')[-1]}_{pid}_2025.json"
+
     def fetch(url, **kwargs):
         if "/gamelog" in url:
-            return (Path(__file__).parent / "fixtures/espn_gamelog/wnba_2999101_2025.json").read_bytes(), None
+            return (Path(__file__).parent / "fixtures/espn_gamelog" / fixture).read_bytes(), None
         if "/search?" in url:
-            data = {"items": [_found("2999101", "Test Player", None)]}
+            data = {"items": [_found(pid, "Test Player", None)]}
         elif url.endswith("/overview"):
             data = {"statistics": {**SEASON["statistics"], "displayName": "Stats"}}
         else:
@@ -195,8 +205,8 @@ def test_wnba_uses_the_game_log_year_without_a_span(monkeypatch):
     monkeypatch.setattr(_espn_base, "_cache", {})
     monkeypatch.setattr(_espn_base, "_http_fetch", fetch)
     monkeypatch.setattr(_espn_player, "_http_fetch", fetch)
-    out = wnba.get_player_status(player_name="Test Player")["data"]
-    assert str(out["season_stats"]["season"]) == "2025"
+    out = league.get_player_status(player_name="Test Player")["data"]
+    assert str(out["season_stats"]["season"]) == season
 
 
 def test_no_season_line_is_not_an_error_and_an_unread_one_is_named(ask):
@@ -391,25 +401,49 @@ def test_rostered_namesake_beats_a_retired_exact_match(ask):
     assert ask([son, _found("3", "Gary Payton", SF)], name="Gary Payton")["player"]["player_id"] == "3"
 
 
-def test_a_requested_generation_beats_a_rostered_namesake(ask):
-    players = [_found("1", "Gary Payton", KC), _found("2", "Gary Payton II", None, active=False)]
-    out = ask(players, name="Gary Payton II")
-    assert out["player"]["player_id"] == "2"
+FATHER = _found("2", "Gary Payton", None, active=False)
+SON = _found("1", "Gary Payton II", KC)
 
 
-def test_active_free_agents_beat_retired_or_less_exact_namesakes(ask):
-    retired = _found("1", "Kevin Porter", None, active=False)
-    active = _found("2", "Kevin Porter Jr.", None)
-    assert ask([retired, active], name="Kevin Porter")["player"]["player_id"] == "2"
-    exact = _found("3", "Ben Simmons", None)
-    assert ask([_found("4", "Ben Simmons II", KC), exact], name="Ben Simmons")["player"]["player_id"] == "3"
+@pytest.mark.parametrize(
+    "query, players, expected",
+    [
+        ("Gary Payton", [SON, FATHER], "1"),
+        ("Gary Payton", [SON, _found("3", "Gary Payton", SF)], "3"),
+        ("Gary Payton", [FATHER], "2"),
+        ("Gary Payton Sr.", [SON, FATHER], "2"),
+        ("Gary Payton Sr.", [SON], None),
+        ("Gary Payton II", [FATHER], None),
+        ("Gary Payton II", [_found("1", "Gary Payton", KC), _found("2", "Gary Payton II", None, active=False)], "2"),
+        ("Gary Payton III", [SON, _found("3", "Gary Payton", SF)], None),
+        ("Tim Hardaway", [_found("1", "Tim Hardaway", None, active=False), _found("2", "Tim Hardaway Jr.", KC)], "2"),
+        ("Jaren Jackson", [_found("1", "Jaren Jackson Sr.", None, active=False), _found("2", "Jaren Jackson Jr.", KC)], "2"),
+        ("Kevin Porter", [_found("1", "Kevin Porter", None, active=False), _found("2", "Kevin Porter Jr.", None)], "2"),
+        ("Gary Trent", [_found("1", "Gary Trent", None, active=False), _found("2", "Gary Trent Jr.", None)], "2"),
+        ("Ben Simmons", [_found("1", "Ben Simmons II", KC), _found("2", "Ben Simmons", None)], "2"),
+        ("Jimmy Butler III", [_found("3", "Jimmy Butler Jr.", None, active=False), _found("1", "Jimmy Butler", KC)], None),
+        ("Jimmy Butler III", [_found("1", "Jimmy Butler", KC), _found("2", "Jimmy Butler", SF)], None),
+        ("Jimmy Butler III", [_found("3", "Jimmy Butler Jr.", SF)], None),
+        ("Nikola J.", [_found("1", "Nikola Jokić", KC)], "1"),
+        ("Jimmy Butler III", [_found("1", "Jimmy Butler", KC)], "1"),
+        ("Robert Williams III", [_found("2", "Robert Williams", SF)], "2"),
+        ("J. Jackson Jr.", [_found("1", "Jaren Jackson Jr.", KC)], "1"),
+        ("Porter Jr.", [_found("1", "Michael Porter Jr.", KC)], "1"),
+        ("Nikola V.", [_found("1", "Nikola Vučević", KC)], "1"),
+    ],
+)
+def test_namesakes_and_generations(ask, query, players, expected):
+    out = ask(players, name=query)
+    if expected is None:
+        assert out["error"] and "suffix" in out["message"]
+    else:
+        assert out["player"]["player_id"] == expected
 
 
-def test_senior_can_match_an_omitted_generation_but_not_a_son(ask):
-    son = _found("1", "Gary Payton II", KC)
-    father = _found("2", "Gary Payton", None, active=False)
-    assert ask([son, father], name="Gary Payton Sr.")["player"]["player_id"] == "2"
-    assert ask([son], name="Gary Payton Sr.")["error"] is True
+def test_initials_need_a_following_name():
+    assert _espn_player._player_key("A B") != _espn_player._player_key("Ab")
+    assert _espn_player._player_key("Nikola V.") == ("nikola v", "")
+    assert _espn_player._player_key("Name V") == ("name", "v")
 
 
 @pytest.mark.parametrize("query", ["AJ Brown", "A. J. Brown"])
