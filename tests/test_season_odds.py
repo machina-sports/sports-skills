@@ -525,10 +525,10 @@ class TestAMalformedEventOrPageIsAGap:
         assert not connector._cacheable_odds(result)
 
     def test_an_exception_from_the_read_is_a_gap(self, wire, monkeypatch):
-        def boom(*args):
+        def boom(*args, **kwargs):
             raise RuntimeError("unexpected")
 
-        monkeypatch.setattr(kalshi, "_read_listings", boom)
+        monkeypatch.setattr(kalshi, "_fetch_events_paged", boom)
         result = markets.get_season_odds(sport="nba", market="mvp")
         assert result["status"] is False and result["data"]["failed_series"] == ["KXNBAMVP"]
         assert "could not be read (RuntimeError)" in result["message"]
@@ -586,3 +586,184 @@ def test_the_reference_lists_every_sports_markets():
             sports, keys = (cell.replace("`", "").split(", ") for cell in line.strip("| ").split(" | "))
             rows.update({sport: keys for sport in sports})
     assert rows == {sport: list(keys) for sport, keys in SEASON_ODDS_SERIES.items()}
+
+
+class TestEachPagesCopyOfAnEventIsChecked:
+    """A later page can repeat an event: its copy is checked before the copies are joined."""
+
+    @staticmethod
+    def _two_pages(first, second):
+        return [{"events": [first], "cursor": "next"}, {"events": [second], "cursor": ""}]
+
+    @pytest.mark.parametrize("markets", [None, {}, "", "absent"], ids=["null", "object", "text", "absent"])
+    @pytest.mark.parametrize("order", ["later", "first"])
+    def test_a_copy_with_no_list_of_rows_is_a_gap(self, wire, markets, order):
+        bad = {**_mvp(LUKA), "markets": markets}
+        if markets == "absent":
+            del bad["markets"]
+        pages = (_mvp(WEMBY), bad) if order == "later" else (bad, _mvp(WEMBY))
+        wire["KXNBAMVP"] = self._two_pages(*pages)
+        result = markets_call()
+        assert result["status"] is False and result["data"]["kalshi"] == [] and result["data"]["complete"] is False
+        assert "with no list of rows" in result["message"]
+        assert not connector._cacheable_odds(result)
+
+    def test_a_copy_of_another_series_is_named_and_not_read(self, wire):
+        other = {**_mvp(("Zed Zulu", "0.9000", "0.0900")), "series_ticker": "KXSB"}
+        wire["KXNBAMVP"] = self._two_pages(_mvp(WEMBY), other)
+        result = markets_call()
+        assert _rows(result) == [[("Victor Wembanyama", 68)]]
+        assert result["data"]["warnings"] == ["event 'KXNBAMVP-27' is not in KXNBAMVP"]
+        assert not connector._cacheable_odds(result)
+
+    def test_a_row_that_is_not_an_object_on_a_later_copy_is_named(self, wire):
+        later = _mvp(LUKA)
+        later["markets"].insert(0, None)
+        wire["KXNBAMVP"] = self._two_pages(_mvp(WEMBY), later)
+        result = markets_call()
+        assert _rows(result) == [[("Victor Wembanyama", 68), ("Luka Doncic", 21)]]
+        assert result["data"]["warnings"] == ["row 2 of KXNBAMVP-27 is not a market"]
+
+    def test_a_row_on_both_copies_is_the_later_pages(self, wire):
+        wire["KXNBAMVP"] = self._two_pages(_mvp(WEMBY, LUKA), _mvp(("Victor Wembanyama", "0.7000", "0.2900")))
+        result = markets_call()
+        assert _rows(result) == [[("Victor Wembanyama", 70), ("Luka Doncic", 21)]] and "warnings" not in result["data"]
+
+
+def markets_call():
+    return markets.get_season_odds(sport="nba", market="mvp")
+
+
+def test_a_row_that_closes_while_the_pages_arrive_is_closed(wire, monkeypatch):
+    """The clock is read after the pages: a row that closed during the read is not the leader."""
+    clock = [connector.datetime(2026, 12, 22, 12, tzinfo=connector.ZoneInfo("UTC"))]
+
+    class Clock(connector.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return clock[0]
+
+    fetch = kalshi._http_fetch
+
+    def slow(url, **kwargs):
+        clock[0] += connector.timedelta(seconds=2)
+        return fetch(url, **kwargs)
+
+    monkeypatch.setattr(connector, "datetime", Clock)
+    monkeypatch.setattr(kalshi, "_http_fetch", slow)
+    event = _mvp(WEMBY, LUKA)
+    event["markets"][0]["close_time"] = "2026-12-22T12:00:01Z"
+    wire["KXNBAMVP"] = _listed(event)
+    assert _rows(markets_call()) == [[("Luka Doncic", 21)]]
+    assert _rows(markets_call()) == [[("Luka Doncic", 21)]]
+
+
+class TestAPageNotReadWholeIsReadAgain:
+    """The answer is not cached, and neither is the page it came from: a mended feed is read."""
+
+    @pytest.mark.parametrize(
+        "bad",
+        [
+            {"events": [{**_mvp(LUKA), "markets": None}], "cursor": ""},
+            {"events": [_mvp(LUKA)], "cursor": 123},
+            {"events": [_mvp(LUKA, ("Nikola Jokic", "0.1000", "1.0000"))], "cursor": ""},
+        ],
+        ids=["no rows", "cursor", "bad row"],
+    )
+    def test_the_next_call_reads_the_mended_page(self, wire, bad):
+        wire["KXNBAMVP"] = [bad, {"events": [_mvp(WEMBY)], "cursor": ""}]
+        first = markets_call()
+        assert not connector._cacheable_odds(first)
+        second = markets_call()
+        assert _rows(second) == [[("Victor Wembanyama", 68)]] and "warnings" not in second["data"]
+        assert wire["asked"].count("KXNBAMVP") == 2
+
+    def test_every_page_of_the_list_is_dropped_from_the_shared_cache(self, wire, monkeypatch, tmp_path):
+        monkeypatch.setenv("SPORTS_SKILLS_SHARED_CACHE", "on")
+        monkeypatch.setenv("SPORTS_SKILLS_CACHE_DIR", str(tmp_path))
+        bad = _mvp(LUKA)
+        bad["markets"].insert(0, None)
+        wire["KXNBAMVP"] = [{"events": [_mvp(WEMBY)], "cursor": "next"}, {"events": [bad], "cursor": ""}]
+        markets_call()
+        assert kalshi._cache == {} and list(tmp_path.glob("*.json")) == []
+
+    def test_a_clean_read_stays_cached(self, wire):
+        wire["KXNBAMVP"] = _listed(_mvp(WEMBY))
+        markets_call()
+        markets_call()
+        assert wire["asked"].count("KXNBAMVP") == 1
+
+
+class TestARowIsReadOnlyAsKalshiWritesIt:
+    @pytest.mark.parametrize(
+        "extra, why",
+        [
+            ({"status": None}, "KXNBAMVP-27-WEMBANYAMA has no state Kalshi gives a contract"),
+            ({"status": ["active"]}, "KXNBAMVP-27-WEMBANYAMA has no state Kalshi gives a contract"),
+            ({"status": "trading"}, "KXNBAMVP-27-WEMBANYAMA has no state Kalshi gives a contract"),
+            ({"yes_bid_dollars": "0._9"}, "KXNBAMVP-27-WEMBANYAMA has a bid of 100 or a quote outside 0-100 cents"),
+            ({"yes_bid_dollars": " 0.5"}, "KXNBAMVP-27-WEMBANYAMA has a bid of 100 or a quote outside 0-100 cents"),
+            (
+                {"yes_ask_dollars": "1." + "0" * 32 + "1"},
+                "KXNBAMVP-27-WEMBANYAMA has a bid of 100 or a quote outside 0-100 cents",
+            ),
+            ({"close_time": "2999-12-22"}, "KXNBAMVP-27-WEMBANYAMA has a close time that is not a time"),
+            ({"close_time": "2999-12-22X15:00"}, "KXNBAMVP-27-WEMBANYAMA has a close time that is not a time"),
+            ({"yes_sub_title": None, "title": None}, "KXNBAMVP-27-WEMBANYAMA names no one"),
+        ],
+    )
+    def test_the_row_is_named_by_its_ticker(self, wire, extra, why):
+        event = _mvp(WEMBY, LUKA)
+        event["markets"][0].update(extra)
+        wire["KXNBAMVP"] = _listed(event)
+        result = markets_call()
+        assert _rows(result) == [[("Luka Doncic", 21)]] and result["data"]["warnings"] == [why]
+
+    def test_a_sole_row_with_no_state_is_never_not_open(self, wire):
+        event = _mvp(WEMBY)
+        del event["markets"][0]["status"]
+        wire["KXNBAMVP"] = _listed(event)
+        result = markets_call()
+        assert result["status"] is False and "not open" not in result["message"]
+        assert not connector._cacheable_odds(result)
+
+    def test_rows_without_a_ticker_are_told_apart_by_number(self, wire):
+        event = _mvp(WEMBY, LUKA, ("Nikola Jokic", "0.1000", "0.8900"))
+        event["markets"][0]["ticker"] = None
+        event["markets"][1]["ticker"] = " "
+        wire["KXNBAMVP"] = _listed(event)
+        result = markets_call()
+        assert result["data"]["warnings"] == [
+            "row 1 of KXNBAMVP-27 has no ticker",
+            "row 2 of KXNBAMVP-27 has no ticker",
+        ]
+
+    @pytest.mark.parametrize("ticker", [" ", ""])
+    def test_an_event_with_a_blank_ticker_is_a_gap(self, wire, ticker):
+        wire["KXNBAMVP"] = _listed({**_mvp(WEMBY), "event_ticker": ticker}, _mvp(LUKA))
+        result = markets_call()
+        assert result["status"] is False and "with no ticker" in result["message"]
+
+    def test_an_event_with_no_season_in_its_ticker_is_not_in_the_series(self, wire):
+        event = _event("KXNBAMVP", "27", "Pro Basketball MVP Winner", [WEMBY])
+        event["event_ticker"] = "KXNBAMVP-"
+        for row in event["markets"]:
+            row.update(ticker="KXNBAMVP--W", event_ticker="KXNBAMVP-")
+        wire["KXNBAMVP"] = _listed(event)
+        result = markets_call()
+        assert result["status"] is False and result["data"]["warnings"] == ["event 'KXNBAMVP-' is not in KXNBAMVP"]
+
+    @pytest.mark.parametrize(
+        "field, value", [("title", "  "), ("title", 7), ("sub_title", {"a": 1}), ("sub_title", " ")]
+    )
+    def test_a_title_or_season_that_is_not_text_falls_back(self, wire, field, value):
+        wire["KXNBAMVP"] = _listed({**_mvp(WEMBY), field: value})
+        message = markets_call()["message"]
+        expected = "KXNBAMVP (2026-27 season)" if field == "title" else "Pro Basketball MVP Winner (27)"
+        assert message.startswith(expected + ": Victor Wembanyama leads")
+
+    @pytest.mark.parametrize("sport", [10**5000, object(), None], ids=["huge", "object", "none"])
+    def test_a_sport_that_is_not_text_is_refused_without_raising(self, wire, sport):
+        result = markets.get_season_odds(sport=sport)
+        assert result["status"] is False and "Season odds are read for" in result["message"]
+        assert wire["asked"] == []
