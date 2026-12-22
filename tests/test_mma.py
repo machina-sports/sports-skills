@@ -115,6 +115,8 @@ def served(monkeypatch, tmp_path):
             # The same reply lists each card's status; "final" is the cards marked over.
             body["events"] = [{"id": eid, "status": {"type": {"name": "STATUS_FINAL", "state": "post", "completed": True}}}
                               for eid in state["final"]]
+            body["events"] += [{"id": eid, "status": {"type": {"name": kind, "state": "pre", "completed": False}}}
+                               for eid, kind in state.get("called_off", {}).items()]
         elif "/scoreboard?dates=" in url:
             body = {"leagues": [{"calendar": []}]}
         elif "/fightcenter/" in url:
@@ -180,6 +182,14 @@ class TestEvents:
         found, warning = _connector._next_event(2025, _espn.events(2025))
         assert found is None and warning == "ESPN lists no UFC card from 2025-03-08 through 2026."
         assert all("/scoreboard?dates=" in url for url in served[0])  # status from the calendar's own reply
+
+    @pytest.mark.parametrize("name", ["STATUS_CANCELED", "STATUS_POSTPONED"])
+    def test_a_card_called_off_is_not_next(self, served, monkeypatch, name):
+        """A cancelled or postponed card is still listed ahead, with state "pre"."""
+        monkeypatch.setattr(_connector, "_today", lambda: "2025-01-02")
+        served[1]["called_off"] = {"200": name}
+        found, warning = _connector._next_event(2025, _espn.events(2025))
+        assert found is None and warning == "ESPN lists no UFC card from 2025-01-02 through 2026."
 
     def test_next_years_calendar_failing_is_said(self, served, monkeypatch):
         """next_event used to vanish silently when next year's calendar could not be read."""

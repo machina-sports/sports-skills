@@ -3106,9 +3106,10 @@ def _espn_team_search_items(query):
     if err:
         return None, err.get("message") or "request failed"
     try:
-        items = json.loads(raw.decode()).get("items")
+        reply = json.loads(raw.decode())
     except (AttributeError, json.JSONDecodeError, ValueError):
         return None, "invalid JSON"
+    items = reply.get("items") if isinstance(reply, dict) else None
 
     def well_formed(item):
         if not isinstance(item, dict) or item.get("id") in (None, ""):
@@ -3154,16 +3155,22 @@ def _schedule_team(team_id, competition_id, league_slug):
     if scope:
         league, slug = _resolve_competition(scope)
         data = _espn_request(league["espn"], "teams")
-        if data.get("error"):
-            return None, {"team": {}, "events": [], "error": True,
-                          "message": f"Could not read the teams{where} to find '{tid}': {data.get('message', '')}"}
+
+        def listed(value):
+            return value if isinstance(value, list) else []
+
         teams = [
             _as_dict(row.get("team"))
-            for sport in data.get("sports") or [] for lg in _as_dict(sport).get("leagues") or []
-            for row in _as_dict(lg).get("teams") or [] if isinstance(row, dict)
+            for sport in listed(_as_dict(data).get("sports")) for lg in listed(_as_dict(sport).get("leagues"))
+            for row in listed(_as_dict(lg).get("teams")) if isinstance(row, dict)
         ]
         found = [{"id": str(t.get("id", "")), "name": t.get("displayName", ""), "league": slug, "raw": t}
                  for t in teams if t.get("id")]
+        # Only a reply that lists teams can say a team is not among them.
+        if not found:
+            failed = _as_dict(data).get("error") and _as_dict(data).get("message") or "a reply in an unexpected shape"
+            return None, {"team": {}, "events": [], "error": True,
+                          "message": f"Could not read the teams{where} to find '{tid}': {failed}"}
         near = [t for t in found if _teams_match(tid, t["name"])]
     else:
         items, failed = _espn_team_search_items(tid)

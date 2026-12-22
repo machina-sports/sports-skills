@@ -36,7 +36,7 @@ class _Reply(io.BytesIO):
 @pytest.fixture
 def espn(monkeypatch):
     """Serve ESPN from the recorded replies; ``down`` holds URL patterns that answer 503."""
-    state = {"sent": [], "down": []}
+    state = {"sent": [], "down": [], "teams_reply": None}
 
     def urlopen(req, timeout=None, **kwargs):
         url = req.full_url
@@ -46,7 +46,11 @@ def espn(monkeypatch):
         parts = urllib.parse.urlsplit(url)
         query = dict(urllib.parse.parse_qsl(parts.query))
         if parts.path.endswith("/common/v3/search"):
+            if state.get("search_reply") is not None:
+                return _Reply(state["search_reply"].encode())
             body = {"items": NAMES["search"].get(query["query"], [])}
+        elif state["teams_reply"] is not None and parts.path.endswith("/teams"):
+            return _Reply(state["teams_reply"].encode())
         elif m := re.search(r"/soccer/([^/]+)/teams$", parts.path):
             body = {"sports": [{"leagues": [{"teams": NAMES["teams"].get(m[1], [])}]}]}
         elif m := re.search(r"/soccer/all/teams/(\d+)/schedule$", parts.path):
@@ -145,6 +149,34 @@ def test_a_failed_team_list_is_not_an_unknown_team(espn):
         "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/teams",
         "https://site.web.api.espn.com/apis/site/v2/sports/soccer/eng.1/teams"}
     assert len(espn["sent"]) == 3
+
+
+@pytest.mark.parametrize("reply", ["[]", "null", "{}", '{"message": "Service Unavailable"}', '{"sports": []}',
+                                   '{"sports": [{"leagues": [{"teams": [{"team": {"displayName": "Arsenal"}}]}]}]}'])
+def test_a_team_list_that_lists_no_team_is_not_an_answer(espn, reply):
+    """A 200 reply without teams raised AttributeError, or said the team was not in the league."""
+    espn["teams_reply"] = reply
+    result = _schedule("Arsenal", competition_id="premier-league")
+    assert result["error"] is True
+    assert result["message"] == ("Could not read the teams in premier-league to find 'Arsenal': "
+                                 "a reply in an unexpected shape")
+    assert len(espn["sent"]) == 1
+
+
+@pytest.mark.parametrize("reply", ["[]", "null", "{}", '{"items": {}}'])
+def test_a_search_reply_in_another_shape_is_said_to_be_one(espn, reply):
+    espn["teams_reply"] = None
+    espn["search_reply"] = reply
+    result = _schedule("Arsenal")
+    assert result["message"] == ("Could not search ESPN for the team 'Arsenal' (a reply in an unexpected shape). "
+                                 "Pass its ESPN team id, or try again.")
+    assert len(espn["sent"]) == 1
+
+
+def test_a_team_list_without_the_name_says_it_is_not_there(espn):
+    result = _schedule("Nowhere FC", competition_id="premier-league")
+    assert result["message"] == "No soccer team found for 'Nowhere FC' in premier-league."
+    assert len(espn["sent"]) == 1
 
 
 def test_an_id_is_not_looked_up(espn):
