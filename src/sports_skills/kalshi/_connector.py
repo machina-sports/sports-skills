@@ -7,6 +7,7 @@ Uses stdlib only (urllib, json, threading).
 
 import contextlib
 import contextvars
+import itertools
 import json
 import re
 import threading
@@ -136,12 +137,33 @@ _UNSENT = type("_Unsent", (), {"__repr__": lambda self: "<unsent>", "__bool__": 
 class _Flight:
     """One read of one page, and its outcome for every caller who waited on it."""
 
+    _numbers = itertools.count()
+
     def __init__(self):
         self.done = threading.Event()
+        #: Later reads of a page have higher numbers: an older outcome never overrides a newer one.
+        self.number = next(self._numbers)
         self.result = None
         self.error = None
         #: The reader stopped because its own budget ran out: the page did not fail.
         self.unsent = False
+
+
+def _settle(budget, key, flight):
+    """Record ``flight``'s outcome for the call ``budget`` belongs to; under ``_flights_guard``.
+
+    A failure is kept for the call's other reads of the page; a success clears it. Only
+    the newest read counts: a caller that saw an older failure late does not undo a success.
+    """
+    if budget is None or flight.unsent or flight.error is not None:
+        return
+    if flight.number <= budget.settled.get(key, -1):
+        return
+    budget.settled[key] = flight.number
+    if _check_error(flight.result):
+        budget.failed[key] = flight.result
+    else:
+        budget.failed.pop(key, None)
 
 
 def _request_page(endpoint, params, ttl, budget):
@@ -152,24 +174,24 @@ def _request_page(endpoint, params, ttl, budget):
     want a page while another reads it wait for that read and share its outcome, the
     reply or the failure, charged nothing; a caller arriving after it ended sends again.
     A reader that stopped on its own budget hands the page to a waiter that has some.
+    Within one call, a page that failed is not sent again: the call's other reads of
+    it get the same failure, unless the page has since been read (and cached).
     """
-    key = _cache_key(endpoint, params)
-    failed = budget.failed.get(key) if budget is not None else None
-    if failed is not None:
-        return _json_copy(failed)
-    result = _share_page(key, endpoint, params, ttl, budget)
-    if budget is not None and _check_error(result) and not result.get("unsent_retry"):
-        budget.failed[key] = _json_copy(result)
-    return result
+    return _share_page(_cache_key(endpoint, params), endpoint, params, ttl, budget)
 
 
 def _share_page(key, endpoint, params, ttl, budget):
     leading = _leading.__dict__.setdefault("keys", set())
     if key in leading:  # this thread is reading the page already: read it, do not wait on itself
         return _send_page(endpoint, params, ttl, budget)
-    deadline = time.monotonic() + _FLIGHT_WAIT
+    deadline = time.monotonic() + _FLIGHT_WAIT  # the whole wait, across hand-overs
     while True:
+        # One step: the call's failure, the cache, a read under way, else this caller reads.
+        # Split, another reader of the call could fail the page in between and this one send again.
         with _flights_guard:
+            failed = budget.failed.get(key) if budget is not None else None
+            if failed is not None and _cache_get(key) is None:  # a page read since is read from the cache
+                return _json_copy(failed)
             flight = _flights.get(key)
             lead = flight is None
             if lead:
@@ -179,24 +201,30 @@ def _share_page(key, endpoint, params, ttl, budget):
             try:
                 result = _send_page(endpoint, params, ttl, budget)
                 flight.unsent = result is _UNSENT or (isinstance(result, dict) and bool(result.get("unsent_retry")))
-                flight.result = result
+                flight.result = result if result is _UNSENT else _json_copy(result)  # the waiters' own copy
                 return result
             except BaseException as e:
                 flight.error = e
                 raise
             finally:
                 leading.discard(key)
-                with _flights_guard:
-                    if _flights.get(key) is flight:
-                        del _flights[key]
-                flight.done.set()
+                try:
+                    with _flights_guard:
+                        if _flights.get(key) is flight:
+                            del _flights[key]
+                        _settle(budget, key, flight)
+                except Exception as e:  # never strand the waiters: they get a failure at once
+                    flight.result, flight.unsent = {"error": True, "message": f"Kalshi page not read: {e}"}, False
+                finally:
+                    flight.done.set()
         if not flight.done.wait(max(0.0, deadline - time.monotonic())):
             return {"error": True, "message": f"no reply within {_FLIGHT_WAIT} seconds"}
         if flight.error is not None:
             raise flight.error
         if not flight.unsent:
-            result = flight.result
-            return result if result is _UNSENT else _json_copy(result)
+            with contextlib.suppress(Exception), _flights_guard:
+                _settle(budget, key, flight)
+            return _json_copy(flight.result)
         # The reader ran out of its own budget: this caller reads the page on its own.
 
 
@@ -304,7 +332,9 @@ def _error(message, data=None):
 
 def _check_error(response):
     if isinstance(response, dict) and response.get("error"):
-        msg = response.get("message", "Unknown error")
+        msg = response.get("message")
+        if not isinstance(msg, str) or not msg:  # null, a number: still an error, said as text
+            msg = "Unknown error" if msg in (None, "") else str(msg)
         # Transport-level messages already name the status and host; only
         # annotate the ones that don't.
         if not msg.startswith("HTTP "):
@@ -337,6 +367,8 @@ class _PageBudget:
         #: reads of the page (each game of a board) share it instead of sending again.
         #: It ends with the call: the next call sends the page again.
         self.failed = {}
+        #: Cache key -> the number of the newest read of it this call has settled.
+        self.settled = {}
 
     def take(self):
         """Spend one page; False when none is left."""
@@ -1710,8 +1742,16 @@ def _fetch_markets_paged(base_query, limit, report=None, budget=None):
         err = _check_error(response)
         if err:
             return markets, err
-        markets.extend(response.get("markets", []))
-        cursor = response.get("cursor", "")
+        listed = response.get("markets") if isinstance(response, dict) else None
+        if not isinstance(listed, list):  # a reply with no markets list is a page not read, not an empty one
+            return markets[:limit], _error("Kalshi sent a markets page with no markets list")
+        if not all(isinstance(market, dict) for market in listed):
+            return markets[:limit], _error("Kalshi sent a markets page with an entry that is not a market")
+        cursor = response.get("cursor")
+        cursor = "" if cursor is None else cursor  # none: the last page
+        if not isinstance(cursor, str):
+            return markets[:limit], _error("Kalshi sent a markets page whose cursor is not text")
+        markets.extend(listed)
         if len(markets) >= limit or not cursor:
             break
         if cursor in seen:
