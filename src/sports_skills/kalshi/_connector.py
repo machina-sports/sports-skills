@@ -112,40 +112,100 @@ def _cache_key(endpoint, params):
 
 #: The budget a request about to be sent is charged to (set by ``_request_page``).
 _SEND_BUDGET = contextvars.ContextVar("kalshi_send_budget", default=None)
-#: One lock per page being read: cache key -> [lock, threads using it].
-_page_locks = {}
-_page_locks_guard = threading.Lock()
+#: The pages being read now: cache key -> the ``_Flight`` reading it. A record lives
+#: only while its request (and its retries) is under way; none outlives it.
+_flights = {}
+_flights_guard = threading.Lock()
+#: The page keys this thread is reading now: a read of the same page from inside it
+#: (a replay hook, a nested search) fetches directly instead of waiting on itself.
+_leading = threading.local()
+
+#: Seconds one transport attempt may take (``urlopen``'s timeout).
+_TRANSPORT_TIMEOUT = 30
+#: The pauses before each retry after a 429.
+_RETRY_WAITS = (1, 2)
+#: Longest a caller waits on another's read of the same page: one request and its
+#: 429 retries. Past it the page counts as failed for that caller.
+_FLIGHT_WAIT = _TRANSPORT_TIMEOUT * (1 + len(_RETRY_WAITS)) + sum(_RETRY_WAITS)
+
+#: What ``_request`` returns when the budget it is charged to has no request left:
+#: nothing was sent. Never a reply (a reply of ``null`` is a failed page).
+_UNSENT = type("_Unsent", (), {"__repr__": lambda self: "<unsent>", "__bool__": lambda self: False})()
 
 
-@contextlib.contextmanager
-def _one_flight(key):
-    """One thread at a time reads a page: the others wait, then find it in the cache."""
-    with _page_locks_guard:
-        entry = _page_locks.setdefault(key, [threading.Lock(), 0])
-        entry[1] += 1
-    try:
-        with entry[0]:
-            yield
-    finally:
-        with _page_locks_guard:
-            entry[1] -= 1
-            if not entry[1]:
-                del _page_locks[key]
+class _Flight:
+    """One read of one page, and its outcome for every caller who waited on it."""
+
+    def __init__(self):
+        self.done = threading.Event()
+        self.result = None
+        self.error = None
+        #: The reader stopped because its own budget ran out: the page did not fail.
+        self.unsent = False
 
 
 def _request_page(endpoint, params, ttl, budget):
-    """``_request`` for one page of a listing, or None when ``budget`` has no request left.
+    """``_request`` for one page of a listing, or ``_UNSENT`` when ``budget`` has no request left.
 
     The budget counts requests sent (each retry after a 429 too), never replies read
-    from the cache: a page this call, or another, already read is free. Threads that
-    want the same page send it once; the others read the reply from the cache.
+    from the cache: a page this call, or another, already read is free. Callers that
+    want a page while another reads it wait for that read and share its outcome, the
+    reply or the failure, charged nothing; a caller arriving after it ended sends again.
+    A reader that stopped on its own budget hands the page to a waiter that has some.
     """
-    with _one_flight(_cache_key(endpoint, params)):
-        token = _SEND_BUDGET.set(budget)
-        try:
-            return _request(endpoint, params=params, ttl=ttl)
-        finally:
-            _SEND_BUDGET.reset(token)
+    key = _cache_key(endpoint, params)
+    failed = budget.failed.get(key) if budget is not None else None
+    if failed is not None:
+        return _json_copy(failed)
+    result = _share_page(key, endpoint, params, ttl, budget)
+    if budget is not None and _check_error(result) and not result.get("unsent_retry"):
+        budget.failed[key] = _json_copy(result)
+    return result
+
+
+def _share_page(key, endpoint, params, ttl, budget):
+    leading = _leading.__dict__.setdefault("keys", set())
+    if key in leading:  # this thread is reading the page already: read it, do not wait on itself
+        return _send_page(endpoint, params, ttl, budget)
+    deadline = time.monotonic() + _FLIGHT_WAIT
+    while True:
+        with _flights_guard:
+            flight = _flights.get(key)
+            lead = flight is None
+            if lead:
+                flight = _flights[key] = _Flight()
+        if lead:
+            leading.add(key)
+            try:
+                result = _send_page(endpoint, params, ttl, budget)
+                flight.unsent = result is _UNSENT or (isinstance(result, dict) and bool(result.get("unsent_retry")))
+                flight.result = result
+                return result
+            except BaseException as e:
+                flight.error = e
+                raise
+            finally:
+                leading.discard(key)
+                with _flights_guard:
+                    if _flights.get(key) is flight:
+                        del _flights[key]
+                flight.done.set()
+        if not flight.done.wait(max(0.0, deadline - time.monotonic())):
+            return {"error": True, "message": f"no reply within {_FLIGHT_WAIT} seconds"}
+        if flight.error is not None:
+            raise flight.error
+        if not flight.unsent:
+            result = flight.result
+            return result if result is _UNSENT else _json_copy(result)
+        # The reader ran out of its own budget: this caller reads the page on its own.
+
+
+def _send_page(endpoint, params, ttl, budget):
+    token = _SEND_BUDGET.set(budget)
+    try:
+        return _request(endpoint, params=params, ttl=ttl)
+    finally:
+        _SEND_BUDGET.reset(token)
 
 
 def _charge_send():
@@ -166,7 +226,7 @@ def _request(endpoint, params=None, ttl=120):
         return _json_copy(cached)
     if not _charge_send():
         _shared_cache.release(f"kalshi:{cache_key}")
-        return None
+        return _UNSENT
 
     url = f"{BASE_URL}{endpoint}"
     if params:
@@ -185,6 +245,9 @@ def _request(endpoint, params=None, ttl=120):
     except Exception as e:
         _shared_cache.release(f"kalshi:{cache_key}")
         return {"error": True, "message": str(e)}
+    if data is None:  # a reply of null is a page not read; it is never cached
+        _shared_cache.release(f"kalshi:{cache_key}")
+        return {"error": True, "message": "Kalshi sent an empty reply (null)"}
     _cache_set(cache_key, data, ttl=ttl)
     return _json_copy(data)
 
@@ -198,25 +261,29 @@ def _http_fetch(url):
     return _replay.fetch(url, lambda: _live_http_fetch(url))
 
 
-def _live_http_fetch(url, waits=(1, 2)):
+def _live_http_fetch(url, waits=_RETRY_WAITS):
     _rate_limiter.acquire()
     req = urllib.request.Request(url)
     req.add_header("User-Agent", _USER_AGENT)
     req.add_header("Accept", "application/json")
 
     try:
-        with urllib.request.urlopen(req, timeout=30, context=_tls.shared_context()) as resp:
+        with urllib.request.urlopen(req, timeout=_TRANSPORT_TIMEOUT, context=_tls.shared_context()) as resp:
             return resp.read(), None
     except urllib.error.HTTPError as e:
-        if e.code == 429 and waits and _charge_send():
-            # A sport is read as up to 13 lists in a row; Kalshi asks for a pause, not a refusal.
-            time.sleep(waits[0])
-            return _live_http_fetch(url, waits[1:])
+        unsent_retry = False
+        if e.code == 429 and waits:
+            if _charge_send():
+                # A sport is read as up to 13 lists in a row; Kalshi asks for a pause, not a refusal.
+                time.sleep(waits[0])
+                return _live_http_fetch(url, waits[1:])
+            unsent_retry = True  # the budget, not the page, stopped the retry
         body = e.read().decode() if e.fp else ""
         return None, {
             "error": True,
             "status_code": e.code,
             "message": _summarize_http_error(e.code, url, body),
+            **({"unsent_retry": True} if unsent_retry else {}),
         }
     except Exception as e:
         return None, {"error": True, "message": str(e)}
@@ -266,6 +333,10 @@ class _PageBudget:
     def __init__(self, pages):
         self.pages = pages
         self._lock = threading.Lock()
+        #: Pages that failed for this call, cache key -> the failure: the call's other
+        #: reads of the page (each game of a board) share it instead of sending again.
+        #: It ends with the call: the next call sends the page again.
+        self.failed = {}
 
     def take(self):
         """Spend one page; False when none is left."""
@@ -354,7 +425,7 @@ def _fetch_events_paged(base_query, max_events, ttl=60, report=None, budget=None
         if cursor:
             query["cursor"] = cursor
         response = _request_page("/events", query, ttl, budget)
-        if response is None:
+        if response is _UNSENT:
             _cut(report, f"not read past this call's budget of {_SEARCH_PAGE_BUDGET} requests ({len(events)} events)")
             break
         err = _check_error(response)
@@ -363,8 +434,13 @@ def _fetch_events_paged(base_query, max_events, ttl=60, report=None, budget=None
         listed = response.get("events") if isinstance(response, dict) else None
         if not isinstance(listed, list):  # a reply with no events list is a page not read, not an empty one
             return events[:max_events], _error("Kalshi sent an events page with no events list")
+        if not all(isinstance(event, dict) for event in listed):
+            return events[:max_events], _error("Kalshi sent an events page with an entry that is not an event")
+        cursor = response.get("cursor")
+        cursor = "" if cursor is None else cursor  # none: the last page
+        if not isinstance(cursor, str):
+            return events[:max_events], _error("Kalshi sent an events page whose cursor is not text")
         events.extend(listed)
-        cursor = response.get("cursor", "")
         # An empty page that still carries a cursor is not the end: the next page may hold the match.
         if not cursor:
             break
@@ -490,6 +566,8 @@ def get_events(request_data):
         if params.get("with_nested_markets"):
             query["with_nested_markets"] = "true"
 
+        if query["limit"] <= 0:  # nothing asked for: nothing sent
+            return _success({"events": [], "count": 0, "cursor": ""}, "Retrieved 0 events")
         response = _request("/events", params=query, ttl=60)
         err = _check_error(response)
         if err:
@@ -568,6 +646,8 @@ def get_markets(request_data):
         if params.get("tickers"):
             query["tickers"] = params["tickers"]
 
+        if query["limit"] <= 0:  # nothing asked for: nothing sent
+            return _success({"markets": [], "count": 0, "cursor": ""}, "Retrieved 0 markets")
         response = _request("/markets", params=query, ttl=60)
         err = _check_error(response)
         if err:
@@ -680,6 +760,8 @@ def get_trades(request_data):
         if params.get("max_ts"):
             query["max_ts"] = int(params["max_ts"])
 
+        if query["limit"] <= 0:  # nothing asked for: nothing sent
+            return _success({"trades": [], "count": 0, "cursor": ""}, "Retrieved 0 trades")
         response = _request("/markets/trades", params=query, ttl=30)
         err = _check_error(response)
         if err:
@@ -1388,6 +1470,10 @@ def _find_markets(request_data, cap=True, asked=None, listing=None):
         else:
             series_tickers = []
 
+        if cap and limit <= 0:  # nothing asked for: nothing sent
+            return _success(
+                {"markets": [], "count": 0, "query": query or None, "sport": sport or None}, "Found 0 markets"
+            )
         if asked is None:
             kinds, unlisted, note = _kinds_asked(query, sport, series_tickers)
             asked = {"query": query, "kinds": kinds, "note": note}
@@ -1618,7 +1704,7 @@ def _fetch_markets_paged(base_query, limit, report=None, budget=None):
         if cursor:
             query["cursor"] = cursor
         response = _request_page("/markets", query, 60, budget)
-        if response is None:
+        if response is _UNSENT:
             _cut(report, f"not read past this call's budget of {_SEARCH_PAGE_BUDGET} requests ({len(markets)} markets)")
             break
         err = _check_error(response)

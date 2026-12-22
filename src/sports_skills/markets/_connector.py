@@ -2495,6 +2495,7 @@ def get_season_odds(request_data: dict) -> dict:
     )
 
 
+@_kalshi_gap_scope
 def search_entity(request_data: dict) -> dict:
     """Search Kalshi, Polymarket, ProphetX, Novig and Gemini for a team/player/event name.
 
