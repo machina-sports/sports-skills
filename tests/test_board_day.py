@@ -1,0 +1,69 @@
+"""Which games a price board without a date is about, once the last ones are over."""
+
+import datetime
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from sports_skills.markets import _connector as markets
+
+ET = ZoneInfo("America/New_York")
+
+
+def _page(*statuses, week=None):
+    sides = [{"team": {"id": str(n), "name": f"Team {n}"}, "home_away": side} for n, side in enumerate(("home", "away"))]
+    events = [{"id": f"{week}{i}", "status": status, "competitors": sides} for i, status in enumerate(statuses)]
+    return {"status": True, "data": {"events": events, "week": {"number": week} if week else {}}}
+
+
+@pytest.fixture
+def read(monkeypatch):
+    """``read(sport, clock, pages)``: the statuses shown, and the reads made. ``pages`` is keyed by (date, week)."""
+
+    def run(sport, clock, pages, date=None):
+        asked = []
+
+        class League:
+            @staticmethod
+            def get_scoreboard(date=None, week=None):
+                asked.append((date, week))
+                return pages.get((date, week), _page())
+
+        class Clock(datetime.datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return cls.fromisoformat(clock).replace(tzinfo=ET).astimezone(tz)
+
+        monkeypatch.setattr(markets, "_load_sport_module", lambda name: League)
+        monkeypatch.setattr(markets, "datetime", Clock)
+        warnings = []
+        games = markets._fetch_schedule(sport, date, warnings)
+        assert warnings == []
+        return [game["status"] for game in games], asked
+
+    return run
+
+
+def test_after_midnight_a_finished_night_gives_way_to_todays_games(read):
+    # ESPN's own page keeps yesterday's games until the US morning: the board was empty from 1 to 7 AM Eastern.
+    pages = {(None, None): _page("closed", "cancelled"), ("2026-12-22", None): _page("not_started")}
+    assert read("nhl", "2026-12-22T05:55", pages) == (["not_started"], [(None, None), ("2026-12-22", None)])
+
+
+def test_a_late_game_still_on_keeps_its_night(read):
+    pages = {(None, None): _page("closed", "live"), ("2026-12-22", None): _page("not_started")}
+    assert read("cbb", "2026-12-22T00:40", pages) == (["closed", "live"], [(None, None)])
+    nba = {("2026-12-21", None): _page("closed", "live"), ("2026-12-22", None): _page("not_started")}
+    assert read("nba", "2026-12-22T00:40", nba)[0] == ["closed", "live"]
+    assert read("nba", "2026-12-22T09:00", nba)[0] == ["not_started"]
+
+
+def test_the_nfl_moves_on_to_next_week_after_monday_night(read):
+    pages = {(None, None): _page("closed", week=15), (None, 16): _page("not_started", week=16)}
+    assert read("nfl", "2026-12-22T05:55", pages)[0] == ["not_started"]
+
+
+def test_a_day_off_keeps_the_last_games_and_a_named_date_is_kept(read):
+    pages = {(None, None): _page("closed"), ("2026-12-21", None): _page("closed")}
+    assert read("nhl", "2026-12-24T12:00", pages)[0] == ["closed"]
+    assert read("nhl", "2026-12-22T05:55", pages, date="2026-12-21") == (["closed"], [("2026-12-21", None)])
