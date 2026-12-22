@@ -10,6 +10,7 @@ import urllib.parse
 import urllib.request
 from datetime import date as _date
 from datetime import datetime
+from decimal import Decimal, InvalidOperation
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sports_skills import _replay, _shared_cache, _tls
@@ -165,10 +166,10 @@ def _data_request(endpoint, params=None, ttl=30):
 _DECIMAL = re.compile(r"\s*[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?\s*")
 
 
-def _number(value):
-    """A finite number from a JSON number or a plain decimal string, else None. Never raises.
+def _exact(value):
+    """The exact value of a JSON number or a plain decimal string, else None. Never raises.
 
-    ``True``/``False``, ``"NaN"``, ``"Infinity"``, ``"0.5_0"`` and numbers too large for a float are not numbers.
+    ``True``/``False``, ``NaN``, ``Infinity`` and strings such as ``"0.5_0"`` are not numbers.
     """
     if isinstance(value, bool):
         return None
@@ -178,15 +179,35 @@ def _number(value):
     elif not isinstance(value, (int, float)):
         return None
     try:
-        number = float(value)
-    except (ValueError, TypeError, OverflowError):
+        exact = Decimal(value.strip() if isinstance(value, str) else value)
+    except (InvalidOperation, ValueError, TypeError):
         return None
+    return exact if exact.is_finite() else None
+
+
+def _number(value):
+    """A finite float from a JSON number or a plain decimal string, else None (also for one too large for a float)."""
+    exact = _exact(value)
+    if exact is None:
+        return None
+    number = float(exact)
     return number if math.isfinite(number) else None
 
 
+def _unit(value, zero_ok=True):
+    """The one reader for every Polymarket price: a float in [0, 1] (in (0, 1] without ``zero_ok``), else None.
+
+    The range is checked on the exact value before it becomes a float, so ``"1.0000000000000001"``
+    and ``"-1e-400"`` are outside it rather than rounded to 1.0 and -0.0.
+    """
+    exact = _exact(value)
+    if exact is None or exact < 0 or exact > 1 or (exact == 0 and not zero_ok):
+        return None
+    return float(exact)
+
+
 def _in_unit(value, zero_ok=False):
-    number = _number(value)
-    return number is not None and (number >= 0 if zero_ok else number > 0) and number <= 1
+    return _unit(value, zero_ok=zero_ok) is not None
 
 
 def _rows(key, row_ok, what):
@@ -200,21 +221,67 @@ def _rows(key, row_ok, what):
     return (f"a list of {what}" + (f" (or an object with a '{key}' list of them)" if key else ""), ok)
 
 
+def _ident(value):
+    """A usable id: non-empty text or an integer (not a boolean)."""
+    return (isinstance(value, str) and bool(value.strip())) or (isinstance(value, int) and not isinstance(value, bool))
+
+
 def _has_any(*keys):
-    return lambda row: isinstance(row, dict) and any(row.get(k) not in (None, "") for k in keys)
+    return lambda row: isinstance(row, dict) and any(_ident(row.get(k)) for k in keys)
+
+
+def _absent(row, key):
+    return row.get(key) is None
+
+
+def _list_of(row, key, item_ok, optional=True):
+    """``row[key]`` is a list whose items pass ``item_ok``; absent is fine when ``optional`` (a null is not)."""
+    if optional and key not in row:
+        return True
+    value = row.get(key)
+    return isinstance(value, list) and all(map(item_ok, value))
+
+
+def _prices(value):
+    """Gamma ``outcomePrices``: absent, or a list (or JSON text of one) of prices. A supplied but bad price is refused."""
+    if value is None or value == "":
+        return True
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except ValueError:
+            return False
+    return isinstance(value, list) and all(_unit(price) is not None for price in value)
 
 
 def _market_row(row):
-    return _has_any("id", "conditionId", "slug")(row)
+    return (
+        _has_any("id", "conditionId", "slug")(row)
+        and _prices(row.get("outcomePrices"))
+        and (_absent(row, "events") or _list_of(row, "events", lambda e: isinstance(e, dict)))
+    )
+
+
+def _market_detail(row):
+    """A market detail: a market row carrying what its readers use (its question or its condition id).
+
+    An error document that happens to carry an ``id`` (``{"id": ..., "code": 503, "message": ...}``) has neither.
+    """
+    return _market_row(row) and (isinstance(row.get("question"), str) or _ident(row.get("conditionId")))
 
 
 def _event_row(row):
-    markets = row.get("markets") if isinstance(row, dict) else None
-    return _has_any("id", "slug")(row) and (markets is None or (isinstance(markets, list) and all(map(_market_row, markets))))
+    return (
+        _has_any("id", "slug")(row)
+        and _list_of(row, "markets", _market_row)
+        and _list_of(row, "tags", lambda t: isinstance(t, (dict, str)))
+    )
 
 
 def _level(row):
-    return isinstance(row, dict) and _in_unit(row.get("price"), zero_ok=True) and _number(row.get("size")) is not None
+    """A book level: a price in [0, 1] and a size that is a number of at least 0 (a size of 0 is no depth)."""
+    size = _number(row.get("size")) if isinstance(row, dict) else None
+    return isinstance(row, dict) and _unit(row.get("price")) is not None and size is not None and size >= 0
 
 
 def _book(d):
@@ -235,28 +302,71 @@ def _point(row):
     return isinstance(row, dict) and _number(row.get("t")) is not None and _in_unit(row.get("p"), zero_ok=True)
 
 
+def _quote_ok(quote):
+    """A US quote, ``{value, currency}`` or a bare price: absent is no quote; supplied, it must be a price."""
+    if quote is None:
+        return True
+    return _quote_value(quote) is not None
+
+
+def _quotes_ok(row, *keys):
+    return all(_quote_ok(row.get(key)) for key in keys)
+
+
+def _us_event_row(row):
+    return _has_any("id", "slug")(row) and _list_of(
+        row, "markets", lambda m: isinstance(m, dict) and _quotes_ok(m, "bestBidQuote", "bestAskQuote")
+    )
+
+
+def _trade_row(row):
+    return (
+        isinstance(row, dict)
+        and isinstance(row.get("side"), str)
+        and _unit(row.get("price")) is not None
+        and _number(row.get("size")) is not None
+    )
+
+
+def _sport_row(row):
+    return isinstance(row, dict) and isinstance(row.get("sport"), str) and bool(row["sport"].strip())
+
+
+def _sports(d):
+    # Polymarket always lists its sports: an empty list is a broken reply, not "no sports".
+    return isinstance(d, list) and bool(d) and all(map(_sport_row, d))
+
+
+def _market_types(d):
+    types = d.get("marketTypes") if isinstance(d, dict) else d
+    return isinstance(types, list) and all(isinstance(t, str) and t for t in types)
+
+
 _SHAPES = (
     ("gamma", re.compile(r"/markets"), _rows("markets", _market_row, "markets with an id or slug")),
     ("gamma", re.compile(r"/events"), _rows("events", _event_row, "events with an id or slug")),
     ("gamma", re.compile(r"/series"), _rows("series", _has_any("id"), "series with an id")),
-    ("gamma", re.compile(r"/sports"), _rows(None, _has_any("sport"), "sports with a code")),
-    (
-        "gamma",
-        re.compile(r"/sports/market-types"),
-        ("a list or an object with a 'marketTypes' list", lambda d: isinstance(d, list) or (isinstance(d, dict) and isinstance(d.get("marketTypes"), list))),
-    ),
-    ("gamma", re.compile(r"/markets/[^/]+"), _object(_market_row, "a market with an id or slug")),
+    ("gamma", re.compile(r"/sports"), ("a non-empty list of sports with a code", _sports)),
+    ("gamma", re.compile(r"/sports/market-types"), ("a list (or an object with a 'marketTypes' list) of type names", _market_types)),
+    ("gamma", re.compile(r"/markets/[^/]+"), _object(_market_detail, "a market with an id or slug and its question or condition id")),
     ("gamma", re.compile(r"/events/[^/]+"), _object(_event_row, "an event with an id or slug")),
     ("clob", re.compile(r"/midpoint"), _priced("mid")),
     # A midpoint of 0 is no market; a side or last-trade price of 0 is still a price.
     ("clob", re.compile(r"/price"), _priced("price", zero_ok=True)),
     ("clob", re.compile(r"/last-trade-price"), _priced("price", zero_ok=True)),
-    ("clob", re.compile(r"/books"), _rows(None, lambda row: _book(row) and _has_any("asset_id")(row), "order books")),
+    ("clob", re.compile(r"/books"), _rows(None, lambda row: _book(row) and _has_any("asset_id")(row), "order books with an asset id")),
     ("clob", re.compile(r"/book"), ("an order book with 'bids' and 'asks' levels", _book)),
     ("clob", re.compile(r"/prices-history"), _rows("history", _point, "price points")),
-    ("us", re.compile(r"/v1/markets/[^/]+/bbo"), _object(lambda d: isinstance(d.get("marketData"), dict), "an object with a 'marketData' object")),
-    ("us", re.compile(r"/v1/events"), _object(lambda d: isinstance(d.get("events"), list) and all(isinstance(e, dict) for e in d["events"]), "an object with an 'events' list")),
-    ("data", re.compile(r"/v2/trades"), _object(lambda d: isinstance(d.get("data"), list) and all(isinstance(t, dict) for t in d["data"]), "an object with a 'data' list")),
+    (
+        "us",
+        re.compile(r"/v1/markets/[^/]+/bbo"),
+        _object(
+            lambda d: isinstance(d.get("marketData"), dict) and _quotes_ok(d["marketData"], "bestBid", "bestAsk", "lastTradePx"),
+            "an object with a 'marketData' object of prices",
+        ),
+    ),
+    ("us", re.compile(r"/v1/events"), _object(lambda d: _list_of(d, "events", _us_event_row, optional=False), "an object with an 'events' list")),
+    ("data", re.compile(r"/v2/trades"), _object(lambda d: _list_of(d, "data", _trade_row, optional=False), "an object with a 'data' list of trades")),
 )
 
 
@@ -420,13 +530,8 @@ def _normalize_market(market):
     outcome_prices = _parse_json_field(market.get("outcomePrices", []))
 
     # Parse outcome prices to floats
-    parsed_prices = []
-    if outcome_prices:
-        for p in outcome_prices:
-            try:
-                parsed_prices.append(float(p) if isinstance(p, str) else p)
-            except (ValueError, TypeError):
-                parsed_prices.append(None)
+    # The same price reader as every other Polymarket price (a bad one was refused with the reply).
+    parsed_prices = [_unit(p) for p in outcome_prices]
 
     # Build outcomes list
     normalized_outcomes = []
@@ -822,6 +927,17 @@ def get_market_prices(request_data):
         return _error(f"Error fetching market prices: {str(e)}")
 
 
+def _depth(levels):
+    """Book levels with a price and a positive size, as floats."""
+    depth = []
+    for level in levels:
+        price = _unit(level.get("price")) if isinstance(level, dict) else None
+        size = _number(level.get("size")) if isinstance(level, dict) else None
+        if price is not None and size is not None and size > 0:
+            depth.append({"price": price, "size": size})
+    return depth
+
+
 def _order_book(token_id, response):
     """One CLOB book, best price first."""
     bids = response.get("bids", [])
@@ -831,15 +947,9 @@ def _order_book(token_id, response):
     # each array (bids ascending, asks descending). Never assume order:
     # best bid is the highest bid, best ask is the lowest ask. Returned
     # arrays are sorted best-first so consumers reading [0] get the touch.
-    norm_bids = sorted(
-        ({"price": _safe_float(b.get("price")), "size": _safe_float(b.get("size"))} for b in bids),
-        key=lambda level: level["price"],
-        reverse=True,
-    )
-    norm_asks = sorted(
-        ({"price": _safe_float(a.get("price")), "size": _safe_float(a.get("size"))} for a in asks),
-        key=lambda level: level["price"],
-    )
+    # A level without a positive size is no depth: it neither sets the touch nor counts.
+    norm_bids = sorted(_depth(bids), key=lambda level: level["price"], reverse=True)
+    norm_asks = sorted(_depth(asks), key=lambda level: level["price"])
     best_bid = norm_bids[0]["price"] if norm_bids else 0
     best_ask = norm_asks[0]["price"] if norm_asks else 0
     spread = round(best_ask - best_bid, 4) if best_bid and best_ask else None
@@ -851,8 +961,8 @@ def _order_book(token_id, response):
         "best_bid": best_bid,
         "best_ask": best_ask,
         "spread": spread,
-        "bid_depth": len(bids),
-        "ask_depth": len(asks),
+        "bid_depth": len(norm_bids),
+        "ask_depth": len(norm_asks),
         # When the CLOB stamped this book (epoch milliseconds, as sent); absent if it did not.
         "timestamp": response.get("timestamp"),
     }
@@ -1151,7 +1261,8 @@ def _get_sports_config():
     """Fetch and cache the /sports endpoint mapping sport→series. A failed read is not cached."""
     cache_key = "sports_config"
     cached = _cache_get(cache_key)
-    if cached is not None:
+    # The derived mapping is checked like a raw entry: one that is empty or of another shape is built again.
+    if _sports_config_ok(cached):
         return cached
 
     response = _gamma("/sports", ttl=3600)
@@ -1169,6 +1280,10 @@ def _get_sports_config():
             }
     _cache_set(cache_key, config, ttl=3600)
     return config
+
+
+def _sports_config_ok(config):
+    return isinstance(config, dict) and bool(config) and all(isinstance(v, dict) for v in config.values())
 
 
 _KICKOFF_RE = re.compile(r"(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}(?::\d{2})?)(?:\.\d+)?(Z|[+-]\d{2}(?::?\d{2})?)")
@@ -1556,11 +1671,7 @@ def _quote_value(quote):
     """A US ``{value, currency}`` quote as a float in [0, 1], else None."""
     if isinstance(quote, dict):
         quote = quote.get("value")
-    try:
-        value = float(quote)
-    except (TypeError, ValueError):
-        return None
-    return value if 0.0 <= value <= 1.0 else None
+    return _unit(quote)
 
 
 def _price(value):

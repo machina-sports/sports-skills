@@ -3754,10 +3754,15 @@ def compare_market_url(request_data: dict) -> dict:
 def _read_in_part(label: str, result: dict) -> list[str]:
     """Warnings for a read that answered but says it is incomplete (its ``data.warnings``)."""
     data = result.get("data")
-    gaps = data.get("warnings") if isinstance(data, dict) else None
-    if not isinstance(gaps, list):
+    if not isinstance(data, dict):
         return []
-    return [f"{label} read only in part: {g.get('message', g) if isinstance(g, dict) else g}" for g in gaps]
+    gaps = data.get("warnings") if isinstance(data.get("warnings"), list) else []
+    gaps = [g.get("message", g) if isinstance(g, dict) else g for g in gaps]
+    # Kalshi says which of its series lists failed or stopped at a failed page.
+    for key, what in (("failed_series", "lists that failed"), ("partial_series", "lists read only up to a failed page")):
+        if isinstance(data.get(key), list) and data[key]:
+            gaps.append(f"{what}: {', '.join(map(str, data[key]))}")
+    return [f"{label} read only in part: {g}" for g in gaps]
 
 
 class _ReadTally:
@@ -3825,6 +3830,7 @@ def _get_meta_sport_markets(sport: str, status: str, limit: int) -> dict:
 
                 result = kalshi.search_markets(sport=league, status=status, limit=limit)
                 if result.get("status"):
+                    tally.answered(warnings, f"Kalshi {league}", result)
                     items = result.get("data", {}).get("markets", []) or []
                     if isinstance(items, list):
                         kalshi_markets.extend(items)
@@ -3936,6 +3942,7 @@ def get_sport_markets(request_data: dict) -> dict:
 
             result = kalshi.search_markets(sport=sport, status=status, limit=limit)
             if result.get("status"):
+                tally.answered(warnings, "Kalshi", result)
                 kalshi_markets = result.get("data", {}).get("markets", [])
                 if not isinstance(kalshi_markets, list):
                     kalshi_markets = []

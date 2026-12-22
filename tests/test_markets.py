@@ -3070,3 +3070,21 @@ def test_a_venue_read_in_part_that_still_priced_the_game_leaves_the_comparison_i
     assert data["completeness"]["complete"] is False
     assert data["completeness"]["read_in_part"] == ["prophetx"]
     assert "The comparison is incomplete" in result["message"]
+
+
+@pytest.mark.parametrize(("sport", "count"), [("nba", 2), ("football", 17)])
+@pytest.mark.parametrize("key", ["failed_series", "partial_series"])
+def test_a_kalshi_listing_with_failed_series_is_said_in_the_sport_roll_up(sport, count, key):
+    from sports_skills import kalshi, polymarket
+    from sports_skills.markets import _connector as markets
+
+    gap = {"status": True, "message": "", "data": {"markets": [{"ticker": "KXNBAGAME-X"}], key: ["KXNBA"]}}
+    clean = {"status": True, "message": "", "data": {"markets": []}}
+    with (
+        patch.object(kalshi, "search_markets", side_effect=lambda **kw: gap if kw.get("sport") in ("nba", "epl") else clean),
+        patch.object(polymarket, "search_markets", return_value=clean),
+    ):
+        result = markets.get_sport_markets({"params": {"sport": sport}})
+    assert result["status"] is True
+    assert result["message"].endswith(f"Results are incomplete: 1 of {count} reads answered only in part.")
+    assert any("KXNBA" in w for w in result["data"]["warnings"])

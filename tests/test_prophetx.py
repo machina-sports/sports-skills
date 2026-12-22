@@ -1035,3 +1035,12 @@ def test_get_events_flags_a_failed_later_page(mock_request):
     assert result["data"]["count"] == 1
     assert [w["stage"] for w in result["data"]["warnings"]] == ["events_page"]
     assert "incomplete" in result["message"]
+
+
+@patch("sports_skills.prophetx._connector._request")
+def test_a_null_row_in_an_events_page_is_skipped_not_a_crash(mock_request):
+    mock_request.return_value = {"data": [{"id": str(i)} for i in range(3)] + [None, "row"]}
+    from sports_skills.prophetx._connector import get_events
+
+    result = get_events({"params": {"tournament_id": 1}})
+    assert result["status"] is True and result["data"]["count"] == 3
