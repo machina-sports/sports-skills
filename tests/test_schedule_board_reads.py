@@ -694,7 +694,7 @@ def test_espn_down_and_no_fallback_match_says_what_was_served(espn):
     data = soccer.get_daily_schedule(date="2026-12-22")["data"]
     assert data["events"] == []
     assert data["warnings"][0].endswith(
-        "; the openfootball fallback, which covers fewer competitions, had no match on this date either"
+        "; the openfootball fallback, which covers fewer competitions, returned no match on this date either"
     )
     espn["soccer"]["openfootball"] = {"en.1": {"matches": [{"date": "2026-12-22", "team1": "London", "team2": "York"}]}}
     football._cache.clear()
@@ -782,3 +782,51 @@ def test_games_not_read_from_a_scoreboard_page_show_only_plain_scores(espn, monk
     games, _problems, state = connector._board_read("mlb", "2026-12-22")
     assert state == "ok"
     assert games[0]["_board"] == {"source": "", "scores": {"home": "3", "away": None}, "started": False}
+
+
+# --- Finding: an in-play phase the status map does not name (a shootout, overtime) lost its score and clock.
+
+
+@pytest.mark.parametrize("after", [None, "23:00"])
+@pytest.mark.parametrize("name, period, detail", [("STATUS_END_OF_REGULATION", 3, "End of Regulation"),
+                                                  ("STATUS_OVERTIME", 4, "OT"), ("STATUS_SHOOTOUT", 5, "Shootout")])  # fmt: skip
+def test_an_unnamed_phase_espn_says_is_under_way_is_live(espn, name, period, detail, after):
+    event = espn_event("1", "Seattle Kraken", "Vancouver Canucks", "2026-01-03T03:30Z", name, detail, ("3", "3"))
+    for level in (event, event["competitions"][0]):
+        level["status"] = {"type": {"name": name, "state": "in", "completed": False, "shortDetail": detail}, "period": period}
+    espn["pages"]["nhl"] = {"events": [event]}
+    result = board(sport="nhl", date="2026-01-02", **({"after": after} if after else {}))
+    row = rows(result, "nhl")[0]
+    assert (row["status"], row["score"], row["clock"]) == ("live", "Seattle Kraken 3, Vancouver Canucks 3", detail)
+    assert "warnings" not in result["data"]
+
+
+@pytest.mark.parametrize("state, completed", [("post", True), ("in", True), ("in", None), ("pre", False)])
+def test_an_unnamed_phase_not_under_way_is_not_made_live(espn, state, completed):
+    event = espn_event("1", "Seattle Kraken", "Vancouver Canucks", "2026-01-03T03:30Z", "STATUS_SHOOTOUT", "Shootout", ("3", "3"))
+    for level in (event, event["competitions"][0]):
+        level["status"] = {"type": {"name": "STATUS_SHOOTOUT", "state": state, "completed": completed}, "period": 5}
+    espn["pages"]["nhl"] = {"events": [event]}
+    assert rows(board(sport="nhl", date="2026-01-02"), "nhl")[0]["status"] == "STATUS_SHOOTOUT"
+
+
+def test_a_delayed_game_that_began_is_not_made_live(espn):
+    event = stopped("1", "Toronto Blue Jays", "Chicago White Sox", "STATUS_DELAYED", "Delayed", ("1", "0"), period=2)
+    event["competitions"][0]["status"]["type"].update(state="in", completed=False)
+    espn["pages"]["mlb"] = {"events": [event]}
+    assert rows(board(sport="mlb", date="2026-04-02"), "mlb")[0]["status"] == "delayed"
+
+
+def test_play_began_reads_a_period_score_on_either_side():
+    event = espn_event("1", "Away", "Home", "2026-12-22T20:00Z", "STATUS_DELAYED")
+    assert _espn_base.play_began(event) is False
+    event["competitions"][0]["competitors"][1]["linescores"] = [{"value": 0}]  # the second side only
+    assert _espn_base.play_began(event) is True
+
+
+def test_an_unnamed_phase_is_read_from_the_competition_first(espn):
+    event = espn_event("1", "Seattle Kraken", "Vancouver Canucks", "2026-01-03T03:30Z", "STATUS_SHOOTOUT", "Shootout", ("3", "3"))
+    event["status"] = {"type": {"name": "STATUS_SHOOTOUT", "state": "pre", "completed": False}}
+    event["competitions"][0]["status"] = {"type": {"name": "STATUS_SHOOTOUT", "state": "in", "completed": False}, "period": 5}
+    espn["pages"]["nhl"] = {"events": [event]}
+    assert rows(board(sport="nhl", date="2026-01-02"), "nhl")[0]["status"] == "live"

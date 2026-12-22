@@ -3819,6 +3819,8 @@ _BOARD_STOPPED = {"delayed", "suspended"}
 _BOARD_UNDECIDED = _BOARD_IN_PLAY | _BOARD_STOPPED
 #: ESPN soccer states the football module reads as "not_started", as the board names them.
 _BOARD_SOCCER_STOPPED = {"STATUS_DELAYED": "delayed", "STATUS_RAIN_DELAY": "delayed"}
+#: Every status the ESPN status map gives; any other is a phase it does not name.
+_BOARD_MAPPED = frozenset(ESPN_STATUS_MAP.values())
 _DATE_ONLY = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 
 
@@ -3938,6 +3940,15 @@ def _board_row(game: dict, soccer: bool, zone: ZoneInfo, warnings: list[str]) ->
     return row
 
 
+def _espn_in_play(event: dict | None) -> bool:
+    """Whether ESPN says a game is under way: state "in" and not completed."""
+    comps = event.get("competitions") if isinstance(event, dict) else None
+    comp = comps[0] if isinstance(comps, list) and comps and isinstance(comps[0], dict) else {}
+    status = comp.get("status") if isinstance(comp.get("status"), dict) else (event or {}).get("status")
+    kind = status.get("type") if isinstance(status, dict) else None
+    return isinstance(kind, dict) and kind.get("state") == "in" and kind.get("completed") is False
+
+
 def _raw_events(pages: list[dict], games: list[dict]) -> list:
     """For each game, the ESPN event it was read from, or None when that is not certain."""
     ids = [str(game.get("event_id") or "").strip() for game in games]
@@ -3966,6 +3977,9 @@ def _board_read(league: str, date: str | None) -> tuple[list[dict], list[str], s
     for game, event in zip(games, raw):
         if pages:
             game["_board"] = _espn_note(event)
+            if game.get("status") not in _BOARD_MAPPED and _espn_in_play(event):
+                # A phase the status map does not name, such as a shootout or overtime: ESPN says it is under way.
+                game["status"] = "live"
         else:
             # Not read from an ESPN scoreboard page: only the scores it gives, and no sign that play began.
             sides = {side: plain_score((game.get(side) or {}).get("score")) for side in ("home", "away")}

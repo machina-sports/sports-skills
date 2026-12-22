@@ -3443,7 +3443,7 @@ def get_daily_schedule(request_data):
         served = (
             "served from the openfootball fallback, which covers fewer competitions"
             if events
-            else "the openfootball fallback, which covers fewer competitions, had no match on this date either"
+            else "the openfootball fallback, which covers fewer competitions, returned no match on this date either"
         )
         result["warnings"] = [f"{len(failed)} of {attempted} ESPN competitions unavailable ({last_message}); {served}"]
     if gaps:
