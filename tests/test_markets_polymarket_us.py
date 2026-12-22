@@ -28,11 +28,11 @@ class TestCompareOddsLeg:
         data = result["data"]
         assert data["sources"]["polymarket_us"] == {"outcome": "ok", "detail": "", "count": 1}
         assert data["sources"]["polymarket"]["outcome"] == "ok"
-        # Giants (away) are the long side, Rams (home) the mirrored short side.
-        assert [(q["implied_probability"], q["outcome_id"]) for q in _us_quotes(result, "away")] == [(0.27, "long")]
-        assert [(q["implied_probability"], q["outcome_id"]) for q in _us_quotes(result, "home")] == [(0.73, "short")]
+        # Giants (away) are the long side, Rams (home) the mirrored short side. Each at what a buyer pays.
+        assert [(q["implied_probability"], q["outcome_id"]) for q in _us_quotes(result, "away")] == [(0.28, "long")]
+        assert [(q["implied_probability"], q["outcome_id"]) for q in _us_quotes(result, "home")] == [(0.74, "short")]
         assert all(
-            q["market_id"] == POLY_US_SLUG and q["price_kind"] == "book_mid" and q["execution_guaranteed"] is False
+            q["market_id"] == POLY_US_SLUG and q["price_kind"] == "book_ask" and q["execution_guaranteed"] is False
             for side in ("home", "away")
             for q in _us_quotes(result, side)
         )
@@ -99,10 +99,10 @@ class TestCompareOddsLeg:
         assert "Ambiguous" in result["data"]["sources"]["polymarket_us"]["detail"]
         assert _us_quotes(result, "home") == []
 
-    @pytest.mark.parametrize("mid", [None, 0, 1, 1.2])
-    def test_a_side_without_a_two_sided_quote_is_refused(self, mid):
+    @pytest.mark.parametrize("quote", [{"mid": None, "ask": None}, {"mid": None}, {"ask": 0}, {"ask": 1}, {"ask": 1.2}])
+    def test_a_side_without_a_two_sided_quote_is_refused(self, quote):
         sides = copy.deepcopy(POLY_US_EVENT["moneyline_markets"][0]["sides"])
-        sides[1]["mid"] = mid
+        sides[1].update(quote)
         result = _compare(NFL_SUMMARY, poly=[POLY_GAME_MARKET], us=_us(sides=sides))
         assert "no two-sided quote" in result["data"]["sources"]["polymarket_us"]["detail"]
         # Never half a market: the priced side is dropped too.
