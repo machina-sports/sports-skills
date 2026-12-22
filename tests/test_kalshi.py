@@ -2165,6 +2165,338 @@ class TestOneReadOfAPageIsShared:
         # One request and its two retries for the failing list; each other list read once.
         assert sent == {"KXNCAAMBGAME": 3, "KXNCAAMBSPREAD": 1, "KXNCAAMBTOTAL": 1, "KXMARMAD": 1}
         assert "KXNCAAMBGAME failed: HTTP 429" in result["message"]
+        assert result["message"].count("HTTP 429 from") == 1  # the failure is said once
+
+    @staticmethod
+    def _seen_waiting(monkeypatch):
+        """A semaphore released each time a caller starts waiting on another's read."""
+        from sports_skills.kalshi import _connector as k
+
+        waiting = threading.Semaphore(0)
+
+        class Done(threading.Event):
+            def wait(self, timeout=None):
+                waiting.release()
+                return super().wait(timeout)
+
+        made = k._Flight.__init__
+
+        def init(self):
+            made(self)
+            self.done = Done()
+
+        monkeypatch.setattr(k._Flight, "__init__", init)
+        return waiting
+
+    def test_the_wait_is_one_request_and_its_retries(self):
+        from sports_skills.kalshi import _connector as k
+
+        # 30 s per attempt, three attempts, and the 1 s and 2 s pauses between them.
+        assert (k._TRANSPORT_TIMEOUT, k._RETRY_WAITS, k._FLIGHT_WAIT) == (30, (1, 2), 93)
+
+    def test_an_older_failure_seen_late_does_not_undo_a_newer_success(self, wire, monkeypatch):
+        """Same call (one budget), two reads of a page: the first failed, the second worked.
+        A caller of that call who saw the first outcome late must not record it over the
+        second: the call's next read of the page would get the old 503."""
+        from sports_skills.kalshi import _connector as k
+
+        waiting = self._seen_waiting(monkeypatch)
+        in_wire, answer, paused, resume = (threading.Event() for _ in range(4))
+        wire.delay = 0
+        success = {"events": [{"event_ticker": "KXNBAGAME-1"}], "cursor": ""}
+
+        def reply(n):
+            if n == 1:
+                in_wire.set()
+                assert answer.wait(5)
+                return 503
+            return success
+
+        wire.reply = staticmethod(reply)
+        made = k._Flight.__init__
+
+        def init(self):  # the late caller pauses once the first read's outcome is in
+            made(self)
+            done = self.done.wait
+
+            def wait(timeout=None):
+                over = done(timeout)
+                if threading.current_thread().name == "late":
+                    paused.set()
+                    assert resume.wait(5)
+                return over
+
+            self.done.wait = wait
+
+        monkeypatch.setattr(k._Flight, "__init__", init)
+        call = k._PageBudget(10)
+        out = {}
+
+        def read(name, budget):
+            out[name] = k._request_page("/events", self.PAGE, 60, budget)
+
+        first = threading.Thread(target=read, args=("first", k._PageBudget(10)))
+        late = threading.Thread(target=read, args=("late", call), name="late")
+        first.start()
+        assert in_wire.wait(5)
+        late.start()
+        assert waiting.acquire(timeout=5)  # the late caller waits on the first read
+        answer.set()
+        assert paused.wait(5)  # it has the 503, not yet recorded
+        assert k._request_page("/events", self.PAGE, 60, call) == success  # the second read
+        resume.set()
+        first.join(5)
+        late.join(5)
+        assert out["first"]["status_code"] == 503 and out["late"]["status_code"] == 503
+        assert len(wire.sent) == 2 and call.failed == {}
+        k._cache.clear()
+        assert k._request_page("/events", self.PAGE, 60, call) == success  # not the old 503
+        assert len(wire.sent) == 3
+
+    def test_a_failure_is_kept_for_the_call_until_the_page_is_read(self, wire, monkeypatch):
+        """A call's failed page is not sent again by that call; once another call has read
+        it (the cache is warm) the failure is dropped, and it does not come back."""
+        from sports_skills.kalshi import _connector as k
+
+        wire.delay = 0
+        success = {"events": [{"event_ticker": "KXNBAGAME-1"}], "cursor": ""}
+        wire.reply = staticmethod(lambda n: 503 if n == 1 else success)
+        call = k._PageBudget(10)
+        assert k._request_page("/events", self.PAGE, 60, call)["status_code"] == 503
+        assert k._request_page("/events", self.PAGE, 60, call)["status_code"] == 503
+        assert len(wire.sent) == 1 and call.pages == 9  # the second read is the call's failure
+        assert k._request_page("/events", self.PAGE, 60, k._PageBudget(10)) == success  # another call
+        assert k._request_page("/events", self.PAGE, 60, call) == success  # from the cache
+        assert len(wire.sent) == 2 and call.pages == 9 and call.failed == {}
+        k._cache.clear()
+        assert k._request_page("/events", self.PAGE, 60, call) == success
+        assert len(wire.sent) == 3
+
+    def test_a_failure_shared_with_a_waiter_is_kept_for_the_waiters_call(self, wire, monkeypatch):
+        from concurrent.futures import ThreadPoolExecutor
+
+        from sports_skills.kalshi import _connector as k
+
+        waiting = self._seen_waiting(monkeypatch)
+        in_wire, answer = threading.Event(), threading.Event()
+        wire.delay = 0
+
+        def reply(n):
+            if n == 1:
+                in_wire.set()
+                assert answer.wait(5)
+                return 503
+            return {"events": [], "cursor": ""}
+
+        wire.reply = staticmethod(reply)
+        call = k._PageBudget(10)
+        with ThreadPoolExecutor(2) as pool:
+            first = pool.submit(k._request_page, "/events", self.PAGE, 60, k._PageBudget(10))
+            assert in_wire.wait(5)
+            waiter = pool.submit(k._request_page, "/events", self.PAGE, 60, call)
+            assert waiting.acquire(timeout=5)
+            answer.set()
+            assert first.result(5)["status_code"] == waiter.result(5)["status_code"] == 503
+        assert k._request_page("/events", self.PAGE, 60, call)["status_code"] == 503  # not sent again
+        assert len(wire.sent) == 1 and call.pages == 10
+
+    def test_the_readers_caller_changing_its_reply_does_not_change_the_waiters(self, wire, monkeypatch):
+        from concurrent.futures import ThreadPoolExecutor
+
+        from sports_skills.kalshi import _connector as k
+
+        waiting = self._seen_waiting(monkeypatch)
+        in_wire, answer, changed = threading.Event(), threading.Event(), threading.Event()
+        wire.delay = 0
+        success = {"events": [{"event_ticker": "KXNBAGAME-1"}], "cursor": ""}
+
+        def reply(n):
+            in_wire.set()
+            assert answer.wait(5)
+            return success
+
+        wire.reply = staticmethod(reply)
+        made = k._Flight.__init__
+
+        def init(self):  # the waiter takes its copy only once the reader's caller changed its reply
+            made(self)
+            done = self.done.wait
+
+            def wait(timeout=None):
+                over = done(timeout)
+                if threading.current_thread().name.startswith("waiter"):
+                    assert changed.wait(5)
+                return over
+
+            self.done.wait = wait
+
+        monkeypatch.setattr(k._Flight, "__init__", init)
+
+        def lead():
+            mine = k._request_page("/events", self.PAGE, 60, k._PageBudget(10))
+            mine["events"][0]["event_ticker"] = "changed"
+            changed.set()
+            return mine
+
+        with ThreadPoolExecutor(1) as pool:
+            leader = pool.submit(lead)
+            assert in_wire.wait(5)
+            with ThreadPoolExecutor(1, thread_name_prefix="waiter") as others:
+                waiter = others.submit(k._request_page, "/events", self.PAGE, 60, k._PageBudget(10))
+                assert waiting.acquire(timeout=5)
+                answer.set()
+                assert waiter.result(5) == success
+            assert leader.result(5)["events"][0]["event_ticker"] == "changed"
+        assert len(wire.sent) == 1
+
+    def test_a_reader_of_the_call_that_failed_the_page_meanwhile_is_not_sent_again(self, wire, monkeypatch):
+        """The call's failure was looked up, then the read registered, in two steps: another
+        reader of the call failed the page in between, and this one sent it again."""
+        from sports_skills.kalshi import _connector as k
+
+        wire.delay = 0
+        wire.reply = staticmethod(lambda n: 503 if n == 1 else {"events": [], "cursor": ""})
+        paused, go = threading.Event(), threading.Event()
+        real = k._flights_guard
+
+        class Guard:  # the first reader stops right after its first step under the lock
+            def __enter__(self):
+                real.acquire()
+
+            def __exit__(self, *exc):
+                real.release()
+                if threading.current_thread().name == "first" and not paused.is_set():
+                    paused.set()
+                    assert go.wait(5)
+
+        monkeypatch.setattr(k, "_flights_guard", Guard())
+        made = k._Flight.__init__
+
+        def init(self):  # the second reader waiting on the first one's read lets it go on
+            made(self)
+            done = self.done.wait
+
+            def wait(timeout=None):
+                go.set()
+                return done(timeout)
+
+            self.done.wait = wait
+
+        monkeypatch.setattr(k._Flight, "__init__", init)
+        call, out = k._PageBudget(10), {}
+
+        def read(name):
+            out[name] = k._request_page("/events", self.PAGE, 60, call)
+            go.set()
+
+        first = threading.Thread(target=read, args=("first",), name="first")
+        first.start()
+        assert paused.wait(5)
+        second = threading.Thread(target=read, args=("second",))
+        second.start()
+        second.join(5)
+        first.join(5)
+        assert out["first"]["status_code"] == out["second"]["status_code"] == 503
+        assert len(wire.sent) == 1 and call.pages == 9  # one outcome, one send
+
+    @pytest.mark.parametrize(("message", "said"), [(None, "Unknown error"), (3, "3"), ("", "Unknown error")])
+    def test_an_error_reply_whose_message_is_not_text_fails_the_page_for_everyone(
+        self, wire, monkeypatch, message, said
+    ):
+        """A 200 {"error": true, "message": null} raised inside the reader's bookkeeping:
+        the reader's caller got an AttributeError and every waiter waited the full 93 s."""
+        import time
+        from concurrent.futures import ThreadPoolExecutor
+
+        from sports_skills.kalshi import _connector as k
+
+        wire.reply = staticmethod(lambda n: {"error": True, "message": message})
+        monkeypatch.setattr(k, "_FLIGHT_WAIT", 5)
+        began = time.monotonic()
+        out, _ = self._at_once(6, self._search)
+        assert time.monotonic() - began < 2 and len(wire.sent) == 1
+        assert [result["status"] for result, _ in out] == [False] * 6
+        assert all(result["message"] == f"API error (unknown): {said}" for result, _ in out), out
+        with ThreadPoolExecutor(1) as pool:  # nothing raises out of the reader either
+            assert k._check_error(pool.submit(k._request_page, "/events", self.PAGE, 60, None).result(5))
+
+    def test_waiters_are_never_stranded_by_the_readers_bookkeeping(self, wire, monkeypatch):
+        import time
+
+        from sports_skills.kalshi import _connector as k
+
+        def broken(budget, key, flight):
+            raise RuntimeError("bookkeeping")
+
+        monkeypatch.setattr(k, "_settle", broken)
+        monkeypatch.setattr(k, "_FLIGHT_WAIT", 5)
+        began = time.monotonic()
+        out, _ = self._at_once(6, self._search)
+        assert time.monotonic() - began < 2 and len(wire.sent) == 1
+        # The reader's caller has its reply; each waiter the failure, said, not raised.
+        assert sorted(result["status"] for result, _ in out) == [False] * 5 + [True]
+        assert all("Kalshi page not read: bookkeeping" in r["message"] for r, _ in out if not r["status"]), out
+        assert k._flights == {}
+
+    def test_each_waiter_gets_its_own_copy_of_the_reply(self, wire, monkeypatch):
+        from concurrent.futures import ThreadPoolExecutor
+
+        from sports_skills.kalshi import _connector as k
+
+        waiting = self._seen_waiting(monkeypatch)
+        in_wire, answer = threading.Event(), threading.Event()
+        wire.delay = 0
+        success = {"events": [{"event_ticker": "KXNBAGAME-1"}], "cursor": ""}
+
+        def reply(n):
+            in_wire.set()
+            assert answer.wait(5)
+            return success
+
+        wire.reply = staticmethod(reply)
+
+        def read():
+            return k._request_page("/events", self.PAGE, 60, k._PageBudget(10))
+
+        with ThreadPoolExecutor(3) as pool:
+            leader = pool.submit(read)
+            assert in_wire.wait(5)
+            waiters = [pool.submit(read) for _ in range(2)]
+            assert waiters and all(waiting.acquire(timeout=5) for _ in waiters)
+            answer.set()
+            replies = [leader.result(5)] + [w.result(5) for w in waiters]
+        replies[1]["events"][0]["event_ticker"] = "changed"
+        replies[1]["events"].append({})
+        assert len(wire.sent) == 1
+        assert replies[0] == replies[2] == success
+        assert k._request_page("/events", self.PAGE, 60, None) == success  # the cached page too
+
+    def test_the_wait_stays_bounded_across_hand_overs(self, wire, monkeypatch):
+        """The reader runs out of its budget after a 429 and a waiter takes the page over:
+        the others' wait still ends one wait after they started, not one per reader."""
+        from concurrent.futures import ThreadPoolExecutor
+
+        from sports_skills.kalshi import _connector as k
+
+        waiting = self._seen_waiting(monkeypatch)
+        monkeypatch.setattr(k, "_FLIGHT_WAIT", 0.4)
+        wire.delay = 0.25  # each send: the second ends 0.5 s in, past the 0.4 s wait
+        wire.reply = staticmethod(lambda n: 429 if n == 1 else {"events": [], "cursor": ""})
+
+        def read(pages):
+            return k._request_page("/events", self.PAGE, 60, k._PageBudget(pages))
+
+        with ThreadPoolExecutor(6) as pool:
+            first = pool.submit(read, 1)  # no request left for the retry
+            while not wire.sent:
+                threading.Event().wait(0.001)
+            waiters = [pool.submit(read, 10) for _ in range(5)]
+            assert all(waiting.acquire(timeout=5) for _ in waiters)
+            assert first.result(5).get("unsent_retry")
+            replies = [w.result(5) for w in waiters]
+        assert len(wire.sent) == 2
+        timed_out = [r for r in replies if r.get("message") == "no reply within 0.4 seconds"]
+        assert len(timed_out) == 4 and replies.count({"events": [], "cursor": ""}) == 1
 
 
 class TestAGapIsCarriedAsData:
@@ -2366,3 +2698,39 @@ def test_a_page_with_no_events_list_is_a_failed_page(reply, why, monkeypatch):
     assert events == [] and why in err["message"]
     result = kalshi.search_markets(sport="nba", query="AAA")
     assert any(r.startswith("KXNBAGAME") and why in r for r in result["data"]["failed_reasons"]), result
+
+
+@pytest.mark.parametrize(
+    "reply, why",
+    [
+        ({"markets": None}, "no markets list"),
+        ({"cursor": ""}, "no markets list"),
+        ({"markets": ["not-a-dict"]}, "an entry that is not a market"),
+        ({"markets": [], "cursor": 123}, "cursor is not text"),
+    ],
+)
+def test_an_esports_page_with_no_markets_list_is_a_failed_page(reply, why, monkeypatch):
+    """One bad /markets page aborted every game ("'NoneType' object is not iterable"),
+    or sent a number as the cursor and called it a repeated cursor."""
+    from sports_skills import kalshi
+    from sports_skills.kalshi import _connector as k
+
+    market = {"ticker": "LOL1", "title": "A vs B", "last_price_dollars": "0.51", "status": "open"}
+    sent = []
+
+    def http(url):
+        sent.append(url)
+        if "KXCS2GAME" in url:
+            return json.dumps(reply).encode(), None
+        return json.dumps({"markets": [market], "cursor": ""}).encode(), None
+
+    monkeypatch.setenv("SPORTS_SKILLS_SHARED_CACHE", "off")
+    monkeypatch.setattr(k, "_cache", {})
+    monkeypatch.setattr(k, "_http_fetch", http)
+    result = kalshi.get_esports_odds()
+    assert result["status"] is True, result
+    assert result["data"]["failed_series"] == ["KXCS2GAME"]
+    assert any(r.startswith("KXCS2GAME") and why in r for r in result["data"]["failed_reasons"]), result
+    assert "repeated a page cursor" not in result["message"]
+    assert [m["ticker"] for m in result["data"]["markets"]] == ["LOL1", "LOL1"]
+    assert sum("KXCS2GAME" in u for u in sent) == 1  # the bad page is not sent again with its cursor
