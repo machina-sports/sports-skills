@@ -2694,8 +2694,22 @@ def leaders_limit(params):
     return limit, None
 
 
+def _leader_decimals(category):
+    """Use the same precision for ESPN's field name and its human-readable label."""
+    key = re.sub(r"[^a-z]", "", category.lower().replace("+", "plus"))
+    if key in ("era", "gaa", "whip") or any(kind in key for kind in ("earnedrun", "goalsagainst", "walksplushits")):
+        return 2
+    if key in (
+        "battingaverage", "onbasepercentage", "sluggingpercentage", "onbaseplusslugging", "ops", "savepercentage"
+    ):
+        return 3
+    if "pergame" in key or key in ("passerrating", "yardsperattempt", "yardsperpassattempt"):
+        return 1
+    return None
+
+
 def _leader_value(category, raw, display=""):
-    """36.4 points, .316 at the plate, a 1.80 ERA: the decimals each number is known by."""
+    """36.4 points, 0.316 at the plate, a 1.80 ERA: the decimals each number is known by."""
     if isinstance(raw, bool):
         return display
     try:
@@ -2703,25 +2717,20 @@ def _leader_value(category, raw, display=""):
     except (ValueError, TypeError, OverflowError):
         return display
     if not math.isfinite(number):
-        return display or str(raw)
-    # Keep ESPN's precision for a single number, not a full batting line
-    # or a rounded count that changes the stat (13.5 sacks can read "14").
-    if isinstance(display, str) and re.fullmatch(r"[+-]?(?:\d+|\d*\.\d+)", display) and float(display) == number:
         return display
-    category = category.lower()
-    if category in ("era", "gaa", "whip") or any(
-        kind in category for kind in ("earned run", "goals against", "walks plus hits")
-    ):
-        return f"{number:.2f}"
-    if category in (
-        "batting average", "on-base percentage", "slugging percentage", "on-base-plus-slugging", "ops", "save percentage"
-    ):
-        return f"{number:.3f}"
-    if "per game" in category or category in ("passer rating", "yards per attempt"):
-        return f"{number:.1f}"
-    if number.is_integer():
-        return str(int(number))
-    return f"{number:.3f}" if 0 < number < 2 and "sack" not in category else f"{number:.1f}"
+    decimals = _leader_decimals(category)
+    # Honor ESPN's rounding at the displayed precision, but not a whole
+    # batting line or a rounded integer count (13.5 sacks can read "14").
+    if isinstance(display, str) and re.fullmatch(r"[+-]?\d*\.\d+", display):
+        places = len(display.partition(".")[2])
+        published = float(display)
+        if decimals in (None, places) and abs(published - number) <= 0.5 * 10**-places + math.ulp(number):
+            return f"{published:.{places}f}"
+    if decimals is None:
+        if number.is_integer():
+            return str(int(number))
+        decimals = 1
+    return f"{number:.{decimals}f}"
 
 
 def _resolve_leaders(categories: list, limit=None) -> list:

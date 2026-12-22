@@ -135,6 +135,11 @@ def test_leader_values_are_written_the_way_the_sport_writes_them(name, raw, writ
         ("Points", "unavailable", "--", "--"),
         ("Points", False, "--", "--"),
         ("Points", 10**400, "--", "--"),
+        ("Points", float("nan"), "", ""),
+        ("Points", float("-inf"), "", ""),
+        ("Points", "1e400", "", ""),
+        ("Points Per Game", 9.95, "10.0", "10.0"),
+        ("Points Per Game", 9.94, "10.0", "9.9"),
     ],
 )
 def test_single_leader_stat_keeps_published_precision_without_losing_the_value(name, raw, display, expected):
@@ -153,12 +158,33 @@ def test_single_leader_stat_keeps_published_precision_without_losing_the_value(n
         ("Passer Rating", 100.0, "100.0"),
         ("Yards Per Attempt", 8.0, "8.0"),
         ("Points", None, ""),
+        ("On Base Plus Slugging", 1.0, "1.000"),
+        ("Yards Per Pass Attempt", 1.5, "1.5"),
+        ("Yards Per Pass Attempt", 8.0, "8.0"),
+        ("Blocks", 1.5, "1.5"),
+        ("ERA", 2.0, "2.00"),
+        ("GAA", 2.0, "2.00"),
+        ("WHIP", 1.0, "1.00"),
     ],
 )
 def test_leader_without_display_text_uses_the_category_precision(name, raw, expected):
     leader = {"value": raw, "displayValue": None}
     (category,) = _espn_base._resolve_leaders([{"displayName": name, "leaders": [leader]}])
     assert category["leaders"][0]["value"] == expected
+
+
+@pytest.mark.parametrize(
+    "name, raw, displays, expected",
+    [
+        ("Batting Average", [0.3156965970993042, 0.375], [".316", ".375"], ["0.316", "0.375"]),
+        ("Save Percentage", [0.9283, 0.915], [".928", ".915"], ["0.928", "0.915"]),
+        ("onBasePlusSlugging", [1.0, 0.9], ["1", ".90"], ["1.000", "0.900"]),
+    ],
+)
+def test_leaders_use_one_style_per_category_even_without_display_name(name, raw, displays, expected):
+    leaders = [{"value": value, "displayValue": display} for value, display in zip(raw, displays)]
+    (category,) = _espn_base._resolve_leaders([{"name": name, "leaders": leaders}])
+    assert [row["value"] for row in category["leaders"]] == expected
 
 
 @pytest.mark.parametrize("connector", [cfb, cbb])
