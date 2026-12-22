@@ -84,6 +84,7 @@ def _search(sport_path, name):
                 "player_id": str(item["id"]),
                 "name": str(item["displayName"]),
                 "active": item.get("isActive") is True,
+                "league": str(item.get("league") or ""),
                 "team": team
                 and {"id": str(team["id"]), "name": team["displayName"], "abbreviation": team.get("abbreviation", "")},
             }
@@ -217,7 +218,7 @@ def _result(match):
 def _summary(out, asked, keeper, zone, late, league_name):
     name, team, season = out["player"]["name"], out["team"], out["season_stats"]
     last, nxt, played = out["last_game"], out["next_game"], out["last_played"]
-    missing, conflict = out["unavailable"], out.get("club_conflict")
+    missing, conflict, unconfirmed = out["unavailable"], out.get("club_conflict"), out.get("club_unconfirmed")
     league = f" ({team['league']})" if team and team["league"] else ""
     if conflict:
         page, counted = conflict["player_page"], conflict["season_stats"]
@@ -228,6 +229,12 @@ def _summary(out, asked, keeper, zone, late, league_name):
         ]
         # The season's numbers are told for the club they were read for.
         team = {"name": other, "league": league_name}
+    elif unconfirmed:
+        page, other = unconfirmed["player_page"], unconfirmed["search"]
+        said = [
+            f"ESPN's player page names {page['name'] or 'ESPN team ' + page['id']} as {name}'s club, but its search"
+            f" names {other['name']}, and this season's numbers that would settle it could not be read."
+        ]
     elif team:
         said = [f"{name} plays for {team['name']}{league}."]
     elif "player page" in missing:
@@ -411,6 +418,17 @@ def _lookup(name, params, timezone, zone, deadline, late):
         counted = team_id
         if team_id and team_id not in in_league and str(hit.get("id") or "") in in_league:
             counted = str(hit["id"])
+        # Without the season, a search naming another club in the page's own league cannot be settled
+        # either way (the page can be stale, as for Thomas Müller's "MLS All-Stars"). A search naming a
+        # national team, in another league, does not dispute the page (Alex Morgan).
+        unsettled = bool(
+            team_id
+            and failed["season stats"]
+            and hit.get("id")
+            and str(hit["id"]) != team_id
+            and slug
+            and found.get("league") == slug
+        )
         competitions = [
             c
             for c in _as_dict(season.get("season_totals")).get("competitions") or []
@@ -434,12 +452,13 @@ def _lookup(name, params, timezone, zone, deadline, late):
         # A context manager would wait for a slow read even after the deadline.
         pool.shutdown(wait=False, cancel_futures=True)
 
-    conflict = None
+    conflict = unconfirmed = None
+    page_club = {"id": team_id, "name": club.get("displayName", "")}
     if counted != team_id:
-        conflict = {
-            "player_page": {"id": team_id, "name": club.get("displayName", "")},
-            "season_stats": {"id": counted, "name": hit["name"]},
-        }
+        conflict = {"player_page": page_club, "season_stats": {"id": counted, "name": hit["name"]}}
+    elif unsettled:
+        unconfirmed = {"player_page": page_club, "search": {"id": str(hit["id"]), "name": hit["name"]}}
+    if conflict or unconfirmed:
         # The page's club cannot be told, so neither can its matches or its injury list.
         schedule, coverage, listing = {}, False, None
         for source in ("team schedule", "team fixtures", "injury list"):
@@ -475,9 +494,10 @@ def _lookup(name, params, timezone, zone, deadline, late):
     out = {
         "player": {"player_id": player_id, "name": name, "position": position},
         "team": {"id": team_id, "name": club.get("displayName", ""), "league": league.get("name", "")}
-        if team_id and not conflict
+        if team_id and not (conflict or unconfirmed)
         else None,
         "club_conflict": conflict,
+        "club_unconfirmed": unconfirmed,
         "last_game": last,
         "last_played": last_played,
         "next_game": _match(schedule.get("next_game"), team_id, zone),

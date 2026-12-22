@@ -373,8 +373,9 @@ def _search(*players):
                 "displayName": name,
                 "isActive": True,
                 "teamRelationships": [{"core": {"id": team["id"], "displayName": team["displayName"]}}],
+                **({"league": league[0]} if league else {}),
             }
-            for pid, name, team in players
+            for pid, name, team, *league in players
         ]
     }
 
@@ -720,10 +721,10 @@ FLASH = {"id": "21391", "displayName": "Western New York Flash", "shortDisplayNa
 AUSTRALIA = {"id": "2751", "displayName": "Australia", "shortDisplayName": "Australia", "abbreviation": "AUS"}
 
 
-def _kerr(world, search_team=GOTHAM, nwsl_team="15364"):
+def _kerr(world, search_team=GOTHAM, nwsl_team="15364", search_league="usa.nwsl"):
     # As ESPN sent it in December 2026: the search and the NWSL season say Gotham FC, the page
     # still says Western New York Flash.
-    world["search"] = _search(("158683", "Sam Kerr", search_team))
+    world["search"] = _search(("158683", "Sam Kerr", search_team, search_league))
     world["page:158683"] = _page("158683", "Sam Kerr", FLASH, "usa.nwsl", "NWSL")
     world["overview"] = _overview(
         [
@@ -816,6 +817,106 @@ def test_a_move_within_the_league_keeps_the_pages_club(world):
     out = answer("Sam Kerr")
     assert out["club_conflict"] is None
     assert out["team"]["name"] == "Western New York Flash"
+
+
+def test_a_disagreement_keeps_a_failed_league_total_named(world):
+    _kerr(world)
+    world["core:usa.nwsl"] = DOWN
+    out = answer("Sam Kerr")
+    assert out["club_conflict"] is not None
+    assert out["unavailable"] == ["league totals"]
+    assert "Could not read: league totals." in out["summary"]
+
+
+ALL_STARS = {"id": "9817", "displayName": "MLS All-Stars", "shortDisplayName": "MLS All-Stars", "abbreviation": "MLS"}
+VANCOUVER = {"id": "9727", "displayName": "Vancouver Whitecaps", "shortDisplayName": "Vancouver", "abbreviation": "VAN"}
+
+
+def test_without_the_season_a_search_naming_another_club_leaves_the_club_unsaid(world):
+    # As on ESPN in December 2026 with the player overview down: Thomas Müller's page says
+    # MLS All-Stars, the search says Vancouver Whitecaps, and nothing can settle it.
+    world["search"] = _search(("123465", "Thomas Müller", VANCOUVER, "usa.1"))
+    world["page:123465"] = _page("123465", "Thomas Müller", ALL_STARS, "usa.1", "MLS")
+    world["overview"] = DOWN
+    world["schedule"] = _schedule(ALL_STARS, _event("401864004", "2026-07-30T00:00Z", ALL_STARS, HULL))
+    world["fixtures"] = _schedule(ALL_STARS)
+    out = answer("Thomas Müller")
+    assert out["team"] is None and out["club_conflict"] is None
+    assert out["club_unconfirmed"] == {
+        "player_page": {"id": "9817", "name": "MLS All-Stars"},
+        "search": {"id": "9727", "name": "Vancouver Whitecaps"},
+    }
+    assert out["summary"].startswith(
+        "ESPN's player page names MLS All-Stars as Thomas Müller's club, but its search names"
+        " Vancouver Whitecaps, and this season's numbers that would settle it could not be read."
+    )
+    assert "plays for" not in out["summary"] and out["last_game"] is None
+    assert out["unavailable"] == ["season stats"]
+
+
+def test_without_the_season_her_page_and_search_disagreeing_leave_the_club_unsaid(world):
+    _kerr(world)
+    world["overview"] = DOWN
+    out = answer("Sam Kerr")
+    assert out["team"] is None and out["club_conflict"] is None
+    assert out["club_unconfirmed"]["search"] == {"id": "15364", "name": "Gotham FC"}
+    assert "plays for" not in out["summary"]
+    assert out["unavailable"] == ["season stats"]
+
+
+def test_without_the_season_a_national_team_in_the_search_keeps_the_page(world):
+    # Alex Morgan: the search names the national team, in another league than the page's club.
+    _kerr(world, search_team=AUSTRALIA, search_league="fifa.friendly.w")
+    world["overview"] = DOWN
+    out = answer("Sam Kerr")
+    assert out["club_unconfirmed"] is None and out["club_conflict"] is None
+    assert out["summary"].startswith("Sam Kerr plays for Western New York Flash (NWSL).")
+    assert out["unavailable"] == ["season stats"]
+
+
+def test_without_the_season_a_search_naming_the_pages_club_keeps_it(world):
+    _kerr(world, search_team=FLASH)
+    world["overview"] = DOWN
+    out = answer("Sam Kerr")
+    assert out["club_unconfirmed"] is None
+    assert out["summary"].startswith("Sam Kerr plays for Western New York Flash (NWSL).")
+
+
+def test_without_the_season_a_page_without_a_club_is_not_unconfirmed(world):
+    _kerr(world)
+    world["overview"] = DOWN
+    del world["page:158683"]["athlete"]["team"]
+    out = answer("Sam Kerr")
+    assert out["club_unconfirmed"] is None
+    assert out["summary"].startswith("ESPN lists no current club for Sam Kerr.")
+
+
+def test_without_the_season_an_unnamed_page_club_names_its_espn_id(world):
+    _kerr(world)
+    world["overview"] = DOWN
+    world["page:158683"]["athlete"]["team"] = {"id": "21391"}
+    out = answer("Sam Kerr")
+    assert out["summary"].startswith("ESPN's player page names ESPN team 21391 as Sam Kerr's club")
+
+
+ARSENAL = {"id": "359", "displayName": "Arsenal", "shortDisplayName": "Arsenal", "abbreviation": "ARS"}
+
+
+@pytest.mark.parametrize("fpl", ["listed", "down"])
+def test_a_premier_league_disagreement_tells_no_injury_and_names_no_unused_failure(world, fpl):
+    world["search"] = _search(("253989", "Erling Haaland", ARSENAL, "eng.1"))
+    world["overview"] = _overview([_split("2026-27 English Premier League", "eng.1", "359", 16, 15, 0)], LOG)
+    world["fixtures"] = DOWN
+    if fpl == "down":
+        world["fpl"] = DOWN
+    else:
+        world["fpl"] = _fantasy(("Erling", "Haaland", "Haaland", 13, "i", "Knee injury"))
+    out = answer()
+    assert out["club_conflict"]["season_stats"] == {"id": "359", "name": "Arsenal"}
+    assert out["injury"] is None and out["injury_checked"] is False
+    assert "Knee" not in out["summary"]
+    assert out["unavailable"] == []
+    assert out["next_game"] is None
 
 
 @pytest.mark.parametrize(
