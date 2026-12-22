@@ -1381,7 +1381,8 @@ def _game_number_proven(event_ticker: str, start_utc) -> bool:
     """A doubleheader game's ticker (``...TBBOSG2``) is this game only at this game's exact start.
 
     Its other game is the same teams on the same day, so no tolerance tells them
-    apart. A ticker without a game number passes.
+    apart, and no start (``start_utc`` None) proves neither. A ticker without a
+    game number passes.
     """
     start, _, game_num = _parse_kalshi_event_tail(event_ticker)
     return not game_num or (start is not None and start == start_utc)
@@ -5914,16 +5915,15 @@ def _resolve_kalshi_game_market(
     # beats a plausible tick built from two different games.
     # Time-less tails (start is None) can't be checked and are left in place,
     # so series without an embedded time still resolve.
-    # A doubleheader game (Gn) is proven only by its exact start, as on the board.
+    # A doubleheader game (Gn) is proven only by its exact start, as on the
+    # board: without a start from ESPN it is never proven.
+    candidates = [c for c in candidates if _game_number_proven(c[0]["event_ticker"], start_utc)]
     if start_utc is not None:
         candidates = [
-            c
-            for c in candidates
-            if (c[1] is None or abs((c[1] - start_utc).total_seconds()) <= _MAX_MARKET_START_SKEW)
-            and _game_number_proven(c[0]["event_ticker"], start_utc)
+            c for c in candidates if c[1] is None or abs((c[1] - start_utc).total_seconds()) <= _MAX_MARKET_START_SKEW
         ]
-        if not candidates:
-            return _unresolved(report)
+    if not candidates:
+        return _unresolved(report)
 
     # Doubleheaders: two events share a team pair; the embedded start time
     # disambiguates. Events without a parseable start sort last.

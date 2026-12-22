@@ -1207,8 +1207,19 @@ _EXTRA_WORDS = {
     *("bowl", "game", "match", "today", "tomorrow", "tonight", "win"),
     *("line", "lines", "market", "markets", "moneyline", "odds", "price", "prices", "spread", "total"),
 }
-#: A player's own line, "P.J. Washington: 15+ points": a team is found by its game, not here.
-_PLAYER_LINE = re.compile(r"[^:]+:\s*\d+(?:\.\d+)?\+")
+#: Series of players' own lines ("P.J. Washington: 15+ points"): a team is found by its game, not there.
+_PLAYER_PROP_SERIES = frozenset(
+    {
+        *("KXNBAPTS", "KXNBAREB", "KXNBAAST", "KXNBA3PT", "KXNBAPRA", "KXWNBAPTS"),
+        *("KXNFLTD", "KXNFLPASSYDS", "KXNFLPASSTDS", "KXNFLRSHYDS", "KXNFLRECYDS", "KXNFLREC"),
+        *("KXNHLPTS", "KXNHLGOAL", "KXMLBHR"),
+    }
+)
+#: What a player line counts: "Washington Wizards points" still names only a team.
+_STAT_WORDS = {
+    *("points", "rebounds", "assists", "threes", "steals", "blocks", "goals", "runs", "homers"),
+    *("touchdowns", "yards", "passing", "rushing", "receiving", "receptions", "player", "players", "props"),
+}
 #: Extra words that name a kind of market, and the end of the series tickers that list it.
 _MARKET_KINDS = {"spread": "SPREAD", "total": "TOTAL", "moneyline": "GAME"}
 
@@ -1234,10 +1245,11 @@ def search_markets(request_data):
     return _find_markets(request_data)
 
 
-def _find_markets(request_data, cap=True, kinds=(), listing=None):
+def _find_markets(request_data, cap=True, kinds=None, listing=None):
     """``search_markets``; ``cap=False`` reads every listing whole and returns every match.
 
-    ``kinds`` keeps only events of series whose ticker ends so (``("SPREAD",)``).
+    ``kinds`` keeps only events of series whose ticker ends so (``("SPREAD",)``); left
+    None, "moneyline" in the query asks for ``("GAME",)`` first, then for any kind.
     ``listing`` is what an earlier try of the same call read: a retry matches it again, never rereads.
     """
     try:
@@ -1266,9 +1278,21 @@ def _find_markets(request_data, cap=True, kinds=(), listing=None):
 
         # Filter by query if provided
         all_markets = []
+        if kinds is None:
+            # "Dallas moneyline" asks for the game's winner market, whatever the titles say.
+            # No game has it: "Super Bowl moneyline" is the champion's winner market.
+            if "moneyline" in re.findall(r"\w+", query):
+                found = _find_markets(request_data, cap, ("GAME",), listing)
+                if found.get("status") and found["data"]["markets"]:
+                    return found
+            kinds = ()
+        # A sport with no series of the kind asked for (tennis "ATPMATCH") is searched whole.
+        listed = {str(event.get("event_ticker", "")).partition("-")[0] for event in all_events}
+        kinds = tuple(kind for kind in kinds if any(name.endswith(kind) for name in listed))
         for event in all_events:
             title = event.get("title", "")
-            if kinds and not str(event.get("event_ticker", "")).partition("-")[0].endswith(kinds):
+            series = str(event.get("event_ticker", "")).partition("-")[0]
+            if kinds and not series.endswith(kinds):
                 continue
 
             # Normalization for Kalshi's strict team names
@@ -1294,7 +1318,7 @@ def _find_markets(request_data, cap=True, kinds=(), listing=None):
                 # name the league ("Pro Basketball", not "NBA"): drop it.
                 query_tokens = [t for t in query_tokens if t != sport] if sport else query_tokens
                 # "Washington Wizards" names a team, never P.J. Washington's own line.
-                team_only = bool(token_groups) and not query_tokens
+                team_only = bool(token_groups) and set(query_tokens) <= _STAT_WORDS
                 query_token_set = set(query_tokens)
                 for token in query_tokens:
                     alternatives = norm_map.get(token, [token])
@@ -1325,7 +1349,7 @@ def _find_markets(request_data, cap=True, kinds=(), listing=None):
                     markets = [
                         m
                         for m in markets
-                        if not (team_only and _PLAYER_LINE.match(str(m.get("title") or "")))
+                        if not (team_only and series in _PLAYER_PROP_SERIES)
                         and (_matches(_plain(m.get("title"))) or _matches(_plain(m.get("subtitle"))))
                     ]
             else:

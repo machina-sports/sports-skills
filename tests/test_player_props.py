@@ -220,3 +220,15 @@ def test_a_team_is_matched_by_its_game_never_by_a_players_name(venue):
     assert players("P.J. Washington") == ["P.J. Washington: 15+ points"] == players("Dallas Mavericks")
     found = kalshi.search_markets({"params": {"sport": "nba", "query": "Washington Wizards"}})
     assert found["data"]["markets"] == []
+    # What a line counts is not a name: the team is still all the query names.
+    assert players("Washington Wizards points") == []
+    found = kalshi.search_markets({"params": {"sport": "nba", "query": "Washington Wizards points"}})
+    assert found["data"]["markets"] == []
+
+
+def test_a_team_total_is_still_the_teams_line(venue):
+    # A team's own total has a player line's shape, "Washington: 110+ points"; it is the team's.
+    lines = [("Washington", "110+ points", 50, 48)]
+    venue["KXNBATEAMTOTAL"] = [_event("KXNBATEAMTOTAL", "26DEC22", "WASBOS", "Pro Basketball", "Team Points", lines)]
+    found = kalshi.search_markets({"params": {"sport": "nba", "query": "Washington Wizards"}})
+    assert [m["title"] for m in found["data"]["markets"]] == ["Washington: 110+ points"]

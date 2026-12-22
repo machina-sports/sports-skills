@@ -1830,6 +1830,26 @@ class TestResolveGameMarketMocked:
         result = resolve_game_market({"params": {"sport": "mlb", "event_id": "401872178"}})
         assert result["status"] is resolves
 
+    @pytest.mark.parametrize("start", [None, "bad"])
+    @pytest.mark.parametrize(
+        "tail, resolves",
+        [
+            ("26JUL171335TBBOSG1", False),
+            ("26JUL171335TBBOSG2", False),
+            ("26JUL17TBBOSG2", False),
+            ("26JUL17TBBOS", True),  # no game number: resolves as before
+        ],
+    )
+    @pytest.mark.parametrize("command", [resolve_game_market, get_live_tick])
+    @patch("sports_skills.markets._connector._kalshi_game_search")
+    @patch("sports_skills._espn_base.espn_summary")
+    def test_without_a_start_no_doubleheader_game_is_proven(
+        self, mock_summary, mock_kalshi, command, tail, resolves, start
+    ):
+        mock_summary.return_value = _mlb_summary(start)
+        mock_kalshi.return_value = [_winner_market(tail, "BOS", 63), _winner_market(tail, "TB", 37)]
+        assert command({"params": {"sport": "mlb", "event_id": "123"}})["status"] is resolves
+
     @patch("sports_skills.markets._connector._kalshi_game_search")
     @patch("sports_skills._espn_base.espn_summary")
     def test_time_less_ticker_survives_the_date_guard(self, mock_summary, mock_kalshi):
@@ -2600,6 +2620,14 @@ class TestTodaysMarketsMoneylineBoard:
         game = _scheduled_game("mlb", "TB", "Rays", "BOS", "Red Sox", "2026-07-17T17:35Z")
         event = _priced_kalshi_event("KXMLBGAME", tail, {"TB": 50, "BOS": 48})
         assert not self.dashboard([game], [event])["moneyline_board"]
+
+    def test_a_numbered_contract_without_a_time_is_not_this_nba_game(self):
+        # NBA, no repeat on the slate: only the game-number rule refuses an untimed G1.
+        game = _scheduled_game("nba", "DAL", "Mavericks", "DEN", "Nuggets", "2026-07-17T17:35Z")
+        numbered = _priced_kalshi_event("KXNBAGAME", "26JUL17DALDENG1", {"DAL": 50, "DEN": 48})
+        plain = _priced_kalshi_event("KXNBAGAME", "26JUL17DALDEN", {"DAL": 50, "DEN": 48})
+        assert not self.dashboard([game], [numbered])["moneyline_board"]
+        assert self.dashboard([game], [plain])["moneyline_board"]
 
     def test_doubleheader_keeps_each_matching_start_only(self):
         first = _scheduled_game("mlb", "TB", "Rays", "BOS", "Red Sox", "2026-07-17T17:35Z")
