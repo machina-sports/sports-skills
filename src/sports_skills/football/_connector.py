@@ -28,6 +28,7 @@ from sports_skills._espn_base import (
     _as_dict,
     _request_deadline,
     _summarize_http_error,
+    epoch_seconds,
     espn_player_game_log,
     incomplete_page,
     merge_schedule_pages,
@@ -3196,6 +3197,28 @@ def _fold_team_name(name):
 _YOUTH_SIDE = re.compile(r"\b(?:U-?\d\d|II|B|2)$")
 
 
+#: Words that name a team's side, not the team: "Arsenal Women", "Barcelona Femení", "Willem II".
+_GENDER_WORDS = frozenset({"women", "womens", "ladies", "femenino", "femenina", "femeni", "feminin", "feminine",
+                           "feminines", "femminile", "frauen", "damen", "vrouwen", "wfc", "lfc", "girls"})
+_SIDE_WORDS = _GENDER_WORDS | {"youth", "reserves", "jong", "b", "ii"} | {f"u{n}" for n in range(17, 24)}
+
+
+def _word_list(value):
+    """A name's whole words in order, folded, with "U-21" read as "u21" ("BSC Young Boys" has no "b")."""
+    folded = re.sub(r"\bu[- ]?(\d\d)\b", r"u\1", _fold_team_name(value)) if isinstance(value, str) else ""
+    return re.findall(r"[^\W_]+", re.sub(r"[.'’]", "", folded))
+
+
+def _name_words(value):
+    return set(_word_list(value))
+
+
+def _side_words(value):
+    """The side words in a name; a leading "B" is a club's initial ("B. Dortmund"), not a B side."""
+    words = _word_list(value)
+    return set(words[1:] if words[:1] == ["b"] else words) & _SIDE_WORDS
+
+
 def _schedule_team(team_id, competition_id, league_slug):
     """get_team_schedule's team: (ESPN id, note), or (None, error) for a name it can't settle.
 
@@ -3212,11 +3235,15 @@ def _schedule_team(team_id, competition_id, league_slug):
         tid = tid.replace("urn:machina:team:", "")
     if not tid or tid.isdigit():
         return tid, None
-    wanted = _fold_team_name(tid)
+    name = tid  # what is looked up: in a women's competition, without its gender words ("PSG Women")
     scope = next((s for s in (competition_id, league_slug) if s and _resolve_competition(s)[0]), "")
     where = f" in {_resolve_competition(scope)[1]}" if scope else ""
     if scope:
         league, slug = _resolve_competition(scope)
+        if _is_womens_league(league["espn"]):
+            name = " ".join(w for w in tid.split() if not _name_words(w) or not _name_words(w) <= _GENDER_WORDS)
+            if not name:
+                return None, {"team": {}, "events": [], "error": True, "message": f"No soccer team found for '{tid}'{where}."}
         data = _espn_request(league["espn"], "teams")
 
         def listed(value):
@@ -3234,7 +3261,7 @@ def _schedule_team(team_id, competition_id, league_slug):
             failed = _as_dict(data).get("error") and _as_dict(data).get("message") or "a reply in an unexpected shape"
             return None, {"team": {}, "events": [], "error": True,
                           "message": f"Could not read the teams{where} to find '{tid}': {failed}"}
-        near = [t for t in found if _teams_match(tid, t["name"])]
+        near = [t for t in found if _teams_match(name, t["name"])]
     else:
         items, failed = _espn_team_search_items(tid)
         if items is None:
@@ -3245,6 +3272,7 @@ def _schedule_team(team_id, competition_id, league_slug):
                   "womens": _is_womens_league(i.get("defaultLeagueSlug", "")), "raw": i} for i in items]
         near = found
     fields = ("displayName", "shortDisplayName", "name", "location", "abbreviation")
+    wanted = _fold_team_name(name)
     exact = [t for t in found if wanted in {_fold_team_name(t["raw"].get(k)) for k in fields}]
 
     def listing(teams):
@@ -3257,13 +3285,21 @@ def _schedule_team(team_id, competition_id, league_slug):
     else:
         mens, note = mens or exact, None
     if len(mens) == 1:
-        return mens[0]["id"], note
+        return mens[0]["id"], note or (f"'{tid}' is read as {listing(mens)}." if name != tid else None)
     # Several share the name, or it is a short form ("Tottenham"): senior men's sides whose name fits, and
-    # of those the only one in a competition we cover. For a shared exact name ESPN's first is taken.
+    # of those the only one in a competition we cover. A shared exact name in none we cover is ESPN's first.
     senior = mens or [t for t in near if not t.get("womens") and not _YOUTH_SIDE.search(t["name"])]
-    fits = mens or [t for t in senior if _teams_match(tid, t["name"])] or senior
+    fits = mens or [t for t in senior if _teams_match(name, t["name"])] or senior
     covered = [t for t in fits if _resolve_competition(t["league"])[0]]
-    chosen = fits[0] if len(fits) == 1 else covered[0] if len(covered) == 1 else mens[0] if mens else None
+    # An exact name shared in two we cover ("Santos") is not settled. In a competition's list a near name
+    # that still says a side is not the senior side the near match finds ("Arsenal Women", "Real Sociedad
+    # B"); from ESPN's search a near name is taken only in one we cover.
+    if mens:
+        chosen = covered[0] if len(covered) == 1 else None if covered else mens[0]
+    elif scope:
+        chosen = None if _side_words(name) else fits[0] if len(fits) == 1 else covered[0] if len(covered) == 1 else None
+    else:
+        chosen = covered[0] if len(covered) == 1 else None
     if chosen:
         others = [t for t in (exact or near) if t is not chosen]
         note = f"'{tid}' is read as {listing([chosen])}." + (f" Others it can mean: {listing(others)}." if others else "")
@@ -3273,7 +3309,7 @@ def _schedule_team(team_id, competition_id, league_slug):
         message = f"No soccer team found for '{tid}'{where}."
     else:
         listed = "; ".join(f"{c['name']} ({c['id']}, {c['league']})" for c in candidates)
-        lead = f"No team is named exactly '{tid}'"
+        lead = f"Several teams are named '{tid}'" if len(exact) > 1 else f"No team is named exactly '{tid}'"
         message = f"{lead}{where}: {listed}. Pass one's id as team_id."
     return None, {"team": {}, "events": [], "error": True, "message": message}
 
@@ -3879,6 +3915,21 @@ def get_team_schedule(request_data):
         # The days between two league games can hold a cup game.
         note = "One competition's games only. Leave the competition out for the team's last or next game in any of them."
         result = {"note": note, **result, "days_off": None}
+        if espn_slug != "all" and not season_year and not partial:
+            every = _as_dict(_espn_request("all", f"teams/{tid}/schedule", {"fixture": "true"}, max_retries=0))
+            rows = normalize_team_schedule(
+                every, tid, "soccer", lambda row: _normalize_espn_schedule_row(row, "all")
+            ).get("events")
+            sooner, here = schedule_bookends(rows)["next_game"], result["next_game"]
+            if sooner and (not here or (
+                sooner["id"] != here["id"] and epoch_seconds(sooner["start_time"]) < epoch_seconds(here["start_time"])
+            )):
+                result["note"] = "One competition's games only. " + (
+                    "The team plays sooner in another: next_game_any_competition is its next game."
+                    if sooner["status"] == "not_started" else
+                    "The team has a game under way in another: next_game_any_competition is that game."
+                )
+                result["next_game_any_competition"] = sooner
     if name_note:
         result["name_note"] = name_note
     if partial:

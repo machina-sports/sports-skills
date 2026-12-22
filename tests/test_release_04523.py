@@ -1,4 +1,4 @@
-"""Release gates for the sports-skills 0.45.21 distribution candidate."""
+"""Release gates for the sports-skills 0.45.23 distribution candidate."""
 
 import ast
 import email
@@ -12,16 +12,17 @@ import tarfile
 import textwrap
 import time
 import zipfile
+from contextvars import ContextVar
 from pathlib import Path
 
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "0.45.21"
+VERSION = "0.45.23"
 TAG = f"v{VERSION}"
-REVIEWED_SOURCE_COMMIT = "468ee2953a2037f144ecc5699fbeb5374de24100"
-REVIEWED_SOURCE_TREE = "db1c2e83314c79d1f182803eeab1345e8a3a72f0"
-SOURCE_DATE_EPOCH = 1797962833
+REVIEWED_SOURCE_COMMIT = "b1cb493719864376ba0b9e4ca595938dbd8ee16c"
+REVIEWED_SOURCE_TREE = "c58d245d69ea52693f9b30316c132268c9d5f96b"
+SOURCE_DATE_EPOCH = 1797972969
 AUTHORITY = ROOT / "release" / VERSION / "SHA256SUMS"
 REVIEW_RECEIPT = ROOT / "release" / VERSION / "review-receipt.json"
 WHEEL_NAME = f"sports_skills-{VERSION}-py3-none-any.whl"
@@ -124,18 +125,22 @@ def release_builds(tmp_path_factory):
     return _build(first), _build(second)
 
 
-def test_every_active_version_surface_is_04521():
+def test_every_active_version_surface_is_04523():
     pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     package = (ROOT / "src/sports_skills/__init__.py").read_text(encoding="utf-8")
     phase1 = (ROOT / "src/sports_skills/canonical/_phase1.py").read_text(encoding="utf-8")
     lock = (ROOT / "uv.lock").read_text(encoding="utf-8")
     changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
 
-    assert re.search(r'^version = "0\.45\.21"$', pyproject, re.MULTILINE)
-    assert re.search(r'^__version__ = "0\.45\.21"$', package, re.MULTILINE)
-    assert '"package_version": "0.45.21"' in phase1
-    assert re.search(r'(?ms)^name = "sports-skills"\nversion = "0\.45\.21"$', lock)
-    assert changelog.startswith("## [0.45.21]\n")
+    assert re.search(r'^version = "0\.45\.23"$', pyproject, re.MULTILINE)
+    assert re.search(r'^__version__ = "0\.45\.23"$', package, re.MULTILINE)
+    assert '"package_version": "0.45.23"' in phase1
+    assert re.search(r'(?ms)^name = "sports-skills"\nversion = "0\.45\.23"$', lock)
+    assert changelog.startswith("## [0.45.23]\n")
+    current, changelog = changelog.split("\n## [0.45.22]\n", 1)
+    assert "0.45.10 to 0.45.22 were tagged but not published" in current and "`line_behind`" in current
+    current, changelog = changelog.split("\n## [0.45.21]\n", 1)
+    assert "0.45.10 to 0.45.21 were tagged but not published" in current and "`get_fantasy_projections`" in current
     current, changelog = changelog.split("\n## [0.45.20]\n", 1)
     assert "0.45.10 to 0.45.20 were tagged but not published" in current and "`get_team_rankings`" in current
     current, changelog = changelog.split("\n## [0.45.19]\n", 1)
@@ -451,7 +456,7 @@ def test_artifacts_ship_polymarket_gzip_and_kalshi_ticker_matching(release_build
     assert "raw = gzip.decompress(raw)" in polymarket
     markets = _shipped_source(release_builds, "sports_skills/markets/_connector.py")
     assert "def _search_kalshi_game(identity: dict, sport: str, report: dict | None = None)" in markets
-    assert 'series_ticker=f"{series}GAME"' in markets
+    assert 'series = f"{KALSHI_SERIES[sport]}GAME"' in markets
     assert '"nba": {"GS": "GSW", "NO": "NOP", "NY": "NYK", "SA": "SAS", "UTAH": "UTA", "WSH": "WAS"}' in markets
     assert "_search_kalshi_game(identity, sport, report=report)" in markets
 
@@ -593,7 +598,7 @@ def test_artifacts_ship_clv_score_bets_signature_types_and_prophetx_leagues(rele
     assert '"proxy": 1,' in trading and '"gnosis-safe": 2,' in trading
 
     prophetx = _shipped_source(release_builds, "sports_skills/prophetx/_connector.py")
-    assert "def _scan_tournaments(sport):" in prophetx
+    assert "def _scan_tournaments(sport, warnings=None):" in prophetx
     assert '"mls": "major league soccer",' in prophetx
     assert '"ucl": "uefa champions league",' in prophetx
 
@@ -735,7 +740,7 @@ def test_installed_wheel_imports_resources_wrappers_and_owner_inventory(release_
 def test_installed_probe_checks_polymarket_surface_without_importing_it():
     probe = (ROOT / "packaging/probe_installed.py").read_text(encoding="utf-8")
     tree = ast.parse(probe)
-    assert 'VERSION = "0.45.21"' in probe
+    assert 'VERSION = "0.45.23"' in probe
     assert 'POLYMARKET_TODAYS_PARAMS = ("offset", "date", "timezone", "sports_market_types", "compact")' in probe
     assert '"sports_skills/polymarket/__init__.py"' in probe
     imported = {
@@ -1110,6 +1115,22 @@ def test_artifacts_ship_the_hot_players(release_builds):
     assert "hot players window drift" in (ROOT / "packaging/probe_installed.py").read_text(encoding="utf-8")
 
 
+def test_artifacts_ship_the_line_behind_the_news_and_the_read_byes(release_builds):
+    """0.45.23 (#480, #482)."""
+    markets = _shipped_source(release_builds, "sports_skills/markets/_connector.py")
+    assert "LINE_BEHIND_GAP = 0.04" in markets
+    assert "teamsOnBye" in _shipped_source(release_builds, "sports_skills/nfl/_projections.py")
+
+
+def test_artifacts_ship_the_fantasy_lookup_and_the_parts_of_a_game(release_builds):
+    """0.45.22 (#471, #473, #474)."""
+    assert "def get_fantasy_projections(" in _shipped_source(release_builds, "sports_skills/nfl/_projections.py")
+    for league in ("nfl", "nba", "wnba"):
+        assert "def get_game_part(" in _shipped_source(release_builds, f"sports_skills/{league}/__init__.py")
+    markets = _shipped_source(release_builds, "sports_skills/markets/_connector.py")
+    assert "def _upsets_of_days(" in markets and '"price_unit": "cents"' in markets
+
+
 def test_artifacts_ship_the_team_rankings(release_builds):
     """0.45.21 (#466)."""
     assert "def team_rankings(" in _shipped_source(release_builds, "sports_skills/_team_rankings.py")
@@ -1127,7 +1148,7 @@ def test_artifacts_ship_the_soccer_schedule_by_name(release_builds):
 
 def test_artifacts_ship_the_buy_price(release_builds):
     """0.45.20 (#460)."""
-    assert '100 - m["no_bid"] if both_bid' in _shipped_source(release_builds, "sports_skills/markets/_connector.py")
+    assert "round(100 - no_bid, 2) if both_bid" in _shipped_source(release_builds, "sports_skills/markets/_connector.py")
 
 
 def test_artifacts_ship_the_soccer_player_lookup(release_builds):
@@ -1199,6 +1220,12 @@ def _daily_reads(source):
             {
                 "re": re,
                 "datetime": None,
+                "daily_schedule_notes": ContextVar("daily_schedule_notes", default=None),
+                "incomplete_page": lambda page: False,
+                "_complete_espn_match": lambda event: True,
+                "_espn_match_id": lambda event: event["id"],
+                "_espn_match_teams": lambda event: event["id"],
+                "_espn_match_note": lambda event: None,
                 "LEAGUES": {"premier-league": {"espn": "eng.1", "espn_id": "700"}},
                 "_espn_scoreboard_all": lambda slug, date_key, rows=rows: rows,
                 "_espn_request": lambda slug, resource, params, rows=rows, reads=reads: (

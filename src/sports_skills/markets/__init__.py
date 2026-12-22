@@ -138,19 +138,25 @@ def get_game_lines(
         sport: "nba", "wnba", "nfl", "nhl", "mlb", "cbb", "cfb", "epl", "ucl", "laliga",
             "bundesliga", "seriea", "ligue1" or "mls".
         query: Optional team name (e.g. "Lakers").
+            For cfb and cbb, "Arizona State" is read as Kalshi's "Arizona St.", a side of the game
+            ("Arizona State vs Washington" is that game's two schools), and "Arizona" gives Arizona's
+            games, not Arizona St.'s.
         line: Optional, "total" (over/under) or "spread". Both when omitted.
         date: Optional US Eastern game date in YYYY-MM-DD. Omit for every game with open lines.
 
     Returns ``kalshi``: one entry per game and line, whose ``markets`` hold ``title``
     ("Full Game: Over 228.5 points scored", "Denver wins by over 1.5 points") and ``yes_price``
-    in cents, what a buyer pays and about the market's chance in percent. ``dates_listed``
+    in cents, what a buyer pays and about the market's chance in percent. ``no_price`` is
+    None when nobody sells NO, and a line nobody sells YES on is left out. ``dates_listed``
     has the game dates with open lines; Kalshi opens them a few days ahead at most.
     """
     return _get_game_lines(_req(sport=sport, query=query, line=line, date=date))
 
 
-def get_upsets(*, sport: str | None = None, date: str | None = None, limit: int | None = None) -> dict:
-    """Biggest upsets of a day ("last night's upsets"): finished games won by the underdog, by its last Kalshi trade before the start.
+def get_upsets(
+    *, sport: str | None = None, date: str | None = None, limit: int | None = None, days: int | None = None
+) -> dict:
+    """Biggest upsets of a day ("last night's upsets"), or of a week for one sport with days=7 ("NFL upsets this week"): finished games won by the underdog, by its last Kalshi trade before the start.
 
     Covers the NBA, NFL, NHL, MLB, WNBA and college football and basketball in one call. Each game is
     priced only from its own settled Kalshi listing, at the winner's last trade in a Kalshi candle
@@ -169,8 +175,11 @@ def get_upsets(*, sport: str | None = None, date: str | None = None, limit: int 
         date: YYYY-MM-DD, the day the games were played in US Eastern time. Omitted, None or ""
             is yesterday; anything else is refused.
         limit: How many upsets to show, biggest first (default 10); total_upsets counts them all.
+        days: 1 (default) to 7: that many days ending on ``date``, in one ranking. More than one
+            needs a ``sport``. from_date is the first day; a day that could not be read is named
+            in incomplete with its date.
     """
-    return _get_upsets(_req(sport=sport, date=date, limit=limit))
+    return _get_upsets(_req(sport=sport, date=date, limit=limit, days=days))
 
 
 def get_season_odds(*, sport: str, market: str | None = None) -> dict:
@@ -191,8 +200,11 @@ def get_season_odds(*, sport: str, market: str | None = None) -> dict:
 
     Returns ``kalshi``: one entry per open season (``season``, e.g. "2026-27 season"), each with
     ``names_listed``, ``names_bid`` and up to 10 ``markets``, favorite first: ``name`` (the
-    runner), ``yes_price`` and ``no_price`` (what a buyer pays in cents, exact to a tenth near 0 and 100)
-    and ``yes_ask``. A season with no bid lists its names by ask and says "listed, no bids now".
+    runner), ``yes_price`` and ``no_price`` (what a buyer pays in cents, exact to a tenth near 0 and 100,
+    null for a side nobody sells) and ``yes_ask``. A name bid on YES only (nobody sells its YES)
+    is listed after every priced name, highest YES bid first; one with only YES for sale is
+    ranked at its YES price, as it has no middle. A season with no bid lists its names by ask and
+    says "listed, no bids now".
     A listing not read whole is an error: no favourite is given from part of it. So is a row
     that could not be read: it is named in ``warnings``, the rows read are still listed, and
     ``complete`` is False. Kalshi's pages are cached for 60 s, so a page with an unreadable row

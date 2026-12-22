@@ -20,6 +20,20 @@ PAIRS = {
 }
 
 
+def book(price):
+    """A game market's two bids at a YES price in dollars: YES bid at the price, NO bid at the rest of a dollar.
+
+    A price that is not a finite number in [0, 1] is put on both bids as it is.
+    """
+    try:
+        rest = 1 - float(price)
+    except (TypeError, ValueError):
+        rest = None
+    if type(price) is not str or rest is None or not 0 <= rest <= 1:
+        return {"yes_bid_dollars": price, "no_bid_dollars": price}
+    return {"yes_bid_dollars": price, "no_bid_dollars": f"{rest:.4f}"}
+
+
 @pytest.fixture
 def slate(monkeypatch):
     assert PAIRS.keys() == connector.SCOREBOARD_SPORTS
@@ -45,7 +59,8 @@ def slate(monkeypatch):
             "event_ticker": ticker,
             "title": game["name"],
             "markets": [
-                {"ticker": f"{ticker}-{code}", "title": name, "status": "active", "yes_bid_dollars": bid}
+                # Kalshi bids both sides of a game market: what YES costs is 100 less the NO bid.
+                {"ticker": f"{ticker}-{code}", "title": name, "status": "active", **book(bid)}
                 for (_, code, name), bid in zip(pair, ("0.0100", "0.9900"))
             ],
         }
@@ -113,7 +128,7 @@ def test_duplicates_cannot_invent_confidence(slate, duplicate, before, view):
     if duplicate == "settled":
         extra["status"] = "settled"
     else:
-        extra["yes_bid_dollars"] = duplicate
+        extra.update(book(duplicate))
     rows.insert(0 if before else 1, extra)
     data = dashboard(view)
     if duplicate in ("0.0000", "1.0000"):
@@ -125,7 +140,7 @@ def test_duplicates_cannot_invent_confidence(slate, duplicate, before, view):
 
 @pytest.mark.parametrize("bid", ["0", "1", "0.006", "0.995", "-0.01", "1.1", "NaN", "inf", True, None])
 def test_nonrepresentable_bid_cannot_round_to_live_quote(slate, bid):
-    slate[1]["nba"]["markets"][0]["yes_bid_dollars"] = bid
+    slate[1]["nba"]["markets"][0].update(book(bid))
     assert dashboard("board")["moneyline_board"] == []
 
 
@@ -219,7 +234,7 @@ def test_espn_feed_integrity_reaches_public_board(monkeypatch, sport):
     feed = {"events": [event]}
     ticker = f"{connector.KALSHI_SERIES[sport]}GAME-26NOV251700{pair[0][1]}{pair[1][1]}"
     contracts = [
-        {"ticker": f"{ticker}-{code}", "title": name, "status": "active", "yes_bid": cents}
+        {"ticker": f"{ticker}-{code}", "title": name, "status": "active", "yes_bid": cents, "no_bid": 100 - cents}
         for (_, code, name), cents in zip(pair, (38, 59))
     ]
     market = {"event_ticker": ticker, "title": "Game winner", "markets": contracts}
@@ -274,9 +289,9 @@ def test_comparison_requires_same_fixture_and_units_as_board(monkeypatch, slate,
     info["status"] = "STATUS_FINAL"
     assert not quotes()
     info["status"] = "STATUS_SCHEDULED"
-    event["markets"][0]["yes_bid"] = 0.5
+    event["markets"][0].update(yes_bid=0.5, no_bid=99.5)
     assert not quotes()
-    del event["markets"][0]["yes_bid"]
+    del event["markets"][0]["yes_bid"], event["markets"][0]["no_bid"]
     ticker = event["event_ticker"]
     event["event_ticker"] = ticker.replace("1700", "1800")
     assert not quotes()

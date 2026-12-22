@@ -478,10 +478,42 @@ def _kalshi_cents(value) -> bool:
     return type(value) in (int, float) and 0 < value < 100 and int(value) == value
 
 
+def _buy_price(other_bid) -> float | None:
+    """What one side costs in cents: 100 less the best bid on the other side, or None when nobody bids it."""
+    return round(100 - other_bid, 2) if type(other_bid) in (int, float) and 0 < other_bid < 100 else None
+
+
+def _bids_as_sent(yes_bid, no_bid) -> bool:
+    """Whether a book gives no buy price: no bid on either side, or bids that add up to more than 100."""
+    yes_price, no_price = _buy_price(no_bid), _buy_price(yes_bid)
+    if yes_price is None or no_price is None:
+        return yes_price is None and no_price is None
+    return yes_bid + no_bid > 100
+
+
+def _yes_priced(market: dict) -> bool:
+    """Whether a contract has a YES price in (0, 100): a book with only NO for sale has none, and is not listed by it."""
+    price = market.get("yes_price")
+    return type(price) in (int, float) and 0 < price < 100
+
+
 def _middle(market: dict) -> float:
-    """The middle of a contract's market in cents, or its one bid: what it costs says more of a thin book than of the chance."""
+    """The middle of a contract's market in cents, or its one price: what it costs says more of a thin book than of the chance.
+
+    A book with only YES for sale has no middle, and is ranked at its YES buy price, which is at or above
+    the middle it would have: no midpoint is made up for it.
+    """
     yes, no = market["yes_price"], market.get("no_price")
     return (yes + 100 - no) / 2 if no else yes
+
+
+def _tie_order(market: dict) -> tuple:
+    """How rows tied on the middle (to 4 decimals) are ordered: the narrower spread, then the title and ticker.
+
+    A book with one side for sale has no spread and comes after the others it ties with.
+    """
+    no = market.get("no_price")
+    return (round(market["yes_price"] + no - 100, 4) if no else math.inf), market.get("title", ""), market.get("ticker", "")
 
 
 def _unique_dashboard_rows(rows: list[dict]) -> list[dict]:
@@ -696,16 +728,22 @@ def _search_kalshi(
             both_open = _market_open(events_map[event_ticker]) and _market_open(m)
             events_map[event_ticker]["status"] = "active" if both_open else "mixed"
         yes_bid, no_bid = m.get("yes_bid"), m.get("no_bid")
-        both_bid = all(type(bid) in (int, float) and 0 < bid < 100 for bid in (yes_bid, no_bid)) and yes_bid + no_bid <= 100
+        # A buyer pays what the best bid on the other side leaves of a dollar.
+        yes_price, no_price = _buy_price(no_bid), _buy_price(yes_bid)
+        if _bids_as_sent(yes_bid, no_bid):
+            # No bid on either side, or bids that cross: the bids or last price as they are.
+            yes_price, no_price = m.get("yes_bid", m.get("last_price", 0)), m.get("no_bid", 0)
+            if report is not None:
+                report.setdefault("not_buy_prices", set()).add(m.get("ticker", ""))
         events_map[event_ticker]["markets"].append(
             {
                 "ticker": m.get("ticker", ""),
                 "title": m.get("title", ""),
                 "subtitle": m.get("subtitle", ""),
                 "status": status,
-                # A buyer pays what the best bid on the other side leaves of a dollar.
-                "yes_price": round(100 - no_bid, 2) if both_bid else m.get("yes_bid", m.get("last_price", 0)),
-                "no_price": round(100 - yes_bid, 2) if both_bid else m.get("no_bid", 0),
+                # With one side bid, the other side has no seller: its price is None, not the bid.
+                "yes_price": yes_price,
+                "no_price": no_price,
                 "volume": m.get("volume", 0),
             }
         )
@@ -1590,6 +1628,8 @@ def _college_day_names(identities: list[dict]) -> dict:
     """
     strict: dict[tuple, set] = defaultdict(set)
     forms = set()
+    codes = Counter(str(team.get("abbreviation") or "") for identity in identities for team in (identity["away"], identity["home"]))
+    meetings = Counter(frozenset((identity["away"]["names"], identity["home"]["names"])) for identity in identities)
     for identity in identities:
         for side, other in (("away", "home"), ("home", "away")):
             team = (identity[side]["names"], identity[other]["names"])
@@ -1597,7 +1637,7 @@ def _college_day_names(identities: list[dict]) -> dict:
             for name in identity[side]["names"]:
                 strict[_name_key(name)].add(team)
                 forms |= {(form, team) for form in {name, _without_tail(name)} - {(), code}}
-    return {"strict": strict, "forms": sorted(forms), "seen": {}}
+    return {"strict": strict, "forms": sorted(forms), "seen": {}, "codes": codes, "meetings": meetings}
 
 
 def _loose_side(text, identity: dict, day: dict | None) -> str | None:
@@ -1629,6 +1669,38 @@ def _side_in(text, identity: dict, day: dict | None) -> tuple[str | None, bool]:
         if loose:
             return loose, True
     return side, False
+
+
+def _coded_side(codes_of: list, texts: list, read: dict, identity: dict, day: dict | None) -> tuple:
+    """``(side, texts)`` when one contract's label is near no name of any team of the day, yet its code is
+    ESPN's code of this game's ``side`` and of no other team of the day; else ``(None, ())``.
+
+    Only on a day checked whole: the code is then known to be that school's alone. The other contract
+    must still name the other side (the verdict's own checks).
+    """
+    unknown = [n for n, said in enumerate(texts) if any(read[text][0] is None for text in said)]
+    if not day or not day.get("complete") or len(unknown) != 1:
+        return None, ()
+    code = codes_of[unknown[0]]
+    side = next((each for each in ("away", "home") if identity[each]["abbreviation"] == code), None)
+    unread = [text for text in texts[unknown[0]] if read[text][0] is None]
+    if not side or day["codes"][code] != 1 or any(_near_a_day_name(text, day) for text in unread):
+        return None, ()
+    return side, tuple(unread)
+
+
+def _near_a_day_name(text, day: dict) -> bool:
+    """Whether ``text`` could be a spelling of some team of the day: it shares a first word with one of
+    their names (or one starts the other), or one holds the other whole ("North Florida", "Kansas")."""
+    words = _folded(text)
+
+    def inside(short, long):
+        return any(long[i : i + len(short)] == short for i in range(len(long) - len(short) + 1))
+
+    return not words or any(
+        name[0].startswith(words[0]) or words[0].startswith(name[0]) or inside(name, words) or inside(words, name)
+        for name, _ in day["forms"]
+    )
 
 
 def _named_elsewhere(text, identity: dict, day: dict | None, opposite: list[str]) -> bool:
@@ -1725,6 +1797,8 @@ def _college_listing_verdict(event: dict, identity: dict, sport: str, day: dict 
     if len(heading) == 1:
         return None, "title", str(title)
     read = {text: _side_in(text, identity, day) for text in said}
+    coded, unread = _coded_side(codes_of, texts, read, identity, day)
+    read.update({text: (coded, False) for text in unread})
     loose = {side: text for text, (side, by_loose) in read.items() if by_loose}
     for text, (side, by_loose) in read.items():
         opposite = [other for other, (named_side, _) in read.items() if named_side and named_side != side]
@@ -1757,8 +1831,11 @@ def _college_listing_verdict(event: dict, identity: dict, sport: str, day: dict 
         codes[sides.pop()] = code
         labelled += bool(by_label - {""})
         label_sides |= by_label
-    # At a neutral site ESPN's home team is nominal, and Kalshi lists the two either way round.
-    orders = {codes["away"] + codes["home"]} | ({codes["home"] + codes["away"]} if identity.get("neutral") else set())
+    # At a neutral site ESPN's home team is nominal, and Kalshi lists the two either way round; so it may
+    # when both sides are named, the day is checked whole and the two schools meet once on it.
+    once = bool(day and day.get("complete")) and day["meetings"][frozenset((identity["away"]["names"], identity["home"]["names"]))] == 1
+    either = identity.get("neutral") or (once and labelled == 2 and not coded)
+    orders = {codes["away"] + codes["home"]} | ({codes["home"] + codes["away"]} if either else set())
     if pair not in orders:
         return None, "pair", pair or ""
     for side, text in loose.items():
@@ -1984,20 +2061,30 @@ def _college_contracts(answer: dict) -> dict | None:
 
 
 def _buy_prices(yes_bid, no_bid) -> tuple:
-    """What a buyer pays for each side: what the best bid on the other leaves of a dollar, else the side's one bid."""
-    both_bid = all(type(bid) in (int, float) and 0 < bid < 100 for bid in (yes_bid, no_bid)) and yes_bid + no_bid <= 100
-    return (round(100 - no_bid, 2), round(100 - yes_bid, 2)) if both_bid else (yes_bid, no_bid)
+    """What a buyer pays for each side: what the best bid on the other leaves of a dollar.
+
+    A side nobody bids against has no seller: its price is None, not its bid. With no bid on
+    either side, or bids that add up to more than 100, the bids are given as sent.
+    """
+    if _bids_as_sent(yes_bid, no_bid):
+        return yes_bid, no_bid
+    return _buy_price(no_bid), _buy_price(yes_bid)
 
 
-def _college_event_view(event: dict) -> dict:
-    """A raw Kalshi event as the series search lists it, so every view reads one shape."""
+def _college_event_view(event: dict, report: dict | None = None) -> dict:
+    """A raw Kalshi event as the series search lists it, so every view reads one shape.
+
+    A contract whose prices are its bids as sent (``_bids_as_sent``) is named in
+    ``report["not_buy_prices"]``, as the series search does.
+    """
     from sports_skills.kalshi._connector import _price_cents, _volume_units
 
     markets = []
     for market in event.get("markets") or []:
-        yes_price, no_price = _buy_prices(
-            _price_cents(market, "yes_bid", exact=True), _price_cents(market, "no_bid", exact=True)
-        )
+        yes_bid, no_bid = _price_cents(market, "yes_bid", exact=True), _price_cents(market, "no_bid", exact=True)
+        yes_price, no_price = _buy_prices(yes_bid, no_bid)
+        if report is not None and _bids_as_sent(yes_bid, no_bid):
+            report.setdefault("not_buy_prices", set()).add(market.get("ticker", ""))
         markets.append(
             {
                 "ticker": market.get("ticker", ""),
@@ -2119,7 +2206,7 @@ def _college_kalshi_search(identity: dict, sport: str, report: dict | None = Non
     event, codes = answer["priced"]
     for side in ("away", "home"):
         identity[side]["kalshi_code"] = codes[side]
-    return [_college_event_view(event)]
+    return [_college_event_view(event, report)]
 
 
 def _coded_sides(event: dict, sport: str, identity: dict) -> bool:
@@ -2368,7 +2455,7 @@ def _cacheable_odds(result) -> bool:
     )
 
 
-def _odds_cached(name: str, fields: tuple[str, ...], version: int = 3):
+def _odds_cached(name: str, fields: tuple[str, ...], version: int = 4):
     """Serve ``name``'s successful results from the shared cache, keyed by ``fields``.
 
     Concurrent callers for the same key wait for the first one instead of
@@ -2791,7 +2878,7 @@ def _kalshi_lines(sport: str, query: str, date: str, series: dict[str, str], key
             warnings.append(f"{name} lines were read only in part: {report['incomplete']}")
         for event in found or []:
             game_date, _ = _kalshi_event_date_pair(event["event_ticker"].partition("-")[2])
-            lines = [m for m in event["markets"] if _market_open(m) and 0 < m["yes_price"] < 100]
+            lines = [m for m in event["markets"] if _market_open(m) and _yes_priced(m)]
             if not lines:
                 continue
             dates.add(game_date)
@@ -2799,6 +2886,67 @@ def _kalshi_lines(sport: str, query: str, date: str, series: dict[str, str], key
                 events.append({**event, key: name, "game_date": game_date, "markets": lines})
     events.sort(key=lambda event: (event["game_date"] or "", names.index(event[key]), event["title"]))
     return events, sorted(day for day in dates if day), warnings
+
+
+#: Leagues whose line titles name schools the way Kalshi writes them ("Arizona St. vs Washington").
+_COLLEGE_LINE_SPORTS = ("cfb", "cbb")
+
+
+#: "A vs B", "A at B", "A @ B": the joins of a two-school query, kept by ``split``.
+_SCHOOL_PAIR = re.compile(r"(\s+(?:vs\.?|at)\s+|\s*@\s*)", re.IGNORECASE)
+
+
+def _kalshi_school_spelling(query: str) -> tuple[str, list[str]]:
+    """``("Arizona St. vs Washington", ["Arizona St."])``: each school of the query whose name ends in "State",
+    as Kalshi writes it, and the names so rewritten. "Cal State Northridge" is Kalshi's own spelling, and
+    "State" alone names no school."""
+    parts = _SCHOOL_PAIR.split(query)
+    schools = []
+    for i in range(0, len(parts), 2):
+        spelled = re.sub(r"(?i)(?<=\w)\s+state\s*$", " St.", parts[i].strip())
+        if spelled != parts[i].strip():
+            parts[i] = spelled
+            schools.append(spelled)
+    return "".join(parts), schools
+
+
+def _school_sides(event: dict) -> list[str]:
+    """The two schools of a Kalshi game, from its title ("Duke vs Arizona: Total Points"), as ``_school_key``."""
+    return [_school_key(side) for side in re.split(r" (?:vs\.?|at|@) ", str(event.get("title") or "").partition(":")[0])]
+
+
+def _is_the_game_named(event: dict, spelled: str) -> bool:
+    """A query with a "State" name rewritten names the game exactly: one school is one side, and a pair is
+    the game's two schools, either way round, so "Arizona St. vs Arizona" is no game of Arizona St.'s."""
+    asked = [_school_key(name) for name in _SCHOOL_PAIR.split(spelled)[::2]]
+    sides = _school_sides(event)
+    if len(asked) == 1:
+        return asked[0] in sides
+    return len(asked) == 2 and asked[0] != asked[1] and sorted(asked) == sorted(sides)
+
+
+def _school_key(name: str) -> str:
+    """A school's name with case and dots aside: "Arizona St." and "arizona st" are "arizona st"."""
+    return " ".join(re.findall(r"\w+(?:'\w+)?", str(name or "").lower()))
+
+
+def _the_school_asked(events: list[dict], query: str) -> list[dict]:
+    """The games of the school named, when a name matched more than one.
+
+    A game with a side named exactly as asked wins: "Arizona" is Duke vs Arizona, not Arizona St. vs
+    Washington. Without one, a game matched only through "<query> St." is another school's and is dropped.
+    """
+    asked = _school_key(query)
+    sides = _school_sides
+    exact = [event for event in events if asked in sides(event)]
+    if exact:
+        return exact
+    sibling = f"{asked} st"
+
+    def named_otherwise(side):
+        return side != sibling and re.search(rf"(?<!\w){re.escape(asked)}(?!\w)", side) is not None
+
+    return [event for event in events if sibling not in sides(event) or any(map(named_otherwise, sides(event)))]
 
 
 def _lines_counted(shown: int, listed: int, kind: str, warnings: list[str]) -> tuple[str, str]:
@@ -2819,7 +2967,7 @@ _UNREAD_LINES = (
 
 
 def _nearest_even(lines: list[dict]) -> dict:
-    return min(lines, key=lambda line: abs(_middle(line) - 50))
+    return min(lines, key=lambda line: (round(abs(_middle(line) - 50), 4), *_tie_order(line)))
 
 
 def _main_player_lines(lines: list[dict], players_shown: int) -> list[dict]:
@@ -2831,7 +2979,7 @@ def _main_player_lines(lines: list[dict], players_shown: int) -> list[dict]:
 
     def height(line):
         number = re.search(r"(\d+(?:\.\d+)?)\+", line["title"])
-        return (float(number[1]) if number else 0, line["yes_price"])
+        return (float(number[1]) if number else 0, _middle(line))
 
     return sorted(main, key=height, reverse=True)[:players_shown]
 
@@ -2922,7 +3070,21 @@ def get_game_lines(request_data: dict) -> dict:
         return _error(f"Invalid date {params.get('date')!r}. Use YYYY-MM-DD.")
     if line:
         series = {line: series[line]}
-    events, dates, warnings = _kalshi_lines(sport, query, date, series, "line")
+    if sport in _COLLEGE_LINE_SPORTS and query:
+        spelled, schools = _kalshi_school_spelling(query)
+        every, dates, warnings = _kalshi_lines(sport, spelled, "", series, "line")
+        if schools:
+            # "Washington State" is one school: a game of Washington and Arizona St. has its words, not it.
+            every = [event for event in every if _is_the_game_named(event, spelled)]
+        else:
+            every = _the_school_asked(every, query)
+        events = [event for event in every if not date or event["game_date"] == date]
+        dates = sorted({event["game_date"] for event in every if event["game_date"]})
+        if schools and not every:
+            # No such school listed: the words asked, read as they are written.
+            events, dates, warnings = _kalshi_lines(sport, query, date, series, "line")
+    else:
+        events, dates, warnings = _kalshi_lines(sport, query, date, series, "line")
     # Every list failed outright. A list read in part still has its dates and lines.
     if len(warnings) == len(series) and not dates:
         return _error("; ".join(warnings))
@@ -3089,7 +3251,7 @@ def _settled_game_listings(series: str, day_start: int):
         _, pair = _kalshi_event_date_pair(event["event_ticker"].partition("-")[2])
         sides = {m["ticker"].rsplit("-", 1)[1]: str(m.get("yes_sub_title") or "") for m in event["markets"]}
         for away, home in itertools.permutations(sides, 2):
-            if pair == away + home:
+            if pair == away + home and sides[away] and sides[home]:
                 event["title"] = f"{sides[away]} vs {sides[home]}"
     return list(events.values()), None
 
@@ -3312,8 +3474,99 @@ def get_upsets(request_data: dict) -> dict:
         date (str): YYYY-MM-DD, the day the games were played in US Eastern time. Omitted, None
             or "" is yesterday; anything else that is not such a date is refused.
         limit (int): How many upsets to show, biggest first. Defaults to 10.
+        days (int): 1 (default) to 7, the days ending on date, for one sport.
     """
-    return _get_upsets(_upsets_request(request_data))
+    params = request_data.get("params") or {}
+    days, problem = _upsets_days(params.get("days"))
+    if problem:
+        return _error(problem)
+    one_day = {**request_data, "params": {key: value for key, value in params.items() if key != "days"}}
+    return _get_upsets(_upsets_request(one_day)) if days == 1 else _upsets_of_days(one_day, days)
+
+
+def _upsets_days(value):
+    """(1 to 7, None), 1 when omitted, or (None, error)."""
+    if value is None or value == "":
+        return 1, None
+    if not isinstance(value, bool) and re.fullmatch(r"[1-7]", str(value).strip()):
+        return int(str(value).strip()), None
+    return None, f"days must be a whole number from 1 to 7, got {_said(value) if isinstance(value, str) else value!r}."
+
+
+def _upsets_of_days(request_data: dict, days: int) -> dict:
+    """The upsets of ``days`` days ending on ``date`` as one ranking, each day read and kept as its own answer."""
+    params = request_data["params"]
+    sport = params.get("sport")
+    if not isinstance(sport, str) or sport.strip().lower() not in SCOREBOARD_SPORTS:
+        return _error(f"More than one day is read for one sport at a time: {', '.join(sorted(SCOREBOARD_SPORTS))}.")
+    sport = sport.strip().lower()
+    date, problem = _upsets_date(params.get("date"))
+    if problem:
+        return _error(problem)
+    limit, problem = _upsets_limit(params.get("limit"))
+    if problem:
+        return _error(problem)
+    dates = [(dt_date.fromisoformat(date) - timedelta(days=back)).isoformat() for back in reversed(range(days))]
+    reads = _run_parallel(
+        [
+            functools.partial(_get_upsets, _upsets_request({"params": {"sport": sport, "date": day, "limit": limit}}))
+            for day in dates
+        ]
+    )
+    answers, gaps = [], []
+    for day, (answer, exc) in zip(dates, reads):
+        if exc is not None or answer.get("status") is not True:
+            gaps.append({"sport": sport, "date": day, "reason": str(exc or answer.get("message") or "not read")})
+            continue
+        answers.append((day, answer["data"]))
+        gaps += [{"date": day, **gap} for gap in answer["data"].get("incomplete", [])]
+    if not answers:
+        return _error("; ".join(dict.fromkeys(gap["reason"] for gap in gaps)))
+
+    def total(key):
+        return sum(data[key] for _, data in answers)
+
+    def rows(key):
+        return [row for _, data in answers for row in data[key]]
+
+    # Each day's biggest ``limit`` are enough for the biggest ``limit`` of them all.
+    shown = sorted(rows("upsets"), key=lambda upset: (upset["winner_price"], upset["winner"], upset["ticker"]))[:limit]
+    upsets, priced, finished, ties = total("total_upsets"), total("games_with_a_price"), total("finished_games"), rows("ties")
+    if finished:
+        message = (
+            f"{upsets} of {priced} finished games with a price from {dates[0]} to {date} were won by the underdog"
+            + (f" ({len(ties)} ended tied)" if ties else "")
+            + (f", showing {len(shown)} of {upsets}" if len(shown) < upsets else "")
+            + f", biggest upset first. {_UPSETS_PRICE_NOTE}"
+        )
+    else:
+        message = f"No finished games from {dates[0]} to {date}."
+    if gaps:
+        message += " Incomplete for " + "; ".join(f"{g['sport']} on {g['date']} ({g['reason']})" for g in gaps) + "."
+    return _success_partial(
+        {
+            "from_date": dates[0],
+            "date": date,
+            "days": days,
+            "upsets": shown,
+            "total_upsets": upsets,
+            "finished_games": finished,
+            "games_with_a_price": priced,
+            "ties": ties,
+            "without_a_price": [{"date": day, **row} for day, data in answers for row in data["without_a_price"]],
+            **({"incomplete": gaps} if gaps else {}),
+        },
+        [warning for _, data in answers for warning in data.get("warnings", [])]
+        + [f"{gap['sport']} on {gap['date']}: {gap['reason']}" for gap in gaps],
+        message,
+    )
+
+
+_UPSETS_PRICE_NOTE = (
+    "winner_chance_before is the winner's last Kalshi trade before the scheduled"
+    " start, in percent; price_time is the end of the minute (over an hour before the start, the hour)"
+    " it traded in."
+)
 
 
 @_odds_cached("get_upsets", ("sport", "date", "limit"))
@@ -3475,9 +3728,7 @@ def _get_upsets(request_data: dict) -> dict:
         f"{len(upsets)} of {priced} finished games with a price were won by the underdog"
         + (f" ({len(ties)} ended tied)" if ties else "")
         + (f", showing {len(shown)} of {len(upsets)}" if len(shown) < len(upsets) else "")
-        + ", biggest upset first. winner_chance_before is the winner's last Kalshi trade before the scheduled"
-        " start, in percent; price_time is the end of the minute (over an hour before the start, the hour)"
-        " it traded in."
+        + f", biggest upset first. {_UPSETS_PRICE_NOTE}"
     )
     if not closed:
         message = f"No finished games on {date}."
@@ -3751,35 +4002,48 @@ def _season_events(found: list, series: str, unusable: list, now: datetime) -> l
 
 
 def _season_event(ticker: str, event: dict, series: str, rows: list) -> dict | None:
-    """One open season: its priced names, favorite first, or None when nothing is open."""
+    """One open season: its priced names, favorite first, or None when nothing is open.
+
+    A name bid on YES with no NO bid has no YES price (nobody sells it) but is still listed:
+    after every priced name, the highest YES bid (the cheapest NO) first, then by title and ticker.
+    """
     if not rows:
         return None
     priced = [row for row in rows if row["yes_price"]]
-    if priced:
-        shown = sorted(priced, key=lambda row: -_middle(row))
+    yes_bid_only = [row for row in rows if row["yes_price"] is None and row["no_price"]]
+    if priced or yes_bid_only:
+        shown = sorted(priced, key=lambda row: (-round(_middle(row), 4), *_tie_order(row)))
+        shown += sorted(yes_bid_only, key=lambda row: (row["no_price"], row["title"], row["ticker"]))
     else:
         # An ask of 100 is no offer: Kalshi lists it when nobody sells.
         shown = sorted((row for row in rows if 0 < (row.get("yes_ask") or 0) < 100), key=lambda row: -row["yes_ask"])
     return {
+        "source": "kalshi",
         "event_ticker": ticker,
         "title": _season_text(event, "title", series),
+        "status": "active",  # only open rows are listed
+        "price_unit": "cents",
         "season": _season_text(event, "sub_title", ticker[len(series) + 1 :]),
         "names_listed": len(rows),
-        "names_bid": len(priced),
+        "names_bid": len(priced) + len(yes_bid_only),
         "markets": shown[:_SEASON_NAMES_SHOWN],
     }
 
 
 def _season_line(event: dict) -> str:
     where = f"{event['title'].rstrip('?')} ({event['season']})"
-    if event["names_bid"]:
-        rows = event["markets"]
-        tied = [row["name"] for row in rows if _middle(row) == _middle(rows[0])]
+    rows = event["markets"]
+    priced = [row for row in rows if row["yes_price"]]
+    if priced:
+        tied = [row["name"] for row in priced if _middle(row) == _middle(priced[0])]
         if len(tied) == 1:
-            lead = f"{tied[0]} leads at {rows[0]['yes_price']} cents"
+            lead = f"{tied[0]} leads at {priced[0]['yes_price']} cents"
         else:
             lead = f"{', '.join(tied[:-1])} and {tied[-1]} tied for the lead"
         return f"{where}: {lead}; top {len(rows)} of {event['names_bid']} names with a bid"
+    if event["names_bid"]:
+        count = event["names_bid"]
+        return f"{where}: nobody sells YES now; {count} {'name is' if count == 1 else 'names are'} bid on YES only"
     count = event["names_listed"]
     return f"{where}: listed, no bids now ({count} {'name' if count == 1 else 'names'})"
 
@@ -3788,7 +4052,7 @@ def _season_line(event: dict) -> str:
 _SEASONS_SAID = 3
 
 
-@_odds_cached("get_season_odds", ("sport", "market"), version=4)
+@_odds_cached("get_season_odds", ("sport", "market"), version=6)
 @_one_kalshi_budget
 @_kalshi_gap_scope
 def get_season_odds(request_data: dict) -> dict:
@@ -4054,8 +4318,11 @@ def _lookup_poly_us_event(global_slug: str) -> tuple[dict | None, str, str]:
     return data["us_event"], "", ""
 
 
-def _poly_book_mid(token_id: str) -> float | None:
-    """The midpoint of a Polymarket outcome's order book, or None when the book is wide or empty."""
+def _poly_buy_prices(token_id: str) -> tuple[float, float] | None:
+    """What a buyer pays for a Polymarket outcome and for the other one, or None when the book is wide or empty.
+
+    One book serves both outcomes: buying the other one meets this one's best bid.
+    """
     from sports_skills import polymarket
 
     book = polymarket.get_order_book(token_id=token_id).get("data") or {}
@@ -4067,12 +4334,12 @@ def _poly_book_mid(token_id: str) -> float | None:
     # Compare in cents, so a spread of exactly the limit is not lost to float error (0.40 - 0.30).
     if not 0 < bid <= ask < 1 or round((ask - bid) * 100, 6) > round(_MAX_BOOK_SPREAD * 100, 6):
         return None
-    mid = round((bid + ask) / 2, 4)
-    return mid if 0 < mid < 1 else None
+    prices = round(ask, 4), round(1 - bid, 4)
+    return prices if all(0 < price < 1 for price in prices) else None
 
 
 def _poly_us_legs(us_event: dict, identity: dict, side_for_label) -> tuple[list, dict | None, str]:
-    """Per-side (side, mid, label, provenance) legs for this game's US moneyline, or ([], market, reason)."""
+    """Per-side (side, ask, label, provenance) legs for this game's US moneyline, or ([], market, reason)."""
     market, reason = _poly_us_moneyline(us_event)
     if market is None:
         return [], None, reason
@@ -4082,10 +4349,10 @@ def _poly_us_legs(us_event: dict, identity: dict, side_for_label) -> tuple[list,
     legs, seen = [], set()
     for side in market["sides"]:
         team_side = side_for_label(side.get("team") or side.get("name"))
-        mid = side.get("mid")
+        ask = side.get("ask")
         if team_side is None or team_side in seen:
             return [], market, f"Polymarket US market '{market.get('slug')}' sides do not name both teams"
-        if not isinstance(mid, (int, float)) or not 0 < mid < 1:
+        if side.get("mid") is None or not isinstance(ask, (int, float)) or not 0 < ask < 1:
             return [], market, f"Polymarket US market '{market.get('slug')}' has no two-sided quote"
         seen.add(team_side)
         provenance = _provenance(
@@ -4093,10 +4360,10 @@ def _poly_us_legs(us_event: dict, identity: dict, side_for_label) -> tuple[list,
             # One instrument per market; the side picks long or short.
             contract_id=market.get("slug") or None,
             outcome_id=side.get("side") or None,
-            # Midpoint of the long book's best bid/ask (short side mirrored).
-            price_kind="book_mid",
+            # What a buyer pays: the long book's best ask (short side mirrored).
+            price_kind="book_ask",
         )
-        legs.append((team_side, float(mid), f"polyus_{side.get('name', '')}", provenance))
+        legs.append((team_side, float(ask), f"polyus_{side.get('name', '')}", provenance))
     return legs, market, ""
 
 
@@ -4322,12 +4589,12 @@ def compare_odds(request_data: dict) -> dict:
     # Gamma's outcomePrices trail the order book by several cents during a game,
     # so a tight book prices both outcomes.
     poly_price_kind = "outcome_price"
-    poly_mid = _poly_book_mid(poly_outcomes[0].get("token_id")) if poly_outcomes else None
-    if poly_mid is not None:
+    poly_buy = _poly_buy_prices(poly_outcomes[0].get("token_id")) if poly_outcomes else None
+    if poly_buy is not None:
         # Price copies: the listed rows in polymarket_markets keep what the listing returned.
         poly_outcomes = [dict(outcome) for outcome in poly_outcomes]
-        poly_outcomes[0]["price"], poly_outcomes[1]["price"] = poly_mid, round(1 - poly_mid, 4)
-        poly_price_kind = "book_mid"
+        poly_outcomes[0]["price"], poly_outcomes[1]["price"] = poly_buy
+        poly_price_kind = "book_ask"
     for outcome in poly_outcomes:
         side = _side_for_label(outcome.get("outcome"))
         if side:
@@ -4360,8 +4627,8 @@ def compare_odds(request_data: dict) -> dict:
             legs, _market, reason = _poly_us_legs(us_event, identity, _side_for_label)
             if reason:
                 _reject("polymarket_us", reason)
-            for side, mid, label, provenance in legs:
-                side_prices[side].append((mid, label, provenance))
+            for side, ask, label, provenance in legs:
+                side_prices[side].append((ask, label, provenance))
 
     # ProphetX exposes odds only when a public order book exists. Only the
     # exact full-game "Moneyline" of a date-compatible event joins the pool:
@@ -4623,9 +4890,9 @@ def compare_odds(request_data: dict) -> dict:
             provenance = _provenance(
                 market_id=kalshi_event_of.get(ticker),
                 contract_id=ticker,
-                # yes_price is the buy price, or the best bid or last price when a
-                # side has no bid; which one is not recorded, so it stays unknown.
-                price_kind=None,
+                # A buy price (100 less the other side's bid), unless the book had no bids
+                # or crossed ones and the number is a bid or last price.
+                price_kind=None if ticker in transports["kalshi"].get("not_buy_prices", ()) else "buy_yes",
             )
             side_prices[side].append((probability, f"kalshi_{identity[side]['name']}", provenance))
 
@@ -6150,6 +6417,9 @@ _BOOK_CACHE_SECONDS = {"kalshi": 15, "polymarket": 30}
 # (a one-tick move is 0.01) and the uncertainty of a de-vigged sportsbook line.
 SCAN_EV_DEFAULT_MIN_EDGE = 0.01
 LONGSHOT_FAIR_PROB = 0.10
+# Two venues that both sell a side this far under the bookmaker's fair chance moved together on news, such as a star
+# ruled out. The bookmaker's line follows minutes later, so what looks like value is a line that is out of date.
+LINE_BEHIND_GAP = 0.04
 # ESPN statuses (_espn_base.ESPN_STATUS_MAP) of a game scheduled or under way. Postponed,
 # suspended, cancelled and delayed games may never be played as scheduled, and venues can void
 # or settle them differently, so scan_arbitrage leaves them out.
@@ -6545,6 +6815,14 @@ def _slate_asks(games: list[dict], warnings: list[str] | None = None) -> dict[st
                 "time_source": "venue book timestamp" if top.get("book_time") else "read time",
             }
         )
+        if venue == "polymarket":
+            # Its identifier is one side's token: the market's own id and page name are what a link needs.
+            quotes[game["event_id"]][-1].update({k: v for k in ("market_id", "slug") if (v := game["contracts"][venue].get(k))})
+    for side_quotes in quotes.values():
+        asks = {quote["side"]: quote["ask"] for quote in side_quotes if quote["venue"] == "polymarket"}
+        for quote in side_quotes:
+            if quote["venue"] == "polymarket" and len(asks) == 2:
+                quote["other_ask"] = asks["away" if quote["side"] == "home" else "home"]
     return quotes
 
 
@@ -6683,6 +6961,19 @@ def scan_arbitrage(request_data: dict) -> dict:
     return _with_quote_ages(_scan_arbitrage(request_data))
 
 
+def _line_behind(game: dict, quotes: list[dict]) -> str | None:
+    """Why this game's fair chances are out of date, when both venues sell one side far under them."""
+    for side in ("home", "away"):
+        gaps = {q["venue"]: round(game["fair"][side] - q["ask"], 6) for q in quotes if q["side"] == side}
+        if len(gaps) > 1 and min(gaps.values()) >= LINE_BEHIND_GAP:
+            team = game["identity"][side]["name"]
+            return (
+                f"both venues sell {team} far under the bookmaker's fair chance: its line has not caught up"
+                " with news yet, such as an injury, so there is no fair chance to compare a price with"
+            )
+    return None
+
+
 @_odds_cached("scan_ev", ("sport", "date", "query"))
 @_kalshi_gap_scope
 def _scan_ev(request_data: dict) -> dict:
@@ -6703,6 +6994,8 @@ def _scan_ev(request_data: dict) -> dict:
     game, that lose the least per dollar at the fair probability. A side whose fair
     probability is under 10% is counted in ``longshots_left_out``, never listed for a
     slate: removing the margin in proportion overstates longshots by a point or two.
+    A game whose sides both venues price far from the bookmaker's line is no value either:
+    that line is behind the news. A slate names it in ``skipped``, a query in ``line_behind``.
     """
     params = request_data.get("params", {})
     fee, err = _scan_fee(params)
@@ -6744,6 +7037,9 @@ def _scan_ev(request_data: dict) -> dict:
     _price_fees(params.get("sport", "").lower(), quotes, fee, warnings)
     sides, longshots = [], 0
     for game in priced:
+        behind = _line_behind(game, quotes.get(game["event_id"], []))
+        if behind:
+            game["notes"].append(behind)
         for quote in quotes.get(game["event_id"], []):
             cost = quote["cost"]
             fair_prob = game["fair"][quote["side"]]
@@ -6752,6 +7048,8 @@ def _scan_ev(request_data: dict) -> dict:
                 continue
             if fair_prob < LONGSHOT_FAIR_PROB and not query:
                 longshots += 1
+                continue
+            if behind and not query:
                 continue
             row = {
                 "event_id": game["event_id"],
@@ -6767,11 +7065,16 @@ def _scan_ev(request_data: dict) -> dict:
                     "away": game["book"]["away_odds"],
                     "provider": game["book"]["provider"],
                 },
+                **({"line_behind": behind} if behind else {}),
             }
             sides.append((edge, fair_prob / cost - 1.0, row))
     # The edge as shown decides, so a side shown at the minimum is never left out; the
     # order is the unrounded edge, so sides shown level keep their true order.
-    value = [(edge, row) for edge, _ev, row in sides if edge > 0 and row["edge"] >= min_edge]
+    value = [
+        (edge, row)
+        for edge, _ev, row in sides
+        if edge > 0 and row["edge"] >= min_edge and "line_behind" not in row
+    ]
     opportunities = [row for _edge, row in sorted(value, key=lambda side: -side[0])]
     closest = {}
     if query or not opportunities:

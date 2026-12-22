@@ -264,7 +264,7 @@ _REGISTRY = {
         "search_entity": {"required": ["query"], "optional": ["sport"]},
         "get_game_lines": {"required": ["sport"], "optional": ["query", "line", "date"]},
         "get_season_odds": {"required": ["sport"], "optional": ["market"]},
-        "get_upsets": {"optional": ["sport", "date", "limit"]},
+        "get_upsets": {"optional": ["sport", "date", "limit", "days"]},
         "get_player_props": {"required": ["sport"], "optional": ["query", "stat", "date"]},
         "compare_odds": {"required": ["sport", "event_id"]},
         "compare_market_url": {"required": ["url"]},
@@ -420,6 +420,7 @@ _REGISTRY = {
             "optional": ["season", "week", "team", "position", "summary_level", *_SHAPING]
         },
         "get_nflverse_pass_rate_over_expected": {"optional": ["season", "through_week", *_SHAPING]},
+        "get_fantasy_projections": {"optional": ["players", "position", "max_rostered", "injured", "limit"]},
         "get_fantasy_trending": {"optional": ["trend_type", "lookback_hours", "limit"]},
     },
     "nba": {
@@ -735,6 +736,7 @@ _BOOL_PARAMS = {
     "compact",
     "allow_sharealike",
     "live_prices",
+    "injured",
 }
 
 # Params that should be parsed as int
@@ -984,6 +986,11 @@ def _parse_value(key, value):
     if key in _BOOL_PARAMS:
         if isinstance(value, bool):
             return value
+        if key == "injured":
+            # The command reads its own true/false forms and refuses any other; empty is no value.
+            if not value:
+                raise ValueError(value)
+            return value
         return value.lower() in ("true", "1", "yes", "")
     if key in _INT_PARAMS:
         # `season` and `season_type` are integers for the ESPN-backed commands
@@ -1039,6 +1046,7 @@ def _parse_cli_kwargs(args):
             kwargs[key] = _parse_value(key, value)
         except (TypeError, ValueError):
             expected = "an integer" if key in _INT_PARAMS else "a number" if key in _FLOAT_PARAMS else "a valid value"
+            expected = "true or false" if key in _BOOL_PARAMS else expected
             _cli_error(f"Invalid value for --{key}: '{value}' (expected {expected}).")
         i += 1
     return kwargs

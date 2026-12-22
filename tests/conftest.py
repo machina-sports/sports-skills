@@ -37,7 +37,7 @@ HISTORICAL_RELEASE_TESTS = {
     "test_release_0455.py": "SPORTS_SKILLS_VERIFY_RELEASE_0455",
     "test_release_0456.py": "SPORTS_SKILLS_VERIFY_RELEASE_0456",
     "test_release_0457.py": "SPORTS_SKILLS_VERIFY_RELEASE_0457",
-    "test_release_04521.py": "SPORTS_SKILLS_VERIFY_RELEASE_04521",
+    "test_release_04523.py": "SPORTS_SKILLS_VERIFY_RELEASE_04523",
 }
 
 
@@ -90,7 +90,7 @@ def _offline_polymarket_us(monkeypatch):
 @pytest.fixture(autouse=True)
 def _offline_polymarket_book(monkeypatch):
     """compare_odds never reads a Polymarket order book from unrelated tests."""
-    monkeypatch.setattr("sports_skills.markets._connector._poly_book_mid", lambda _token: None)
+    monkeypatch.setattr("sports_skills.markets._connector._poly_buy_prices", lambda _token: None)
 
 
 @pytest.fixture(autouse=True)

@@ -8,9 +8,20 @@ given only when the same count over the whole game equals the player's box score
 import re
 import time
 
+from sports_skills import _espn_base
 from sports_skills._espn_base import espn_summary, normalize_football_drives
 from sports_skills._espn_player import _fold
 
+# Each league's regular periods: how many and their minutes, and an overtime's minutes.
+# NFL overtime is 10 minutes in the regular season and 15 in the playoffs (None: read from
+# the clock); college football overtime has no clock (0).
+_PERIODS = {
+    "basketball/nba": (4, 12, 5),
+    "basketball/wnba": (4, 10, 5),
+    "basketball/mens-college-basketball": (2, 20, 5),
+    "football/nfl": (4, 15, None),
+    "football/college-football": (4, 15, 0),
+}
 # Longer parts than this give their scoring plays only.
 _MAX_PLAYS = 60
 _STATS = ("PTS", "FG", "3PT", "FT", "REB", "AST", "STL", "BLK", "TO")
@@ -39,6 +50,17 @@ def _seconds(clock):
 
 def _ordinal(number):
     return f"{number}{ {1: 'st', 2: 'nd', 3: 'rd'}.get(number, 'th') }"
+
+
+def _period_seconds(sport_path, number, plays):
+    """How long a period is, in seconds; 0 for an untimed one."""
+    regular, minutes, overtime = _PERIODS[sport_path]
+    if number <= regular:
+        return minutes * 60
+    if overtime is None:
+        longest = max((_seconds(play["clock"]) for play in plays if play["period"] == number), default=0)
+        overtime = 15 if longest > 600 else 10
+    return overtime * 60
 
 
 def _period_name(number, halves):
@@ -83,11 +105,16 @@ def _basketball_plays(summary, teams):
 
 
 def _football_plays(summary):
+    # A scoring play names the team that scored, which on a defensive score is not the drive's.
+    scorers = {
+        str(_dict(scored).get("id")): _dict(_dict(scored).get("team")).get("abbreviation")
+        for scored in summary.get("scoringPlays") or []
+    }
     return [
         {
             "period": play["period"],
             "clock": play["clock"],
-            "team": drive["team"]["abbreviation"],
+            "team": (play["scoring_play"] and scorers.get(play["id"])) or drive["team"]["abbreviation"],
             "text": play["text"],
             "home": play["home_score"],
             "away": play["away_score"],
@@ -164,6 +191,23 @@ def _named(players, name):
     return exact or whole or start
 
 
+def _dict(value):
+    return value if isinstance(value, dict) else {}
+
+
+def _header(summary):
+    """The game's status and its home and away sides, or None when the reply lacks any of them."""
+    competitions = _dict(summary.get("header")).get("competitions")
+    competition = _dict(competitions[0]) if isinstance(competitions, list) and competitions else {}
+    clock = _dict(competition.get("status"))
+    status = clock.get("type")
+    competitors = competition.get("competitors")
+    sides = {_dict(c).get("homeAway"): c for c in competitors} if isinstance(competitors, list) else {}
+    if not isinstance(status, dict) or not all(_dict(_dict(sides.get(side)).get("team")).get("id") for side in ("home", "away")):
+        return None
+    return status, clock, {side: sides[side] for side in ("home", "away")}
+
+
 def _player_numbers(player, plays, part):
     if not player["stats"]:
         reason = player["reason"].rstrip(".")
@@ -214,6 +258,8 @@ def game_part(sport_path, request_data, get_team_schedule):
         return _error("Give team_id (for the team's latest game) or event_id")
     if player_name and not basketball:
         return _error("player works for basketball only. Leave it out to get the plays")
+    if player_name and not _words(str(player_name)):
+        return _error("player must be a player's name")
     if not event_id:
         schedule = get_team_schedule({"params": {"team_id": team_id}})
         if schedule.get("error"):
@@ -222,14 +268,17 @@ def game_part(sport_path, request_data, get_team_schedule):
         if not event_id:
             return _error("This team's current schedule has no started game. Give event_id for an older one")
     summary = espn_summary(sport_path, event_id)
-    if not summary:
+    header = _header(summary) if summary else None
+    if not header:
+        if summary:
+            # An empty or partial reply is not kept as the game's summary.
+            with _espn_base._cache_lock:
+                _espn_base._cache.pop(f"espn_summary:{sport_path}:{event_id}", None)
         return _error(f"No data found for event {event_id}")
 
-    competition = summary["header"]["competitions"][0]
-    status = competition["status"]["type"]
+    status, clock, sides = header
     if status.get("state") == "pre":
         return _error(f"This game has not started ({status.get('detail', '')})")
-    sides = {c["homeAway"]: c for c in competition["competitors"]}
     home, away = (sides[side]["team"].get("abbreviation", "") for side in ("home", "away"))
     teams = {str(c["team"]["id"]): c["team"].get("abbreviation", "") for c in sides.values()}
     plays = _basketball_plays(summary, teams) if basketball else _football_plays(summary)
@@ -240,17 +289,32 @@ def game_part(sport_path, request_data, get_team_schedule):
     period, minutes = numbers.get("period"), numbers.get("last_minutes")
     if period and not any(play["period"] == period for play in plays):
         return _error(f"This game has no {_period_name(period, halves)}")
-    # Seconds played at each play: a period is as long as the highest clock seen in it.
-    lengths = {}
-    for play in plays:
-        lengths[play["period"]] = max(lengths.get(play["period"], 0), _seconds(play["clock"]))
-    for play in plays:
-        before = sum(length for number, length in lengths.items() if number < play["period"])
-        play["at"] = before + lengths[play["period"]] - _seconds(play["clock"])
     part = [play for play in plays if not period or play["period"] == period]
     if minutes:
-        end = max(play["at"] for play in part)
-        part = [play for play in part if play["at"] >= end - minutes * 60]
+        # The part ends with its period, or now in a live game's current period.
+        now = _whole(clock.get("period")) if status.get("state") == "in" else None
+        last = period or max(now or 0, *(play["period"] for play in plays))
+        live = now == last
+        lengths = {number: _period_seconds(sport_path, number, plays) for number in range(1, last + 1)}
+        if not lengths[last]:
+            return _error("College football overtime has no game clock. Give period without last_minutes")
+        end = _seconds(clock.get("displayClock", 0)) if live else 0
+        final = plays[-1]
+        level = _whole(sides["home"].get("score")) == _whole(sides["away"].get("score"))
+        if status.get("state") == "post" and not basketball and not level and final["period"] == last > _PERIODS[sport_path][0]:
+            # An overtime that is won ends with time left: when its last drive ends, or else at its last play.
+            drive = (normalize_football_drives(summary)["drives"] or [{}])[-1].get("end") or {}
+            stop = _seconds(drive.get("clock")) if drive.get("period") == last else 0
+            end = stop if stop > 0 else _seconds(final["clock"])
+
+        def left(play):
+            later = sum(lengths[number] for number in range(play["period"] + 1, last + 1))
+            return _seconds(play["clock"]) + later - end
+
+        # A play at 1:00 is in the last minute; one at 1:01 is not.
+        part = [play for play in part if left(play) <= minutes * 60]
+        if not part:
+            return _error("ESPN has no plays in the last minute" if minutes == 1 else f"ESPN has no plays in the last {minutes} minutes")
     name = f"last {minutes} minutes" if minutes and minutes > 1 else "last minute" if minutes else ""
     if period:
         name = f"{name} of the {_period_name(period, halves)}" if name else _period_name(period, halves)
