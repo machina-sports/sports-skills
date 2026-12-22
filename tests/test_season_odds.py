@@ -53,16 +53,16 @@ def test_an_award_is_read_from_its_own_market_with_the_favorite_first(venue):
     (event,) = result["data"]["kalshi"]
     assert event["title"] == "Pro Basketball MVP Winner"
     assert [(m["title"], m["yes_price"]) for m in event["markets"]] == [
-        ("Will Victor win?", 69),
-        ("Will Luka win?", 26),
-        ("Will Giannis win?", 4),
+        ("Will Victor win?", 68),
+        ("Will Luka win?", 25),
+        ("Will Giannis win?", 3),
     ]
 
 
 def test_only_the_leading_names_are_shown_and_the_answer_says_how_many_there_are(venue):
     venue["KXSB"] = [_event("KXSB-27", "Pro Football Champion", [(f"Team {i}", i, 99 - i) for i in range(1, 21)])]
     result = markets.get_season_odds(sport="nfl")
-    assert [m["yes_price"] for m in result["data"]["kalshi"][0]["markets"]] == [21, 20, 19, 18, 17, 16, 15, 14, 13, 12]
+    assert [m["yes_price"] for m in result["data"]["kalshi"][0]["markets"]] == [20, 19, 18, 17, 16, 15, 14, 13, 12, 11]
     assert result["data"]["names_listed"] == 20
     assert "10 of 20" in result["message"]
 

@@ -142,9 +142,11 @@ def get_game_lines(
         date: Optional US Eastern game date in YYYY-MM-DD. Omit for every game with open lines.
 
     Returns ``kalshi``: one entry per game and line, whose ``markets`` hold ``title``
-    ("Full Game: Over 228.5 points scored", "Denver wins by over 1.5 points") and ``yes_price``
-    in cents, what a buyer pays and about the market's chance in percent. ``dates_listed``
-    has the game dates with open lines; Kalshi opens them a few days ahead at most.
+    ("Full Game: Over 228.5 points scored", "Denver wins by over 1.5 points"), ``yes_price`` and
+    ``no_price``: each side's best bid in cents, the market's chance in percent. When both bids are
+    real and the book is not crossed, ``yes_ask`` and ``no_ask`` give what a buyer pays for each side
+    (100 minus the other side's best bid); they are left out otherwise. ``dates_listed`` has the
+    game dates with open lines; Kalshi opens them a few days ahead at most.
     """
     return _get_game_lines(_req(sport=sport, query=query, line=line, date=date))
 
@@ -195,8 +197,10 @@ def get_player_props(
         date: Optional US Eastern game date in YYYY-MM-DD. Omit for every game with open lines.
 
     Returns ``kalshi``: one entry per game and stat, whose ``markets`` hold ``title``
-    ("Stephen Curry: 4+ threes") and ``yes_price`` in cents, what a buyer pays and about
-    the market's chance in percent.
+    ("Stephen Curry: 4+ threes"), ``yes_price`` and ``no_price``: each side's best bid in cents,
+    the market's chance in percent. When both bids are real and the book is not crossed,
+    ``yes_ask`` and ``no_ask`` give what a buyer pays for each side (100 minus the other side's
+    best bid); they are left out otherwise.
     ``dates_listed`` has the game dates with open lines; Kalshi opens them a few days ahead at most.
     """
     return _get_player_props(_req(sport=sport, query=query, stat=stat, date=date))
@@ -503,8 +507,9 @@ def scan_ev(
         fee_per_contract: Verified taker fee in dollars per $1 contract. Without
             it each venue's published taker fee is used (a venue whose fee
             cannot be verified is left out with a warning).
-        min_edge: Smallest edge listed, as a probability after fees. Default
-            0.01 (one percentage point).
+        min_edge: Smallest edge listed, as a probability after fees, from 0 up to 1.
+            Default 0.01 (one percentage point). A side is listed when its full edge
+            reaches it, not the rounded ``edge`` shown; a negative value is refused.
     """
     return _scan_ev(_req(sport=sport, date=date, query=query, fee_per_contract=fee_per_contract, min_edge=min_edge))
 

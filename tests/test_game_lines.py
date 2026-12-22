@@ -60,15 +60,14 @@ def test_a_night_gives_each_games_total_and_spread_nearest_even(venue):
     result = markets.get_game_lines(sport="nba", date="2026-12-23")
     assert _titles(result) == [["Full Game: Over 228.5 points scored"], ["Los Angeles L wins by over 2.5 points"]]
     assert [event["line"] for event in result["data"]["kalshi"]] == ["total", "spread"]
-    assert result["data"]["kalshi"][0]["markets"][0]["yes_price"] == 51
+    assert result["data"]["kalshi"][0]["markets"][0]["yes_price"] == 49
     assert result["data"]["dates_listed"] == ["2026-12-23", "2026-12-25"]
 
 
-def test_a_price_is_what_a_buyer_pays(venue):
-    """The best bid was given as the price, so every pick read one cent less than it costs."""
+def test_a_line_gives_its_best_bids_and_what_a_buyer_pays(venue):
     line = markets.get_game_lines(sport="nba", date="2026-12-23")["data"]["kalshi"][0]["markets"][0]
     # Bids of 49 for yes and 49 for no: either side costs what the other side's best bid leaves of a dollar.
-    assert (line["yes_price"], line["no_price"]) == (51, 51)
+    assert (line["yes_price"], line["no_price"], line["yes_ask"], line["no_ask"]) == (49, 49, 51, 51)
 
 
 def test_one_game_gives_every_line_that_is_still_in_doubt(venue):

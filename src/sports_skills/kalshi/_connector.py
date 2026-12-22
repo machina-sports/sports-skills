@@ -831,6 +831,27 @@ def _price_cents(market, key, *, exact=False):
     return 0
 
 
+def _kalshi_asks(market):
+    """What a buyer pays for each side, in cents: what the other side's best bid leaves of a dollar.
+
+    Given only when both best bids are real (above 0 and under 100, read
+    exactly, tenths of a cent kept) and the book is not crossed (the two bids
+    add up to 100 at most), so neither price is below its own side's bid.
+    Otherwise there is no price a buyer is known to pay, and the keys are absent.
+    """
+    yes, no = _price_cents(market, "yes_bid", exact=True), _price_cents(market, "no_bid", exact=True)
+    if not all(type(bid) in (int, float) and 0 < bid < 100 for bid in (yes, no)):
+        return {}
+    yes, no = Decimal(str(yes)), Decimal(str(no))
+    if yes + no > 100:
+        return {}
+
+    def cents(value):
+        return int(value) if value == int(value) else float(value)
+
+    return {"yes_ask": cents(100 - no), "no_ask": cents(100 - yes)}
+
+
 def _volume_units(market):
     """Read market volume, tolerating the *_fp string-field migration."""
     value = market.get("volume")
@@ -1197,6 +1218,7 @@ def search_markets(request_data):
                         "last_price": _price_cents(m, "last_price"),
                         "volume": _volume_units(m),
                         "status": m.get("status", ""),
+                        **_kalshi_asks(m),
                     }
                 )
 

@@ -419,6 +419,21 @@ def _kalshi_cents(value) -> bool:
     return type(value) in (int, float) and 0 < value < 100 and int(value) == value
 
 
+def _buy_prices(market: dict) -> dict:
+    """Kalshi's ``yes_ask``/``no_ask`` when both are given and the book is not crossed, else nothing.
+
+    A row's ``yes_price`` and ``no_price`` stay the best bids, so every row is read on
+    one basis. A buy price is extra, and is never used to rank or to stand for a chance.
+    """
+    asks = (market.get("yes_ask"), market.get("no_ask"))
+    if not all(type(ask) in (int, float) and 0 < ask < 100 for ask in asks):
+        return {}
+    # Two buy prices under a dollar together are a crossed book.
+    if round(asks[0] + asks[1], 6) < 100:
+        return {}
+    return {"yes_ask": asks[0], "no_ask": asks[1]}
+
+
 def _unique_dashboard_rows(rows: list[dict]) -> list[dict]:
     """Resolve repeated contracts before either dashboard view consumes them.
 
@@ -511,16 +526,15 @@ def _search_kalshi(
         elif events_map[event_ticker]["status"] != status:
             both_open = _market_open(events_map[event_ticker]) and _market_open(m)
             events_map[event_ticker]["status"] = "active" if both_open else "mixed"
-        both_bid = _kalshi_cents(m.get("yes_bid")) and _kalshi_cents(m.get("no_bid"))
         events_map[event_ticker]["markets"].append(
             {
                 "ticker": m.get("ticker", ""),
                 "title": m.get("title", ""),
                 "status": status,
-                # A buyer pays what the best bid on the other side leaves of a dollar.
-                "yes_price": 100 - m["no_bid"] if both_bid else m.get("yes_bid", m.get("last_price", 0)),
-                "no_price": 100 - m["yes_bid"] if both_bid else m.get("no_bid", 0),
+                "yes_price": m.get("yes_bid", m.get("last_price", 0)),
+                "no_price": m.get("no_bid", 0),
                 "volume": m.get("volume", 0),
+                **_buy_prices(m),
             }
         )
 
@@ -3017,9 +3031,9 @@ def compare_odds(request_data: dict) -> dict:
             provenance = _provenance(
                 market_id=kalshi_event_of.get(ticker),
                 contract_id=ticker,
-                # yes_price is the buy price, or the best bid or last price when a
-                # side has no bid; which one is not recorded, so it stays unknown.
-                price_kind=None,
+                # Kalshi's search always gives yes_bid (0 when there is none), so a
+                # yes_price that passed the checks above is the best YES bid.
+                price_kind="yes_bid",
             )
             side_prices[side].append((probability, f"kalshi_{identity[side]['name']}", provenance))
 
@@ -4520,8 +4534,12 @@ def scan_ev(request_data: dict) -> dict:
 
 
 def _scan_message(found: int, min_edge: float, games: int) -> str:
+    """The count of sides listed, with the exact minimum they clear, in percentage points."""
+    from decimal import Decimal
+
+    points = format((Decimal(repr(min_edge)) * 100).normalize(), "f")
     return (
-        f"{found} side(s) priced at least {round(min_edge * 100, 2):g} point(s) below ESPN's fair probability"
+        f"{found} side(s) priced at least {points} point(s) below ESPN's fair probability"
         f" after fees, across {games} pregame game(s)."
     )
 
@@ -4650,8 +4668,8 @@ def _scan_ev(request_data: dict) -> dict:
                 },
             }
             sides.append((edge, row))
-    # The edge as shown decides, so a side shown at the minimum is never left out.
-    opportunities = [row for edge, row in sides if edge > 0 and row["edge"] >= min_edge]
+    # The full edge decides: a side whose rounded edge reads as the minimum may fall short of it.
+    opportunities = [row for edge, row in sides if edge > 0 and edge >= min_edge]
     opportunities.sort(key=lambda row: row["edge"], reverse=True)
     closest = {}
     if query or not opportunities:

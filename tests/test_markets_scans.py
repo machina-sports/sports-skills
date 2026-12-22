@@ -116,10 +116,20 @@ class TestScanEv:
         assert result["data"]["min_edge"] == 0.01
         assert result["data"]["opportunities"] == []  # Polymarket IND nets 0.00435
 
-    def test_an_edge_shown_as_one_point_counts_as_one_point(self):
-        """A net edge of 0.0099 was left out for being under 0.01, then named as the closest side "at 0.01"."""
+    def test_the_full_edge_decides_not_the_rounded_one(self):
+        """An edge of 0.0099, shown as 0.01, was listed as clearing a minimum of 0.01."""
         data = _run(scan_ev, {"sport": "nba", "fee_per_contract": 0.00691})["data"]
-        assert {row["edge"] for row in data["opportunities"]} == {0.01}
+        assert data["opportunities"] == [] and data["closest"][0]["edge"] == 0.01
+        # An edge of 0.01011, shown as 0.01, clears a minimum of 0.01005, and the message says that minimum.
+        result = _run(scan_ev, {"sport": "nba", "fee_per_contract": 0.0067, "min_edge": 0.01005})
+        assert {row["edge"] for row in result["data"]["opportunities"]} == {0.01}
+        assert result["message"].startswith("2 side(s) priced at least 1.005 point(s) below")
+
+    @pytest.mark.parametrize("sport", ["nba", "all"])
+    def test_a_negative_minimum_is_refused(self, sport):
+        """A negative minimum is refused, never read as "at least -5 point(s) below" the fair price."""
+        result = _run(scan_ev, {"sport": sport, "min_edge": -0.05})
+        assert result["status"] is False and "min_edge" in result["message"]
 
     def test_the_message_says_how_far_below_the_fair_price_was_asked_for(self):
         """ "0 sides priced below fair" sat beside a side that was 0.4 points below, and an answer said both."""
