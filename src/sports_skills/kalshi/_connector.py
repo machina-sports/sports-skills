@@ -1214,7 +1214,7 @@ def search_markets(request_data):
                         "subtitle": m.get("subtitle", ""),
                         "event_title": title,
                         "yes_bid": _price_cents(m, "yes_bid", exact=True),
-                        "no_bid": _price_cents(m, "no_bid"),
+                        "no_bid": _price_cents(m, "no_bid", exact=True),
                         "last_price": _price_cents(m, "last_price"),
                         "volume": _volume_units(m),
                         "status": m.get("status", ""),

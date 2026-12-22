@@ -125,6 +125,21 @@ class TestScanEv:
         assert {row["edge"] for row in result["data"]["opportunities"]} == {0.01}
         assert result["message"].startswith("2 side(s) priced at least 1.005 point(s) below")
 
+    def test_an_edge_equal_to_the_minimum_clears_it_and_a_zero_edge_never_does(self):
+        """IND de-vigs to 0.48681 against an ask of 0.47: a fee of 0.00681 leaves exactly 0.01, of 0.01681 nothing."""
+        assert len(_run(scan_ev, {"sport": "nba", "fee_per_contract": 0.00681})["data"]["opportunities"]) == 2
+        assert (
+            _run(scan_ev, {"sport": "nba", "fee_per_contract": 0.01681, "min_edge": 0})["data"]["opportunities"] == []
+        )
+
+    def test_the_stated_minimum_is_the_one_the_edges_are_held_to(self):
+        """A minimum of 0.1 + 0.2 was stated as 30.000000000000004 points; edges are compared to six decimals."""
+        message = _run(scan_ev, {"sport": "nba", "min_edge": 0.1 + 0.2})["message"]
+        assert message.startswith("0 side(s) priced at least 30.0001 point(s) below")
+        assert _run(scan_ev, {"sport": "nba", "min_edge": 0.3})["message"].startswith(
+            "0 side(s) priced at least 30 point(s)"
+        )
+
     @pytest.mark.parametrize("sport", ["nba", "all"])
     def test_a_negative_minimum_is_refused(self, sport):
         """A negative minimum is refused, never read as "at least -5 point(s) below" the fair price."""

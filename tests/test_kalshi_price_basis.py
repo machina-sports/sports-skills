@@ -150,6 +150,69 @@ def test_a_row_keeps_a_buy_price_only_when_it_is_one(monkeypatch, yes_ask, no_as
     assert (event["markets"][0]["yes_ask"], event["markets"][0]["no_ask"]) == (50, 60)
 
 
+def test_a_bid_that_is_not_a_number_is_no_bid(venue):
+    """A legacy bid of True is not a price of 1 cent."""
+    venue["KXNBAMVP"] = [_event("KXNBAMVP-27", "MVP", [_market("KXNBAMVP-27-A", "A", True, "0.5000")])]
+    (row,) = kalshi.search_markets({"params": {"series_ticker": "KXNBAMVP"}})["data"]["markets"]
+    assert (row["yes_bid"], row["no_bid"]) == (0, 50)
+
+
+def test_no_bid_is_a_price_of_0_not_the_last_trade(venue):
+    """With no YES bid, the row's price is 0, not the 40 the last trade was at."""
+    venue["KXNBAMVP"] = [
+        _event("KXNBAMVP-27", "MVP", [_market("KXNBAMVP-27-A", "A", "0.0000", "0.9500", last_price_dollars="0.4000")])
+    ]
+    ((row,),) = [e["markets"] for e in markets_connector._search_kalshi("", "nba", series_ticker="KXNBAMVP")]
+    assert (row["yes_price"], row["no_price"]) == (0, 95) and "yes_ask" not in row
+
+
+def test_a_no_bid_in_tenths_of_a_cent_is_kept(venue):
+    """A NO bid of 93.7 read as 94, above the NO buy price of 93.8 shown beside it."""
+    venue["KXMARMAD"] = [
+        _event(
+            "KXMARMAD-27",
+            "College basketball champion",
+            [
+                _market("KXMARMAD-27-FLA", "Florida", "0.0620", "0.9370"),
+                _market("KXMARMAD-27-KU", "Kansas", "0.0410", "0.9550"),
+            ],
+        )
+    ]
+    rows = _rows(markets.get_season_odds(sport="cbb"))
+    assert [(m["yes_price"], m["no_price"], m["yes_ask"], m["no_ask"]) for m in rows] == [
+        (6.2, 93.7, 6.3, 93.8),
+        (4.1, 95.5, 4.5, 95.9),
+    ]
+
+
+_BIDS = [1, 2, 49, 50, 51, 98, 99, 0.1, 0.4, 0.5, 0.6, 6.2, 49.5, 93.7, 95.5, 99.9]
+
+
+def test_a_buy_price_is_never_below_its_own_sides_price(venue):
+    """Every row with buy prices, over whole cents and tenths of a cent on both sides."""
+    venue["KXNBAMVP"] = [
+        _event(
+            "KXNBAMVP-27",
+            "MVP",
+            [
+                _market(f"KXNBAMVP-27-{i}x{j}", f"{i} {j}", f"{yes / 100:.4f}", f"{no / 100:.4f}")
+                for i, yes in enumerate(_BIDS)
+                for j, no in enumerate(_BIDS)
+            ],
+        )
+    ]
+    rows = [
+        m
+        for e in markets_connector._search_kalshi("", "nba", series_ticker="KXNBAMVP", limit=1000)
+        for m in e["markets"]
+    ]
+    priced = [m for m in rows if "yes_ask" in m]
+    assert len(rows) == len(_BIDS) ** 2
+    assert len(priced) == sum(round(yes + no, 6) <= 100 for yes in _BIDS for no in _BIDS)
+    assert all(m["yes_ask"] >= m["yes_price"] and m["no_ask"] >= m["no_price"] for m in priced)
+    assert all(m["yes_ask"] + m["no_price"] == pytest.approx(100) for m in priced)
+
+
 def test_a_buy_price_is_read_from_the_exact_bid(venue):
     """A NO bid of 6.3 was rounded to 6 first, so the YES buy price read 94 instead of 93.7."""
     venue["KXNBAMVP"] = [_event("KXNBAMVP-27", "MVP", [_market("KXNBAMVP-27-A", "A", "0.9370", "0.0630")])]

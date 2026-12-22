@@ -4534,10 +4534,13 @@ def scan_ev(request_data: dict) -> dict:
 
 
 def _scan_message(found: int, min_edge: float, games: int) -> str:
-    """The count of sides listed, with the exact minimum they clear, in percentage points."""
-    from decimal import Decimal
+    """The count of sides listed, with the minimum they clear in percentage points.
 
-    points = format((Decimal(repr(min_edge)) * 100).normalize(), "f")
+    Edges are compared to six decimals, so the minimum is stated rounded up to that grid.
+    """
+    from decimal import ROUND_CEILING, Decimal
+
+    points = format((Decimal(repr(min_edge)) * 100).quantize(Decimal("0.0001"), ROUND_CEILING).normalize(), "f")
     return (
         f"{found} side(s) priced at least {points} point(s) below ESPN's fair probability"
         f" after fees, across {games} pregame game(s)."

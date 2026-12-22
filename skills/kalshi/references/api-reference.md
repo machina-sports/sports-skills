@@ -67,6 +67,6 @@ See `references/series-tickers.md` for the full series ticker list and `referenc
 Kalshi prices are in cents, 0-100. `yes_bid` from `search_markets` keeps tenths of a cent near the ends (`6.6`):
 - `last_price` of `20` = 20% implied probability
 - `yes_bid` / `no_bid` = current bid prices for Yes and No sides
-- `yes_ask` / `no_ask` (in `search_markets`) = what a buyer pays for each side: 100 minus the other side's best bid, read exactly. Given only when both bids are above 0 and under 100 and the book is not crossed (the bids add up to 100 at most); left out otherwise
+- `yes_ask` / `no_ask` (in `search_markets`) = what a buyer pays for each side: 100 minus the other side's best bid, read exactly. Given only when both bids are above 0 and under 100 and the book is not crossed (the bids add up to 100 at most); left out otherwise. `no_bid` from `search_markets` keeps tenths of a cent too, so a buy price is never below its own side's bid
 - `metadata_updated_time` = when Kalshi last edited the listing, not when the price moved
 - Always use `status="open"` to exclude settled/closed markets
