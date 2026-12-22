@@ -44,6 +44,7 @@ markets.get_todays_markets(sport="nba")
 markets.search_entity(query="Lakers", sport="nba")
 markets.get_game_lines(sport="nfl", line="spread")  # over/unders and spreads
 markets.get_season_odds(sport="nba", market="mvp")  # titles, conferences and awards, favorite first
+markets.get_upsets()  # last night's finished games won by the underdog, biggest upset first
 markets.get_player_props(sport="nba")  # each game's top players, at the line nearest an even price
 markets.compare_odds(sport="nba", event_id="401234567")
 markets.compare_market_url(url="https://kalshi.com/markets/kxnflgame/sf-vs-sea/kxnflgame-26oct11sfsea")
