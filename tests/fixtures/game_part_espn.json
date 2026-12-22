@@ -3170,6 +3170,15 @@
       "id": "12",
       "abbreviation": "KC"
      },
+     "end": {
+      "period": {
+       "type": "quarter",
+       "number": 1
+      },
+      "clock": {
+       "displayValue": "4:08"
+      }
+     },
      "plays": [
       {
        "id": "401873139697",
@@ -3226,6 +3235,15 @@
      "team": {
       "id": "17",
       "abbreviation": "NE"
+     },
+     "end": {
+      "period": {
+       "type": "quarter",
+       "number": 2
+      },
+      "clock": {
+       "displayValue": "13:28"
+      }
      },
      "plays": [
       {
@@ -3500,6 +3518,15 @@
       "id": "2026",
       "abbreviation": "APP"
      },
+     "end": {
+      "period": {
+       "type": "quarter",
+       "number": 2
+      },
+      "clock": {
+       "displayValue": "9:48"
+      }
+     },
      "plays": [
       {
        "id": "401874407243",
@@ -3540,6 +3567,15 @@
      "team": {
       "id": "2393",
       "abbreviation": "MTSU"
+     },
+     "end": {
+      "period": {
+       "type": "quarter",
+       "number": 2
+      },
+      "clock": {
+       "displayValue": "9:33"
+      }
      },
      "plays": [
       {
@@ -3598,6 +3634,15 @@
       "id": "2393",
       "abbreviation": "MTSU"
      },
+     "end": {
+      "period": {
+       "type": "quarter",
+       "number": 2
+      },
+      "clock": {
+       "displayValue": "6:07"
+      }
+     },
      "plays": [
       {
        "id": "401874407269",
@@ -3639,6 +3684,15 @@
       "id": "2393",
       "abbreviation": "MTSU"
      },
+     "end": {
+      "period": {
+       "type": "quarter",
+       "number": 4
+      },
+      "clock": {
+       "displayValue": "4:26"
+      }
+     },
      "plays": [
       {
        "id": "401874407690",
@@ -3679,6 +3733,15 @@
      "team": {
       "id": "2026",
       "abbreviation": "APP"
+     },
+     "end": {
+      "period": {
+       "type": "quarter",
+       "number": 4
+      },
+      "clock": {
+       "displayValue": "3:38"
+      }
      },
      "plays": [
       {
@@ -3768,6 +3831,15 @@
      "team": {
       "id": "2393",
       "abbreviation": "MTSU"
+     },
+     "end": {
+      "period": {
+       "type": "quarter",
+       "number": 4
+      },
+      "clock": {
+       "displayValue": "0:43"
+      }
      },
      "plays": [
       {
@@ -3954,6 +4026,15 @@
       "id": "2026",
       "abbreviation": "APP"
      },
+     "end": {
+      "period": {
+       "type": "quarter",
+       "number": 4
+      },
+      "clock": {
+       "displayValue": "0:40"
+      }
+     },
      "plays": [
       {
        "id": "401874407761",
@@ -4099,6 +4180,15 @@
       "id": "33",
       "abbreviation": "BAL"
      },
+     "end": {
+      "period": {
+       "type": "quarter",
+       "number": 4
+      },
+      "clock": {
+       "displayValue": "0:15"
+      }
+     },
      "plays": [
       {
        "id": "4018731283990",
@@ -4236,6 +4326,12 @@
       "id": "23",
       "abbreviation": "PIT"
      },
+     "end": {
+      "period": {
+       "type": "quarter",
+       "number": 4
+      }
+     },
      "plays": [
       {
        "id": "4018731284147",
@@ -4324,6 +4420,15 @@
      "team": {
       "id": "33",
       "abbreviation": "BAL"
+     },
+     "end": {
+      "period": {
+       "type": "quarter",
+       "number": 5
+      },
+      "clock": {
+       "displayValue": "8:35"
+      }
      },
      "plays": [
       {
@@ -4414,6 +4519,15 @@
       "id": "23",
       "abbreviation": "PIT"
      },
+     "end": {
+      "period": {
+       "type": "quarter",
+       "number": 5
+      },
+      "clock": {
+       "displayValue": "7:03"
+      }
+     },
      "plays": [
       {
        "id": "4018731284372",
@@ -4486,6 +4600,15 @@
      "team": {
       "id": "33",
       "abbreviation": "BAL"
+     },
+     "end": {
+      "period": {
+       "type": "quarter",
+       "number": 5
+      },
+      "clock": {
+       "displayValue": "4:09"
+      }
      },
      "plays": [
       {
@@ -4623,6 +4746,12 @@
      "team": {
       "id": "23",
       "abbreviation": "PIT"
+     },
+     "end": {
+      "period": {
+       "type": "quarter",
+       "number": 5
+      }
      },
      "plays": [
       {
@@ -5004,6 +5133,15 @@
       "id": "8",
       "abbreviation": "DET"
      },
+     "end": {
+      "period": {
+       "type": "quarter",
+       "number": 5
+      },
+      "clock": {
+       "displayValue": "5:19"
+      }
+     },
      "plays": [
       {
        "id": "4016717924285",
@@ -5293,6 +5431,15 @@
       "id": "33",
       "abbreviation": "BAL"
      },
+     "end": {
+      "period": {
+       "type": "quarter",
+       "number": 5
+      },
+      "clock": {
+       "displayValue": "6:28"
+      }
+     },
      "plays": [
       {
        "id": "4016716264390",
@@ -5430,6 +5577,15 @@
       "id": "4",
       "abbreviation": "CIN"
      },
+     "end": {
+      "period": {
+       "type": "quarter",
+       "number": 5
+      },
+      "clock": {
+       "displayValue": "4:26"
+      }
+     },
      "plays": [
       {
        "id": "4016716264577",
@@ -5534,6 +5690,15 @@
      "team": {
       "id": "33",
       "abbreviation": "BAL"
+     },
+     "end": {
+      "period": {
+       "type": "quarter",
+       "number": 5
+      },
+      "clock": {
+       "displayValue": "3:33"
+      }
      },
      "plays": [
       {
@@ -5735,12 +5900,217 @@
   "drives": {
    "previous": [
     {
+     "id": "40132663316",
+     "team": {
+      "id": "2",
+      "abbreviation": "BUF"
+     },
+     "end": {
+      "period": {
+       "type": "quarter",
+       "number": 4
+      },
+      "clock": {
+       "displayValue": "1:54"
+      }
+     },
+     "plays": [
+      {
+       "id": "4013266333609",
+       "type": {
+        "text": "Two-minute warning"
+       },
+       "period": {
+        "number": 4
+       },
+       "clock": {
+        "displayValue": "2:00"
+       },
+       "text": "Two-Minute Warning",
+       "homeScore": 26,
+       "awayScore": 21,
+       "scoringPlay": false
+      },
+      {
+       "id": "4013266333626",
+       "type": {
+        "text": "Passing Touchdown"
+       },
+       "period": {
+        "number": 4
+       },
+       "clock": {
+        "displayValue": "1:54"
+       },
+       "text": "Gabriel Davis Pass From Josh Allen for 27 Yrds TWO-POINT CONVERSION ATTEMPT. J.Allen pass to S.Diggs is complete. ATTEMPT SUCCEEDS.",
+       "homeScore": 26,
+       "awayScore": 29,
+       "scoringPlay": true
+      }
+     ]
+    },
+    {
+     "id": "40132663317",
+     "team": {
+      "id": "12",
+      "abbreviation": "KC"
+     },
+     "end": {
+      "period": {
+       "type": "quarter",
+       "number": 4
+      },
+      "clock": {
+       "displayValue": "1:02"
+      }
+     },
+     "plays": [
+      {
+       "id": "4013266333672",
+       "type": {
+        "text": "Kickoff"
+       },
+       "period": {
+        "number": 4
+       },
+       "clock": {
+        "displayValue": "1:54"
+       },
+       "text": "T.Bass kicks 65 yards from BUF 35 to end zone, Touchback.",
+       "homeScore": 26,
+       "awayScore": 29,
+       "scoringPlay": false
+      },
+      {
+       "id": "4013266333687",
+       "type": {
+        "text": "Pass Incompletion"
+       },
+       "period": {
+        "number": 4
+       },
+       "clock": {
+        "displayValue": "1:54"
+       },
+       "text": "(1:54) (Shotgun) P.Mahomes pass incomplete short right to J.McKinnon.",
+       "homeScore": 26,
+       "awayScore": 29,
+       "scoringPlay": false
+      },
+      {
+       "id": "4013266333721",
+       "type": {
+        "text": "Pass Incompletion"
+       },
+       "period": {
+        "number": 4
+       },
+       "clock": {
+        "displayValue": "1:47"
+       },
+       "text": "(1:47) (Shotgun) P.Mahomes pass incomplete short left to D.Robinson.",
+       "homeScore": 26,
+       "awayScore": 29,
+       "scoringPlay": false
+      },
+      {
+       "id": "4013266333743",
+       "type": {
+        "text": "Pass Reception"
+       },
+       "period": {
+        "number": 4
+       },
+       "clock": {
+        "displayValue": "1:39"
+       },
+       "text": "(1:39) (Shotgun) P.Mahomes pass short left to T.Kelce to KC 36 for 11 yards (Ta.Johnson).",
+       "homeScore": 26,
+       "awayScore": 29,
+       "scoringPlay": false
+      },
+      {
+       "id": "4013266333767",
+       "type": {
+        "text": "Pass Incompletion"
+       },
+       "period": {
+        "number": 4
+       },
+       "clock": {
+        "displayValue": "1:16"
+       },
+       "text": "(1:17) (No Huddle, Shotgun) P.Mahomes pass incomplete short left to J.McKinnon.",
+       "homeScore": 26,
+       "awayScore": 29,
+       "scoringPlay": false
+      },
+      {
+       "id": "4013266333789",
+       "type": {
+        "text": "Passing Touchdown"
+       },
+       "period": {
+        "number": 4
+       },
+       "clock": {
+        "displayValue": "1:02"
+       },
+       "text": "Tyreek Hill 64 Yd pass from Patrick Mahomes (Harrison Butker Kick)",
+       "homeScore": 33,
+       "awayScore": 29,
+       "scoringPlay": true
+      }
+     ]
+    },
+    {
      "id": "40132663318",
      "team": {
       "id": "2",
       "abbreviation": "BUF"
      },
+     "end": {
+      "period": {
+       "type": "quarter",
+       "number": 4
+      },
+      "clock": {
+       "displayValue": "0:13"
+      }
+     },
      "plays": [
+      {
+       "id": "4013266333830",
+       "type": {
+        "text": "Kickoff"
+       },
+       "period": {
+        "number": 4
+       },
+       "clock": {
+        "displayValue": "1:02"
+       },
+       "text": "H.Butker kicks 65 yards from KC 35 to end zone, Touchback.",
+       "homeScore": 33,
+       "awayScore": 29,
+       "scoringPlay": false
+      },
+      {
+       "id": "4013266333845",
+       "type": {
+        "text": "Pass Incompletion"
+       },
+       "period": {
+        "number": 4
+       },
+       "clock": {
+        "displayValue": "1:02"
+       },
+       "text": "(1:02) (Shotgun) J.Allen pass incomplete deep right to S.Diggs.",
+       "homeScore": 33,
+       "awayScore": 29,
+       "scoringPlay": false
+      },
       {
        "id": "4013266333867",
        "type": {
@@ -5844,6 +6214,12 @@
      "team": {
       "id": "12",
       "abbreviation": "KC"
+     },
+     "end": {
+      "period": {
+       "type": "quarter",
+       "number": 4
+      }
      },
      "plays": [
       {
@@ -5997,6 +6373,15 @@
      "team": {
       "id": "12",
       "abbreviation": "KC"
+     },
+     "end": {
+      "period": {
+       "type": "quarter",
+       "number": 5
+      },
+      "clock": {
+       "displayValue": "10:45"
+      }
      },
      "plays": [
       {
@@ -6257,6 +6642,1377 @@
    }
   ]
  },
+ "nfl_401772888": {
+  "header": {
+   "competitions": [
+    {
+     "status": {
+      "type": {
+       "state": "post",
+       "name": "STATUS_FINAL",
+       "detail": "Final/OT"
+      }
+     },
+     "competitors": [
+      {
+       "homeAway": "home",
+       "score": "34",
+       "team": {
+        "id": "8",
+        "abbreviation": "DET",
+        "displayName": "Detroit Lions"
+       }
+      },
+      {
+       "homeAway": "away",
+       "score": "27",
+       "team": {
+        "id": "19",
+        "abbreviation": "NYG",
+        "displayName": "New York Giants"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "drives": {
+   "previous": [
+    {
+     "id": "40177288824",
+     "team": {
+      "id": "19",
+      "abbreviation": "NYG"
+     },
+     "end": {
+      "period": {
+       "type": "quarter",
+       "number": 5
+      },
+      "clock": {
+       "displayValue": "4:19"
+      }
+     },
+     "plays": [
+      {
+       "id": "4017728884888",
+       "type": {
+        "text": "Pass Reception"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "5:57"
+       },
+       "text": "(Shotgun) J.Winston pass short left to W.Robinson to DET 29 for 3 yards (J.Campbell).",
+       "homeScore": 34,
+       "awayScore": 27,
+       "scoringPlay": false
+      },
+      {
+       "id": "4017728884913",
+       "type": {
+        "text": "Pass Incompletion"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "5:16"
+       },
+       "text": "(Shotgun) J.Winston pass incomplete deep right to W.Robinson.",
+       "homeScore": 34,
+       "awayScore": 27,
+       "scoringPlay": false
+      },
+      {
+       "id": "4017728884936",
+       "type": {
+        "text": "Rush"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "5:11"
+       },
+       "text": "(Shotgun) T.Tracy up the middle to DET 27 for 2 yards (A.Muhammad; J.Campbell).",
+       "homeScore": 34,
+       "awayScore": 27,
+       "scoringPlay": false
+      },
+      {
+       "id": "4017728884958",
+       "type": {
+        "text": "Sack"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "4:26"
+       },
+       "text": "(Shotgun) J.Winston sacked at DET 31 for -4 yards (A.Hutchinson).",
+       "homeScore": 34,
+       "awayScore": 27,
+       "scoringPlay": false
+      },
+      {
+       "id": "4017728884978",
+       "type": {
+        "text": "End of Game"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "4:19"
+       },
+       "text": "END GAME",
+       "homeScore": 34,
+       "awayScore": 27,
+       "scoringPlay": false
+      }
+     ]
+    }
+   ]
+  },
+  "scoringPlays": [
+   {
+    "id": "401772888171",
+    "team": {
+     "id": "19",
+     "abbreviation": "NYG"
+    }
+   },
+   {
+    "id": "401772888901",
+    "team": {
+     "id": "19",
+     "abbreviation": "NYG"
+    }
+   },
+   {
+    "id": "4017728881157",
+    "team": {
+     "id": "8",
+     "abbreviation": "DET"
+    }
+   },
+   {
+    "id": "4017728881369",
+    "team": {
+     "id": "19",
+     "abbreviation": "NYG"
+    }
+   },
+   {
+    "id": "4017728881804",
+    "team": {
+     "id": "8",
+     "abbreviation": "DET"
+    }
+   },
+   {
+    "id": "4017728882082",
+    "team": {
+     "id": "19",
+     "abbreviation": "NYG"
+    }
+   },
+   {
+    "id": "4017728882256",
+    "team": {
+     "id": "8",
+     "abbreviation": "DET"
+    }
+   },
+   {
+    "id": "4017728883273",
+    "team": {
+     "id": "19",
+     "abbreviation": "NYG"
+    }
+   },
+   {
+    "id": "4017728883430",
+    "team": {
+     "id": "8",
+     "abbreviation": "DET"
+    }
+   },
+   {
+    "id": "4017728884417",
+    "team": {
+     "id": "8",
+     "abbreviation": "DET"
+    }
+   },
+   {
+    "id": "4017728884592",
+    "team": {
+     "id": "8",
+     "abbreviation": "DET"
+    }
+   }
+  ]
+ },
+ "nfl_401437833": {
+  "header": {
+   "competitions": [
+    {
+     "status": {
+      "type": {
+       "state": "post",
+       "name": "STATUS_FINAL",
+       "detail": "Final/OT"
+      }
+     },
+     "competitors": [
+      {
+       "homeAway": "home",
+       "score": "30",
+       "team": {
+        "id": "2",
+        "abbreviation": "BUF",
+        "displayName": "Buffalo Bills"
+       }
+      },
+      {
+       "homeAway": "away",
+       "score": "33",
+       "team": {
+        "id": "16",
+        "abbreviation": "MIN",
+        "displayName": "Minnesota Vikings"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "drives": {
+   "previous": [
+    {
+     "id": "40143783326",
+     "team": {
+      "id": "2",
+      "abbreviation": "BUF"
+     },
+     "end": {
+      "period": {
+       "type": "quarter",
+       "number": 5
+      },
+      "clock": {
+       "displayValue": "1:12"
+      }
+     },
+     "plays": [
+      {
+       "id": "4014378335016",
+       "type": {
+        "text": "Rush"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "2:55"
+       },
+       "text": "(2:55) (Shotgun) J.Allen scrambles left end to MIN 34 for 20 yards (E.Kendricks).",
+       "homeScore": 30,
+       "awayScore": 33,
+       "scoringPlay": false
+      },
+      {
+       "id": "4014378335037",
+       "type": {
+        "text": "Pass Reception"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "2:11"
+       },
+       "text": "(2:11) (Shotgun) J.Allen pass short left to S.Diggs to MIN 27 for 7 yards (A.Booth).",
+       "homeScore": 30,
+       "awayScore": 33,
+       "scoringPlay": false
+      },
+      {
+       "id": "4014378335049",
+       "type": {
+        "text": "Two-minute warning"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "2:00"
+       },
+       "text": "Two-Minute Warning",
+       "homeScore": 30,
+       "awayScore": 33,
+       "scoringPlay": false
+      },
+      {
+       "id": "4014378335061",
+       "type": {
+        "text": "Pass Reception"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "2:00"
+       },
+       "text": "(2:00) (Shotgun) J.Allen pass short right to S.Diggs to MIN 20 for 7 yards (E.Kendricks).",
+       "homeScore": 30,
+       "awayScore": 33,
+       "scoringPlay": false
+      },
+      {
+       "id": "4014378335097",
+       "type": {
+        "text": "Pass Incompletion"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "1:25"
+       },
+       "text": "(1:25) (Shotgun) J.Allen pass incomplete deep left to D.Knox (D.Shelley).",
+       "homeScore": 30,
+       "awayScore": 33,
+       "scoringPlay": false
+      },
+      {
+       "id": "4014378335119",
+       "type": {
+        "text": "Pass Interception Return"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "1:12"
+       },
+       "text": "(1:19) (Shotgun) J.Allen pass deep middle intended for G.Davis INTERCEPTED by P.Peterson at MIN -2. P.Peterson to MIN 5 for 7 yards.",
+       "homeScore": 30,
+       "awayScore": 33,
+       "scoringPlay": false
+      },
+      {
+       "id": "4014378335149",
+       "type": {
+        "text": "End of Game"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "0:00"
+       },
+       "text": "END GAME",
+       "homeScore": 30,
+       "awayScore": 33,
+       "scoringPlay": false
+      }
+     ]
+    }
+   ]
+  },
+  "scoringPlays": [
+   {
+    "id": "401437833305",
+    "team": {
+     "id": "16",
+     "abbreviation": "MIN"
+    }
+   },
+   {
+    "id": "401437833451",
+    "team": {
+     "id": "2",
+     "abbreviation": "BUF"
+    }
+   },
+   {
+    "id": "401437833845",
+    "team": {
+     "id": "2",
+     "abbreviation": "BUF"
+    }
+   },
+   {
+    "id": "4014378331110",
+    "team": {
+     "id": "2",
+     "abbreviation": "BUF"
+    }
+   },
+   {
+    "id": "4014378331449",
+    "team": {
+     "id": "16",
+     "abbreviation": "MIN"
+    }
+   },
+   {
+    "id": "4014378331930",
+    "team": {
+     "id": "2",
+     "abbreviation": "BUF"
+    }
+   },
+   {
+    "id": "4014378332908",
+    "team": {
+     "id": "2",
+     "abbreviation": "BUF"
+    }
+   },
+   {
+    "id": "4014378332949",
+    "team": {
+     "id": "16",
+     "abbreviation": "MIN"
+    }
+   },
+   {
+    "id": "4014378333661",
+    "team": {
+     "id": "16",
+     "abbreviation": "MIN"
+    }
+   },
+   {
+    "id": "4014378334241",
+    "team": {
+     "id": "16",
+     "abbreviation": "MIN"
+    }
+   },
+   {
+    "id": "4014378334516",
+    "team": {
+     "id": "2",
+     "abbreviation": "BUF"
+    }
+   },
+   {
+    "id": "4014378334940",
+    "team": {
+     "id": "16",
+     "abbreviation": "MIN"
+    }
+   }
+  ]
+ },
+ "nfl_401772873": {
+  "header": {
+   "competitions": [
+    {
+     "status": {
+      "type": {
+       "state": "post",
+       "name": "STATUS_FINAL",
+       "detail": "Final/OT"
+      }
+     },
+     "competitors": [
+      {
+       "homeAway": "home",
+       "score": "29",
+       "team": {
+        "id": "13",
+        "abbreviation": "LV",
+        "displayName": "Las Vegas Raiders"
+       }
+      },
+      {
+       "homeAway": "away",
+       "score": "30",
+       "team": {
+        "id": "30",
+        "abbreviation": "JAX",
+        "displayName": "Jacksonville Jaguars"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "drives": {
+   "previous": [
+    {
+     "id": "40177287317",
+     "team": {
+      "id": "30",
+      "abbreviation": "JAX"
+     },
+     "end": {
+      "period": {
+       "type": "quarter",
+       "number": 5
+      },
+      "clock": {
+       "displayValue": "3:24"
+      }
+     },
+     "plays": [
+      {
+       "id": "4017728734297",
+       "type": {
+        "text": "Rush"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "4:09"
+       },
+       "text": "C.Edoga reported in as eligible.  T.Lawrence up the middle to LV 1 for no gain (D.White; T.Booker).",
+       "homeScore": 23,
+       "awayScore": 23,
+       "scoringPlay": false
+      },
+      {
+       "id": "4017728734309",
+       "type": {
+        "text": "Timeout"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "3:26"
+       },
+       "text": "Timeout #1 by JAX at 03:26.",
+       "homeScore": 23,
+       "awayScore": 23,
+       "scoringPlay": false
+      },
+      {
+       "id": "4017728734321",
+       "type": {
+        "text": "Rushing Touchdown"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "3:24"
+       },
+       "text": "T.Lawrence up the middle for 1 yard, TOUCHDOWN. C.Little extra point is GOOD, Center-R.Matiscik, Holder-L.Cooke.",
+       "homeScore": 23,
+       "awayScore": 30,
+       "scoringPlay": true
+      }
+     ]
+    },
+    {
+     "id": "40177287318",
+     "team": {
+      "id": "13",
+      "abbreviation": "LV"
+     },
+     "end": {
+      "period": {
+       "type": "quarter",
+       "number": 5
+      },
+      "clock": {
+       "displayValue": "0:16"
+      }
+     },
+     "plays": [
+      {
+       "id": "4017728734367",
+       "type": {
+        "text": "Kickoff"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "3:24"
+       },
+       "text": "C.Little kicks 61 yards from JAX 35 to LV 4. R.Mostert to JAX 45 for 51 yards (J.Jones; C.Little).",
+       "homeScore": 23,
+       "awayScore": 30,
+       "scoringPlay": false
+      },
+      {
+       "id": "4017728734390",
+       "type": {
+        "text": "Pass Reception"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "3:16"
+       },
+       "text": "(Shotgun) G.Smith pass short right to B.Bowers to JAX 40 for 5 yards (F.Oluokun).",
+       "homeScore": 23,
+       "awayScore": 30,
+       "scoringPlay": false
+      },
+      {
+       "id": "4017728734415",
+       "type": {
+        "text": "Sack"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "2:35"
+       },
+       "text": "(Shotgun) G.Smith sacked at JAX 45 for -5 yards (J.Hines-Allen).",
+       "homeScore": 23,
+       "awayScore": 30,
+       "scoringPlay": false
+      },
+      {
+       "id": "4017728734425",
+       "type": {
+        "text": "Two-minute warning"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "2:00"
+       },
+       "text": "Two-Minute Warning",
+       "homeScore": 23,
+       "awayScore": 30,
+       "scoringPlay": false
+      },
+      {
+       "id": "4017728734435",
+       "type": {
+        "text": "Pass Reception"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "2:00"
+       },
+       "text": "(Shotgun) G.Smith pass short left to T.Tucker to JAX 23 for 22 yards (A.Wingard).",
+       "homeScore": 23,
+       "awayScore": 30,
+       "scoringPlay": false
+      },
+      {
+       "id": "4017728734476",
+       "type": {
+        "text": "Pass Incompletion"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "1:21"
+       },
+       "text": "(Shotgun) G.Smith pass incomplete short middle to T.Tucker.",
+       "homeScore": 23,
+       "awayScore": 30,
+       "scoringPlay": false
+      },
+      {
+       "id": "4017728734499",
+       "type": {
+        "text": "Rush"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "1:17"
+       },
+       "text": "(Shotgun) G.Smith scrambles right tackle to JAX 19 for 4 yards (M.Brown).",
+       "homeScore": 23,
+       "awayScore": 30,
+       "scoringPlay": false
+      },
+      {
+       "id": "4017728734521",
+       "type": {
+        "text": "Pass Reception"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "0:40"
+       },
+       "text": "(Shotgun) G.Smith pass short left to B.Bowers pushed ob at JAX 9 for 10 yards (J.Jones; G.Newsome).",
+       "homeScore": 23,
+       "awayScore": 30,
+       "scoringPlay": false
+      },
+      {
+       "id": "4017728734546",
+       "type": {
+        "text": "Penalty"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "0:35"
+       },
+       "text": "(Shotgun) G.Smith pass incomplete short left to T.Tucker [D.Hamilton].PENALTY on JAX-V.Miller, Defensive Pass Interference, 8 yards, enforced at JAX 9 - No Play.",
+       "homeScore": 23,
+       "awayScore": 30,
+       "scoringPlay": false
+      },
+      {
+       "id": "4017728734580",
+       "type": {
+        "text": "Rush"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "0:25"
+       },
+       "text": "A.Cappa reported in as eligible.  A.Jeanty right guard to JAX 2 for -1 yards (F.Oluokun, A.Wingard).",
+       "homeScore": 23,
+       "awayScore": 30,
+       "scoringPlay": false
+      },
+      {
+       "id": "4017728734592",
+       "type": {
+        "text": "Timeout"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "0:20"
+       },
+       "text": "Timeout #1 by LV at 00:20.",
+       "homeScore": 23,
+       "awayScore": 30,
+       "scoringPlay": false
+      },
+      {
+       "id": "4017728734604",
+       "type": {
+        "text": "Passing Touchdown"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "0:16"
+       },
+       "text": "G.Smith pass short middle to B.Bowers for 2 yards, TOUCHDOWN. TWO-POINT CONVERSION ATTEMPT. G.Smith pass to T.Lockett is incomplete. ATTEMPT FAILS.",
+       "homeScore": 29,
+       "awayScore": 30,
+       "scoringPlay": true
+      },
+      {
+       "id": "4017728734618",
+       "type": {
+        "text": "Timeout"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "0:16"
+       },
+       "text": "Timeout #2 by JAX at 00:16.",
+       "homeScore": 29,
+       "awayScore": 30,
+       "scoringPlay": false
+      },
+      {
+       "id": "4017728734652",
+       "type": {
+        "text": "End of Game"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "0:16"
+       },
+       "text": "END GAME",
+       "homeScore": 29,
+       "awayScore": 30,
+       "scoringPlay": false
+      }
+     ]
+    }
+   ]
+  },
+  "scoringPlays": [
+   {
+    "id": "4017728731898",
+    "team": {
+     "id": "13",
+     "abbreviation": "LV"
+    }
+   },
+   {
+    "id": "4017728732100",
+    "team": {
+     "id": "30",
+     "abbreviation": "JAX"
+    }
+   },
+   {
+    "id": "4017728732354",
+    "team": {
+     "id": "30",
+     "abbreviation": "JAX"
+    }
+   },
+   {
+    "id": "4017728732621",
+    "team": {
+     "id": "13",
+     "abbreviation": "LV"
+    }
+   },
+   {
+    "id": "4017728733002",
+    "team": {
+     "id": "30",
+     "abbreviation": "JAX"
+    }
+   },
+   {
+    "id": "4017728733273",
+    "team": {
+     "id": "13",
+     "abbreviation": "LV"
+    }
+   },
+   {
+    "id": "4017728733562",
+    "team": {
+     "id": "30",
+     "abbreviation": "JAX"
+    }
+   },
+   {
+    "id": "4017728733727",
+    "team": {
+     "id": "13",
+     "abbreviation": "LV"
+    }
+   },
+   {
+    "id": "4017728733982",
+    "team": {
+     "id": "30",
+     "abbreviation": "JAX"
+    }
+   },
+   {
+    "id": "4017728734321",
+    "team": {
+     "id": "30",
+     "abbreviation": "JAX"
+    }
+   },
+   {
+    "id": "4017728734604",
+    "team": {
+     "id": "13",
+     "abbreviation": "LV"
+    }
+   }
+  ]
+ },
+ "nfl_331031015": {
+  "header": {
+   "competitions": [
+    {
+     "status": {
+      "type": {
+       "state": "post",
+       "name": "STATUS_FINAL",
+       "detail": "Final/OT"
+      }
+     },
+     "competitors": [
+      {
+       "homeAway": "home",
+       "score": "22",
+       "team": {
+        "id": "15",
+        "abbreviation": "MIA",
+        "displayName": "Miami Dolphins"
+       }
+      },
+      {
+       "homeAway": "away",
+       "score": "20",
+       "team": {
+        "id": "4",
+        "abbreviation": "CIN",
+        "displayName": "Cincinnati Bengals"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "drives": {
+   "previous": [
+    {
+     "id": "33103101526",
+     "team": {
+      "id": "4",
+      "abbreviation": "CIN"
+     },
+     "end": {
+      "period": {
+       "type": "quarter",
+       "number": 5
+      },
+      "clock": {
+       "displayValue": "9:12"
+      }
+     },
+     "plays": [
+      {
+       "id": "3310310154268",
+       "type": {
+        "text": "Rush"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "13:24"
+       },
+       "text": "B.Green-Ellis left end to CIN 24 for -1 yards (R.Starks).",
+       "homeScore": 20,
+       "awayScore": 20,
+       "scoringPlay": false
+      },
+      {
+       "id": "3310310154289",
+       "type": {
+        "text": "Pass"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "12:40"
+       },
+       "text": "(Shotgun) A.Dalton pass short left to J.Gresham to CIN 40 for 16 yards (R.Jones).",
+       "homeScore": 20,
+       "awayScore": 20,
+       "scoringPlay": false
+      },
+      {
+       "id": "3310310154313",
+       "type": {
+        "text": "Rush"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "12:00"
+       },
+       "text": "(Shotgun) B.Green-Ellis up the middle to CIN 43 for 3 yards (D.Ellerbe).",
+       "homeScore": 20,
+       "awayScore": 20,
+       "scoringPlay": false
+      },
+      {
+       "id": "3310310154334",
+       "type": {
+        "text": "Pass"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "11:18"
+       },
+       "text": "(Shotgun) A.Dalton pass short right to M.Sanu to CIN 45 for 2 yards (B.Grimes).",
+       "homeScore": 20,
+       "awayScore": 20,
+       "scoringPlay": false
+      },
+      {
+       "id": "3310310154358",
+       "type": {
+        "text": "Timeout"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "10:44"
+       },
+       "text": "Timeout #1 by CIN at 10:44.",
+       "homeScore": 20,
+       "awayScore": 20,
+       "scoringPlay": false
+      },
+      {
+       "id": "3310310154375",
+       "type": {
+        "text": "Pass"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "10:44"
+       },
+       "text": "(Shotgun) A.Dalton pass short left to A.Green to MIA 41 for 14 yards (B.Grimes).",
+       "homeScore": 20,
+       "awayScore": 20,
+       "scoringPlay": false
+      },
+      {
+       "id": "3310310154399",
+       "type": {
+        "text": "Rush"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "10:04"
+       },
+       "text": "(Shotgun) B.Green-Ellis up the middle to MIA 39 for 2 yards (P.Soliai).",
+       "homeScore": 20,
+       "awayScore": 20,
+       "scoringPlay": false
+      },
+      {
+       "id": "3310310154420",
+       "type": {
+        "text": "Pass"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "9:20"
+       },
+       "text": "(Shotgun) A.Dalton pass incomplete short left to M.Sanu.",
+       "homeScore": 20,
+       "awayScore": 20,
+       "scoringPlay": false
+      },
+      {
+       "id": "3310310154442",
+       "type": {
+        "text": "Pass"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "9:16"
+       },
+       "text": "(Shotgun) A.Dalton pass incomplete short middle to A.Green (D.Ellerbe).",
+       "homeScore": 20,
+       "awayScore": 20,
+       "scoringPlay": false
+      },
+      {
+       "id": "3310310154464",
+       "type": {
+        "text": "Punt"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "9:12"
+       },
+       "text": "(Punt formation) K.Huber punts 25 yards to MIA 14, Center-C.Harris, fair catch by M.Thigpen.",
+       "homeScore": 20,
+       "awayScore": 20,
+       "scoringPlay": false
+      }
+     ]
+    },
+    {
+     "id": "33103101527",
+     "team": {
+      "id": "15",
+      "abbreviation": "MIA"
+     },
+     "end": {
+      "period": {
+       "type": "quarter",
+       "number": 5
+      },
+      "clock": {
+       "displayValue": "6:52"
+      }
+     },
+     "plays": [
+      {
+       "id": "3310310154488",
+       "type": {
+        "text": "Penalty"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "9:05"
+       },
+       "text": "R.Tannehill pass incomplete deep right to M.Wallace. PENALTY on CIN-T.Newman, Defensive Pass Interference, 38 yards, enforced at MIA 14 - No Play.",
+       "homeScore": 20,
+       "awayScore": 20,
+       "scoringPlay": false
+      },
+      {
+       "id": "3310310154521",
+       "type": {
+        "text": "Pass"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "8:58"
+       },
+       "text": "(Shotgun) R.Tannehill pass short middle to L.Miller to CIN 39 for 9 yards (G.Iloka).",
+       "homeScore": 20,
+       "awayScore": 20,
+       "scoringPlay": false
+      },
+      {
+       "id": "3310310154545",
+       "type": {
+        "text": "Rush"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "8:24"
+       },
+       "text": "(Shotgun) D.Thomas up the middle to CIN 39 for no gain (G.Iloka).",
+       "homeScore": 20,
+       "awayScore": 20,
+       "scoringPlay": false
+      },
+      {
+       "id": "3310310154566",
+       "type": {
+        "text": "Rush"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "7:44"
+       },
+       "text": "D.Thomas left guard to CIN 40 for -1 yards (J.Harrison).",
+       "homeScore": 20,
+       "awayScore": 20,
+       "scoringPlay": false
+      },
+      {
+       "id": "3310310154587",
+       "type": {
+        "text": "Punt"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "7:01"
+       },
+       "text": "(Punt formation) B.Fields punts 32 yards to CIN 8, Center-J.Denney, downed by MIA-R.Stanford.",
+       "homeScore": 20,
+       "awayScore": 20,
+       "scoringPlay": false
+      }
+     ]
+    },
+    {
+     "id": "33103101528",
+     "team": {
+      "id": "4",
+      "abbreviation": "CIN"
+     },
+     "end": {
+      "period": {
+       "type": "quarter",
+       "number": 5
+      },
+      "clock": {
+       "displayValue": "6:38"
+      }
+     },
+     "plays": [
+      {
+       "id": "3310310154610",
+       "type": {
+        "text": "Pass"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "6:52"
+       },
+       "text": "(Shotgun) A.Dalton pass incomplete short middle to A.Green.",
+       "homeScore": 20,
+       "awayScore": 20,
+       "scoringPlay": false
+      },
+      {
+       "id": "3310310154632",
+       "type": {
+        "text": "Pass"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "6:47"
+       },
+       "text": "(Shotgun) A.Dalton pass incomplete deep right to A.Green.",
+       "homeScore": 20,
+       "awayScore": 20,
+       "scoringPlay": false
+      },
+      {
+       "id": "3310310154654",
+       "type": {
+        "text": "Safety"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "6:42"
+       },
+       "text": "(Shotgun) A.Dalton sacked in End Zone for -8 yards, SAFETY (C.Wake). The Replay Assistant challenged the safety ruling, and the play was Upheld.",
+       "homeScore": 22,
+       "awayScore": 20,
+       "scoringPlay": true
+      }
+     ]
+    }
+   ]
+  },
+  "scoringPlays": [
+   {
+    "id": "3310310150931",
+    "team": {
+     "id": "4",
+     "abbreviation": "CIN"
+    }
+   },
+   {
+    "id": "3310310151443",
+    "team": {
+     "id": "15",
+     "abbreviation": "MIA"
+    }
+   },
+   {
+    "id": "3310310151460",
+    "team": {
+     "id": "15",
+     "abbreviation": "MIA"
+    }
+   },
+   {
+    "id": "3310310152028",
+    "team": {
+     "id": "15",
+     "abbreviation": "MIA"
+    }
+   },
+   {
+    "id": "3310310152463",
+    "team": {
+     "id": "15",
+     "abbreviation": "MIA"
+    }
+   },
+   {
+    "id": "3310310152501",
+    "team": {
+     "id": "15",
+     "abbreviation": "MIA"
+    }
+   },
+   {
+    "id": "3310310152793",
+    "team": {
+     "id": "4",
+     "abbreviation": "CIN"
+    }
+   },
+   {
+    "id": "3310310152810",
+    "team": {
+     "id": "4",
+     "abbreviation": "CIN"
+    }
+   },
+   {
+    "id": "3310310153068",
+    "team": {
+     "id": "4",
+     "abbreviation": "CIN"
+    }
+   },
+   {
+    "id": "3310310153085",
+    "team": {
+     "id": "4",
+     "abbreviation": "CIN"
+    }
+   },
+   {
+    "id": "3310310153774",
+    "team": {
+     "id": "4",
+     "abbreviation": "CIN"
+    }
+   },
+   {
+    "id": "3310310154063",
+    "team": {
+     "id": "15",
+     "abbreviation": "MIA"
+    }
+   },
+   {
+    "id": "3310310154654",
+    "team": {
+     "id": "15",
+     "abbreviation": "MIA"
+    }
+   }
+  ]
+ },
  "cfb_401874298": {
   "header": {
    "competitions": [
@@ -6298,6 +8054,15 @@
      "team": {
       "id": "2390",
       "abbreviation": "MIA"
+     },
+     "end": {
+      "period": {
+       "type": "quarter",
+       "number": 4
+      },
+      "clock": {
+       "displayValue": "0:06"
+      }
      },
      "plays": [
       {
@@ -6484,6 +8249,15 @@
       "id": "2641",
       "abbreviation": "TTU"
      },
+     "end": {
+      "period": {
+       "type": "quarter",
+       "number": 4
+      },
+      "clock": {
+       "displayValue": "0:04"
+      }
+     },
      "plays": [
       {
        "id": "401874298916",
@@ -6541,6 +8315,12 @@
       "id": "2641",
       "abbreviation": "TTU"
      },
+     "end": {
+      "period": {
+       "type": "quarter",
+       "number": 5
+      }
+     },
      "plays": [
       {
        "id": "401874298942",
@@ -6581,6 +8361,12 @@
      "team": {
       "id": "2390",
       "abbreviation": "MIA"
+     },
+     "end": {
+      "period": {
+       "type": "quarter",
+       "number": 5
+      }
      },
      "plays": [
       {
@@ -6670,6 +8456,12 @@
      "team": {
       "id": "2390",
       "abbreviation": "MIA"
+     },
+     "end": {
+      "period": {
+       "type": "quarter",
+       "number": 6
+      }
      },
      "plays": [
       {
@@ -6839,6 +8631,12 @@
      "team": {
       "id": "2641",
       "abbreviation": "TTU"
+     },
+     "end": {
+      "period": {
+       "type": "quarter",
+       "number": 6
+      }
      },
      "plays": [
       {
