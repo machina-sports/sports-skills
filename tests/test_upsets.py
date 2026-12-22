@@ -190,3 +190,9 @@ def test_a_league_whose_prices_failed_beside_others_makes_the_answer_incomplete(
     assert [u["winner"] for u in result["data"]["upsets"]] == ["Charlotte Hornets", "Phoenix Suns"]
     assert result["data"]["warnings"] == ["nhl prices could not be read: HTTP 503"]
     assert result["message"].endswith("Results are incomplete: 1 price read(s) failed (see warnings).")
+
+
+def test_without_a_failed_read_the_answer_does_not_say_incomplete(night):
+    result = markets.get_upsets(sport="nba", date="2026-12-21")
+    assert result["status"] is True and result["data"]["upsets"]
+    assert "incomplete" not in result["message"]

@@ -2700,6 +2700,7 @@ def compare_odds(request_data: dict) -> dict:
         [lambda s=search, t=transports[name]: s(search_query, sport, report=t) for name, search in searched]
     )
     results_by_name = dict(zip((name for name, _ in searched), outcomes))
+    partial_venues: list[str] = []
     for name, _search in venues:
         if name not in results_by_name:
             found[name] = []
@@ -2717,6 +2718,8 @@ def compare_odds(request_data: dict) -> dict:
         # at the top level, and nothing found is "partial", not "empty".
         gaps = [w.get("message", "") if isinstance(w, dict) else str(w) for w in transport.get("warnings") or []]
         warnings.extend(f"{name} listing read only in part: {gap}" for gap in gaps)
+        if gaps:
+            partial_venues.append(name)
         if transport.get("transport") == "error":
             outcome = "error"
         elif not results:
@@ -3244,7 +3247,9 @@ def compare_odds(request_data: dict) -> dict:
         "completeness": {
             "usable_sources": usable,
             "attempted_sources": list(sources),
-            "complete": len(usable) == len(sources),
+            # A venue whose listing was read only in part may have had a better price on the page that failed.
+            "complete": len(usable) == len(sources) and not partial_venues,
+            "read_in_part": partial_venues,
         },
     }
     if warnings:
@@ -3257,7 +3262,7 @@ def compare_odds(request_data: dict) -> dict:
             data,
         )
 
-    incomplete = any(" listing read only in part: " in w for w in warnings)
+    incomplete = bool(partial_venues)
     return _success_partial(
         data,
         warnings,
@@ -3755,14 +3760,37 @@ def _read_in_part(label: str, result: dict) -> list[str]:
     return [f"{label} read only in part: {g.get('message', g) if isinstance(g, dict) else g}" for g in gaps]
 
 
-def _partial_note(warnings: list[str], asked: int) -> str:
-    """' Results are incomplete: ...' when some of the reads asked failed or were read in part, else ''."""
-    if not warnings:
-        return ""
-    failed = sum(1 for w in warnings if " fetch failed" in w)
-    partial = len({w.split(" read only in part: ")[0] for w in warnings if " read only in part: " in w})
-    counts = [f"{n} of {asked} reads {what}" for n, what in ((failed, "failed"), (partial, "answered only in part")) if n]
-    return f" Results are incomplete: {' and '.join(counts)}." if counts else " Results are incomplete."
+class _ReadTally:
+    """Which of the reads asked failed and which answered only in part, counted as they happen.
+
+    Counted from each read's own status and ``data.warnings``, never from warning text: an
+    upstream message may say anything ("upstream fetch failed") without the read having failed.
+    """
+
+    def __init__(self):
+        self.asked = self.failed = self.partial = 0
+
+    def failure(self, warnings: list[str], warning: str) -> None:
+        self.failed += 1
+        warnings.append(warning)
+
+    def answered(self, warnings: list[str], label: str, result: dict) -> None:
+        gaps = _read_in_part(label, result)
+        if gaps:
+            self.partial += 1
+            warnings.extend(gaps)
+
+    def all_failed(self) -> bool:
+        return bool(self.asked) and self.failed == self.asked
+
+    def note(self) -> str:
+        """' Results are incomplete: ...' when some of the reads asked failed or were read in part, else ''."""
+        counts = [
+            f"{n} of {self.asked} reads {what}"
+            for n, what in ((self.failed, "failed"), (self.partial, "answered only in part"))
+            if n
+        ]
+        return f" Results are incomplete: {' and '.join(counts)}." if counts else ""
 
 
 def _get_meta_sport_markets(sport: str, status: str, limit: int) -> dict:
@@ -3787,11 +3815,11 @@ def _get_meta_sport_markets(sport: str, status: str, limit: int) -> dict:
     kalshi_markets: list = []
     poly_markets: list = []
     seen_poly_ids: set = set()
-    asked = 0
+    tally = _ReadTally()
 
     for league in spec.get("leagues", []):
         if league in KALSHI_SERIES:
-            asked += 1
+            tally.asked += 1
             try:
                 from sports_skills import kalshi
 
@@ -3801,12 +3829,12 @@ def _get_meta_sport_markets(sport: str, status: str, limit: int) -> dict:
                     if isinstance(items, list):
                         kalshi_markets.extend(items)
                 else:
-                    warnings.append(f"Kalshi {league} fetch failed: {result.get('message', '')}")
+                    tally.failure(warnings, f"Kalshi {league} fetch failed: {result.get('message', '')}")
             except Exception as exc:
-                warnings.append(f"Kalshi {league} fetch failed: {exc}")
+                tally.failure(warnings, f"Kalshi {league} fetch failed: {exc}")
 
         if league in POLYMARKET_SPORTS:
-            asked += 1
+            tally.asked += 1
             try:
                 from sports_skills import polymarket
 
@@ -3815,7 +3843,7 @@ def _get_meta_sport_markets(sport: str, status: str, limit: int) -> dict:
                     limit=limit,
                 )
                 if result.get("status"):
-                    warnings.extend(_read_in_part(f"Polymarket {league}", result))
+                    tally.answered(warnings, f"Polymarket {league}", result)
                     items = result.get("data", {}).get("markets", []) or []
                     if isinstance(items, list):
                         for m in items:
@@ -3824,19 +3852,19 @@ def _get_meta_sport_markets(sport: str, status: str, limit: int) -> dict:
                                 seen_poly_ids.add(mid)
                                 poly_markets.append(m)
                 else:
-                    warnings.append(f"Polymarket {league} fetch failed: {result.get('message', '')}")
+                    tally.failure(warnings, f"Polymarket {league} fetch failed: {result.get('message', '')}")
             except Exception as exc:
-                warnings.append(f"Polymarket {league} fetch failed: {exc}")
+                tally.failure(warnings, f"Polymarket {league} fetch failed: {exc}")
 
     for keyword in spec.get("polymarket_keywords", []):
-        asked += 1
+        tally.asked += 1
         try:
             from sports_skills import polymarket
 
             result = polymarket.search_markets(query=keyword, limit=limit)
             if result.get("status"):
                 # A keyword search can answer from one of its two reads: say so, do not drop it.
-                warnings.extend(_read_in_part(f"Polymarket keyword '{keyword}'", result))
+                tally.answered(warnings, f"Polymarket keyword '{keyword}'", result)
                 items = result.get("data", {}).get("markets", []) or []
                 if isinstance(items, list):
                     for m in items:
@@ -3845,14 +3873,13 @@ def _get_meta_sport_markets(sport: str, status: str, limit: int) -> dict:
                             seen_poly_ids.add(mid)
                             poly_markets.append(m)
             else:
-                warnings.append(f"Polymarket keyword '{keyword}' fetch failed: {result.get('message', '')}")
+                tally.failure(warnings, f"Polymarket keyword '{keyword}' fetch failed: {result.get('message', '')}")
         except Exception as exc:
-            warnings.append(f"Polymarket keyword '{keyword}' fetch failed: {exc}")
+            tally.failure(warnings, f"Polymarket keyword '{keyword}' fetch failed: {exc}")
 
     kalshi_markets = kalshi_markets[:limit]
     poly_markets = poly_markets[:limit]
-    failed = sum(1 for w in warnings if " fetch failed" in w)
-    if asked and failed == asked:
+    if tally.all_failed():
         # Every read asked failed: an outage, not "no markets".
         return _error("Every market read failed: " + "; ".join(warnings), {"sport": sport, "warnings": warnings})
 
@@ -3866,7 +3893,7 @@ def _get_meta_sport_markets(sport: str, status: str, limit: int) -> dict:
         },
         warnings,
         f"Found {len(kalshi_markets)} Kalshi + {len(poly_markets)} Polymarket market(s) for {sport}."
-        + _partial_note(warnings, asked),
+        + tally.note(),
     )
 
 
@@ -3898,7 +3925,8 @@ def get_sport_markets(request_data: dict) -> dict:
     warnings = []
     kalshi_markets = []
     poly_markets = []
-    asked = (sport in KALSHI_SERIES) + (sport in POLYMARKET_SPORTS)
+    tally = _ReadTally()
+    tally.asked = (sport in KALSHI_SERIES) + (sport in POLYMARKET_SPORTS)
 
     # Kalshi: every series the kalshi module maps for this sport (game
     # winners, spreads, totals, futures), not just the one series here.
@@ -3913,9 +3941,9 @@ def get_sport_markets(request_data: dict) -> dict:
                     kalshi_markets = []
                 kalshi_markets = kalshi_markets[:limit]
             else:
-                warnings.append(f"Kalshi fetch failed: {result.get('message', '')}")
+                tally.failure(warnings, f"Kalshi fetch failed: {result.get('message', '')}")
         except Exception as exc:
-            warnings.append(f"Kalshi fetch failed: {exc}")
+            tally.failure(warnings, f"Kalshi fetch failed: {exc}")
 
     # Polymarket: filter by sport code via series_id
     if sport in POLYMARKET_SPORTS:
@@ -3924,16 +3952,16 @@ def get_sport_markets(request_data: dict) -> dict:
 
             result = polymarket.search_markets(sport=POLYMARKET_SPORTS[sport], limit=limit)
             if result.get("status"):
-                warnings.extend(_read_in_part("Polymarket", result))
+                tally.answered(warnings, "Polymarket", result)
                 poly_markets = result.get("data", {}).get("markets", [])
                 if not isinstance(poly_markets, list):
                     poly_markets = []
             else:
-                warnings.append(f"Polymarket fetch failed: {result.get('message', '')}")
+                tally.failure(warnings, f"Polymarket fetch failed: {result.get('message', '')}")
         except Exception as exc:
-            warnings.append(f"Polymarket fetch failed: {exc}")
+            tally.failure(warnings, f"Polymarket fetch failed: {exc}")
 
-    if asked and sum(1 for w in warnings if " fetch failed" in w) == asked:
+    if tally.all_failed():
         # Every venue asked failed: an outage, not "no markets".
         return _error("Every market read failed: " + "; ".join(warnings), {"sport": sport, "warnings": warnings})
 
@@ -3947,7 +3975,7 @@ def get_sport_markets(request_data: dict) -> dict:
         },
         warnings,
         f"Found {len(kalshi_markets)} Kalshi + {len(poly_markets)} Polymarket market(s) for {sport}."
-        + _partial_note(warnings, asked),
+        + tally.note(),
     )
 
 

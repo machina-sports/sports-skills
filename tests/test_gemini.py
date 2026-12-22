@@ -651,6 +651,28 @@ def test_at_most_three_words_are_asked(gm, upstream):
     assert asked == ["timberwolves", "minnesota", "orlando"]
 
 
+@pytest.mark.parametrize("query", ["@", "-", "vs", "the at"])
+def test_a_query_of_only_joining_words_matches_nothing(gm, upstream, query):
+    asked = []
+    upstream.routes["/events"] = lambda q: asked.append(q) or {"data": [NBA], "pagination": {"limit": 100, "offset": 0, "total": 1}}
+    result = gm.search_markets(query=query, league="nba")
+    assert result["status"] is True and result["data"]["count"] == 0
+    assert asked == []
+
+
+def test_a_miss_with_words_left_out_by_the_cap_is_truncated_and_says_which(gm, upstream):
+    upstream.routes["/events"] = lambda q: {"data": [], "pagination": {"limit": 100, "offset": 0, "total": 0}}
+    data = gm.search_markets(query="Timberwolves Orlando Magic Minnesota NBA", league="nba")["data"]
+    assert data["truncated"] is True
+    assert data["warnings"][-1]["message"] == "Only the 3 longest words were asked; not asked: magic, nba"
+
+
+def test_a_hit_within_the_cap_is_not_truncated(gm, upstream):
+    upstream.routes["/events"] = lambda q: {"data": [NBA], "pagination": {"limit": 100, "offset": 0, "total": 1}}
+    data = gm.search_markets(query="Timberwolves Orlando Magic Minnesota", league="nba")["data"]
+    assert data["count"] == 3 and data["truncated"] is False
+
+
 def test_search_goes_on_to_the_next_word_when_the_first_finds_only_other_games(gm, upstream):
     # "Timberwolves" also names another game: that answer does not match "Magic", so it is not the answer.
     other = json.loads(json.dumps(NBA).replace("Magic", "Suns").replace("Orlando", "Phoenix").replace("ORL", "PHX"))

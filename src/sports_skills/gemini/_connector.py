@@ -437,8 +437,14 @@ def search_markets(request_data):
         # that finds nothing (or only other games) says nothing about the rest. Short words count
         # too (team codes such as "ORL" are three letters); only joining words are left out, both
         # here and in the match below. At most three words are asked (each is one request).
+        asked_for = bool(tokens)
         tokens = list(dict.fromkeys(t for t in tokens if t not in _JOINING_WORDS))
-        words = sorted(tokens, key=len, reverse=True)[:_WORDS_ASKED]
+        if asked_for and not tokens:
+            # "@" or "vs" alone names no team: nothing matches it (an empty query would list everything).
+            data = {"markets": [], "count": 0, "events_scanned": 0, "truncated": False}
+            return _response.success(data, "Retrieved 0 markets (the query has only joining words)")
+        ranked = sorted(tokens, key=len, reverse=True)
+        words, not_asked = ranked[:_WORDS_ASKED], ranked[_WORDS_ASKED:]
         # Coverage gaps from every word read are kept: a failed page under one word may be where the game was.
         truncated, warnings, scanned = False, [], 0
         for word in words or [None]:
@@ -459,6 +465,15 @@ def search_markets(request_data):
             ]
             if markets:
                 break
+        if not markets and not_asked:
+            # The game may be listed only under a word the cap left out: a miss here is not "none".
+            truncated = True
+            warnings.append(
+                {
+                    "stage": "search_words",
+                    "message": f"Only the {_WORDS_ASKED} longest words were asked; not asked: {', '.join(not_asked)}",
+                }
+            )
         markets.sort(key=lambda m: m["start_time"] or "9999")
         if len(markets) > limit:
             truncated = True

@@ -812,3 +812,223 @@ def test_every_read_the_connector_makes_states_its_shape():
     assert len(reads) >= 15
     unknown = [r for r in reads if "No expected shape" in str(poly_connector._shape_error(*r, None))]
     assert unknown == []
+
+
+@pytest.fixture
+def claims(monkeypatch):
+    """A shared cache in memory: the keys claimed and not yet kept or released, after each call."""
+    store, held = {}, set()
+
+    def get_or_wait(key, **kwargs):
+        if key not in store:
+            held.add(key)
+        return store.get(key)
+
+    def put(key, value, ttl):
+        store[key] = value
+        held.discard(key)
+
+    monkeypatch.setattr(poly_connector._shared_cache, "get_or_wait", get_or_wait)
+    monkeypatch.setattr(poly_connector._shared_cache, "get", store.get)
+    monkeypatch.setattr(poly_connector._shared_cache, "put", put)
+    monkeypatch.setattr(poly_connector._shared_cache, "release", held.discard)
+    return held
+
+
+@pytest.mark.parametrize("mid", ["true", "false", str(10**350), "1e400", "NaN", "-Infinity", '"0.5_0"', '"NaN"', '"Infinity"', "[]"])
+def test_a_midpoint_that_is_not_a_plain_number_is_a_failed_read_and_frees_its_claim(fetched, claims, mid):
+    fetched(b'{"mid": ' + mid.encode() + b"}", b'{"mid": "0.45"}', b'{"price": "0.46"}', b'{"price": "0.44"}')
+    assert polymarket.get_market_prices(token_id="a")["status"] is False
+    assert claims == set()
+    assert polymarket.get_market_prices(token_id="a")["data"]["midpoint"] == 0.45
+
+
+@pytest.mark.parametrize("value", [10**350, float("nan"), float("inf"), True, "1_0", None])
+def test_a_value_that_is_not_a_finite_plain_number_is_no_number_and_never_raises(value):
+    assert poly_connector._number(value) is None
+
+
+def test_a_shape_check_that_raises_is_a_wrong_shape_not_an_exception(monkeypatch):
+    def raising(_data):
+        raise ValueError("odd reply")
+
+    monkeypatch.setattr(poly_connector, "_SHAPES", [("clob", re.compile(r"/midpoint"), ("a price", raising))])
+    assert poly_connector._shape_error("clob", "/midpoint", {"mid": "0.5"})["status_code"] == "unexpected reply"
+
+
+def test_the_request_layer_returns_an_error_when_the_fetch_raises(monkeypatch, fetched, claims):
+    fetched()
+
+    def raising(url, limiter, body=None):
+        raise RuntimeError("socket closed")
+
+    monkeypatch.setattr(poly_connector, "_http_fetch", raising)
+    result = poly_connector._clob_request("/midpoint", params={"token_id": "a"})
+    assert result["error"] is True and "socket closed" in result["message"]
+    assert claims == set()
+
+
+def test_a_read_that_raises_is_a_failed_read_and_frees_its_claim(monkeypatch, fetched, claims):
+    urls = fetched(b"[]")
+
+    def raising(url, limiter, body=None):
+        urls.append(url)
+        raise RuntimeError("socket closed")
+
+    monkeypatch.setattr(poly_connector, "_http_fetch", raising)
+    result = polymarket.get_sports_events()
+    assert result["status"] is False and "socket closed" in result["message"]
+    assert claims == set()
+
+
+@pytest.mark.parametrize(
+    ("call", "bad", "good"),
+    [
+        (lambda: polymarket.get_sports_events(), [b"[null]"], [b"[]"]),
+        (lambda: polymarket.get_sports_events(), [b'[{"unexpected": true}]'], [b"[]"]),
+        (lambda: polymarket.get_sports_events(), [b'[{"id": "1", "markets": {}}]'], [b"[]"]),
+        (lambda: polymarket.search_markets(query="Denver"), [b'[{"unexpected": true}]'] * 2, [b"[]"] * 2),
+        (lambda: polymarket.get_order_book(token_id="a"), [b'{"code": 503, "message": "down"}'], [b'{"bids": [], "asks": []}']),
+        (lambda: polymarket.get_order_book(token_id="a"), [b'{"bids": [{}], "asks": []}'], [b'{"bids": [], "asks": []}']),
+        (lambda: polymarket.get_last_trade_price(token_id="a"), [b'{"price": "maintenance"}'], [b'{"price": "0.65"}']),
+        (lambda: polymarket.get_sports_market_types(), [b'{"unexpected": true}'], [b'{"marketTypes": ["moneyline"]}']),
+        (lambda: polymarket.get_market_details(market_id="123"), [b'{"message": "maintenance"}'], [b'{"id": "123", "question": "Q?"}']),
+    ],
+)
+def test_a_reply_without_the_fields_its_caller_reads_is_a_failed_read_and_is_not_kept(fetched, claims, call, bad, good):
+    fetched(*bad, *good)
+    assert call()["status"] is False
+    assert claims == set()
+    assert poly_connector._cache == {}
+    assert call()["status"] is True
+
+
+@pytest.mark.parametrize(
+    ("read", "bad", "good"),
+    [
+        (lambda: poly_connector._us_bbo("example"), b'{"marketData": []}', b'{"marketData": {"bid": ".5"}}'),
+        (lambda: poly_connector._us_events({}), b'{"events": {}}', b'{"events": []}'),
+        (lambda: poly_connector._data("/v2/trades"), b'{"data": false}', b'{"data": []}'),
+        (lambda: poly_connector._us_events({}), b'{"events": [null]}', b'{"events": []}'),
+        (lambda: poly_connector._data("/v2/trades"), b'{"data": ["trade"]}', b'{"data": []}'),
+    ],
+)
+def test_a_us_or_trades_reply_of_another_shape_is_a_failed_read_and_is_not_kept(fetched, claims, read, bad, good):
+    fetched(bad, good)
+    first = read()
+    assert "unexpected reply" in json.dumps(first)
+    assert claims == set()
+    assert poly_connector._cache == {}
+    assert "unexpected reply" not in json.dumps(read())
+
+
+@pytest.fixture
+def shared_store(monkeypatch, tmp_path):
+    """The real shared cache, on, in a private directory; the in-process cache emptied."""
+    monkeypatch.setattr(poly_connector, "_cache", {})
+    monkeypatch.setenv("SPORTS_SKILLS_SHARED_CACHE", "on")
+    monkeypatch.setenv("SPORTS_SKILLS_CACHE_DIR", str(tmp_path))
+    monkeypatch.setenv("SPORTS_SKILLS_SHARED_CACHE_WAIT", "0")
+    return tmp_path
+
+
+def _serve(monkeypatch, *replies):
+    queue, urls = list(replies), []
+    monkeypatch.setattr(poly_connector, "_http_fetch", lambda url, limiter, body=None: urls.append(url) or (queue.pop(0), None))
+    return urls
+
+
+def test_with_the_shared_store_on_a_wrong_shape_is_not_kept_and_the_next_call_reads_again(monkeypatch, shared_store):
+    urls = _serve(monkeypatch, b'[{"unexpected": true}]', json.dumps([{"sport": "nfl", "series": "10187"}]).encode())
+    assert polymarket.get_sports_config()["status"] is False
+    assert not poly_connector._shared_cache.get('polymarket:gamma:/sports:{}')
+    poly_connector._cache.clear()  # the next CLI call is a new process: only the shared store is left
+    assert polymarket.get_sports_config()["status"] is True
+    assert len(urls) == 2
+
+
+def test_a_stale_cached_entry_of_another_shape_is_read_again_not_refused_forever(monkeypatch, shared_store):
+    # Kept by an older version, or by another process: refreshed on the next read.
+    poly_connector._shared_cache.put('polymarket:clob:/book:{"token_id": "a"}', {"code": 503, "message": "down"}, 60)
+    urls = _serve(monkeypatch, b'{"bids": [{"price": "0.5", "size": "3"}], "asks": []}')
+    result = polymarket.get_order_book(token_id="a")
+    assert result["status"] is True and result["data"]["bid_depth"] == 1
+    assert len(urls) == 1
+
+
+@pytest.mark.parametrize("mid", ['"1"', "1", '"0.0005"', '"1e-2"'])
+def test_a_midpoint_of_one_or_below_a_cent_is_a_price(fetched, mid):
+    fetched(b'{"mid": ' + mid.encode() + b"}", b'{"price": "0.46"}', b'{"price": "0.44"}')
+    result = polymarket.get_market_prices(token_id="a")
+    assert result["status"] is True and 0 < result["data"]["midpoint"] <= 1
+
+
+@pytest.mark.parametrize("price", ['"maintenance"', "false", "{}", "-1", '"1.3"', '"NaN"', "true", "null"])
+def test_a_last_trade_price_that_is_not_a_number_in_range_is_a_failed_read_and_is_not_kept(fetched, price):
+    fetched(b'{"price": ' + price.encode() + b"}", b'{"price": "0"}')
+    assert polymarket.get_last_trade_price(token_id="a")["status"] is False
+    assert poly_connector._cache == {}
+    assert polymarket.get_last_trade_price(token_id="a")["data"]["price"] == 0.0
+
+
+def test_a_side_price_that_is_not_a_price_is_none_and_is_not_kept(fetched):
+    fetched(b'{"mid": "0.55"}', b'{"price": "maintenance"}', b'{"price": "maintenance"}', b'{"price": "0.6"}', b'{"price": "0.5"}')
+    first = polymarket.get_market_prices(token_id="a")["data"]
+    assert (first["midpoint"], first["buy_price"], first["sell_price"]) == (0.55, None, None)
+    second = polymarket.get_market_prices(token_id="a")["data"]
+    assert (second["buy_price"], second["sell_price"]) == (0.6, 0.5)
+
+
+def test_a_batch_of_books_with_a_row_that_is_not_a_book_is_a_failed_read(fetched):
+    fetched(b"[null]")
+    assert poly_connector.market_orderbooks(["a"]) == {}
+    assert poly_connector._cache == {}
+
+
+@pytest.mark.parametrize(
+    ("patched", "call", "reply"),
+    [
+        ("_gamma_request", lambda: polymarket.get_market_details(market_id="123"), {"message": "maintenance"}),
+        ("_clob_request", lambda: polymarket.get_order_book(token_id="a"), {"code": 503, "message": "down"}),
+        ("_clob_request", lambda: polymarket.get_last_trade_price(token_id="a"), {"price": "maintenance"}),
+    ],
+)
+def test_every_caller_checks_the_shape_even_when_the_request_layer_is_replaced(monkeypatch, patched, call, reply):
+    monkeypatch.setattr(poly_connector, patched, lambda *args, **kwargs: reply)
+    result = call()
+    assert result["status"] is False and "did not return" in result["message"]
+
+
+@pytest.mark.parametrize(
+    ("api", "endpoint", "reply"),
+    [
+        ("gamma", "/markets", []),
+        ("gamma", "/markets", {"markets": [{"id": "1"}]}),
+        ("gamma", "/events", [{"id": "1", "markets": [{"id": "2"}]}]),
+        ("gamma", "/series", [{"id": "1"}]),
+        ("gamma", "/sports", []),
+        ("gamma", "/sports/market-types", {"marketTypes": []}),
+        ("gamma", "/markets/123", {"id": "123"}),
+        ("gamma", "/markets/some-slug", {"slug": "some-slug"}),
+        ("gamma", "/events/9", {"id": "9"}),
+        ("clob", "/midpoint", {"mid": "0.0005"}),
+        ("clob", "/price", {"price": "0"}),
+        ("clob", "/last-trade-price", {"price": "0.65", "side": "BUY"}),
+        ("clob", "/books", [{"asset_id": "a", "bids": [], "asks": []}]),
+        ("clob", "/book", {"bids": [], "asks": []}),
+        ("clob", "/prices-history", {"history": []}),
+        ("us", "/v1/markets/x/bbo", {"marketData": {}}),
+        ("us", "/v1/events", {"events": []}),
+        ("data", "/v2/trades", {"data": []}),
+    ],
+)
+def test_a_valid_reply_and_a_valid_empty_reply_pass_the_shape_check(api, endpoint, reply):
+    assert poly_connector._shape_error(api, endpoint, reply) is None
+
+
+def test_no_caller_reads_past_the_shape_check():
+    from sports_skills.markets import _connector as markets_connector
+
+    source = inspect.getsource(poly_connector) + inspect.getsource(markets_connector)
+    direct = re.findall(r"(?<!def )\b_(?:gamma|clob|us|data)_request\(", source)
+    assert direct == []

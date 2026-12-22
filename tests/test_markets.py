@@ -2968,3 +2968,105 @@ def test_compare_odds_says_a_venue_listing_read_only_in_part():
     assert data["sources"]["prophetx"]["outcome"] == "partial"
     assert data["warnings"] == [f"prophetx listing read only in part: {gap}"]
     assert "The comparison is incomplete" in result["message"]
+
+
+def _football_reads(kalshi_reply, poly_reply):
+    from sports_skills import kalshi, polymarket
+    from sports_skills.markets import _connector as markets
+
+    with (
+        patch.object(kalshi, "search_markets", side_effect=lambda **kw: kalshi_reply),
+        patch.object(polymarket, "search_markets", side_effect=lambda **kw: poly_reply(kw)),
+    ):
+        return markets.get_sport_markets({"params": {"sport": "football"}})
+
+
+_FIFA_IN_PART = {
+    "status": True,
+    "message": "",
+    "data": {"markets": [{"id": "42"}], "warnings": [{"stage": "events", "message": "API error (503): upstream fetch failed"}]},
+}
+
+
+def test_the_football_count_is_from_each_read_s_status_not_from_its_message_text():
+    # Every read failed but the FIFA keyword search, which found one market and says "fetch failed" in its warning.
+    down = {"status": False, "message": "outage"}
+    result = _football_reads(down, lambda kw: _FIFA_IN_PART if kw.get("query") else down)
+    assert result["status"] is True
+    assert [m["id"] for m in result["data"]["polymarket"]] == ["42"]
+    assert result["message"].endswith("Results are incomplete: 16 of 17 reads failed and 1 of 17 reads answered only in part.")
+
+
+def test_a_clean_roll_up_with_one_read_in_part_does_not_count_a_failure():
+    empty = {"status": True, "message": "", "data": {"markets": []}}
+    result = _football_reads(empty, lambda kw: _FIFA_IN_PART if kw.get("query") else empty)
+    assert result["message"].endswith("Results are incomplete: 1 of 17 reads answered only in part.")
+
+
+def test_a_league_read_in_part_in_the_roll_up_is_said():
+    empty = {"status": True, "message": "", "data": {"markets": []}}
+    partial = {"status": True, "message": "", "data": {"markets": [], "warnings": [{"message": "API error (503): down"}]}}
+    result = _football_reads(empty, lambda kw: partial if kw.get("sport") == "epl" else empty)
+    assert result["data"]["warnings"] == ["Polymarket epl read only in part: API error (503): down"]
+
+
+def test_a_single_league_count_is_from_each_read_s_status_not_from_its_message_text():
+    from sports_skills import kalshi, polymarket
+    from sports_skills.markets import _connector as markets
+
+    with (
+        patch.object(kalshi, "search_markets", return_value={"status": False, "message": "outage"}),
+        patch.object(polymarket, "search_markets", return_value=_FIFA_IN_PART),
+    ):
+        result = markets.get_sport_markets({"params": {"sport": "nfl"}})
+    assert result["status"] is True and result["data"]["polymarket_count"] == 1
+    assert result["message"].endswith("Results are incomplete: 1 of 2 reads failed and 1 of 2 reads answered only in part.")
+
+
+def test_a_venue_read_in_part_that_still_priced_the_game_leaves_the_comparison_incomplete():
+    from sports_skills.markets import _connector as markets
+
+    sport_module = MagicMock()
+    sport_module.get_game_summary.return_value = {
+        "status": True,
+        "data": {
+            "game_info": {"start_time": "2026-01-15T00:30Z"},
+            "competitors": [
+                {"team": {"name": "Boston Celtics"}, "home_away": "home"},
+                {"team": {"name": "Los Angeles Lakers"}, "home_away": "away"},
+            ],
+            "odds": {"home_odds": -150, "away_odds": 130},
+        },
+    }
+    event = {
+        "source": "prophetx",
+        "event_id": "1",
+        "title": "Los Angeles Lakers vs Boston Celtics",
+        "scheduled": "2026-01-15T00:30Z",
+        "markets": [
+            {
+                "title": "Moneyline",
+                "type": "moneyline",
+                "outcomes": [
+                    {"outcome": "Los Angeles Lakers", "implied_probability": 0.4},
+                    {"outcome": "Boston Celtics", "implied_probability": 0.6},
+                ],
+            }
+        ],
+    }
+
+    def prophetx(*args, report=None, **kwargs):
+        report.update(transport="ok", warnings=[{"message": "failure on page 2"}])
+        return [event]
+
+    with ExitStack() as stack:
+        for label in ("kalshi_game", "polymarket", "novig", "gemini"):
+            stack.enter_context(patch.object(markets, f"_search_{label}", lambda *a, report=None, **k: report.update(transport="skipped") or []))
+        stack.enter_context(patch.object(markets, "_search_prophetx", prophetx))
+        stack.enter_context(patch.object(markets, "_load_sport_module", return_value=sport_module))
+        result = markets.compare_odds({"params": {"sport": "nba", "event_id": "123"}})
+    data = result["data"]
+    assert data["sources"]["prophetx"]["outcome"] == "ok"
+    assert data["completeness"]["complete"] is False
+    assert data["completeness"]["read_in_part"] == ["prophetx"]
+    assert "The comparison is incomplete" in result["message"]

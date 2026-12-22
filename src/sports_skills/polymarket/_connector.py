@@ -1,6 +1,7 @@
 import gzip
 import hashlib
 import json
+import math
 import re
 import threading
 import time
@@ -114,68 +115,43 @@ _data_rate_limiter = _RateLimiter(max_tokens=10, refill_rate=10.0)
 _USER_AGENT = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36"
 
 
-def _gamma_request(endpoint, params=None, ttl=120):
-    """Gamma API request (public, no auth). Cached."""
-    cache_key = f"gamma:{endpoint}:{json.dumps(params or {}, sort_keys=True)}"
-    cached = _cache_get(cache_key, wait=True)
-    if cached is not None:
-        return cached
+def _cached_read(api, base_url, limiter, endpoint, params, ttl, body=None):
+    """A public read through the cache. Never raises; an error dict for a failed read.
 
-    url = f"{GAMMA_BASE_URL}{endpoint}"
+    A cached entry is checked against the read's shape too: one of another shape (kept by an
+    older version, or by another process) is dropped and read again, not served or refused forever.
+    """
+    url = f"{base_url}{endpoint}"
     if params:
         clean_params = {k: v for k, v in params.items() if v is not None and v != ""}
         if clean_params:
             url += "?" + urllib.parse.urlencode(clean_params, doseq=True)
+    cache_key = f"{api}:{endpoint}:{json.dumps(body or params or {}, sort_keys=True)}"
+    cached = _cache_get(cache_key, wait=True)
+    if cached is not None and _shape_error(api, endpoint, cached) is None:
+        return cached
+    # Not cached, or cached in another shape: read again (a good reply replaces the stale entry).
+    return _get_json(url, limiter, cache_key, ttl, body, read=(api, endpoint))
 
-    return _get_json(url, _gamma_rate_limiter, cache_key, ttl, read=("gamma", endpoint))
+
+def _gamma_request(endpoint, params=None, ttl=120):
+    """Gamma API request (public, no auth). Cached."""
+    return _cached_read("gamma", GAMMA_BASE_URL, _gamma_rate_limiter, endpoint, params, ttl)
 
 
 def _clob_request(endpoint, params=None, ttl=30, body=None):
     """CLOB API request (public reads, no auth). Cached with shorter TTL. ``body`` is what a batch read asks for."""
-    cache_key = f"clob:{endpoint}:{json.dumps(body or params or {}, sort_keys=True)}"
-    cached = _cache_get(cache_key, wait=True)
-    if cached is not None:
-        return cached
-
-    url = f"{CLOB_BASE_URL}{endpoint}"
-    if params:
-        clean_params = {k: v for k, v in params.items() if v is not None and v != ""}
-        if clean_params:
-            url += "?" + urllib.parse.urlencode(clean_params, doseq=True)
-
-    return _get_json(url, _clob_rate_limiter, cache_key, ttl, body, read=("clob", endpoint))
+    return _cached_read("clob", CLOB_BASE_URL, _clob_rate_limiter, endpoint, params, ttl, body)
 
 
 def _us_request(endpoint, params=None, ttl=60):
     """Polymarket US public gateway request (no auth). Cached."""
-    cache_key = f"us:{endpoint}:{json.dumps(params or {}, sort_keys=True)}"
-    cached = _cache_get(cache_key, wait=True)
-    if cached is not None:
-        return cached
-
-    url = f"{US_GATEWAY_BASE_URL}{endpoint}"
-    if params:
-        clean_params = {k: v for k, v in params.items() if v is not None and v != ""}
-        if clean_params:
-            url += "?" + urllib.parse.urlencode(clean_params, doseq=True)
-
-    return _get_json(url, _us_rate_limiter, cache_key, ttl, read=("us", endpoint))
+    return _cached_read("us", US_GATEWAY_BASE_URL, _us_rate_limiter, endpoint, params, ttl)
 
 
 def _data_request(endpoint, params=None, ttl=30):
     """Data API v2 request (public reads, no auth). Cached."""
-    cache_key = f"data:{endpoint}:{json.dumps(params or {}, sort_keys=True)}"
-    cached = _cache_get(cache_key, wait=True)
-    if cached is not None:
-        return cached
-
-    url = f"{DATA_BASE_URL}{endpoint}"
-    if params:
-        clean_params = {k: v for k, v in params.items() if v is not None and v != ""}
-        if clean_params:
-            url += "?" + urllib.parse.urlencode(clean_params, doseq=True)
-
-    return _get_json(url, _data_rate_limiter, cache_key, ttl, read=("data", endpoint))
+    return _cached_read("data", DATA_BASE_URL, _data_rate_limiter, endpoint, params, ttl)
 
 
 # ============================================================
@@ -186,47 +162,101 @@ def _data_request(endpoint, params=None, ttl=30):
 # error object a 503 gives and is never cached, so it cannot be read as "no markets" or a 0 price.
 
 
-def _list_or(key):
-    return (f"a list (or an object with a '{key}' list)", lambda d: isinstance(d, list) or (isinstance(d, dict) and isinstance(d.get(key), list)))
+_DECIMAL = re.compile(r"\s*[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?\s*")
 
 
-def _object_with(*keys):
-    return (
-        "an object with " + " and ".join(f"'{k}'" for k in keys) if keys else "an object",
-        lambda d: isinstance(d, dict) and all(d.get(k) is not None for k in keys),
-    )
+def _number(value):
+    """A finite number from a JSON number or a plain decimal string, else None. Never raises.
+
+    ``True``/``False``, ``"NaN"``, ``"Infinity"``, ``"0.5_0"`` and numbers too large for a float are not numbers.
+    """
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, str):
+        if not _DECIMAL.fullmatch(value):
+            return None
+    elif not isinstance(value, (int, float)):
+        return None
+    try:
+        number = float(value)
+    except (ValueError, TypeError, OverflowError):
+        return None
+    return number if math.isfinite(number) else None
 
 
-def _probability(key):
-    """A price field: a number in (0, 1]. A missing or zero price is not a price."""
+def _in_unit(value, zero_ok=False):
+    number = _number(value)
+    return number is not None and (number >= 0 if zero_ok else number > 0) and number <= 1
+
+
+def _rows(key, row_ok, what):
+    """A list whose every row passes ``row_ok``, or (when ``key``) an object with such a list under ``key``."""
 
     def ok(d):
-        value = _safe_float(d.get(key)) if isinstance(d, dict) else None
-        return value is not None and 0 < value <= 1
+        if key and isinstance(d, dict):
+            d = d.get(key)
+        return isinstance(d, list) and all(row_ok(row) for row in d)
 
-    return (f"an object with a '{key}' price in (0, 1]", ok)
+    return (f"a list of {what}" + (f" (or an object with a '{key}' list of them)" if key else ""), ok)
 
 
-_LIST = ("a list", lambda d: isinstance(d, list))
+def _has_any(*keys):
+    return lambda row: isinstance(row, dict) and any(row.get(k) not in (None, "") for k in keys)
+
+
+def _market_row(row):
+    return _has_any("id", "conditionId", "slug")(row)
+
+
+def _event_row(row):
+    markets = row.get("markets") if isinstance(row, dict) else None
+    return _has_any("id", "slug")(row) and (markets is None or (isinstance(markets, list) and all(map(_market_row, markets))))
+
+
+def _level(row):
+    return isinstance(row, dict) and _in_unit(row.get("price"), zero_ok=True) and _number(row.get("size")) is not None
+
+
+def _book(d):
+    return isinstance(d, dict) and all(isinstance(d.get(side), list) and all(map(_level, d[side])) for side in ("bids", "asks"))
+
+
+def _object(key_ok, what):
+    return (what, lambda d: isinstance(d, dict) and key_ok(d))
+
+
+def _priced(key, zero_ok=False):
+    """A price field: a finite number in (0, 1] (or [0, 1] with ``zero_ok``). A missing or non-numeric price, a boolean, NaN or one outside the range is not a price."""
+    span = "[0, 1]" if zero_ok else "(0, 1]"
+    return _object(lambda d: _in_unit(d.get(key), zero_ok=zero_ok), f"an object with a '{key}' price in {span}")
+
+
+def _point(row):
+    return isinstance(row, dict) and _number(row.get("t")) is not None and _in_unit(row.get("p"), zero_ok=True)
+
 
 _SHAPES = (
-    ("gamma", re.compile(r"/markets"), _list_or("markets")),
-    ("gamma", re.compile(r"/events"), _list_or("events")),
-    ("gamma", re.compile(r"/series"), _list_or("series")),
-    ("gamma", re.compile(r"/sports"), _LIST),
-    ("gamma", re.compile(r"/sports/market-types"), ("a list or an object", lambda d: isinstance(d, (list, dict)))),
-    # A single market or event: an object. Its callers say "not found" for one without an id.
-    ("gamma", re.compile(r"/markets/[^/]+"), _object_with()),
-    ("gamma", re.compile(r"/events/[^/]+"), _object_with()),
-    ("clob", re.compile(r"/midpoint"), _probability("mid")),
-    ("clob", re.compile(r"/price"), _object_with("price")),
-    ("clob", re.compile(r"/last-trade-price"), _object_with("price")),
-    ("clob", re.compile(r"/books"), _LIST),
-    ("clob", re.compile(r"/book"), _object_with()),
-    ("clob", re.compile(r"/prices-history"), _list_or("history")),
-    ("us", re.compile(r"/v1/markets/[^/]+/bbo"), _object_with("marketData")),
-    ("us", re.compile(r"/v1/events"), _object_with("events")),
-    ("data", re.compile(r"/v2/trades"), _object_with("data")),
+    ("gamma", re.compile(r"/markets"), _rows("markets", _market_row, "markets with an id or slug")),
+    ("gamma", re.compile(r"/events"), _rows("events", _event_row, "events with an id or slug")),
+    ("gamma", re.compile(r"/series"), _rows("series", _has_any("id"), "series with an id")),
+    ("gamma", re.compile(r"/sports"), _rows(None, _has_any("sport"), "sports with a code")),
+    (
+        "gamma",
+        re.compile(r"/sports/market-types"),
+        ("a list or an object with a 'marketTypes' list", lambda d: isinstance(d, list) or (isinstance(d, dict) and isinstance(d.get("marketTypes"), list))),
+    ),
+    ("gamma", re.compile(r"/markets/[^/]+"), _object(_market_row, "a market with an id or slug")),
+    ("gamma", re.compile(r"/events/[^/]+"), _object(_event_row, "an event with an id or slug")),
+    ("clob", re.compile(r"/midpoint"), _priced("mid")),
+    # A midpoint of 0 is no market; a side or last-trade price of 0 is still a price.
+    ("clob", re.compile(r"/price"), _priced("price", zero_ok=True)),
+    ("clob", re.compile(r"/last-trade-price"), _priced("price", zero_ok=True)),
+    ("clob", re.compile(r"/books"), _rows(None, lambda row: _book(row) and _has_any("asset_id")(row), "order books")),
+    ("clob", re.compile(r"/book"), ("an order book with 'bids' and 'asks' levels", _book)),
+    ("clob", re.compile(r"/prices-history"), _rows("history", _point, "price points")),
+    ("us", re.compile(r"/v1/markets/[^/]+/bbo"), _object(lambda d: isinstance(d.get("marketData"), dict), "an object with a 'marketData' object")),
+    ("us", re.compile(r"/v1/events"), _object(lambda d: isinstance(d.get("events"), list) and all(isinstance(e, dict) for e in d["events"]), "an object with an 'events' list")),
+    ("data", re.compile(r"/v2/trades"), _object(lambda d: isinstance(d.get("data"), list) and all(isinstance(t, dict) for t in d["data"]), "an object with a 'data' list")),
 )
 
 
@@ -236,7 +266,11 @@ def _shape_error(api, endpoint, data):
         return data
     for name, pattern, (expected, ok) in _SHAPES:
         if name == api and pattern.fullmatch(endpoint):
-            if ok(data):
+            try:
+                fits = ok(data)
+            except Exception:
+                fits = False
+            if fits:
                 return None
             return {"error": True, "status_code": "unexpected reply", "message": f"Polymarket {endpoint} did not return {expected}"}
     return {"error": True, "status_code": "unexpected reply", "message": f"No expected shape is known for Polymarket {endpoint}"}
@@ -268,22 +302,32 @@ def _data(endpoint, **kwargs):
 
 
 def _get_json(url, rate_limiter, cache_key, ttl, body=None, read=None):
-    raw, err = _http_fetch(url, rate_limiter, json.dumps(body).encode() if body else None)
-    if err is not None:
-        _shared_cache.release(f"polymarket:{cache_key}")
-        return err
+    """The decoded reply, cached; or an error dict. Never raises, and never keeps the shared-cache claim.
+
+    The caller claimed ``polymarket:{cache_key}`` in the shared cache; it is released here
+    unless the reply was kept (keeping it releases the claim).
+    """
+    kept = False
     try:
-        data = json.loads(raw.decode())
+        raw, err = _http_fetch(url, rate_limiter, json.dumps(body).encode() if body else None)
+        if err is not None:
+            return err
+        try:
+            data = json.loads(raw.decode())
+        except Exception as e:
+            return {"error": True, "message": str(e)}
+        # Checked before caching: a reply of the wrong shape is not kept for the next call.
+        shape = _shape_error(*read, data) if read else None
+        if shape:
+            return shape
+        _cache_set(cache_key, data, ttl=ttl)
+        kept = True
+        return data
     except Exception as e:
-        _shared_cache.release(f"polymarket:{cache_key}")
-        return {"error": True, "message": str(e)}
-    # Checked before caching: a reply of the wrong shape is not kept for the next call.
-    shape = _shape_error(*read, data) if read else None
-    if shape:
-        _shared_cache.release(f"polymarket:{cache_key}")
-        return shape
-    _cache_set(cache_key, data, ttl=ttl)
-    return data
+        return {"error": True, "message": f"Polymarket read failed: {e}"}
+    finally:
+        if not kept:
+            _shared_cache.release(f"polymarket:{cache_key}")
 
 
 def _http_fetch(url, rate_limiter, body=None):
