@@ -6339,6 +6339,9 @@ _BOOK_CACHE_SECONDS = {"kalshi": 15, "polymarket": 30}
 # (a one-tick move is 0.01) and the uncertainty of a de-vigged sportsbook line.
 SCAN_EV_DEFAULT_MIN_EDGE = 0.01
 LONGSHOT_FAIR_PROB = 0.10
+# Two venues that both sell a side this far under the bookmaker's fair chance moved together on news, such as a star
+# ruled out. The bookmaker's line follows minutes later, so what looks like value is a line that is out of date.
+LINE_BEHIND_GAP = 0.04
 # ESPN statuses (_espn_base.ESPN_STATUS_MAP) of a game scheduled or under way. Postponed,
 # suspended, cancelled and delayed games may never be played as scheduled, and venues can void
 # or settle them differently, so scan_arbitrage leaves them out.
@@ -6688,6 +6691,14 @@ def _slate_asks(games: list[dict], warnings: list[str] | None = None) -> dict[st
                 "time_source": "venue book timestamp" if top.get("book_time") else "read time",
             }
         )
+        if venue == "polymarket":
+            # Its identifier is one side's token: the market's own id and page name are what a link needs.
+            quotes[game["event_id"]][-1].update({k: v for k in ("market_id", "slug") if (v := game["contracts"][venue].get(k))})
+    for side_quotes in quotes.values():
+        asks = {quote["side"]: quote["ask"] for quote in side_quotes if quote["venue"] == "polymarket"}
+        for quote in side_quotes:
+            if quote["venue"] == "polymarket" and len(asks) == 2:
+                quote["other_ask"] = asks["away" if quote["side"] == "home" else "home"]
     return quotes
 
 
@@ -6826,6 +6837,19 @@ def scan_arbitrage(request_data: dict) -> dict:
     return _with_quote_ages(_scan_arbitrage(request_data))
 
 
+def _line_behind(game: dict, quotes: list[dict]) -> str | None:
+    """Why this game's fair chances are out of date, when both venues sell one side far under them."""
+    for side in ("home", "away"):
+        gaps = {q["venue"]: round(game["fair"][side] - q["ask"], 6) for q in quotes if q["side"] == side}
+        if len(gaps) > 1 and min(gaps.values()) >= LINE_BEHIND_GAP:
+            team = game["identity"][side]["name"]
+            return (
+                f"both venues sell {team} far under the bookmaker's fair chance: its line has not caught up"
+                " with news yet, such as an injury, so there is no fair chance to compare a price with"
+            )
+    return None
+
+
 @_odds_cached("scan_ev", ("sport", "date", "query"))
 @_kalshi_gap_scope
 def _scan_ev(request_data: dict) -> dict:
@@ -6846,6 +6870,8 @@ def _scan_ev(request_data: dict) -> dict:
     game, that lose the least per dollar at the fair probability. A side whose fair
     probability is under 10% is counted in ``longshots_left_out``, never listed for a
     slate: removing the margin in proportion overstates longshots by a point or two.
+    A game whose sides both venues price far from the bookmaker's line is no value either:
+    that line is behind the news. A slate names it in ``skipped``, a query in ``line_behind``.
     """
     params = request_data.get("params", {})
     fee, err = _scan_fee(params)
@@ -6887,6 +6913,9 @@ def _scan_ev(request_data: dict) -> dict:
     _price_fees(params.get("sport", "").lower(), quotes, fee, warnings)
     sides, longshots = [], 0
     for game in priced:
+        behind = _line_behind(game, quotes.get(game["event_id"], []))
+        if behind:
+            game["notes"].append(behind)
         for quote in quotes.get(game["event_id"], []):
             cost = quote["cost"]
             fair_prob = game["fair"][quote["side"]]
@@ -6895,6 +6924,8 @@ def _scan_ev(request_data: dict) -> dict:
                 continue
             if fair_prob < LONGSHOT_FAIR_PROB and not query:
                 longshots += 1
+                continue
+            if behind and not query:
                 continue
             row = {
                 "event_id": game["event_id"],
@@ -6910,11 +6941,16 @@ def _scan_ev(request_data: dict) -> dict:
                     "away": game["book"]["away_odds"],
                     "provider": game["book"]["provider"],
                 },
+                **({"line_behind": behind} if behind else {}),
             }
             sides.append((edge, fair_prob / cost - 1.0, row))
     # The edge as shown decides, so a side shown at the minimum is never left out; the
     # order is the unrounded edge, so sides shown level keep their true order.
-    value = [(edge, row) for edge, _ev, row in sides if edge > 0 and row["edge"] >= min_edge]
+    value = [
+        (edge, row)
+        for edge, _ev, row in sides
+        if edge > 0 and row["edge"] >= min_edge and "line_behind" not in row
+    ]
     opportunities = [row for _edge, row in sorted(value, key=lambda side: -side[0])]
     closest = {}
     if query or not opportunities:
