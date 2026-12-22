@@ -20,6 +20,7 @@ import math
 import os
 import re
 import threading
+import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
@@ -2473,8 +2474,8 @@ def _season_market(sport: str, word) -> str | None:
     return _SEASON_MARKET_WORDS.get(sport, {}).get(word)
 
 
-#: A price as Kalshi writes one: digits and at most one point ("0.6500", ".20"), nothing else.
-_SEASON_PRICE = re.compile(r"(?:\d+(?:\.\d*)?|\.\d+)\Z")
+#: A price as Kalshi writes one: ASCII digits, at most one point and four places ("0.6500", ".20").
+_SEASON_PRICE = re.compile(r"(?:[0-9]+(?:\.[0-9]{0,4})?|\.[0-9]{1,4})\Z")
 #: Every state Kalshi gives a contract; a row in any other (or none) is not read.
 _SEASON_OPEN_STATES = ("active", "open")
 _SEASON_SHUT_STATES = (
@@ -2484,7 +2485,10 @@ _SEASON_SHUT_STATES = (
 
 
 def _season_cents(market: dict, key: str):
-    """A quote in cents, exact (``"0.0660"`` is 6.6): None when not listed, False when not a price."""
+    """A quote in cents, exact (``"0.0660"`` is 6.6): None when not listed, False when not a price.
+
+    Four places of a dollar are two of a cent, so the float returned is the price written.
+    """
     raw = market.get(f"{key}_dollars")
     scale = 100
     if raw in (None, ""):
@@ -2498,7 +2502,6 @@ def _season_cents(market: dict, key: str):
         return False
     try:
         value = Decimal(raw if isinstance(raw, str) else repr(raw))
-        # Range first: scaled, "1.000...01" would round to exactly 100.
         if not value.is_finite() or not 0 <= value <= 100 // scale:
             return False
         cents = value * scale
@@ -2518,11 +2521,12 @@ def _season_row_closed(market: dict, now: datetime):
     close = market.get("close_time")
     if close in (None, ""):
         return False
+    # A date alone, or "2026-12-22X15", is no close time.
+    if not isinstance(close, str) or len(close) < 11 or close[10] not in "Tt":
+        return "has a close time that is not a time"
     try:
-        if close[10] not in "Tt":  # a date alone, or "2026-12-22X15", is no close time
-            raise ValueError
         when = datetime.fromisoformat(close.replace("Z", "+00:00"))
-    except (IndexError, TypeError, ValueError):
+    except ValueError:
         return "has a close time that is not a time"
     if when.tzinfo is None:
         when = when.replace(tzinfo=ZoneInfo("UTC"))  # Kalshi's times are UTC
@@ -2543,11 +2547,38 @@ def _season_text(event: dict, field: str, default: str) -> str:
     return value.strip() if isinstance(value, str) and value.strip() else default
 
 
+def _season_row(m: dict, ticker: str, title: str, now: datetime):
+    """One row read on its own: the open row, "closed", or why it cannot be read."""
+    closed = _season_row_closed(m, now)
+    if isinstance(closed, str):
+        return closed
+    if closed:
+        return "closed"
+    quotes = {key: _season_cents(m, key) for key in ("yes_bid", "no_bid", "yes_ask", "no_ask")}
+    # A bid of 100 on an open row is no price either: nobody pays a dollar for a dollar.
+    if any(value is False for value in quotes.values()) or 100 in (quotes["yes_bid"], quotes["no_bid"]):
+        return "has a bid of 100 or a quote outside 0-100 cents"
+    name = _season_name(m)
+    if name is None:
+        return "names no one"
+    row = {
+        "ticker": m["ticker"],
+        "name": name,
+        "title": f"{title.rstrip('?')}: {name}",
+        "yes_price": quotes["yes_bid"],
+        "no_price": quotes["no_bid"],
+    }
+    if quotes["yes_ask"] is not None:
+        row["yes_ask"] = quotes["yes_ask"]
+    return row
+
+
 def _season_events(found: list, series: str, unusable: list, now: datetime) -> list:
     """Each open season of ``series``, from every copy of each event the pages sent.
 
-    Each copy is checked before copies are joined: a later page that repeats an event
-    can be malformed, or of another series, while the first one is sound.
+    Every copy of an event, and every copy of a row, is read on its own before any are
+    joined: a bad copy is named and never replaces a good one. Copies that disagree,
+    or one row under two events, cannot say which is right: named, and not read.
     Raises ValueError for an event Kalshi did not send whole: no answer can rest on it.
     """
     copies: dict = {}
@@ -2565,118 +2596,89 @@ def _season_events(found: list, series: str, unusable: list, now: datetime) -> l
             unusable.append(f"event {ticker!r} is not in {series}")
             continue
         copies.setdefault(ticker, []).append(event)
-    return [_season_event(ticker, events, series, unusable, now) for ticker, events in copies.items()]
+    read: dict = {}  # row ticker -> [(event ticker, copy number, row or "closed")]
+    for ticker, events in copies.items():
+        title = _season_text(events[0], "title", series)
+        number = 0
+        for copy_number, event in enumerate(events):
+            for m in event["markets"]:
+                number += 1
+                if not isinstance(m, dict):
+                    unusable.append(f"row {number} of {ticker} is not a market")
+                    continue
+                row_ticker = m.get("ticker")
+                if not isinstance(row_ticker, str) or not row_ticker.strip():
+                    unusable.append(f"row {number} of {ticker} has no ticker")
+                    continue
+                if (
+                    not row_ticker.startswith(f"{ticker}-")
+                    or not row_ticker[len(ticker) + 1 :].strip()
+                    or m.get("event_ticker", ticker) != ticker
+                ):
+                    unusable.append(f"{row_ticker!r} is not a row of {ticker}")
+                    continue
+                row = _season_row(m, ticker, title, now)
+                if isinstance(row, str) and row != "closed":
+                    unusable.append(f"{row_ticker} {row}")
+                    continue
+                read.setdefault(row_ticker, []).append((ticker, copy_number, row))
+    kept: dict = {ticker: [] for ticker in copies}
+    for row_ticker, seen in read.items():
+        if len({ticker for ticker, _, _ in seen}) > 1:
+            unusable.append(f"{row_ticker} is listed under two events; not read")
+            continue
+        if any(row != seen[0][2] for _, _, row in seen):
+            unusable.append(f"{row_ticker} is listed twice with different quotes; not read")
+            continue
+        if len({copy_number for _, copy_number, _ in seen}) < len(seen):
+            unusable.append(f"{row_ticker} is listed twice; counted once")
+        if seen[0][2] != "closed":
+            kept[seen[0][0]].append(seen[0][2])
+    return [_season_event(ticker, copies[ticker][0], series, rows) for ticker, rows in kept.items()]
 
 
-def _season_rows(ticker: str, events: list, unusable: list) -> list:
-    """(number, row) for every row of every copy, numbered across copies.
-
-    A row repeated in one copy counts once and is named; one a later copy repeats is
-    the later page's, the fresher read of its price.
-    """
-    rows, index, number = [], {}, 0
-    for event in events:
-        in_copy = set()
-        for m in event["markets"]:
-            number += 1
-            row_ticker = m.get("ticker") if isinstance(m, dict) else None
-            if not isinstance(row_ticker, str) or not row_ticker.strip():
-                rows.append((number, m))
-                continue
-            if row_ticker in in_copy:
-                unusable.append(f"{row_ticker} is listed twice; counted once")
-                continue
-            in_copy.add(row_ticker)
-            if row_ticker in index:
-                rows[index[row_ticker]] = (number, m)
-            else:
-                index[row_ticker] = len(rows)
-                rows.append((number, m))
-    return rows
-
-
-def _season_event(ticker: str, events: list, series: str, unusable: list, now: datetime) -> dict | None:
+def _season_event(ticker: str, event: dict, series: str, rows: list) -> dict | None:
     """One open season: its priced names by best bid, or None when nothing is open."""
-    title = _season_text(events[0], "title", series)
-    season = _season_text(events[0], "sub_title", ticker[len(series) + 1 :])
-    priced, unbid, open_rows = [], [], 0
-    for number, m in _season_rows(ticker, events, unusable):
-        if not isinstance(m, dict):
-            unusable.append(f"row {number} of {ticker} is not a market")
-            continue
-        row_ticker = m.get("ticker")
-        if not isinstance(row_ticker, str) or not row_ticker.strip():
-            unusable.append(f"row {number} of {ticker} has no ticker")
-            continue
-        if (
-            not row_ticker.startswith(f"{ticker}-")
-            or not row_ticker[len(ticker) + 1 :].strip()
-            or m.get("event_ticker", ticker) != ticker
-        ):
-            unusable.append(f"{row_ticker!r} is not a row of {ticker}")
-            continue
-        closed = _season_row_closed(m, now)
-        if isinstance(closed, str):
-            unusable.append(f"{row_ticker} {closed}")
-            continue
-        if closed:
-            continue
-        quotes = {key: _season_cents(m, key) for key in ("yes_bid", "no_bid", "yes_ask", "no_ask")}
-        # A bid of 100 on an open row is no price either: nobody pays a dollar for a dollar.
-        if any(value is False for value in quotes.values()) or 100 in (quotes["yes_bid"], quotes["no_bid"]):
-            unusable.append(f"{row_ticker} has a bid of 100 or a quote outside 0-100 cents")
-            continue
-        name = _season_name(m)
-        if name is None:
-            unusable.append(f"{row_ticker} names no one")
-            continue
-        open_rows += 1
-        row = {
-            "ticker": row_ticker,
-            "name": name,
-            "title": f"{title.rstrip('?')}: {name}",
-            "yes_price": quotes["yes_bid"],
-            "no_price": quotes["no_bid"],
-        }
-        if quotes["yes_ask"] is not None:
-            row["yes_ask"] = quotes["yes_ask"]
-        if quotes["yes_bid"]:
-            priced.append(row)
-        else:
-            unbid.append(row)
-    if not open_rows:
+    if not rows:
         return None
+    priced = [row for row in rows if row["yes_price"]]
     if priced:
         shown = sorted(priced, key=lambda row: -row["yes_price"])
     else:
         # An ask of 100 is no offer: Kalshi lists it when nobody sells.
-        shown = sorted((row for row in unbid if 0 < (row.get("yes_ask") or 0) < 100), key=lambda row: -row["yes_ask"])
+        shown = sorted((row for row in rows if 0 < (row.get("yes_ask") or 0) < 100), key=lambda row: -row["yes_ask"])
     return {
         "event_ticker": ticker,
-        "title": title,
-        "season": season,
-        "names_listed": open_rows,
+        "title": _season_text(event, "title", series),
+        "season": _season_text(event, "sub_title", ticker[len(series) + 1 :]),
+        "names_listed": len(rows),
         "names_bid": len(priced),
         "markets": shown[:_SEASON_NAMES_SHOWN],
     }
 
 
-def _season_forget_pages(query: dict) -> None:
-    """Drop the pages of ``query`` from Kalshi's page cache: a page that could not be
-    read whole must not answer the next call too, after Kalshi has mended it."""
-    from sports_skills.kalshi import _connector as kalshi
+#: Seconds Kalshi's pages are cached. A list read with a gap is read afresh this long,
+#: so a page cached in that read is never read again: it has gone by then.
+_SEASON_PAGE_SECONDS = 60
+_season_gaps: dict = {}  # series -> monotonic time its afresh window ends, in this process
+_season_gaps_lock = threading.Lock()
 
-    query = {**query, "limit": 200}
-    for _ in range(kalshi._MAX_LISTING_PAGES):
-        key = kalshi._cache_key("/events", query)
-        page = kalshi._cache_get(key)
-        with kalshi._cache_lock:
-            kalshi._cache.pop(key, None)
-        _shared_cache.forget(f"kalshi:{key}")
-        cursor = page.get("cursor") if isinstance(page, dict) else None
-        if not isinstance(cursor, str) or not cursor:
-            return
-        query = {**query, "cursor": cursor}
+
+def _season_gap_key(series: str) -> str:
+    return f"markets:season-odds-gap:{series}"
+
+
+def _season_had_gap(series: str) -> bool:
+    with _season_gaps_lock:
+        if _season_gaps.get(series, 0) > time.monotonic():
+            return True
+    return _shared_cache.get(_season_gap_key(series)) is not None  # another process's read
+
+
+def _season_note_gap(series: str) -> None:
+    with _season_gaps_lock:
+        _season_gaps[series] = time.monotonic() + _SEASON_PAGE_SECONDS
+    _shared_cache.put(_season_gap_key(series), True, _SEASON_PAGE_SECONDS)
 
 
 def _season_line(event: dict) -> str:
@@ -2723,10 +2725,16 @@ def get_season_odds(request_data: dict) -> dict:
     base = {"sport": sport, "market": market, "series": ticker}
     unusable: list = []
     query = {"status": "open", "with_nested_markets": "true", "series_ticker": ticker}
+    ttl = _SEASON_PAGE_SECONDS
+    if _season_had_gap(ticker):
+        # The last read had a gap: a page it cached may be the broken one. Read every page
+        # afresh and store none: a parameter of None is not sent, but keys a cache of its own.
+        query["season_odds_afresh"] = None
+        ttl = -1  # stored already gone: from memory and from the shared cache
     try:
         # One list, read page by page: each page's copy of an event is checked before copies are joined.
         read: dict = {}
-        found, err = _fetch_events_paged(query, None, ttl=60, report=read, budget=_page_budget())
+        found, err = _fetch_events_paged(query, None, ttl=ttl, report=read, budget=_page_budget())
         failed = [ticker] if err and not found else []
         partial = [ticker] if err and found else []
         errors = {ticker: err.get("message", "")} if err else {}
@@ -2740,9 +2748,8 @@ def get_season_odds(request_data: dict) -> dict:
         failed, partial, errors, cut, events = [ticker], [], {ticker: reason}, {}, []
     gaps = _gap_fields(failed, partial, errors, cut)
     _record_kalshi({"status": True, "data": gaps})
-    if gaps or unusable:
-        _season_forget_pages(query)
     if gaps:
+        _season_note_gap(ticker)
         # The favourite can be on the part not read: give none, and never "not open".
         return _error(
             f"Kalshi's {sport} {market} list ({ticker}) was not read whole, so no favourite is given: "
