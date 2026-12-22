@@ -126,7 +126,7 @@ def search_entity(*, query: str, sport: str | None = None) -> dict:
 def get_game_lines(
     *, sport: str, query: str | None = None, line: str | None = None, date: str | None = None
 ) -> dict:
-    """Over/unders and spreads with prices: "over/under tonight?", "Lakers spread", "will the Chiefs cover?".
+    """Over/unders and spreads with prices: "good over bets", "Lakers spread", "favored by how much?", "will they cover?".
 
     Without ``query`` each game gives its total and its spread nearest an even price. With a
     team's name it gives that game's other lines too, except the ones priced below 10 or above 90 cents.
@@ -454,7 +454,7 @@ def scan_ev(
     fee_per_contract: float | None = None,
     min_edge: float | None = None,
 ) -> dict:
-    """Slate scan: executable Kalshi/Polymarket asks below ESPN's de-vigged fair probability.
+    """Value scan of game winners, not totals or spreads: Kalshi/Polymarket asks below ESPN's de-vigged probability.
 
     Only pregame games with an ESPN moneyline, and only contracts verified to be
     that game's full-game winner market (as evaluate_market checks). Lists the
