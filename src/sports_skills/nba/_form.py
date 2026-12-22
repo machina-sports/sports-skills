@@ -60,59 +60,83 @@ def _read(season, split):
     return players, None
 
 
+def _averages(line):
+    """Our name -> the line's average, or None when ESPN sent no averages for it."""
+    averages = (line or {}).get("averageStats")
+    if not isinstance(averages, dict):
+        return None
+    return {name: round(averages.get(number) or 0, 1) for name, number in _STATS.items()}
+
+
 def get_hot_players(request_data):
     params = request_data.get("params", {})
-    days, stat = params.get("days") or 7, str(params.get("stat") or "points").lower()
+    days = 7 if params.get("days") is None else params["days"]
+    stat = str(params.get("stat") or "points").lower()
+    limit = 10 if params.get("limit") is None else params["limit"]
     if days not in _WINDOWS:
         return {"error": True, "message": f"days must be 7, 15 or 30, got {days!r}."}
     if stat not in _STATS:
         return {"error": True, "message": f"stat must be one of points, rebounds, assists or threes, got {stat!r}."}
-    max_rostered = 100 if params.get("max_rostered") is None else params["max_rostered"]
+    if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1:
+        return {"error": True, "message": f"limit must be a whole number of at least 1, got {limit!r}."}
+    max_rostered = params.get("max_rostered")
     season = _end_year_season()
     listed, err = _read(season, _WINDOWS[days])
     if err:
         return err
     teams = {team["id"]: team["name"] for team in get_teams().get("teams") or []}
 
-    rows = []
+    rows, hot = [], 0
     for item in listed:
-        player = item["player"]
+        player = item.get("player") or {}
         # Source 0 is games played; the others are projections.
         splits = {
-            line["statSplitTypeId"]: line
+            line.get("statSplitTypeId"): line
             for line in player.get("stats") or []
-            if line["statSourceId"] == 0 and line["seasonId"] == season
+            if line.get("statSourceId") == 0 and line.get("seasonId") == season
         }
         window, whole = splits.get(_WINDOWS[days]), splits.get(0)
         games = int((window or {}).get("stats", {}).get(_GAMES) or 0)
-        if not whole or games < _MIN_GAMES:
+        now, usual = _averages(window), _averages(whole)
+        if not now or not usual or games < _MIN_GAMES:
             continue
-        now, usual = (
-            {name: round(line["averageStats"].get(number) or 0, 1) for name, number in _STATS.items()}
-            for line in (window, whole)
-        )
+        hot += 1
+        rostered = (player.get("ownership") or {}).get("percentOwned")
+        # An unknown share cannot be shown to be at most max_rostered.
+        if max_rostered is not None and (rostered is None or rostered > max_rostered):
+            continue
         row = {
-            "name": player["fullName"],
-            "team": teams.get(str(player["proTeamId"]), ""),
+            "name": player.get("fullName", ""),
+            "team": teams.get(str(player.get("proTeamId")), ""),
             "games": games,
             **now,
             f"{stat}_season": usual[stat],
             f"{stat}_change": round(now[stat] - usual[stat], 1),
-            "rostered_percent": round(player["ownership"]["percentOwned"]),
+            "rostered_percent": None if rostered is None else round(rostered),
         }
-        if row["rostered_percent"] > max_rostered:
-            continue
         if player.get("injuryStatus") not in (None, "ACTIVE"):
             row["injury_status"] = player["injuryStatus"].lower().replace("_", " ")
         rows.append(row)
 
-    limit = params.get("limit") or 10
     data = {
         "season": f"{season - 1}-{season % 100:02d}",
         "days": days,
         "stat": stat,
+        "players_checked": len(listed),
         "players": sorted(rows, key=lambda row: -row[stat])[:limit],
         "biggest_rises": sorted(rows, key=lambda row: -row[f"{stat}_change"])[: min(limit, 5)],
     }
-    message = "" if rows else f"No NBA player has two games in the last {days} days."
+    # ESPN is asked for its most rostered players only, so a less rostered one is never seen.
+    checked = f"the {len(listed)} most-rostered NBA players ESPN fantasy returned (asked for {_PLAYERS})"
+    if not hot:
+        message = f"None of {checked} has two games in the last {days} days."
+    elif max_rostered is not None and not rows:
+        message = (
+            f"None of {checked} with two games in the last {days} days is rostered in at most {max_rostered}% of"
+            " leagues. Players outside that list were not checked."
+        )
+    elif max_rostered is not None:
+        message = f"Only {checked} were checked. Players outside that list were not."
+    else:
+        message = ""
     return {"status": True, "data": data, "message": message}

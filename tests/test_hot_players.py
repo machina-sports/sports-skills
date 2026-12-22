@@ -122,6 +122,63 @@ def test_a_waiver_pickup_is_hot_and_still_free_in_most_leagues(served):
         ("Free Agent", 31),
     ]
     assert [row["name"] for row in out["biggest_rises"]] == ["Hurt Free Agent", "Free Agent"]
+    assert out["players_checked"] == 3
+
+
+def test_a_rostered_filter_says_only_the_most_rostered_were_checked(served):
+    served(_player("Star", 13, 25.0, 30.0, rostered=80.0), _player("Starter", 30, 18.0, 22.0, rostered=75.0))
+    out = nba.get_hot_players(max_rostered=10)
+    assert out["status"] is True and out["data"]["players"] == [] and out["data"]["players_checked"] == 2
+    assert out["message"] == (
+        "None of the 2 most-rostered NBA players ESPN fantasy returned (asked for 250) with two games in the last 7"
+        " days is rostered in at most 10% of leagues. Players outside that list were not checked."
+    )
+    found = nba.get_hot_players(max_rostered=75)
+    assert [row["name"] for row in found["data"]["players"]] == ["Starter"]
+    assert found["message"] == (
+        "Only the 2 most-rostered NBA players ESPN fantasy returned (asked for 250) were checked."
+        " Players outside that list were not."
+    )
+
+
+def test_the_rostered_filter_keeps_a_player_exactly_at_it(served):
+    served(_player("At It", 13, 10.0, 20.0, rostered=50.0), _player("Just Over", 30, 10.0, 25.0, rostered=50.4))
+    out = nba.get_hot_players(max_rostered=50)["data"]
+    assert [(row["name"], row["rostered_percent"]) for row in out["players"]] == [("At It", 50)]
+
+
+def test_an_unknown_rostered_share_or_missing_averages_do_not_break_the_list(served):
+    unknown = _player("Two Way", 13, 10.0, 24.0, rostered=None)
+    no_ownership = _player("New Signing", 30, 10.0, 23.0)
+    del no_ownership["player"]["ownership"]
+    no_averages = _player("No Averages", 30, 10.0, 40.0)
+    del no_averages["player"]["stats"][1]["averageStats"]
+    served(unknown, no_ownership, no_averages, _player("Steady", 30, 20.0, 22.0, rostered=40.0))
+    out = nba.get_hot_players()["data"]
+    assert [(row["name"], row["rostered_percent"]) for row in out["players"]] == [
+        ("Two Way", None),
+        ("New Signing", None),
+        ("Steady", 40),
+    ]
+    # A share that is not known cannot be shown to be under the limit.
+    assert [row["name"] for row in nba.get_hot_players(max_rostered=50)["data"]["players"]] == ["Steady"]
+
+
+@pytest.mark.parametrize(
+    ("params", "message"),
+    [
+        ({"limit": -1}, "limit must be a whole number of at least 1, got -1."),
+        ({"limit": 0}, "limit must be a whole number of at least 1, got 0."),
+        ({"limit": "5"}, "limit must be a whole number of at least 1, got '5'."),
+        ({"limit": True}, "limit must be a whole number of at least 1, got True."),
+        ({"days": 0}, "days must be 7, 15 or 30, got 0."),
+    ],
+)
+def test_a_limit_or_window_that_makes_no_sense_is_refused(served, params, message):
+    calls = served(_player("Steady", 30, 20.0, 22.0))
+    out = _form.get_hot_players({"params": params})
+    assert out == {"error": True, "message": message}
+    assert calls == []
 
 
 @pytest.mark.parametrize(("params", "message"), [({"days": 5}, "7, 15 or 30"), ({"stat": "dunks"}, "points, rebounds")])
@@ -136,7 +193,9 @@ def test_no_games_and_no_answer_are_different(served):
     served(_player("Resting", 13, 25.0, None))
     out = nba.get_hot_players()
     assert out["status"] is True and out["data"]["players"] == []
-    assert out["message"] == "No NBA player has two games in the last 7 days."
+    assert out["message"] == (
+        "None of the 1 most-rostered NBA players ESPN fantasy returned (asked for 250) has two games in the last 7 days."
+    )
     served(error={"error": True, "message": "HTTP 503"})
     assert nba.get_hot_players()["status"] is False
 
