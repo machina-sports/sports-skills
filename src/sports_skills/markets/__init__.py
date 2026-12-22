@@ -154,11 +154,13 @@ def get_upsets(*, sport: str | None = None, date: str | None = None, limit: int 
 
     Covers the NBA, NFL, NHL, MLB, WNBA and college football and basketball in one call. Each game is
     priced only from its own settled Kalshi listing, at the winner's last trade before ESPN's scheduled
-    start (to the minute in the final hour, to the hour before that, never older than 24 hours); each
+    start (to the minute in the final hour, to the hour before that, less than 24 hours old); each
     upset gives that price exactly (winner_price), in percent (winner_chance_before) and its time
-    (price_time). A finished game without a provable listing or a recent trade is named in
-    without_a_price with the reason; a tie is a finished game with no upset. A league whose schedule
-    or listings could not be read whole is named in incomplete.
+    (price_time). A neutral-site game listed with its teams the other way round is still its own
+    listing when no other game that day has the same two teams. A finished game without a provable
+    listing or a recent trade is named in without_a_price with the reason; a tie is a finished game
+    with no upset. A league whose schedule, listings or price history could not be read whole is
+    named in incomplete.
 
     Args:
         sport: "nba", "nfl", "nhl", "mlb", "wnba", "cfb" or "cbb". Omit, or "all", for all of them.
