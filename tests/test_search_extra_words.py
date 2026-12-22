@@ -12,7 +12,7 @@ def search(monkeypatch):
         {"event_ticker": f"E{n}", "title": title, "markets": [{"ticker": f"E{n}-A", "title": "A wins", "status": "active"}]}
         for n, title in enumerate(titles)
     ]
-    monkeypatch.setattr(kalshi, "_fetch_events_paged", lambda query, max_events, ttl=60, report=None: (events, None))
+    monkeypatch.setattr(kalshi, "_fetch_events_paged", lambda query, max_events, ttl=60, report=None, budget=None: (events, None))
 
     def run(query):
         found = kalshi.search_markets({"params": {"sport": "cfb", "query": query}})
@@ -38,7 +38,7 @@ def test_a_team_search_reads_the_whole_list(monkeypatch):
     # College basketball lists 94 games on a weekday; a search saw the first 50.
     # A search reads to the end of the list (None); a bare listing stops at its limit.
     asked = []
-    monkeypatch.setattr(kalshi, "_fetch_events_paged", lambda query, max_events, ttl=60, report=None: (asked.append(max_events), ([], None))[1])
+    monkeypatch.setattr(kalshi, "_fetch_events_paged", lambda query, max_events, ttl=60, report=None, budget=None: (asked.append(max_events), ([], None))[1])
     kalshi.search_markets({"params": {"series_ticker": "KXNCAAMBGAME", "query": "Furman"}})
     kalshi.search_markets({"params": {"series_ticker": "KXNCAAMBGAME"}})
     assert asked == [None, 50]

@@ -4717,6 +4717,11 @@ _TICKER_MONTHS = {
 _VS_RE = re.compile(r"\s+(?:vs\.?|@|at)\s+", re.IGNORECASE)
 
 
+def _kalshi_game_listing(sport: str, report: dict) -> list[dict]:
+    """Every open event of the sport's Kalshi game series, read whole. Thin seam for tests."""
+    return _search_kalshi("", sport, report=report, series_ticker=f"{KALSHI_SERIES[sport]}GAME", limit=1000)
+
+
 def _parse_kalshi_game_event(event_ticker: str) -> tuple[str, str] | None:
     """Parse a Kalshi game event ticker -> (date 'YYYY-MM-DD', team_concat)."""
     m = _KALSHI_GAME_RE.match(event_ticker or "")
@@ -4926,19 +4931,14 @@ def match_markets(request_data: dict) -> dict:
     warnings: list[str] = []
 
     # --- Kalshi game events ---
-    kalshi_events = []
-    try:
-        from sports_skills import kalshi
-
-        result = kalshi.get_todays_events(sport=sport, limit=200)
-        if result.get("status"):
-            kalshi_events = result.get("data", {}).get("events", []) or []
-            if _kalshi_gap(result):
-                warnings.append(f"Kalshi listing is incomplete: {_kalshi_gap(result)}")
-        else:
-            warnings.append(f"Kalshi fetch failed: {result.get('message', '')}")
-    except Exception as exc:
-        warnings.append(f"Kalshi fetch failed: {exc}")
+    # The game series read whole, as the board and the scans read it: a slice
+    # taken before the date filter would drop the games past it unsaid.
+    kalshi_report: dict = {}
+    kalshi_events = _kalshi_game_listing(sport, kalshi_report)
+    if kalshi_report.get("transport") == "error":
+        warnings.append(f"Kalshi fetch failed: {kalshi_report.get('detail', '')}")
+    elif kalshi_report.get("incomplete"):
+        warnings.append(f"Kalshi listing is incomplete: {kalshi_report['incomplete']}")
 
     kalshi_games = []
     for ev in kalshi_events:
@@ -5726,9 +5726,10 @@ def _kalshi_game_search(
 
     ``report["gaps"]`` collects why the listing is not whole: a search that failed, or one read only in part.
     """
-    from sports_skills.kalshi._connector import search_markets as _kalshi_search
+    from sports_skills.kalshi._connector import _find_markets
 
-    result = _kalshi_search(
+    # Every match: a cap would leave this game's market out and call a complete read partial.
+    result = _find_markets(
         {
             "params": {
                 "series_ticker": series_ticker,
@@ -5736,7 +5737,8 @@ def _kalshi_game_search(
                 "status": status,
                 "limit": limit,
             }
-        }
+        },
+        cap=False,
     )
     gap = _kalshi_gap(result) if result.get("status") else result.get("message") or "Kalshi search failed"
     if gap and report is not None:

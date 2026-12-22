@@ -202,8 +202,16 @@ def _check_error(response):
 #: How far one listing is read: 25 pages of 200 events. A search past it says so.
 _MAX_LISTING_PAGES = 25
 
+#: Pages one public call may read, shared by all its lists and retries: 50 pages
+#: of 200 events. What it leaves unread is named, as a listing past its bound is.
+_SEARCH_PAGE_BUDGET = 50
 
-def _fetch_events_paged(base_query, max_events, ttl=60, report=None):
+
+def _page_budget():
+    return {"pages": _SEARCH_PAGE_BUDGET}
+
+
+def _fetch_events_paged(base_query, max_events, ttl=60, report=None, budget=None):
     """Collect `/events` pages, following Kalshi's cursor until exhaustion.
 
     Kalshi caps `/events` at 200 items per page; a single un-paged call
@@ -214,8 +222,9 @@ def _fetch_events_paged(base_query, max_events, ttl=60, report=None):
     read before it and error says why the rest is missing.
 
     ``max_events=None`` reads the whole listing, up to ``_MAX_LISTING_PAGES``.
-    A listing left unread (that bound, or a cursor Kalshi repeats) is named in
-    ``report["cut"]``.
+    ``budget`` (from ``_page_budget``) is shared by every listing of one call:
+    each page read spends one. A listing left unread (either bound, or a cursor
+    Kalshi repeats) is named in ``report["cut"]``.
     """
     events = []
     cursor = ""
@@ -223,18 +232,23 @@ def _fetch_events_paged(base_query, max_events, ttl=60, report=None):
     for _ in range(_MAX_LISTING_PAGES):
         if max_events is not None and len(events) >= max_events:
             break
+        if budget is not None and budget["pages"] <= 0:
+            _cut(report, f"not read past this search's budget of {_SEARCH_PAGE_BUDGET} pages ({len(events)} events)")
+            break
         query = dict(base_query)
         query["limit"] = 200 if max_events is None else min(200, max_events - len(events))
         if cursor:
             query["cursor"] = cursor
+        if budget is not None:
+            budget["pages"] -= 1
         response = _request("/events", params=query, ttl=ttl)
         err = _check_error(response)
         if err:
             return events[:max_events], err
-        page = response.get("events", [])
-        events.extend(page)
+        events.extend(response.get("events", []))
         cursor = response.get("cursor", "")
-        if not cursor or not page:
+        # An empty page that still carries a cursor is not the end: the next page may hold the match.
+        if not cursor:
             break
         if cursor in seen:
             _cut(report, "Kalshi repeated a page cursor")
@@ -776,7 +790,8 @@ def get_todays_events(request_data):
             'seriea', 'ligue1', 'mls', 'worldcup', 'f1'.
         limit (int): Max events per series (default: 50, max: 1000), and cap
             on the merged event list. Each series is paged through in full
-            (cursor-following).
+            (cursor-following), on one page budget as ``search_markets``; a
+            list not read to the end is named in the message.
     """
     try:
         params = request_data.get("params", {})
@@ -797,6 +812,8 @@ def get_todays_events(request_data):
         seen_tickers = set()
         last_err = None
         failed_series, partial_series, errors = [], [], {}
+        cut = {}  # lists that answered every page read but were not read to the end, and why
+        budget = _page_budget()
         for series_ticker in series_tickers:
             query = {
                 "series_ticker": series_ticker,
@@ -804,7 +821,10 @@ def get_todays_events(request_data):
                 "with_nested_markets": "true",
             }
 
-            events, err = _fetch_events_paged(query, max_events=limit, ttl=60)
+            read = {}
+            events, err = _fetch_events_paged(query, max_events=limit, ttl=60, report=read, budget=budget)
+            if read.get("cut"):
+                cut[series_ticker] = read["cut"]
             if err:
                 last_err = err
                 errors[series_ticker] = err.get("message", "")
@@ -840,7 +860,7 @@ def get_todays_events(request_data):
             return last_err
 
         # Some lists failed: what was read is returned, and the gap is said, as search_markets does.
-        missing = _missing_lists(failed_series, partial_series, errors)
+        missing = _gap_note(failed_series, partial_series, errors, cut)
         return _success(
             {
                 "events": all_events[:limit],
@@ -848,6 +868,7 @@ def get_todays_events(request_data):
                 "sport": sport,
                 **({"failed_series": failed_series} if failed_series else {}),
                 **({"partial_series": partial_series} if partial_series else {}),
+                **_cut_fields(cut),
             },
             f"Retrieved {len(all_events[:limit])} {sport.upper()} events"
             + (f"; the listing is incomplete, {missing}" if missing else ""),
@@ -863,6 +884,20 @@ def _missing_lists(failed_series, partial_series, errors):
         [f"{name} failed: {errors[name]}" for name in failed_series]
         + [f"{name} (after its first page) failed: {errors[name]}" for name in partial_series]
     )
+
+
+def _gap_note(failed_series, partial_series, errors, cut):
+    """Every list not read whole, and why, in one sentence; '' when all were."""
+    return "; ".join(filter(None, [_missing_lists(failed_series, partial_series, errors), *_cut_reasons(cut)]))
+
+
+def _cut_reasons(cut):
+    return [f"{name} {why}" for name, why in cut.items()]
+
+
+def _cut_fields(cut):
+    """``truncated_series`` names the lists not read to the end; ``truncated_reasons`` says why."""
+    return {"truncated_series": list(cut), "truncated_reasons": _cut_reasons(cut)} if cut else {}
 
 
 def _price_cents(market, key, *, exact=False):
@@ -1129,13 +1164,19 @@ def search_markets(request_data):
             fetched per series (default: 50, max: 1000). A query reads each
             series in full (cursor-following), so a multi-series sport like
             'worldcup' is not cut off at one page. A listing longer than
-            ``_MAX_LISTING_PAGES`` pages is read that far, and the reply says so.
+            ``_MAX_LISTING_PAGES`` pages is read that far, and one call reads at
+            most ``_SEARCH_PAGE_BUDGET`` pages over all its series; the reply
+            names each list left unread (``truncated_series``) and why
+            (``truncated_reasons``).
     """
     return _find_markets(request_data)
 
 
-def _find_markets(request_data, cap=True):
-    """``search_markets``; ``cap=False`` reads every listing whole and returns every match."""
+def _find_markets(request_data, cap=True, listing=None):
+    """``search_markets``; ``cap=False`` reads every listing whole and returns every match.
+
+    ``listing`` is what an earlier try of the same call read: a retry matches it again, never rereads.
+    """
     try:
         params = request_data.get("params", {})
         sport = _sport_code(params.get("sport"))
@@ -1152,59 +1193,13 @@ def _find_markets(request_data, cap=True):
         else:
             series_tickers = []
 
-        # Fetch events across all series tickers and merge (cursor-paged, so
-        # a series with more events than one page is collected in full).
-        all_events = []
-        seen_event_tickers = set()
-        failed_series = []
-        # Lists that answered their first page but failed on a later one.
-        partial_series = []
-        errors = {}  # each list's own error
-        last_err = None
-        # Lists that answered every page read but were not read to the end.
-        cut_lists = []
-        read_to = None if query or not cap else limit
-
-        if series_tickers:
-            for series_ticker in series_tickers:
-                event_query = {
-                    "status": status,
-                    "with_nested_markets": "true",
-                    "series_ticker": series_ticker,
-                }
-                read = {}
-                events, err = _fetch_events_paged(event_query, max_events=read_to, ttl=60, report=read)
-                if read.get("cut"):
-                    cut_lists.append(f"{series_ticker} {read['cut']}")
-                if err:
-                    last_err = err
-                    errors[series_ticker] = err.get("message", "")
-                    (partial_series if events else failed_series).append(series_ticker)
-                for event in events:
-                    et = event.get("event_ticker", "")
-                    if et not in seen_event_tickers:
-                        seen_event_tickers.add(et)
-                        all_events.append(event)
-            # Every series failed and nothing was collected — surface the
-            # error instead of a success that looks like "no markets".
-            if not all_events and last_err:
-                return last_err
-        else:
-            # No sport filter — page through the global events feed.
-            event_query = {
-                "status": status,
-                "with_nested_markets": "true",
-            }
-            read = {}
-            all_events, err = _fetch_events_paged(event_query, max_events=read_to, ttl=60, report=read)
-            if err and not all_events:
-                return err
-            if err:
-                last_err = err
-                errors["all events"] = err.get("message", "")
-                partial_series.append("all events")
-            if read.get("cut"):
-                cut_lists.append(f"all events {read['cut']}")
+        if listing is None:
+            listing = _read_listings(series_tickers, status, None if query or not cap else limit)
+        all_events, failed_series, partial_series, errors, cut, last_err = listing
+        # Every list failed and nothing was collected — surface the
+        # error instead of a success that looks like "no markets".
+        if not all_events and last_err:
+            return last_err
 
         # Filter by query if provided
         all_markets = []
@@ -1286,11 +1281,11 @@ def _find_markets(request_data, cap=True):
         # "Oklahoma vs Wisconsin bowl game": no title has the last words. The lists are read already.
         teams_only = " ".join(word for word in query.split() if word.strip("?,.") not in _EXTRA_WORDS)
         if not all_markets and teams_only and teams_only != query:
-            return _find_markets({"params": {**params, "query": teams_only}}, cap)
+            return _find_markets({"params": {**params, "query": teams_only}}, cap, listing)
 
         # "0 markets" would say they do not exist; a list that failed, or was
         # not read to the end, cannot.
-        missing = "; ".join(filter(None, [_missing_lists(failed_series, partial_series, errors), *cut_lists]))
+        missing = _gap_note(failed_series, partial_series, errors, cut)
         if missing and not all_markets:
             return _error(f"No match in the lists that answered; {missing}")
 
@@ -1310,7 +1305,7 @@ def _find_markets(request_data, cap=True):
                 "sport": sport or None,
                 **({"failed_series": failed_series} if failed_series else {}),
                 **({"partial_series": partial_series} if partial_series else {}),
-                **({"truncated_series": cut_lists} if cut_lists else {}),
+                **_cut_fields(cut),
                 **({"matched": len(all_markets)} if cut_matches else {}),
             },
             message,
@@ -1318,6 +1313,38 @@ def _find_markets(request_data, cap=True):
 
     except Exception as e:
         return _error(f"Error searching markets: {str(e)}")
+
+
+def _read_listings(series_tickers, status, read_to):
+    """Read each series (or, with none, the global feed) on one page budget.
+
+    Returns (events deduped by ticker, failed_series, partial_series, errors, cut, last_err).
+    """
+    all_events, seen = [], set()
+    failed_series, partial_series = [], []  # partial: answered its first page, failed on a later one
+    errors, cut = {}, {}  # each list's own error; each list not read to the end, and why
+    last_err = None
+    budget = _page_budget()
+    for series_ticker in series_tickers or [None]:
+        name = series_ticker or "all events"
+        event_query = {"status": status, "with_nested_markets": "true"}
+        if series_ticker:
+            event_query["series_ticker"] = series_ticker
+        read = {}
+        events, err = _fetch_events_paged(event_query, max_events=read_to, ttl=60, report=read, budget=budget)
+        if read.get("cut"):
+            cut[name] = read["cut"]
+        if err:
+            last_err = err
+            errors[name] = err.get("message", "")
+            (partial_series if events else failed_series).append(name)
+        for event in events:
+            # A cursor Kalshi repeats serves the same events twice: keep each once.
+            et = event.get("event_ticker", "")
+            if et not in seen:
+                seen.add(et)
+                all_events.append(event)
+    return all_events, failed_series, partial_series, errors, cut, last_err
 
 
 def get_esports_odds(request_data):

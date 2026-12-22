@@ -617,7 +617,9 @@ class TestASearchReadsTheWholeListing:
             events = [
                 {
                     "event_ticker": f"E{i}",
-                    "title": title if i == match_at else "Other vs Other",
+                    "title": title
+                    if i in (match_at if isinstance(match_at, range) else [match_at])
+                    else "Other vs Other",
                     "markets": [{"ticker": f"E{i}-M"}],
                 }
                 for i in range(start, end if endless else min(end, length))
@@ -668,7 +670,8 @@ class TestASearchReadsTheWholeListing:
         assert result["message"] == (
             "Found 1 markets; the listing is incomplete, all events stopped after 25 pages (5000 events)"
         )
-        assert result["data"]["truncated_series"] == ["all events stopped after 25 pages (5000 events)"]
+        assert result["data"]["truncated_series"] == ["all events"]
+        assert result["data"]["truncated_reasons"] == ["all events stopped after 25 pages (5000 events)"]
 
     def test_a_repeated_cursor_ends_the_read(self, monkeypatch):
         from sports_skills.kalshi._connector import search_markets
@@ -691,11 +694,95 @@ class TestASearchReadsTheWholeListing:
     def test_the_markets_text_search_finds_a_match_past_event_fifty(self, monkeypatch):
         from sports_skills.markets._connector import _search_kalshi
 
-        self._listing(monkeypatch, length=80, match_at=60)
+        self._listing(monkeypatch, length=400, match_at=range(60, 360))
         report = {}
         events = _search_kalshi("Furman", "cbb", report=report)
-        assert [event["event_ticker"] for event in events] == ["E60"]
+        assert [event["event_ticker"] for event in events] == [f"E{i}" for i in range(60, 360)]
         assert "incomplete" not in report
+
+    def test_a_slate_without_a_query_is_read_past_a_thousand_events(self, monkeypatch):
+        from sports_skills.markets._connector import _search_kalshi
+
+        self._listing(monkeypatch, length=1001, match_at=1000)
+        report = {}
+        events = _search_kalshi("", "nba", report=report, series_ticker="KXNBAGAME", limit=1000)
+        assert len(events) == 1001
+        assert events[-1]["event_ticker"] == "E1000"
+        assert "incomplete" not in report
+
+    @staticmethod
+    def _pages(monkeypatch, pages, series=None):
+        """Fake ``/events``: ``pages[cursor]`` is (titles, next cursor); each event's ticker is its title.
+
+        With ``series``, every other series is empty.
+        """
+        import urllib.parse
+
+        from sports_skills.kalshi import _connector as k
+
+        asked = []
+
+        def fetch(url, **kwargs):
+            query = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)
+            cursor = query.get("cursor", [""])[0]
+            asked.append(cursor)
+            titles, after = pages[cursor] if series in (None, *query.get("series_ticker", [])) else ([], "")
+            events = [{"event_ticker": t, "title": t, "markets": [{"ticker": f"{t}-M"}]} for t in titles]
+            return json.dumps({"events": events, "cursor": after}).encode(), None
+
+        monkeypatch.setattr(k, "_cache", {})
+        monkeypatch.setattr(k, "_http_fetch", fetch)
+        return asked
+
+    def test_an_empty_page_that_carries_a_cursor_is_not_the_end(self, monkeypatch):
+        from sports_skills.kalshi._connector import search_markets
+
+        asked = self._pages(monkeypatch, {"": (["Other"], "a"), "a": ([], "b"), "b": (["Furman"], "")})
+        result = search_markets({"params": {"query": "Furman"}})
+        assert asked == ["", "a", "b"]
+        assert result["message"] == "Found 1 markets"
+
+    def test_todays_events_say_when_a_cursor_repeats(self, monkeypatch):
+        from sports_skills.kalshi._connector import get_todays_events
+
+        self._pages(monkeypatch, {"": (["A"], "a"), "a": (["B"], "b"), "b": (["C"], "a")}, series="KXNBAGAME")
+        result = get_todays_events({"params": {"sport": "nba"}})
+        assert (
+            result["message"]
+            == "Retrieved 3 NBA events; the listing is incomplete, KXNBAGAME Kalshi repeated a page cursor"
+        )
+        assert result["data"]["truncated_series"] == ["KXNBAGAME"]
+
+    def test_a_repeated_cursor_never_returns_an_event_twice(self, monkeypatch):
+        from sports_skills.kalshi._connector import search_markets
+
+        self._pages(monkeypatch, {"": (["Furman"], "a"), "a": (["Furman"], "a")})
+        result = search_markets({"params": {"query": "Furman"}})
+        assert [m["ticker"] for m in result["data"]["markets"]] == ["Furman-M"]
+        assert (
+            result["message"] == "Found 1 markets; the listing is incomplete, all events Kalshi repeated a page cursor"
+        )
+
+    def test_the_retry_matches_the_pages_already_read(self, monkeypatch):
+        from sports_skills.kalshi import _connector as k
+
+        asked = self._listing(monkeypatch, length=401, match_at=400)
+        monkeypatch.setattr(k, "_cache_get", lambda *args, **kwargs: None)  # a cache gone cold between tries
+        result = k.search_markets({"params": {"series_ticker": "KXNCAAMBGAME", "query": "Furman game"}})
+        assert result["message"] == "Found 1 markets"
+        assert asked == [0, 200, 400]
+
+    def test_one_page_budget_serves_every_list_and_the_retry(self, monkeypatch):
+        from sports_skills.kalshi._connector import _SEARCH_PAGE_BUDGET, KALSHI_SERIES, search_markets
+
+        asked = self._listing(monkeypatch, length=0, match_at=-1, endless=True)
+        result = search_markets({"params": {"sport": "football", "query": "Furman game"}})
+        assert len(KALSHI_SERIES["football"]) * 25 * 2 > len(asked) == _SEARCH_PAGE_BUDGET == 50
+        assert result["status"] is False
+        unread = [name for name in KALSHI_SERIES["football"][2:]]
+        assert all(
+            f"{name} not read past this search's budget of 50 pages (0 events)" in result["message"] for name in unread
+        )
 
     def test_the_markets_text_search_says_when_the_cap_left_matches_out(self, monkeypatch):
         from sports_skills.markets._connector import _search_kalshi
@@ -705,6 +792,65 @@ class TestASearchReadsTheWholeListing:
         events = _search_kalshi("Other", "cbb", report=report)
         assert len(events) == 1000
         assert report["incomplete"] == "Found 1000 markets (the first 1000 of 1100 matches)"
+
+
+class TestTheGameListIsReadWholeBeforeItIsFiltered:
+    """Matching and resolving read the game series in full, not its first 200 events."""
+
+    GAME = "KXNBAGAME-26DEC22DENBOS"
+
+    @staticmethod
+    def _games(monkeypatch, titles):
+        """Fake ``/events``: ``titles`` maps each event ticker to its title, 200 a page."""
+        import urllib.parse
+
+        from sports_skills.kalshi import _connector as k
+
+        listed = list(titles.items())
+
+        def fetch(url, **kwargs):
+            query = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)
+            start = int(query.get("cursor", ["0"])[0])
+            end = start + int(query["limit"][0])
+            events = [
+                {
+                    "event_ticker": t,
+                    "title": title,
+                    "markets": [{"ticker": f"{t}-BOS", "status": "active", "yes_bid": 50}],
+                }
+                for t, title in listed[start:end]
+            ]
+            return json.dumps({"events": events, "cursor": str(end) if end < len(listed) else ""}).encode(), None
+
+        monkeypatch.setattr(k, "_cache", {})
+        monkeypatch.setattr(k, "_http_fetch", fetch)
+
+    def test_match_markets_finds_game_two_hundred_and_one(self, monkeypatch):
+        from sports_skills import markets, polymarket
+        from sports_skills.markets import _connector as m
+
+        others = {f"KXNBAGAME-26DEC21X{i:03d}": "Other vs Other" for i in range(200)}
+        self._games(monkeypatch, {**others, self.GAME: "Denver vs Boston"})
+        poly = {"slug": "nba-den-bos-2026-12-22", "title": "Denver vs Boston"}
+        monkeypatch.setattr(polymarket, "get_sports_events", lambda **kw: {"status": True, "data": {"events": [poly]}})
+        monkeypatch.setattr(m, "_attach_other_venues", lambda *args: None)
+        data = markets.match_markets(sport="nba", date="2026-12-22")["data"]
+        assert [match["kalshi"]["event_ticker"] for match in data["matches"]] == [self.GAME]
+        assert "warnings" not in data
+
+    def test_the_resolver_reads_past_two_hundred_matches(self, monkeypatch):
+        from datetime import datetime, timezone
+
+        from sports_skills.markets._connector import _resolve_kalshi_game_market
+
+        others = {f"KXNBAGAME-26DEC23BOSD{i:02d}": "Boston vs Dallas" for i in range(200)}
+        self._games(monkeypatch, {self.GAME: "Denver vs Boston", **others})
+        report = {}
+        start = datetime(2026, 12, 22, 22, tzinfo=timezone.utc)
+        home, away = {"abbrev": "BOS", "location": "Boston"}, {"abbrev": "DEN", "location": "Denver"}
+        market = _resolve_kalshi_game_market("nba", home, away, start, report=report)
+        assert market["ticker"] == f"{self.GAME}-BOS"
+        assert report == {}
 
 
 class TestCachedRepliesAreNotChanged:
