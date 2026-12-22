@@ -590,6 +590,14 @@ class TestGetSportScheduleMocked:
         assert result["status"] is True
         assert result["data"]["count"] == 1
 
+    @patch("sports_skills.markets._connector._fetch_all_schedules")
+    def test_all_reads_every_sport_like_the_odds_board(self, mock_schedules):
+        mock_schedules.return_value = ([], [])
+        for sport in ("all", "ALL", None):
+            result = get_sport_schedule({"params": {"sport": sport}})
+            assert result["status"] is True, result["message"]
+            mock_schedules.assert_called_with(sorted(SCOREBOARD_SPORTS), None)
+
     def test_invalid_sport(self):
         result = get_sport_schedule({"params": {"sport": "curling"}})
         assert result["status"] is False
