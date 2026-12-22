@@ -2694,15 +2694,32 @@ def leaders_limit(params):
     return limit, None
 
 
-def _leader_value(category, number):
+def _leader_value(category, raw, display=""):
     """36.4 points, .316 at the plate, a 1.80 ERA: the decimals each number is known by."""
-    if number == int(number):
-        return str(int(number))
+    if isinstance(raw, bool):
+        return display
+    try:
+        number = float(raw)
+    except (ValueError, TypeError, OverflowError):
+        return display
+    if not math.isfinite(number):
+        return display or str(raw)
+    # Keep ESPN's precision for a single number, not a full batting line
+    # or a rounded count that changes the stat (13.5 sacks can read "14").
+    if isinstance(display, str) and re.fullmatch(r"[+-]?(?:\d+|\d*\.\d+)", display) and float(display) == number:
+        return display
     category = category.lower()
-    if any(kind in category for kind in ("earned run", "goals against", "walks plus hits")):
+    if category in ("era", "gaa", "whip") or any(
+        kind in category for kind in ("earned run", "goals against", "walks plus hits")
+    ):
         return f"{number:.2f}"
-    # Under 2 is a rate (batting average, OPS, save percentage), unless it counts something per game.
-    return f"{number:.3f}" if number < 2 and "per game" not in category else f"{number:.1f}"
+    if category in ("batting average", "on-base-plus-slugging", "ops", "save percentage"):
+        return f"{number:.3f}"
+    if "per game" in category:
+        return f"{number:.1f}"
+    if number.is_integer():
+        return str(int(number))
+    return f"{number:.3f}" if number < 2 and "sack" not in category else f"{number:.1f}"
 
 
 def _resolve_leaders(categories: list, limit=None) -> list:
@@ -2732,17 +2749,9 @@ def _resolve_leaders(categories: list, limit=None) -> list:
                 name = ""
                 athlete_id = ""
 
-            # Use numeric value over displayValue — displayValue can be
-            # a full stat line string (e.g. MLB batting: "179-541, 53 HR...")
-            raw_value = leader.get("value")
-            display_value = leader.get("displayValue", "")
-            if raw_value is not None:
-                try:
-                    value = _leader_value(cat.get("displayName") or "", float(raw_value))
-                except (ValueError, TypeError):
-                    value = display_value
-            else:
-                value = display_value
+            value = _leader_value(
+                cat.get("displayName") or cat.get("name") or "", leader.get("value"), leader.get("displayValue", "")
+            )
 
             leaders_list.append(
                 {

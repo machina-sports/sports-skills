@@ -106,6 +106,10 @@ def test_leader_rank_is_the_list_position():
         ("Earned Run Average", 1.8034000396728516, "1.80"),
         ("Goals Against Average", 2.131, "2.13"),
         ("Walks Plus Hits Per Inning Pitched", 0.8015000224113464, "0.80"),
+        ("Earned Run Average", 2.0, "2.00"),
+        ("On-Base-Plus-Slugging", 1.0, "1.000"),
+        ("Points Per Game", 30.0, "30.0"),
+        ("Sacks", 1.5, "1.5"),
     ],
 )
 def test_leader_values_are_written_the_way_the_sport_writes_them(name, raw, written):
@@ -113,6 +117,30 @@ def test_leader_values_are_written_the_way_the_sport_writes_them(name, raw, writ
     leader = {"athlete": {"id": "1", "displayName": "First"}, "value": raw, "displayValue": "other"}
     (category,) = _espn_base._resolve_leaders([{"displayName": name, "leaders": [leader]}])
     assert category["leaders"][0]["value"] == written
+
+
+@pytest.mark.parametrize(
+    "name, raw, display, expected",
+    [
+        ("Earned Run Average", 2.0, "2.00", "2.00"),
+        ("On-Base-Plus-Slugging", 1.0, "1.000", "1.000"),
+        ("Points Per Game", 30.0, "30.0", "30.0"),
+        ("Assist To Turnover Ratio", 3.0, "3.00", "3.00"),
+        ("Assist To Turnover Ratio", float("inf"), "INF", "INF"),
+        ("Assist To Turnover Ratio", "-Infinity", "-INF", "-INF"),
+        ("Assist To Turnover Ratio", float("nan"), "--", "--"),
+        ("Sacks", 1.5, "2", "1.5"),
+        ("Sacks", 13.5, "14", "13.5"),
+        ("Batting Average", 0.316, "179-541, 53 HR", "0.316"),
+        ("Points", "unavailable", "--", "--"),
+        ("Points", False, "--", "--"),
+        ("Points", 10**400, "--", "--"),
+    ],
+)
+def test_single_leader_stat_keeps_published_precision_without_losing_the_value(name, raw, display, expected):
+    leader = {"value": raw, "displayValue": display}
+    (category,) = _espn_base._resolve_leaders([{"displayName": name, "leaders": [leader]}])
+    assert category["leaders"][0]["value"] == expected
 
 
 @pytest.mark.parametrize("connector", [cfb, cbb])
