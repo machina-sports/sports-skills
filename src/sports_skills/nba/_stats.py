@@ -70,7 +70,7 @@ _TIMEOUT = 12
 # Once the host tarpits this machine, the next calls would each wait the full
 # timeout again. Each CLI call is a new process, so the cool-down is a marker
 # file: while it is fresh, calls fail at once with the same throttled error.
-_COOLDOWN_SECONDS = 600
+_COOLDOWN_SECONDS = 3600
 
 
 def _cooldown_file() -> str:
