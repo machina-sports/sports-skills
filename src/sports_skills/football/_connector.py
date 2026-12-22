@@ -3272,12 +3272,14 @@ def _schedule_team(team_id, competition_id, league_slug):
     senior = mens or [t for t in near if not t.get("womens") and not _YOUTH_SIDE.search(t["name"])]
     fits = mens or [t for t in senior if _teams_match(tid, t["name"])] or senior
     covered = [t for t in fits if _resolve_competition(t["league"])[0]]
-    # An exact name shared in two we cover ("Santos") is not settled. A near one is taken only in one we
-    # cover, and only when the team carries every word of it ("Arsenal Women" is not Arsenal).
+    # An exact name shared in two we cover ("Santos") is not settled; a near one is taken only in one we
+    # cover. In a competition's list, where the near match is ours and not ESPN's search, the team must
+    # also carry every word of a name of two or more ("Arsenal Women" is not Arsenal, "United" no team).
     if mens:
         chosen = covered[0] if len(covered) == 1 else None if covered else mens[0]
     else:
-        chosen = covered[0] if len(covered) == 1 and _owns_words(covered[0]["raw"], tid) else None
+        owned = bool(covered) and (not scope or len(tid.split()) > 1 and _owns_words(covered[0]["raw"], tid))
+        chosen = covered[0] if len(covered) == 1 and owned else None
     if chosen:
         others = [t for t in (exact or near) if t is not chosen]
         note = f"'{tid}' is read as {listing([chosen])}." + (f" Others it can mean: {listing(others)}." if others else "")

@@ -132,6 +132,8 @@ def _item(tid, name, league):
 @pytest.mark.parametrize("name, items, tid", [
     ("Tottenham", [("367", "Tottenham Hotspur", "eng.1"), ("20062", "Tottenham Hotspur", "eng.w.1"),
                    ("18787", "Tottenham Hotspur U21", "eng.trophy")], "367"),
+    ("Inter Milan", [("110", "Internazionale", "ita.1"), ("131635", "Internazionale", "uefa.wchampions"),
+                     ("132511", "Internazionale U23", "club.friendly")], "110"),
     ("Man United", [("360", "Manchester United", "eng.1"), ("20061", "Manchester United", "eng.w.1"),
                     ("21088", "FC United of Manchester", "eng.fa_qual")], "360"),
     # Neither league is covered: ESPN's first is taken, and the note names the other.
@@ -153,23 +155,13 @@ def test_a_short_or_shared_name_takes_the_team_that_clearly_fits_and_says_so(esp
     ("England Women", "world-cup", "England (448, world-cup)"),
     ("Japan Women", "world-cup", "Japan (627, world-cup)"),
     ("D.C. United", "world-cup", "United States (660, world-cup)"),
+    ("United", "world-cup", "United States (660, world-cup)"),
 ])
 def test_a_name_with_a_word_the_team_does_not_carry_is_not_that_team(espn, name, competition, nearest):
     """These read as the men's or national side, whose name, code and place carry no "Women" or "D.C."."""
     result = _schedule(name, competition_id=competition)
     assert result["error"] is True and _team_asked(espn) == []
     assert result["message"] == f"No team is named exactly '{name}' in {competition}: {nearest}. Pass one's id as team_id."
-
-
-def test_a_word_no_candidate_carries_is_not_dropped_from_a_search(espn, monkeypatch):
-    """"Milan" is in none of Internazionale's fields; ESPN's search lists it for "Inter Milan" all the same."""
-    items = [{**_item("110", "Internazionale", "ita.1"), "location": "Internazionale", "name": "Internazionale",
-              "abbreviation": "INT"},
-             _item("131635", "Internazionale", "uefa.wchampions"), _item("132511", "Internazionale U23", "club.friendly")]
-    monkeypatch.setitem(NAMES["search"], "Inter Milan", items)
-    result = _schedule("Inter Milan")
-    assert result["error"] is True and _team_asked(espn) == []
-    assert result["message"].startswith("No team is named exactly 'Inter Milan': Internazionale (110, serie-a); ")
 
 
 def test_a_name_two_covered_competitions_share_is_not_settled(espn, monkeypatch):
