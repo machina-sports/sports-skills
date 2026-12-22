@@ -89,6 +89,9 @@ from sports_skills.nfl._nflverse import (
 from sports_skills.nfl._nflverse import (
     get_nflverse_weekly_rosters as _get_nflverse_weekly_rosters,
 )
+from sports_skills.nfl._projections import (
+    get_fantasy_projections as _get_fantasy_projections,
+)
 from sports_skills.nfl._sleeper import (
     get_fantasy_trending as _get_fantasy_trending,
 )
@@ -313,6 +316,37 @@ def get_player_stats(
             _params(
                 player_id=player_id, season_year=season_year, season_type=season_type
             )
+        )
+    )
+
+
+def get_fantasy_projections(
+    *,
+    players: str | None = None,
+    position: str | None = None,
+    max_rostered: int | None = None,
+    injured: bool | None = None,
+    limit: int | None = None,
+) -> dict:
+    """Biggest NFL injuries this week (injured=true), and fantasy football: who to start or flex (players="A, B"), best waivers (max_rostered=50), by ESPN projected points.
+
+    Each row has the player's game, ``projected_points`` (PPR) for this week, ``season_average``,
+    ``rostered_percent`` (share of ESPN leagues that have the player) and ``injury_status`` when
+    not active. A projection is ESPN's estimate, not a result.
+
+    Args:
+        players: Names to compare, separated by commas; the other options are then not used. Names
+            not found and names several players share are listed, not guessed.
+        position: "QB", "RB", "WR", "TE", "K", "DST" or "FLEX" (running backs, receivers, tight ends).
+        max_rostered: Only players rostered in at most this percent of leagues, such as 50 for waivers.
+            Without a position, up to 3 of each.
+        injured: true for the players questionable, doubtful or out: those not expected to play
+            first, the most rostered on top.
+        limit: How many players to show (default 10, up to 100).
+    """
+    return wrap(
+        _get_fantasy_projections(
+            _params(players=players, position=position, max_rostered=max_rostered, injured=injured, limit=limit)
         )
     )
 
