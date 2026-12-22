@@ -1589,6 +1589,8 @@ def _college_day_names(identities: list[dict]) -> dict:
     """
     strict: dict[tuple, set] = defaultdict(set)
     forms = set()
+    codes = Counter(str(team.get("abbreviation") or "") for identity in identities for team in (identity["away"], identity["home"]))
+    meetings = Counter(frozenset((identity["away"]["names"], identity["home"]["names"])) for identity in identities)
     for identity in identities:
         for side, other in (("away", "home"), ("home", "away")):
             team = (identity[side]["names"], identity[other]["names"])
@@ -1596,7 +1598,7 @@ def _college_day_names(identities: list[dict]) -> dict:
             for name in identity[side]["names"]:
                 strict[_name_key(name)].add(team)
                 forms |= {(form, team) for form in {name, _without_tail(name)} - {(), code}}
-    return {"strict": strict, "forms": sorted(forms), "seen": {}}
+    return {"strict": strict, "forms": sorted(forms), "seen": {}, "codes": codes, "meetings": meetings}
 
 
 def _loose_side(text, identity: dict, day: dict | None) -> str | None:
@@ -1628,6 +1630,38 @@ def _side_in(text, identity: dict, day: dict | None) -> tuple[str | None, bool]:
         if loose:
             return loose, True
     return side, False
+
+
+def _coded_side(codes_of: list, texts: list, read: dict, identity: dict, day: dict | None) -> tuple:
+    """``(side, texts)`` when one contract's label is near no name of any team of the day, yet its code is
+    ESPN's code of this game's ``side`` and of no other team of the day; else ``(None, ())``.
+
+    Only on a day checked whole: the code is then known to be that school's alone. The other contract
+    must still name the other side (the verdict's own checks).
+    """
+    unknown = [n for n, said in enumerate(texts) if any(read[text][0] is None for text in said)]
+    if not day or not day.get("complete") or len(unknown) != 1:
+        return None, ()
+    code = codes_of[unknown[0]]
+    side = next((each for each in ("away", "home") if identity[each]["abbreviation"] == code), None)
+    unread = [text for text in texts[unknown[0]] if read[text][0] is None]
+    if not side or day["codes"][code] != 1 or any(_near_a_day_name(text, day) for text in unread):
+        return None, ()
+    return side, tuple(unread)
+
+
+def _near_a_day_name(text, day: dict) -> bool:
+    """Whether ``text`` could be a spelling of some team of the day: it shares a first word with one of
+    their names (or one starts the other), or one holds the other whole ("North Florida", "Kansas")."""
+    words = _folded(text)
+
+    def inside(short, long):
+        return any(long[i : i + len(short)] == short for i in range(len(long) - len(short) + 1))
+
+    return not words or any(
+        name[0].startswith(words[0]) or words[0].startswith(name[0]) or inside(name, words) or inside(words, name)
+        for name, _ in day["forms"]
+    )
 
 
 def _named_elsewhere(text, identity: dict, day: dict | None, opposite: list[str]) -> bool:
@@ -1724,6 +1758,8 @@ def _college_listing_verdict(event: dict, identity: dict, sport: str, day: dict 
     if len(heading) == 1:
         return None, "title", str(title)
     read = {text: _side_in(text, identity, day) for text in said}
+    coded, unread = _coded_side(codes_of, texts, read, identity, day)
+    read.update({text: (coded, False) for text in unread})
     loose = {side: text for text, (side, by_loose) in read.items() if by_loose}
     for text, (side, by_loose) in read.items():
         opposite = [other for other, (named_side, _) in read.items() if named_side and named_side != side]
@@ -1756,8 +1792,11 @@ def _college_listing_verdict(event: dict, identity: dict, sport: str, day: dict 
         codes[sides.pop()] = code
         labelled += bool(by_label - {""})
         label_sides |= by_label
-    # At a neutral site ESPN's home team is nominal, and Kalshi lists the two either way round.
-    orders = {codes["away"] + codes["home"]} | ({codes["home"] + codes["away"]} if identity.get("neutral") else set())
+    # At a neutral site ESPN's home team is nominal, and Kalshi lists the two either way round; so it may
+    # when both sides are named, the day is checked whole and the two schools meet once on it.
+    once = bool(day and day.get("complete")) and day["meetings"][frozenset((identity["away"]["names"], identity["home"]["names"]))] == 1
+    either = identity.get("neutral") or (once and labelled == 2 and not coded)
+    orders = {codes["away"] + codes["home"]} | ({codes["home"] + codes["away"]} if either else set())
     if pair not in orders:
         return None, "pair", pair or ""
     for side, text in loose.items():
@@ -3088,7 +3127,7 @@ def _settled_game_listings(series: str, day_start: int):
         _, pair = _kalshi_event_date_pair(event["event_ticker"].partition("-")[2])
         sides = {m["ticker"].rsplit("-", 1)[1]: str(m.get("yes_sub_title") or "") for m in event["markets"]}
         for away, home in itertools.permutations(sides, 2):
-            if pair == away + home:
+            if pair == away + home and sides[away] and sides[home]:
                 event["title"] = f"{sides[away]} vs {sides[home]}"
     return list(events.values()), None
 
