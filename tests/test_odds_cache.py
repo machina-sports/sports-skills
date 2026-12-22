@@ -195,7 +195,7 @@ def test_schedule_outage_is_not_cached_as_a_day_without_games(monkeypatch):
     with patch.object(markets, "_load_sport_module") as load:
         fetch = load.return_value.get_scoreboard
         fetch.side_effect = [OSError("offline"), {"status": False}, {"status": True, "data": {"events": []}}]
-        req = {"params": {"sport": "nba"}}
+        req = {"params": {"sport": "nba", "date": "2026-12-22"}}
         assert markets.get_todays_markets(req)["data"]["warnings"]
         assert markets.get_todays_markets(req)["data"]["warnings"]
         assert "warnings" not in markets.get_todays_markets(req)["data"]

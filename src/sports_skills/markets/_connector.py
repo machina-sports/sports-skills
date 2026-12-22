@@ -21,7 +21,7 @@ import re
 import threading
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from sports_skills import _shared_cache
@@ -279,6 +279,11 @@ def _extract_games(sport: str, scoreboard_data: dict) -> list[dict]:
     return games
 
 
+def _open_events(scoreboard: dict) -> list[dict]:
+    events = (scoreboard.get("data") or {}).get("events") or []
+    return [event for event in events if event.get("status") not in ("closed", "cancelled", "postponed")]
+
+
 def _fetch_schedule(sport: str, date: str | None, warnings: list[str] | None = None) -> list[dict]:
     """Lazy-import sport module, call get_scoreboard(date=...), extract games."""
     mod = _load_sport_module(sport)
@@ -287,15 +292,24 @@ def _fetch_schedule(sport: str, date: str | None, warnings: list[str] | None = N
             warnings.append(f"Could not load module for sport '{sport}'")
         return []
 
+    now = datetime.now(ZoneInfo("America/New_York"))
     kwargs = {}
     if date:
         kwargs["date"] = date
     elif sport == "nba":
         # The undated NBA CDN feed exposes games, not ESPN event identities.
-        kwargs["date"] = datetime.now(ZoneInfo("America/New_York")).date().isoformat()
+        # A West Coast game ends after midnight in the East, on the day before.
+        kwargs["date"] = (now - timedelta(hours=5)).date().isoformat()
 
     try:
         result = mod.get_scoreboard(**kwargs)
+        if not date and result.get("status") and not _open_events(result):
+            # ESPN's own page keeps a finished night until the US morning, and the NFL's week until Wednesday.
+            week = ((result.get("data") or {}).get("week") or {}).get("number")
+            later = {"week": week + 1} if sport == "nfl" and week else {"date": now.date().isoformat()}
+            following = mod.get_scoreboard(**later) if later != kwargs else {}
+            if _open_events(following):
+                result = following
     except Exception as exc:
         logger.warning("Failed to fetch %s scoreboard: %s", sport, exc)
         if warnings is not None:
