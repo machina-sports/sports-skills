@@ -14,6 +14,7 @@ from decimal import Decimal, InvalidOperation
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sports_skills import _replay, _shared_cache, _tls
+from sports_skills._two_way_book import buy_prices
 
 # ============================================================
 # Configuration
@@ -555,22 +556,17 @@ def _parse_json_field(value):
 
 
 def _listed_buy_prices(market, outcomes):
-    """What a buyer pays for each of two outcomes, from the listing's best bid and ask, or [] without a quote.
-
-    Gamma quotes the first outcome; the second is sold at 1 - that bid. None: nobody sells that outcome.
-    """
+    """``buy_prices`` from an open two-way listing's own quotes, which are its first outcome's."""
     if len(outcomes) != 2 or market.get("active") is not True or market.get("closed") is not False:
-        return []
-    bid, ask = (price if price and price < 1 else None for price in (_unit(market.get("bestBid")), _unit(market.get("bestAsk"))))
-    if (bid is None and ask is None) or (bid is not None and ask is not None and bid > ask):
-        return []
-    return [ask, None if bid is None else round(1 - bid, 4)]
+        return None
+    return buy_prices(_unit(market.get("bestBid")), _unit(market.get("bestAsk")))
 
 
 def _normalize_market(market):
     """Normalize a Gamma API market response to a consistent format.
 
-    An outcome's ``price`` is Gamma's, the middle of the book. ``buy_price`` is what a buyer pays.
+    An outcome's ``price`` is Gamma's, the middle of the book. ``buy_price`` is what a buyer pays; without
+    a price to buy at (``buy_prices``) the outcomes have none.
     """
     # Extract CLOB token IDs for price lookups — fields may be JSON strings
     clob_token_ids = _parse_json_field(market.get("clobTokenIds", []))

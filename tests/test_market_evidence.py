@@ -18,6 +18,7 @@ from sports_skills.markets._connector import (
     _normalized_espn_odds,
     _poly_buy_prices,
     _poly_market_identity,
+    _search_polymarket,
     _team_nickname,
     compare_odds,
     evaluate_market,
@@ -1523,6 +1524,37 @@ class TestQuoteProvenance:
             patch("sports_skills.polymarket.get_order_book", return_value=book),
         ):
             result = _compare(NFL_SUMMARY, poly=[copy.deepcopy(POLY_GAME_MARKET)])
+        quotes = {
+            side: next(q for q in result["data"]["side_prices"][side]["quotes"] if q["venue"] == "polymarket")
+            for side in ("home", "away")
+        }
+        assert (quotes["away"]["implied_probability"], quotes["home"]["implied_probability"]) == (away, home)
+        assert quotes["away"]["price_kind"] == quotes["home"]["price_kind"] == kind
+
+    @pytest.mark.parametrize(
+        ("listed", "book", "away", "home", "kind"),
+        [
+            # The listing's own quotes never price a comparison: only the live book does.
+            ({}, (0.40, 0.41), 0.41, 0.60, "book_ask"),  # listed without a bid
+            ({"buy_price": (0.27, 0.74)}, (0.05, 0.95), 0.265, 0.735, "outcome_price"),  # listed tight, live wide
+            ({}, (0.05, 0.95), 0.265, 0.735, "outcome_price"),  # both wide
+        ],
+    )
+    def test_a_listings_quotes_do_not_change_a_comparison(self, listed, book, away, home, kind):
+        raw = copy.deepcopy(POLY_GAME_MARKET)
+        raw.update(id=raw.pop("market_id"), question=raw.pop("title"), status="active")
+        for i, outcome in enumerate(raw["outcomes"]):
+            outcome.update(name=outcome.pop("outcome"), clob_token_id=outcome.pop("token_id"))
+            if listed:
+                outcome["buy_price"] = listed["buy_price"][i]
+        with patch("sports_skills.polymarket.search_markets", return_value={"status": True, "data": {"markets": [raw]}}):
+            poly = _search_polymarket("Game", "nfl")
+        reply = {"status": True, "data": {"best_bid": book[0], "best_ask": book[1]}}
+        with (
+            patch("sports_skills.markets._connector._poly_buy_prices", _poly_buy_prices),
+            patch("sports_skills.polymarket.get_order_book", return_value=reply),
+        ):
+            result = _compare(NFL_SUMMARY, poly=poly)
         quotes = {
             side: next(q for q in result["data"]["side_prices"][side]["quotes"] if q["venue"] == "polymarket")
             for side in ("home", "away")

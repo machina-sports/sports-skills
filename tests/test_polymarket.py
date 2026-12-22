@@ -1271,11 +1271,16 @@ def test_a_listing_gives_what_a_buyer_pays_for_each_outcome():
 @pytest.mark.parametrize(
     "quotes, buy_prices",
     [
-        # Nobody sells one outcome when nobody bids for the other.
-        ({"bestBid": None, "bestAsk": 0.001}, (0.001, None)),
-        ({"bestBid": 0, "bestAsk": 0.001}, (0.001, None)),
-        ({"bestBid": 0.999, "bestAsk": 1}, (None, 0.001)),
-        ({"bestBid": 0.999}, (None, 0.001)),
+        ({"bestBid": 0.41, "bestAsk": 0.43}, (0.43, 0.59)),
+        # Ten cents apart is the widest book whose offers are given.
+        ({"bestBid": 0.3, "bestAsk": 0.4}, (0.4, 0.7)),
+        ({"bestBid": 0.3, "bestAsk": 0.401}, ("absent", "absent")),
+        # Ausar Thompson over 4.5 points, Dec 22, 2026: the two sides would read 97 and 99.
+        ({"bestBid": 0.01, "bestAsk": 0.97}, ("absent", "absent")),
+        # Nobody sells one of the outcomes.
+        ({"bestBid": None, "bestAsk": 0.001}, ("absent", "absent")),
+        ({"bestBid": 0, "bestAsk": 0.001}, ("absent", "absent")),
+        ({"bestBid": 0.999, "bestAsk": 1}, ("absent", "absent")),
         # Not a quote: the listing says nothing about a buyer's price.
         ({}, ("absent", "absent")),
         ({"bestBid": 0, "bestAsk": 1}, ("absent", "absent")),
@@ -1289,6 +1294,6 @@ def test_a_listing_gives_what_a_buyer_pays_for_each_outcome():
         ({"bestBid": 0.41, "bestAsk": 0.43, "outcomes": ["A", "B", "C"]}, ("absent", "absent")),
     ],
 )
-def test_a_side_without_an_offer_has_no_buy_price(quotes, buy_prices):
+def test_only_a_two_sided_book_with_near_quotes_has_buy_prices(quotes, buy_prices):
     listed = [o.get("buy_price", "absent") for o in poly_connector._normalize_market({"active": True, "closed": False, **_MARKET, **quotes})["outcomes"]]
     assert tuple(listed[:2]) == buy_prices
