@@ -2397,8 +2397,6 @@ def _settled_game_listings(series: str, day_start: int):
         err = kalshi._check_error(response)
         listed = response.get("markets") if isinstance(response, dict) and not err else None
         if not isinstance(listed, list) or not all(isinstance(market, dict) for market in listed):
-            if not err:
-                kalshi._forget_page("/markets", page)  # a page sent but unusable is not kept
             why = (err or {}).get("message") or "Kalshi sent a page without a list of markets"
             gap = f"{name} failed: {why}"
             gaps.add(failed=[gap])
@@ -2585,7 +2583,6 @@ def _last_trades(rows: list[dict], period: int, window, failed: dict) -> None:
             if series is None:
                 why = "price history failed: Kalshi sent price history that cannot be read"
                 gaps.add(failed=[why])
-                kalshi._forget_page("/markets/candlesticks", params)  # never served again as if read
         for row in batch:
             if why:
                 failed[row["ticker"]] = why
@@ -2659,8 +2656,8 @@ def get_upsets(request_data: dict) -> dict:
     a school by ESPN's abbreviation, location or short name, whole words, never by a name another
     school that day (its opponent included) also has, and a label naming another school that day
     is refused whatever the listing's code. A score ESPN sends empty is no result. Price history
-    or a listing page that fails, is cut or cannot be read is named in ``incomplete``, is never
-    read as "no trade", and is not kept in the cache.
+    or a listing page that fails, is cut or cannot be read is named in ``incomplete`` and is never
+    read as "no trade"; its games stay unpriced and the answer is not cached.
 
     Params:
         sport (str): One of SCOREBOARD_SPORTS, or "all" (default).

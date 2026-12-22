@@ -1078,26 +1078,44 @@ def test_a_second_meeting_of_the_two_teams_without_a_start_still_counts(feeds, s
 
 
 @pytest.mark.parametrize("page", [b'{"markets": []}', b'{"markets": [{"market_ticker": 7}]}'])
-def test_price_history_kalshi_sent_but_could_not_be_read_is_asked_for_again(feeds, page):
+def test_price_history_kalshi_keeps_sending_unreadable_costs_one_request_per_page(feeds, page):
+    # A malformed reply is Kalshi's page like any other: kept for its time, named on every answer.
     night(feeds)
-    real = feeds._candles
     feeds._candles = lambda q: (page, None)
-    first = markets.get_upsets(sport="nba", date=DAY)
-    assert first["status"] is False and "price history failed" in first["message"]
-    feeds._candles = real
-    sent = len(feeds.kalshi_sent("candlesticks"))
-    assert upsets(markets.get_upsets(sport="nba", date=DAY)) == [("Charlotte Hornets", 20), ("Phoenix Suns", 40)]
-    assert len(feeds.kalshi_sent("candlesticks")) > sent  # read again, not the bad page from the cache
+    for _ in range(10):
+        result = markets.get_upsets(sport="nba", date=DAY)
+        assert result["status"] is False and "price history failed" in result["message"]
+        assert not connector._cacheable_odds(result)
+    assert len(feeds.kalshi_sent("candlesticks")) == 1 and len(feeds.kalshi_sent("markets")) == 1
 
 
-def test_a_listing_page_kalshi_sent_but_could_not_be_read_is_asked_for_again(feeds):
+def test_a_listing_page_kalshi_keeps_sending_unreadable_costs_one_request(feeds):
     night(feeds)
-    bad = [b'{"markets": {"ticker": "x"}}']
-    feeds.listing = lambda series, query: (bad.pop(), None) if bad else None
-    first = markets.get_upsets(sport="nba", date=DAY)
-    assert "Kalshi sent a page without a list of markets" in json.dumps(first)
+    feeds.listing = lambda series, query: (b'{"markets": {"ticker": "x"}}', None)
+    for _ in range(10):
+        result = markets.get_upsets(sport="nba", date=DAY)
+        assert "Kalshi sent a page without a list of markets" in json.dumps(result)
+    assert len(feeds.kalshi_sent("markets")) == 1 and feeds.kalshi_sent("candlesticks") == []
+
+
+def test_a_good_page_another_reader_filled_is_never_removed(feeds, monkeypatch):
+    # This read got a malformed page; while it judged it, another reader stored a good one.
+    night(feeds)
+    real, sent = feeds._candles, []
+    feeds._candles = lambda q: sent.append(q) or (b'{"markets": []}', None)
+    judge = connector._candle_series
+
+    def refilled(reply, tickers):
+        for key in [key for key in kalshi._cache if "candlesticks" in key]:
+            body, _ = real(sent[-1])
+            kalshi._cache_set(key, json.loads(body), 3600)
+        return judge(reply, tickers)
+
+    monkeypatch.setattr(connector, "_candle_series", refilled)
+    assert markets.get_upsets(sport="nba", date=DAY)["status"] is False
+    monkeypatch.setattr(connector, "_candle_series", judge)
     assert upsets(markets.get_upsets(sport="nba", date=DAY)) == [("Charlotte Hornets", 20), ("Phoenix Suns", 40)]
-    assert len(feeds.kalshi_sent("markets")) == 2
+    assert len(sent) == 1  # the good page was read from the cache, not sent for again
 
 
 @pytest.mark.parametrize("second, priced", [(0.17, True), (0.91, False), (None, False)])
@@ -1249,3 +1267,36 @@ def test_a_price_request_is_sized_by_its_latest_end_not_its_last_row_s(feeds, mo
     result = markets.get_upsets(sport="nba", date=DAY)
     assert upsets(result) == [("Team A", 30), ("Team C", 35)]
     assert len(feeds.kalshi_sent("candlesticks")) == 2
+
+
+def test_the_first_minute_of_the_minute_stage_is_read(feeds):
+    # A 01:00Z start reads minutes after 00:00Z: a trade at 00:00:30Z is in the minute to 00:01Z.
+    feeds.games["nba"] = [game(("PHX", "Phoenix Suns", "101"), ("MIN", "Minnesota Timberwolves", "99"))]
+    feeds.markets["KXNBAGAME"] = listing("KXNBAGAME-26DEC21PHXMIN", ("PHX", "MIN"), "PHX")
+    feeds.trades["KXNBAGAME-26DEC21PHXMIN-PHX"] = [(EIGHT_PM_TS - 3600 + 30, 0.33)]
+    (upset,) = markets.get_upsets(sport="nba", date=DAY)["data"]["upsets"]
+    assert (upset["winner_chance_before"], upset["price_time"]) == (33, "2026-12-22T00:01Z")
+
+
+def test_price_history_with_a_market_sent_twice_cannot_be_read(feeds):
+    night(feeds)
+    real = feeds._candles
+
+    def twice(query):
+        body, err = real(query)
+        reply = json.loads(body)
+        reply["markets"].append(reply["markets"][0])
+        return json.dumps(reply).encode(), err
+
+    feeds._candles = twice
+    result = markets.get_upsets(sport="nba", date=DAY)
+    assert result["status"] is False and "price history failed" in result["message"]
+
+
+def test_a_last_trade_at_zero_is_a_price_not_a_missing_one(feeds):
+    feeds.games["nba"] = [game(("PHX", "Phoenix Suns", "101"), ("MIN", "Minnesota Timberwolves", "99"))]
+    feeds.markets["KXNBAGAME"] = listing("KXNBAGAME-26DEC21PHXMIN", ("PHX", "MIN"), "PHX")
+    feeds.trades["KXNBAGAME-26DEC21PHXMIN-PHX"] = [(EIGHT_PM_TS - 60, 0.0)]
+    result = markets.get_upsets(sport="nba", date=DAY)
+    assert result["data"]["games_with_a_price"] == 1 and result["data"]["without_a_price"] == []
+    assert [u["winner_price"] for u in result["data"]["upsets"]] == [0.0]
