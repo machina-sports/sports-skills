@@ -4962,6 +4962,1301 @@
    }
   ]
  },
+ "nfl_401671792": {
+  "header": {
+   "competitions": [
+    {
+     "status": {
+      "type": {
+       "state": "post",
+       "name": "STATUS_FINAL",
+       "detail": "Final/OT"
+      }
+     },
+     "competitors": [
+      {
+       "homeAway": "home",
+       "score": "26",
+       "team": {
+        "id": "8",
+        "abbreviation": "DET",
+        "displayName": "Detroit Lions"
+       }
+      },
+      {
+       "homeAway": "away",
+       "score": "20",
+       "team": {
+        "id": "14",
+        "abbreviation": "LAR",
+        "displayName": "Los Angeles Rams"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "drives": {
+   "previous": [
+    {
+     "id": "40167179221",
+     "team": {
+      "id": "8",
+      "abbreviation": "DET"
+     },
+     "plays": [
+      {
+       "id": "4016717924285",
+       "type": {
+        "text": "Kickoff"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "10:00"
+       },
+       "text": "E.Evans kicks 65 yards from LA 35 to end zone, Touchback to the DET 30.",
+       "homeScore": 20,
+       "awayScore": 20,
+       "scoringPlay": false
+      },
+      {
+       "id": "4016717924302",
+       "type": {
+        "text": "Rush"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "10:00"
+       },
+       "text": "K.Raymond left end to DET 42 for 12 yards (C.Rozeboom).",
+       "homeScore": 20,
+       "awayScore": 20,
+       "scoringPlay": false
+      },
+      {
+       "id": "4016717924324",
+       "type": {
+        "text": "Rush"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "9:23"
+       },
+       "text": "D.Montgomery right end to LA 37 for 21 yards (T.White).",
+       "homeScore": 20,
+       "awayScore": 20,
+       "scoringPlay": false
+      },
+      {
+       "id": "4016717924346",
+       "type": {
+        "text": "Rush"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "8:43"
+       },
+       "text": "D.Montgomery left tackle to LA 28 for 9 yards (J.Verse).",
+       "homeScore": 20,
+       "awayScore": 20,
+       "scoringPlay": false
+      },
+      {
+       "id": "4016717924368",
+       "type": {
+        "text": "Pass Reception"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "8:01"
+       },
+       "text": "J.Goff pass short right to J.Gibbs pushed ob at LA 18 for 10 yards (T.White).",
+       "homeScore": 20,
+       "awayScore": 20,
+       "scoringPlay": false
+      },
+      {
+       "id": "4016717924398",
+       "type": {
+        "text": "Rush"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "7:22"
+       },
+       "text": "J.Gibbs left tackle to LA 15 for 3 yards (T.Reeder, Q.Lake).",
+       "homeScore": 20,
+       "awayScore": 20,
+       "scoringPlay": false
+      },
+      {
+       "id": "4016717924420",
+       "type": {
+        "text": "Rush"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "6:43"
+       },
+       "text": "(Shotgun) D.Montgomery up the middle to LA 9 for 6 yards (K.Turner; B.Fiske).",
+       "homeScore": 20,
+       "awayScore": 20,
+       "scoringPlay": false
+      },
+      {
+       "id": "4016717924442",
+       "type": {
+        "text": "Rush"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "6:03"
+       },
+       "text": "D.Montgomery up the middle to LA 1 for 8 yards (B.Brown; J.Johnson).",
+       "homeScore": 20,
+       "awayScore": 20,
+       "scoringPlay": false
+      },
+      {
+       "id": "4016717924453",
+       "type": {
+        "text": "Timeout"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "5:24"
+       },
+       "text": "Timeout #1 by LA at 05:24.",
+       "homeScore": 20,
+       "awayScore": 20,
+       "scoringPlay": false
+      },
+      {
+       "id": "4016717924464",
+       "type": {
+        "text": "Rushing Touchdown"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "5:19"
+       },
+       "text": "D.Montgomery right tackle for 1 yard, TOUCHDOWN.",
+       "homeScore": 26,
+       "awayScore": 20,
+       "scoringPlay": true
+      },
+      {
+       "id": "4016717924494",
+       "type": {
+        "text": "End of Game"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "0:00"
+       },
+       "text": "END GAME",
+       "homeScore": 26,
+       "awayScore": 20,
+       "scoringPlay": false
+      }
+     ]
+    }
+   ]
+  },
+  "scoringPlays": [
+   {
+    "id": "401671792582",
+    "team": {
+     "id": "14",
+     "abbreviation": "LAR"
+    }
+   },
+   {
+    "id": "401671792983",
+    "team": {
+     "id": "8",
+     "abbreviation": "DET"
+    }
+   },
+   {
+    "id": "4016717921571",
+    "team": {
+     "id": "8",
+     "abbreviation": "DET"
+    }
+   },
+   {
+    "id": "4016717922268",
+    "team": {
+     "id": "8",
+     "abbreviation": "DET"
+    }
+   },
+   {
+    "id": "4016717922634",
+    "team": {
+     "id": "14",
+     "abbreviation": "LAR"
+    }
+   },
+   {
+    "id": "4016717923068",
+    "team": {
+     "id": "14",
+     "abbreviation": "LAR"
+    }
+   },
+   {
+    "id": "4016717923545",
+    "team": {
+     "id": "14",
+     "abbreviation": "LAR"
+    }
+   },
+   {
+    "id": "4016717924175",
+    "team": {
+     "id": "8",
+     "abbreviation": "DET"
+    }
+   },
+   {
+    "id": "4016717924464",
+    "team": {
+     "id": "8",
+     "abbreviation": "DET"
+    }
+   }
+  ]
+ },
+ "nfl_401671626": {
+  "header": {
+   "competitions": [
+    {
+     "status": {
+      "type": {
+       "state": "post",
+       "name": "STATUS_FINAL",
+       "detail": "Final/OT"
+      }
+     },
+     "competitors": [
+      {
+       "homeAway": "home",
+       "score": "38",
+       "team": {
+        "id": "4",
+        "abbreviation": "CIN",
+        "displayName": "Cincinnati Bengals"
+       }
+      },
+      {
+       "homeAway": "away",
+       "score": "41",
+       "team": {
+        "id": "33",
+        "abbreviation": "BAL",
+        "displayName": "Baltimore Ravens"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "drives": {
+   "previous": [
+    {
+     "id": "40167162623",
+     "team": {
+      "id": "33",
+      "abbreviation": "BAL"
+     },
+     "plays": [
+      {
+       "id": "4016716264390",
+       "type": {
+        "text": "Kickoff"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "10:00"
+       },
+       "text": "E.McPherson kicks 65 yards from CIN 35 to end zone, Touchback to the BLT 30.",
+       "homeScore": 38,
+       "awayScore": 38,
+       "scoringPlay": false
+      },
+      {
+       "id": "4016716264407",
+       "type": {
+        "text": "Rush"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "10:00"
+       },
+       "text": "(Shotgun) D.Henry left guard to BLT 30 for no gain (S.Hubbard; B.Hill).",
+       "homeScore": 38,
+       "awayScore": 38,
+       "scoringPlay": false
+      },
+      {
+       "id": "4016716264429",
+       "type": {
+        "text": "Rush"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "9:21"
+       },
+       "text": "(Shotgun) D.Henry right end to BLT 38 for 8 yards (S.Hubbard).",
+       "homeScore": 38,
+       "awayScore": 38,
+       "scoringPlay": false
+      },
+      {
+       "id": "4016716264451",
+       "type": {
+        "text": "Rush"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "8:51"
+       },
+       "text": "(No Huddle, Shotgun) D.Henry left guard to BLT 41 for 3 yards (S.Hubbard).",
+       "homeScore": 38,
+       "awayScore": 38,
+       "scoringPlay": false
+      },
+      {
+       "id": "4016716264473",
+       "type": {
+        "text": "Pass Incompletion"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "8:17"
+       },
+       "text": "L.Jackson pass incomplete short right to R.Bateman.",
+       "homeScore": 38,
+       "awayScore": 38,
+       "scoringPlay": false
+      },
+      {
+       "id": "4016716264496",
+       "type": {
+        "text": "Rush"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "8:07"
+       },
+       "text": "(Shotgun) L.Jackson scrambles up the middle to BLT 46 for 5 yards (G.Pratt).",
+       "homeScore": 38,
+       "awayScore": 38,
+       "scoringPlay": false
+      },
+      {
+       "id": "4016716264518",
+       "type": {
+        "text": "Pass Reception"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "7:23"
+       },
+       "text": "(Shotgun) L.Jackson pass short middle to R.Bateman to CIN 39 for 15 yards (C.Taylor-Britt).",
+       "homeScore": 38,
+       "awayScore": 38,
+       "scoringPlay": false
+      },
+      {
+       "id": "4016716264543",
+       "type": {
+        "text": "Fumble Recovery (Opponent)"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "6:28"
+       },
+       "text": "(Shotgun) L.Jackson FUMBLES (Aborted) at CIN 44, touched at CIN 43, RECOVERED by CIN-G.Pratt at BLT 47. G.Pratt to BLT 38 for 9 yards (R.Rosengarten).",
+       "homeScore": 38,
+       "awayScore": 38,
+       "scoringPlay": false
+      }
+     ]
+    },
+    {
+     "id": "40167162624",
+     "team": {
+      "id": "4",
+      "abbreviation": "CIN"
+     },
+     "plays": [
+      {
+       "id": "4016716264577",
+       "type": {
+        "text": "Rush"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "6:28"
+       },
+       "text": "C.Brown left guard to BLT 38 for no gain (M.Williams).",
+       "homeScore": 38,
+       "awayScore": 38,
+       "scoringPlay": false
+      },
+      {
+       "id": "4016716264588",
+       "type": {
+        "text": "Timeout"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "5:42"
+       },
+       "text": "Timeout #1 by CIN at 05:42.",
+       "homeScore": 38,
+       "awayScore": 38,
+       "scoringPlay": false
+      },
+      {
+       "id": "4016716264599",
+       "type": {
+        "text": "Rush"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "5:42"
+       },
+       "text": "(Shotgun) C.Ford reported in as eligible.  C.Brown right guard to BLT 35 for 3 yards (T.Robinson; R.Smith).",
+       "homeScore": 38,
+       "awayScore": 38,
+       "scoringPlay": false
+      },
+      {
+       "id": "4016716264630",
+       "type": {
+        "text": "Rush"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "4:58"
+       },
+       "text": "C.Ford reported in as eligible.  C.Brown right guard to BLT 35 for no gain (N.Madubuike).",
+       "homeScore": 38,
+       "awayScore": 38,
+       "scoringPlay": false
+      },
+      {
+       "id": "4016716264642",
+       "type": {
+        "text": "Timeout"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "4:31"
+       },
+       "text": "Timeout #2 by CIN at 04:31.",
+       "homeScore": 38,
+       "awayScore": 38,
+       "scoringPlay": false
+      },
+      {
+       "id": "4016716264654",
+       "type": {
+        "text": "Field Goal Missed"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "4:26"
+       },
+       "text": "E.McPherson 53 yard field goal is No Good, Wide Left, Center-C.Adomitis, Holder-R.Rehkow.",
+       "homeScore": 38,
+       "awayScore": 38,
+       "scoringPlay": false
+      }
+     ]
+    },
+    {
+     "id": "40167162625",
+     "team": {
+      "id": "33",
+      "abbreviation": "BAL"
+     },
+     "plays": [
+      {
+       "id": "4016716264682",
+       "type": {
+        "text": "Rush"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "4:26"
+       },
+       "text": "D.Henry left end to CIN 6 for 51 yards (G.Stone).",
+       "homeScore": 38,
+       "awayScore": 38,
+       "scoringPlay": false
+      },
+      {
+       "id": "4016716264693",
+       "type": {
+        "text": "Timeout"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "3:36"
+       },
+       "text": "Timeout #1 by BLT at 03:36.",
+       "homeScore": 38,
+       "awayScore": 38,
+       "scoringPlay": false
+      },
+      {
+       "id": "4016716264704",
+       "type": {
+        "text": "Field Goal Good"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "3:33"
+       },
+       "text": "J.Tucker 24 yard field goal is GOOD, Center-N.Moore, Holder-J.Stout.",
+       "homeScore": 38,
+       "awayScore": 41,
+       "scoringPlay": true
+      },
+      {
+       "id": "4016716264731",
+       "type": {
+        "text": "End of Game"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "0:00"
+       },
+       "text": "END GAME",
+       "homeScore": 38,
+       "awayScore": 41,
+       "scoringPlay": false
+      }
+     ]
+    }
+   ]
+  },
+  "scoringPlays": [
+   {
+    "id": "401671626352",
+    "team": {
+     "id": "33",
+     "abbreviation": "BAL"
+    }
+   },
+   {
+    "id": "401671626941",
+    "team": {
+     "id": "4",
+     "abbreviation": "CIN"
+    }
+   },
+   {
+    "id": "4016716261344",
+    "team": {
+     "id": "33",
+     "abbreviation": "BAL"
+    }
+   },
+   {
+    "id": "4016716261505",
+    "team": {
+     "id": "4",
+     "abbreviation": "CIN"
+    }
+   },
+   {
+    "id": "4016716262000",
+    "team": {
+     "id": "4",
+     "abbreviation": "CIN"
+    }
+   },
+   {
+    "id": "4016716262529",
+    "team": {
+     "id": "4",
+     "abbreviation": "CIN"
+    }
+   },
+   {
+    "id": "4016716262681",
+    "team": {
+     "id": "33",
+     "abbreviation": "BAL"
+    }
+   },
+   {
+    "id": "4016716263076",
+    "team": {
+     "id": "4",
+     "abbreviation": "CIN"
+    }
+   },
+   {
+    "id": "4016716263396",
+    "team": {
+     "id": "33",
+     "abbreviation": "BAL"
+    }
+   },
+   {
+    "id": "4016716263461",
+    "team": {
+     "id": "4",
+     "abbreviation": "CIN"
+    }
+   },
+   {
+    "id": "4016716263783",
+    "team": {
+     "id": "33",
+     "abbreviation": "BAL"
+    }
+   },
+   {
+    "id": "4016716264242",
+    "team": {
+     "id": "33",
+     "abbreviation": "BAL"
+    }
+   },
+   {
+    "id": "4016716264704",
+    "team": {
+     "id": "33",
+     "abbreviation": "BAL"
+    }
+   }
+  ]
+ },
+ "nfl_401326633": {
+  "header": {
+   "competitions": [
+    {
+     "status": {
+      "type": {
+       "state": "post",
+       "name": "STATUS_FINAL",
+       "detail": "Final/OT"
+      }
+     },
+     "competitors": [
+      {
+       "homeAway": "home",
+       "score": "42",
+       "team": {
+        "id": "12",
+        "abbreviation": "KC",
+        "displayName": "Kansas City Chiefs"
+       }
+      },
+      {
+       "homeAway": "away",
+       "score": "36",
+       "team": {
+        "id": "2",
+        "abbreviation": "BUF",
+        "displayName": "Buffalo Bills"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "drives": {
+   "previous": [
+    {
+     "id": "40132663318",
+     "team": {
+      "id": "2",
+      "abbreviation": "BUF"
+     },
+     "plays": [
+      {
+       "id": "4013266333867",
+       "type": {
+        "text": "Pass Reception"
+       },
+       "period": {
+        "number": 4
+       },
+       "clock": {
+        "displayValue": "0:57"
+       },
+       "text": "(:57) (Shotgun) J.Allen pass deep middle to G.Davis to KC 47 for 28 yards (D.Sorensen).",
+       "homeScore": 33,
+       "awayScore": 29,
+       "scoringPlay": false
+      },
+      {
+       "id": "4013266333891",
+       "type": {
+        "text": "Timeout"
+       },
+       "period": {
+        "number": 4
+       },
+       "clock": {
+        "displayValue": "0:49"
+       },
+       "text": "Timeout #1 by BUF at 00:49.",
+       "homeScore": 33,
+       "awayScore": 29,
+       "scoringPlay": false
+      },
+      {
+       "id": "4013266333908",
+       "type": {
+        "text": "Pass Reception"
+       },
+       "period": {
+        "number": 4
+       },
+       "clock": {
+        "displayValue": "0:49"
+       },
+       "text": "(:49) (Shotgun) J.Allen pass short left to G.Davis to KC 35 for 12 yards (D.Baker).",
+       "homeScore": 33,
+       "awayScore": 29,
+       "scoringPlay": false
+      },
+      {
+       "id": "4013266333932",
+       "type": {
+        "text": "Pass Incompletion"
+       },
+       "period": {
+        "number": 4
+       },
+       "clock": {
+        "displayValue": "0:32"
+       },
+       "text": "(:32) (No Huddle, Shotgun) J.Allen pass incomplete deep right to S.Diggs (C.Ward).",
+       "homeScore": 33,
+       "awayScore": 29,
+       "scoringPlay": false
+      },
+      {
+       "id": "4013266333954",
+       "type": {
+        "text": "Pass Reception"
+       },
+       "period": {
+        "number": 4
+       },
+       "clock": {
+        "displayValue": "0:23"
+       },
+       "text": "(:23) (Shotgun) J.Allen pass deep right to E.Sanders to KC 19 for 16 yards (C.Ward). Penalty on KC-C.Ward, Defensive Pass Interference, declined.",
+       "homeScore": 33,
+       "awayScore": 29,
+       "scoringPlay": false
+      },
+      {
+       "id": "4013266333989",
+       "type": {
+        "text": "Passing Touchdown"
+       },
+       "period": {
+        "number": 4
+       },
+       "clock": {
+        "displayValue": "0:13"
+       },
+       "text": "Gabriel Davis Pass From Josh Allen for 19 Yrds T.Bass extra point is GOOD, Center-R.Ferguson, Holder-M.Haack.",
+       "homeScore": 33,
+       "awayScore": 36,
+       "scoringPlay": true
+      }
+     ]
+    },
+    {
+     "id": "40132663319",
+     "team": {
+      "id": "12",
+      "abbreviation": "KC"
+     },
+     "plays": [
+      {
+       "id": "4013266334030",
+       "type": {
+        "text": "Kickoff"
+       },
+       "period": {
+        "number": 4
+       },
+       "clock": {
+        "displayValue": "0:13"
+       },
+       "text": "T.Bass kicks 65 yards from BUF 35 to end zone, Touchback.",
+       "homeScore": 33,
+       "awayScore": 36,
+       "scoringPlay": false
+      },
+      {
+       "id": "4013266334045",
+       "type": {
+        "text": "Timeout"
+       },
+       "period": {
+        "number": 4
+       },
+       "clock": {
+        "displayValue": "0:13"
+       },
+       "text": "Timeout #2 by BUF at 00:13.",
+       "homeScore": 33,
+       "awayScore": 36,
+       "scoringPlay": false
+      },
+      {
+       "id": "4013266334062",
+       "type": {
+        "text": "Pass Reception"
+       },
+       "period": {
+        "number": 4
+       },
+       "clock": {
+        "displayValue": "0:13"
+       },
+       "text": "(:13) P.Mahomes pass short left to T.Hill to KC 44 for 19 yards (T.Edmunds; Ta.Johnson).",
+       "homeScore": 33,
+       "awayScore": 36,
+       "scoringPlay": false
+      },
+      {
+       "id": "4013266334086",
+       "type": {
+        "text": "Timeout"
+       },
+       "period": {
+        "number": 4
+       },
+       "clock": {
+        "displayValue": "0:08"
+       },
+       "text": "Timeout #1 by KC at 00:08.",
+       "homeScore": 33,
+       "awayScore": 36,
+       "scoringPlay": false
+      },
+      {
+       "id": "4013266334103",
+       "type": {
+        "text": "Timeout"
+       },
+       "period": {
+        "number": 4
+       },
+       "clock": {
+        "displayValue": "0:08"
+       },
+       "text": "Timeout #3 by BUF at 00:08.",
+       "homeScore": 33,
+       "awayScore": 36,
+       "scoringPlay": false
+      },
+      {
+       "id": "4013266334120",
+       "type": {
+        "text": "Pass Reception"
+       },
+       "period": {
+        "number": 4
+       },
+       "clock": {
+        "displayValue": "0:08"
+       },
+       "text": "(:08) (Shotgun) P.Mahomes pass short middle to T.Kelce to BUF 31 for 25 yards (L.Wallace) [J.Hughes].",
+       "homeScore": 33,
+       "awayScore": 36,
+       "scoringPlay": false
+      },
+      {
+       "id": "4013266334144",
+       "type": {
+        "text": "Timeout"
+       },
+       "period": {
+        "number": 4
+       },
+       "clock": {
+        "displayValue": "0:03"
+       },
+       "text": "Timeout #2 by KC at 00:03.",
+       "homeScore": 33,
+       "awayScore": 36,
+       "scoringPlay": false
+      },
+      {
+       "id": "4013266334161",
+       "type": {
+        "text": "Field Goal Good"
+       },
+       "period": {
+        "number": 4
+       },
+       "clock": {
+        "displayValue": "0:00"
+       },
+       "text": "Harrison Butker 49 Yd Field Goal ",
+       "homeScore": 36,
+       "awayScore": 36,
+       "scoringPlay": true
+      },
+      {
+       "id": "4013266334180",
+       "type": {
+        "text": "End of Regulation"
+       },
+       "period": {
+        "number": 4
+       },
+       "clock": {
+        "displayValue": "0:00"
+       },
+       "text": "END QUARTER 4",
+       "homeScore": 36,
+       "awayScore": 36,
+       "scoringPlay": false
+      }
+     ]
+    },
+    {
+     "id": "40132663320",
+     "team": {
+      "id": "12",
+      "abbreviation": "KC"
+     },
+     "plays": [
+      {
+       "id": "4013266334197",
+       "type": {
+        "text": "Kickoff"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "15:00"
+       },
+       "text": "T.Bass kicks 65 yards from BUF 35 to end zone, Touchback.",
+       "homeScore": 36,
+       "awayScore": 36,
+       "scoringPlay": false
+      },
+      {
+       "id": "4013266334212",
+       "type": {
+        "text": "Rush"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "15:00"
+       },
+       "text": "(15:00) (Shotgun) C.Edwards-Helaire up the middle to KC 29 for 4 yards (T.Edmunds).",
+       "homeScore": 36,
+       "awayScore": 36,
+       "scoringPlay": false
+      },
+      {
+       "id": "4013266334233",
+       "type": {
+        "text": "Pass Reception"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "14:28"
+       },
+       "text": "(14:28) (Shotgun) P.Mahomes pass short right to B.Pringle to KC 34 for 5 yards (T.Edmunds).",
+       "homeScore": 36,
+       "awayScore": 36,
+       "scoringPlay": false
+      },
+      {
+       "id": "4013266334257",
+       "type": {
+        "text": "Pass Reception"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "13:51"
+       },
+       "text": "(13:51) (Shotgun) P.Mahomes pass short left to T.Kelce to KC 44 for 10 yards (J.Poyer).",
+       "homeScore": 36,
+       "awayScore": 36,
+       "scoringPlay": false
+      },
+      {
+       "id": "4013266334281",
+       "type": {
+        "text": "Rush"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "13:15"
+       },
+       "text": "(13:15) (Shotgun) C.Edwards-Helaire left end to KC 46 for 2 yards (A.Epenesa; S.Lotulelei).",
+       "homeScore": 36,
+       "awayScore": 36,
+       "scoringPlay": false
+      },
+      {
+       "id": "4013266334302",
+       "type": {
+        "text": "Pass Reception"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "12:38"
+       },
+       "text": "(12:38) (Shotgun) P.Mahomes pass short left to J.McKinnon to BUF 38 for 16 yards (M.Milano; J.Poyer).",
+       "homeScore": 36,
+       "awayScore": 36,
+       "scoringPlay": false
+      },
+      {
+       "id": "4013266334326",
+       "type": {
+        "text": "Pass Reception"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "11:57"
+       },
+       "text": "(11:57) (Shotgun) P.Mahomes pass short right to T.Hill pushed ob at BUF 34 for 4 yards (M.Hyde).",
+       "homeScore": 36,
+       "awayScore": 36,
+       "scoringPlay": false
+      },
+      {
+       "id": "4013266334355",
+       "type": {
+        "text": "Pass Reception"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "11:32"
+       },
+       "text": "(11:32) (Shotgun) P.Mahomes pass short right to M.Hardman ran ob at BUF 8 for 26 yards (D.Jackson).",
+       "homeScore": 36,
+       "awayScore": 36,
+       "scoringPlay": false
+      },
+      {
+       "id": "4013266334427",
+       "type": {
+        "text": "Passing Touchdown"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "10:45"
+       },
+       "text": "Travis Kelce 8 Yd pass from Patrick Mahomes ",
+       "homeScore": 42,
+       "awayScore": 36,
+       "scoringPlay": true
+      },
+      {
+       "id": "4013266334384",
+       "type": {
+        "text": "End of Game"
+       },
+       "period": {
+        "number": 5
+       },
+       "clock": {
+        "displayValue": "0:00"
+       },
+       "text": "END GAME",
+       "homeScore": 42,
+       "awayScore": 36,
+       "scoringPlay": false
+      }
+     ]
+    }
+   ]
+  },
+  "scoringPlays": [
+   {
+    "id": "401326633355",
+    "team": {
+     "id": "2",
+     "abbreviation": "BUF"
+    }
+   },
+   {
+    "id": "401326633664",
+    "team": {
+     "id": "12",
+     "abbreviation": "KC"
+    }
+   },
+   {
+    "id": "4013266331454",
+    "team": {
+     "id": "12",
+     "abbreviation": "KC"
+    }
+   },
+   {
+    "id": "4013266331680",
+    "team": {
+     "id": "2",
+     "abbreviation": "BUF"
+    }
+   },
+   {
+    "id": "4013266332348",
+    "team": {
+     "id": "12",
+     "abbreviation": "KC"
+    }
+   },
+   {
+    "id": "4013266332585",
+    "team": {
+     "id": "12",
+     "abbreviation": "KC"
+    }
+   },
+   {
+    "id": "4013266332638",
+    "team": {
+     "id": "2",
+     "abbreviation": "BUF"
+    }
+   },
+   {
+    "id": "4013266333186",
+    "team": {
+     "id": "12",
+     "abbreviation": "KC"
+    }
+   },
+   {
+    "id": "4013266333626",
+    "team": {
+     "id": "2",
+     "abbreviation": "BUF"
+    }
+   },
+   {
+    "id": "4013266333789",
+    "team": {
+     "id": "12",
+     "abbreviation": "KC"
+    }
+   },
+   {
+    "id": "4013266333989",
+    "team": {
+     "id": "2",
+     "abbreviation": "BUF"
+    }
+   },
+   {
+    "id": "4013266334161",
+    "team": {
+     "id": "12",
+     "abbreviation": "KC"
+    }
+   },
+   {
+    "id": "4013266334427",
+    "team": {
+     "id": "12",
+     "abbreviation": "KC"
+    }
+   }
+  ]
+ },
  "cfb_401874298": {
   "header": {
    "competitions": [

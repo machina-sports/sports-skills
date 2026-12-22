@@ -361,6 +361,32 @@ def test_nfl_overtime_is_as_long_as_its_clock_starts(espn):
     assert data["score_before"] == {"PIT": 13, "BAL": 10} and data["score_after"] == {"PIT": 13, "BAL": 13}
 
 
+@pytest.mark.parametrize(
+    "event_id, clocks, before, after",
+    [
+        ("401671792", ("6:43", "5:19"), {"DET": 20, "LAR": 20}, {"DET": 26, "LAR": 20}),
+        ("401671626", ("4:58", "3:33"), {"CIN": 38, "BAL": 38}, {"CIN": 38, "BAL": 41}),
+    ],
+    ids=["touchdown", "field-goal"],
+)
+def test_an_overtime_won_by_a_score_ends_with_it(espn, event_id, clocks, before, after):
+    """The game ends at the winning score, with time left; ESPN's End of Game at 0:00 comes after it."""
+    espn[0][event_id] = ESPN[f"nfl_{event_id}"]
+    for params in ({}, {"period": 5}):
+        data = nfl.get_game_part(event_id=event_id, last_minutes=2, **params)["data"]
+        assert (data["plays"][0]["clock"], data["plays"][-1]["clock"]) == clocks
+        assert data["score_before"] == before and data["score_after"] == after
+
+
+def test_the_last_minutes_of_a_won_playoff_overtime_reach_back_into_regulation(espn):
+    """A 15-minute playoff overtime won at 10:45: its last 5 minutes take in the 4th quarter's last 45 seconds."""
+    espn[0]["401326633"] = ESPN["nfl_401326633"]
+    data = nfl.get_game_part(event_id="401326633", last_minutes=5)["data"]
+    assert (data["plays"][0]["period"], data["plays"][0]["clock"]) == (4, "0:32")
+    assert (data["plays"][-1]["period"], data["plays"][-1]["clock"]) == (5, "10:45")
+    assert data["score_before"] == {"KC": 33, "BUF": 29} and data["score_after"] == {"KC": 42, "BUF": 36}
+
+
 def test_a_defensive_touchdown_is_scored_by_the_defense(espn):
     espn[0]["401874407"] = ESPN["cfb_401874407"]
     plays = cfb.get_game_part(event_id="401874407", period=2)["data"]["plays"]
