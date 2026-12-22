@@ -38,6 +38,13 @@ def _fold(text):
     )
 
 
+def _player_key(name):
+    """Keep the generation separate so a missing suffix need not hide a unique match."""
+    words = re.sub(r"[.'’]", "", _fold(name)).replace("-", " ").split()
+    suffix = words.pop() if len(words) > 1 and words[-1] in {"jr", "sr", "ii", "iii", "iv", "v"} else ""
+    return " ".join(words), suffix
+
+
 def _read(url, ttl):
     """(JSON, error) for one ESPN page."""
     data = _cache_get(url)
@@ -54,7 +61,7 @@ def _read(url, ttl):
 
 
 def _search(sport_path, name):
-    """(players of one league that match a name, error). Exact names first, then ESPN's order."""
+    """(players of one league that match a name, error). Keep ESPN's order for ties."""
     sport, league = sport_path.split("/")
     query = {"query": name, "type": "player", "sport": sport, "league": league, "limit": 10}
     data, err = _read(f"{_SEARCH}?{urllib.parse.urlencode(query)}", _SEARCH_TTL)
@@ -73,7 +80,16 @@ def _search(sport_path, name):
                 and {"id": str(team["id"]), "name": team["displayName"], "abbreviation": team.get("abbreviation", "")},
             }
         )
-    players.sort(key=lambda p: _fold(p["name"]) != _fold(name))
+    wanted, suffix = _player_key(name)
+
+    def rank(player):
+        base, generation = _player_key(player["name"])
+        # A retired namesake should not outrank a current player unless the query specifies a generation.
+        if base != wanted or (suffix and suffix != generation):
+            return (1,)  # Keep partial matches in ESPN's order.
+        return 0, not (player["active"] and player["team"]), generation != suffix
+
+    players.sort(key=rank)
     return players, err
 
 
@@ -177,8 +193,13 @@ def _official(report, name, team, game, zone):
     filed = next((t for t in report["teams"] if t["team"] == team["name"] and t["game_date"] == date), None)
     if not filed:
         return None
-    listed = next((p for p in filed["players"] if _fold(p["name"]) == _fold(name)), None)
+    base, suffix = _player_key(name)
+    matches = [p for p in filed["players"] if _player_key(p["name"])[0] == base]
+    listed = matches[0] if len(matches) == 1 else None
     missing = "Not listed" if filed["submitted"] else "Not filed yet"
+    if matches and (not listed or (suffix and _player_key(listed["name"])[1] != suffix)):
+        listed = None
+        missing = "Ambiguous name"
     return {
         "status": listed["status"] if listed else missing,
         "reason": listed["reason"] if listed else "",
@@ -215,7 +236,9 @@ def _summary(out, zone):
         said.append(f"The {team['name']} have not filed the NBA's official injury report for that game yet.")
     elif official:
         source = f"The NBA's official injury report for that game (published {official['published']})"
-        if filed != "Not listed":
+        if filed == "Ambiguous name":
+            said.append(f"{source}: could not match {name} to a unique entry.")
+        elif filed != "Not listed":
             why = f": {official['reason']}" if official["reason"] else ""
             said.append(f"{source} lists {name} as {filed}{why}.")
         else:
@@ -303,8 +326,11 @@ def espn_player_status(sport_path, params, get_team_schedule, get_official_repor
     }
     unavailable = [source for source, error in failed.items() if error]
 
-    if season_stats and not season_stats["season"]:
-        season_stats["season"] = log.get("season_label") or log.get("season")
+    if season_stats:
+        if not (season_stats.get("regular_season") or season_stats.get("postseason")):
+            season_stats["season"] = None
+        elif not season_stats["season"] and log.get("games"):
+            season_stats["season"] = log.get("season_label") or log.get("season")
 
     last = _game(schedule.get("last_game"), team["id"], zone) if team else None
     line = next(iter(log.get("games") or []), None)

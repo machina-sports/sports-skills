@@ -6,6 +6,7 @@ play tonight?" from memory reads the wrong box score. One call names the team.
 
 import datetime
 import json
+from pathlib import Path
 
 import pytest
 
@@ -79,13 +80,12 @@ def ask(monkeypatch):
         monkeypatch.setattr(_espn_player, "_now", lambda: NOW)
         monkeypatch.setattr(_espn_player, "_cache_get", lambda key: None)
         monkeypatch.setattr(_espn_player, "_cache_set", lambda *a, **k: None)
-        monkeypatch.setattr(
-            _espn_player,
-            "player_game_log",
-            lambda path, params: (
-                log if log and log.get("error") else {"games": [log] if log else [], "season_label": "2026-27"}
-            ),
-        )
+
+        def game_log(path, params):
+            assert params["sort_by"] == "game_date" and params["limit"] == 1
+            return log if log and log.get("error") else {"games": [log] if log else [], "season_label": "2026-27"}
+
+        monkeypatch.setattr(_espn_player, "player_game_log", game_log)
         schedule = {"error": True, "message": "down"} if last == "down" else {"last_game": last, "next_game": nxt}
         page = {"athlete": {"id": "3139477", "injuries": injuries}}
 
@@ -153,6 +153,38 @@ def test_a_season_line_without_a_year_takes_it_from_the_game_log(ask):
     unnamed = {"statistics": {**SEASON["statistics"], "displayName": "Stats"}}
     assert ask([MAHOMES], season=unnamed)["season_stats"]["season"] == "2026-27"
     assert ask([MAHOMES], season=unnamed, log={"error": True, "message": "down"})["season_stats"]["season"] is None
+
+
+@pytest.mark.parametrize("split, log", [("Career", None), ("Career", LINE), ("Regular Season", None)])
+def test_inferred_year_requires_both_a_season_split_and_games(ask, split, log):
+    stats = {"displayName": "Stats", "names": ["GP"], "splits": [{"displayName": split, "stats": ["10"]}]}
+    out = ask([MAHOMES], season={"statistics": stats}, log=log)
+    assert out["season_stats"] == {"season": None, split.lower().replace(" ", "_"): {"GP": "10"}}
+
+
+def test_a_dated_heading_does_not_turn_career_totals_into_season_stats(ask):
+    stats = {**SEASON["statistics"], "splits": SEASON["statistics"]["splits"][-1:]}
+    assert ask([MAHOMES], season={"statistics": stats})["season_stats"]["season"] is None
+    assert ask([MAHOMES], log=None)["season_stats"]["season"] == "2026"
+
+
+def test_wnba_uses_the_game_log_year_without_a_span(monkeypatch):
+    def fetch(url, **kwargs):
+        if "/gamelog" in url:
+            return (Path(__file__).parent / "fixtures/espn_gamelog/wnba_2999101_2025.json").read_bytes(), None
+        if "/search?" in url:
+            data = {"items": [_found("2999101", "Test Player", None)]}
+        elif url.endswith("/overview"):
+            data = {"statistics": {**SEASON["statistics"], "displayName": "Stats"}}
+        else:
+            data = {}
+        return json.dumps(data).encode(), None
+
+    monkeypatch.setattr(_espn_base, "_cache", {})
+    monkeypatch.setattr(_espn_base, "_http_fetch", fetch)
+    monkeypatch.setattr(_espn_player, "_http_fetch", fetch)
+    out = wnba.get_player_status(player_name="Test Player")["data"]
+    assert str(out["season_stats"]["season"]) == "2025"
 
 
 def test_no_season_line_is_not_an_error_and_an_unread_one_is_named(ask):
@@ -336,6 +368,20 @@ def test_a_shared_name_lists_the_other_players(ask):
         ("3", "Arizona Cardinals"),
         ("1", "Kansas City Chiefs"),
     ]
+
+
+def test_rostered_namesake_beats_a_retired_exact_match(ask):
+    son = _found("1", "Gary Payton II", KC)
+    retired = _found("2", "Gary Payton", None, active=False)
+    out = ask([son, retired], name="Gary Payton")
+    assert out["player"]["player_id"] == "1" and out["other_players"][0]["player_id"] == "2"
+    assert out["summary"].startswith("Gary Payton II plays for the Kansas City Chiefs.")
+    assert ask([son, _found("3", "Gary Payton", SF)], name="Gary Payton")["player"]["player_id"] == "3"
+
+
+def test_initials_count_as_an_exact_match(ask):
+    out = ask([_found("1", "AJ Brown Jr.", KC), _found("2", "A.J. Brown", SF)], name="AJ Brown")
+    assert out["player"]["player_id"] == "2"
 
 
 def test_accents_do_not_hide_the_exact_name(ask):

@@ -190,6 +190,42 @@ def ask(league, monkeypatch):
     return run
 
 
+def _report_rows(*names):
+    rows = [(120 + i * 30, [(426, name), (587, "Out"), (667, "Ankle")]) for i, name in enumerate(names)]
+    rows[0][1][:0] = [(24, "12/22/2026"), (201, "DAL@GSW"), (265, GSW["name"])]
+    return {SLOT: _pdf([TITLE, HEADER, *rows])}
+
+
+@pytest.mark.parametrize(
+    "espn, report",
+    [
+        ("PJ Washington", "Washington, P.J."),
+        ("P.J. Washington", "Washington, PJ"),
+        ("Jimmy Butler", "Butler III, Jimmy"),
+        ("Royce O’Neale", "ONeale, Royce"),
+        ("Jean Luc Smith", "Smith, Jean-Luc"),
+    ],
+)
+def test_report_matches_a_unique_player_across_name_variants(ask, espn, report):
+    out = ask(espn, GSW, files=_report_rows(report))
+    assert out["official_report"]["status"] == "Out"
+    assert out["official_report"]["reason"] == "Ankle"
+
+
+@pytest.mark.parametrize(
+    "espn, rows",
+    [
+        ("Gary Payton", ["Payton II, Gary", "Payton, Gary"]),
+        ("Gary Payton II", ["Payton, Gary"]),
+        ("Gary Payton II", ["Payton III, Gary"]),
+    ],
+)
+def test_report_does_not_guess_between_generations(ask, espn, rows):
+    out = ask(espn, GSW, files=_report_rows(*rows))
+    assert out["official_report"]["status"] == "Ambiguous name"
+    assert "could not match" in out["summary"] and "does not list" not in out["summary"]
+
+
 def test_the_official_listing_for_the_next_game_is_said_and_wins_over_no_listing(ask):
     out = ask("Stephen Curry", GSW)
     assert out["official_report"] == {
