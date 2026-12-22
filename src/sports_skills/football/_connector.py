@@ -26,6 +26,7 @@ from sports_skills._espn_base import (
     _HOST_FALLBACK_CODES,
     _SITE_API_HOSTS,
     _as_dict,
+    _request_deadline,
     _summarize_http_error,
     espn_player_game_log,
     incomplete_page,
@@ -480,13 +481,23 @@ class _RateLimiter:
             if self.tokens >= 1:
                 self.tokens -= 1
                 return
-        time.sleep(max(0, (1 - self.tokens) / self.refill_rate))
+        delay = max(0, (1 - self.tokens) / self.refill_rate)
+        deadline = _request_deadline.get()
+        if deadline is not None and time.monotonic() + delay >= deadline:
+            raise TimeoutError("rate limit exceeds remaining budget")
+        time.sleep(delay)
         self.acquire()
 
-    def ready(self):
-        """Whether ``acquire`` would return without waiting."""
+    def try_acquire(self):
+        """Take a token if one is there now, without waiting: whether one was taken."""
         with self.lock:
-            return self.tokens + (time.monotonic() - self.last_refill) * self.refill_rate >= 1
+            now = time.monotonic()
+            self.tokens = min(self.max_tokens, self.tokens + (now - self.last_refill) * self.refill_rate)
+            self.last_refill = now
+            if self.tokens >= 1:
+                self.tokens -= 1
+                return True
+            return False
 
 
 _espn_rate_limiter = _RateLimiter(max_tokens=2, refill_rate=2.0)
@@ -585,7 +596,11 @@ def _live_http_fetch(
     ESPN usually starts answering in a tenth of a second. A reply that has started
     is read to the end with the full limit, so a large or slow page is not asked twice.
     A caller that names its own ``timeout`` (even 30) expects a slow page, and keeps it.
+    Inside ``espn_with_deadline`` there is one try, cut off at the deadline, as for ESPN's other reads.
     """
+    deadline = _request_deadline.get()
+    if deadline is not None:
+        max_retries = 0
     quick_first_try = rate_limiter is _espn_rate_limiter and timeout is _UNSET and max_retries > 0
     if timeout is _UNSET:
         timeout = _DEFAULT_TIMEOUT
@@ -593,6 +608,10 @@ def _live_http_fetch(
     for attempt in range(1 + max_retries):
         if rate_limiter:
             rate_limiter.acquire()
+        if deadline is not None:
+            timeout = min(timeout, deadline - time.monotonic())
+            if timeout <= 0:
+                raise TimeoutError("read budget exhausted")
         # Only the wait for the reply to start is short; see _allow_full_read.
         short = quick_first_try and attempt == 0
         limit = _FIRST_TRY_TIMEOUT if short else timeout
@@ -5342,6 +5361,8 @@ def get_player_season_stats(request_data):
         data = json.loads(raw.decode())
     except (json.JSONDecodeError, ValueError):
         return {"error": True, "message": "ESPN returned invalid JSON"}
+    if not isinstance(data, dict):
+        return {"error": True, "message": "ESPN returned an unreadable player overview"}
 
     season_totals = _season_totals(data.get("statistics"))
     warnings = []
@@ -5371,9 +5392,9 @@ def get_player_season_stats(request_data):
             warnings.append(warning)
 
     # Parse gameLog from overview
-    game_log = data.get("gameLog", {})
-    stats_blocks = game_log.get("statistics", [])
-    if not stats_blocks:
+    game_log = _as_dict(data.get("gameLog"))
+    stats_blocks = game_log.get("statistics")
+    if not stats_blocks or not isinstance(stats_blocks, list):
         result = {
             "player_id": str(player_id),
             "league": league_slug,
@@ -5386,19 +5407,20 @@ def get_player_season_stats(request_data):
             result["warnings"] = warnings
         return result
 
-    stat_block = stats_blocks[0]
-    labels = stat_block.get("labels", [])
-    names = stat_block.get("names", [])
-    display_names = stat_block.get("displayNames", [])
+    stat_block = _as_dict(stats_blocks[0])
+    labels = stat_block.get("labels") or []
+    names = stat_block.get("names") or []
+    display_names = stat_block.get("displayNames") or []
 
     # Build per-match entries
     matches = []
-    events_data = stat_block.get("events", [])
-    events_meta = game_log.get("events", {})
+    events_data = stat_block.get("events") or []
+    events_meta = _as_dict(game_log.get("events"))
 
-    for ev in events_data:
+    for ev in events_data if isinstance(events_data, list) else []:
+        ev = _as_dict(ev)
         event_id = str(ev.get("eventId", ""))
-        stats_raw = ev.get("stats", [])
+        stats_raw = ev.get("stats") or []
 
         # Map stats to named keys
         stats = {}
@@ -5409,7 +5431,7 @@ def get_player_season_stats(request_data):
         match_entry = {"event_id": event_id, "stats": stats}
 
         # Add event metadata (date, competition, opponent, links) if available
-        meta = events_meta.get(event_id, {})
+        meta = _as_dict(events_meta.get(event_id))
         if meta:
             opponent = _as_dict(meta.get("opponent"))
             home = meta.get("homeTeamId") is not None and meta.get("homeTeamId") != opponent.get("id")
@@ -5424,8 +5446,9 @@ def get_player_season_stats(request_data):
                     "score": meta.get("score", ""),
                 }
             )
-            for link in meta.get("links", []):
-                if "summary" in link.get("rel", []):
+            for link in meta.get("links") or []:
+                link = _as_dict(link)
+                if "summary" in (link.get("rel") or []):
                     match_entry["link"] = link.get("href", "")
                     break
 
@@ -5462,8 +5485,9 @@ def _tm_search_players(query, limit=5):
     """
     import html as html_mod
 
-    if not _tm_rate_limiter.ready():
-        # Two reads a minute are allowed. The ESPN results stand on their own, so never wait 30 seconds.
+    if not _tm_rate_limiter.try_acquire():
+        # Two reads a minute are allowed. The ESPN results stand on their own, so never wait 30 seconds:
+        # the read keeps the token it took here, and is not tried again, which would need another.
         return []
     encoded_query = urllib.parse.quote_plus(query)
     url = (
@@ -5473,8 +5497,7 @@ def _tm_search_players(query, limit=5):
     raw, err = _http_fetch(
         url,
         headers={"User-Agent": _USER_AGENT, "Accept": "text/html"},
-        rate_limiter=_tm_rate_limiter,
-        max_retries=1,
+        max_retries=0,
     )
     if err or not raw:
         logger.debug("TM search failed for %r: %s", query, err)

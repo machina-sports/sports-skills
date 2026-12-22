@@ -170,7 +170,10 @@ def get_player_status(*, player_name: str, timezone: str | None = None) -> dict:
     ``last_game`` is the club's latest match, with the player's own numbers when they played in it;
     otherwise ``last_played`` is the player's latest match, for club or country. ``season_stats.for_team``
     adds up every competition for the club this season (not for Brazilian clubs, whose cups ESPN covers in part). Injuries are listed for Premier League players
-    only: when ``injury_checked`` is false, nothing says whether the player is fit.
+    only: when ``injury_checked`` is false, nothing says whether the player is fit. ``unavailable`` names
+    every source that could not be read; what it would have said is left out, never told as an absence.
+    When ESPN's pages disagree on the club, ``team`` is null and ``club_conflict`` names both;
+    when the season that would settle it could not be read, ``club_unconfirmed`` names both instead.
 
     Args:
         player_name: Player name, full or as on the shirt (e.g. "Erling Haaland", "Vinicius Junior").
