@@ -2110,6 +2110,7 @@ def normalize_injuries(data):
             }
         )
     return {
+        "return_date_note": "return_date is ESPN's estimate, often only the team's next game; no return is confirmed.",
         "teams": teams,
         "count": len(teams),
         "identity_summary": {"records": records, "provider_native": native, "unresolved": records - native},
@@ -2633,6 +2634,17 @@ def leaders_limit(params):
     return limit, None
 
 
+def _leader_value(category, number):
+    """36.4 points, .316 at the plate, a 1.80 ERA: the decimals each number is known by."""
+    if number == int(number):
+        return str(int(number))
+    category = category.lower()
+    if any(kind in category for kind in ("earned run", "goals against", "walks plus hits")):
+        return f"{number:.2f}"
+    # Under 2 is a rate (batting average, OPS, save percentage), unless it counts something per game.
+    return f"{number:.3f}" if number < 2 and "per game" not in category else f"{number:.1f}"
+
+
 def _resolve_leaders(categories: list, limit=None) -> list:
     """Normalize a list of ESPN core API leader categories.
 
@@ -2665,10 +2677,8 @@ def _resolve_leaders(categories: list, limit=None) -> list:
             raw_value = leader.get("value")
             display_value = leader.get("displayValue", "")
             if raw_value is not None:
-                # Format nicely: integers as int, rates as 3dp
                 try:
-                    fv = float(raw_value)
-                    value = str(int(fv)) if fv == int(fv) else f"{fv:.3f}"
+                    value = _leader_value(cat.get("displayName") or "", float(raw_value))
                 except (ValueError, TypeError):
                     value = display_value
             else:

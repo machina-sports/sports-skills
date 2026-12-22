@@ -106,6 +106,8 @@ def _local(start, zone, dated_only=False):
     away = (moment.date() - _now().astimezone(zone).date()).days
     day = {-1: "yesterday", 0: "today", 1: "tomorrow"}.get(away)
     text = f"{moment:%a}, {moment:%b} {moment.day}"
+    if abs(away) > 180:
+        text += f", {moment.year}"
     if dated_only:
         return day, f"{text} (time not set)"
     return day, f"{text}, {moment.hour % 12 or 12}:{moment:%M %p} {moment.tzname()}"
@@ -170,7 +172,16 @@ def _summary(out, zone):
     injury = out["injury"]
     if injury:
         kind = f" ({injury['type']})" if injury["type"] else ""
-        back = f", listed return {injury['return_date']}" if injury["return_date"] else ""
+        back = ""
+        try:
+            back_on = datetime.date.fromisoformat(injury["return_date"])
+        except ValueError:  # no date listed
+            pass
+        else:
+            back = (
+                f", ESPN's estimated return {back_on:%a}, {back_on:%b} {back_on.day}"
+                " (often only the team's next game, not a confirmed return)"
+            )
         said.append(f"Injury listing: {injury['status']}{kind}{back}.")
     elif team and "injury listing" not in out["unavailable"]:
         said.append(f"ESPN lists no injury, so nothing rules {name} out; teams confirm lineups on game day.")

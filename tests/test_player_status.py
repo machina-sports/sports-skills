@@ -128,6 +128,15 @@ def test_a_team_game_without_the_player_is_not_called_the_players_game(ask):
     assert "no stat line from it" in out["summary"] and "last played Sun, Dec 13" in out["summary"]
 
 
+def test_a_game_from_long_ago_names_its_year(ask):
+    # "last played Mon, Sep 29" read as this season for a player who has been out for over a year.
+    old = {**LINE, "game_id": "12", "game_date": "2025-09-29T23:15:00.000+00:00"}
+    assert ask([MAHOMES], log=old)["last_played"]["local_start"] == "Mon, Sep 29, 2025, 4:15 PM PDT"
+    # January is next year too, but nobody misreads it in December.
+    soon = _event("402", KC, SF, "2027-01-03T21:25Z", "not_started", "1/3 - 4:25 PM EST")
+    assert ask([MAHOMES], nxt=soon)["next_game"]["local_start"] == "Sun, Jan 3, 1:25 PM PST"
+
+
 def test_a_game_in_progress_is_named_as_live(ask):
     live = _event("402", SF, KC, "2026-12-22T04:25Z", "live", "3:10 - 2nd", ("7", "10"))
     out = ask([MAHOMES], nxt=live)
@@ -156,7 +165,10 @@ def test_the_injury_comes_from_the_players_own_page(ask):
         "return_date": "2026-12-27",
         "updated": "2026-12-16",
     }
-    assert "Injury listing: Injured Reserve (Thumb), listed return 2026-12-27." in out["summary"]
+    assert (
+        "Injury listing: Injured Reserve (Thumb), ESPN's estimated return Sun, Dec 27 (often only the team's next"
+        " game, not a confirmed return)."
+    ) in out["summary"]
     assert ask([MAHOMES], injuries=[{**listed, "status": "Active"}])["injury"] is None
 
 

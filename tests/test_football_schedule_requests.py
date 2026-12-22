@@ -112,6 +112,14 @@ def test_day_is_read_in_one_request_and_keeps_only_covered_leagues(monkeypatch):
     assert len(calls) == 1
 
 
+def test_a_day_with_no_matches_anywhere_is_read_in_one_request(monkeypatch):
+    # ESPN's page for an empty day (Christmas) still names its league; asking all 33 again took 16 seconds.
+    calls = _install(monkeypatch, lambda lg, res, p: {"leagues": [{"id": "600"}], "events": []})
+
+    assert _daily() == {"date": "2026-12-20", "events": []}
+    assert len(calls) == 1
+
+
 @pytest.mark.parametrize(
     "combined", [DOWN, {"events": []}, {"events": [_event("x", "2026-12-20T14:00Z")] * 1000}]
 )
