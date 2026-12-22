@@ -503,12 +503,14 @@ def get_standings(request_data):
         SPORT_PATH, "standings", {**espn_params, "level": 3}, timeout=10, max_retries=0
     )
     fill_team_divisions(groups, division_data)
-    return {
-        "groups": groups,
-        # The tables' own season (ESPN's envelope reports the *current* one)
-        # or the requested one, with its type and status.
-        **standings_fields(data, season, defaulted_from),
-    }
+    # The tables' own season (ESPN's envelope reports the *current* one)
+    # or the requested one, with its type and status.
+    fields = standings_fields(data, season, defaulted_from)
+    # Since 2020 seven teams of each conference qualify; a lower seed is out as things stand.
+    if (fields.get("season") or 0) >= 2020:
+        for entry in (e for g in groups for e in g["entries"]):
+            entry["in_playoff_position"] = entry["playoff_seed"] in {"1", "2", "3", "4", "5", "6", "7"}
+    return {"groups": groups, **fields}
 
 
 def get_teams(request_data=None):
