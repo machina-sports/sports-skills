@@ -687,7 +687,7 @@ def _only_at(pick, pairs):
 
 def _days_off(last, nxt):
     """The days without a game between two games ("No game on Mon, Dec 21. ..."), or None."""
-    if not last or not nxt:
+    if not last or not nxt or nxt.get("status") != "not_started":
         return None
     eastern = ZoneInfo("America/New_York")
     played, plays = (

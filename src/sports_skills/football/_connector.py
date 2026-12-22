@@ -3522,7 +3522,14 @@ def get_team_schedule(request_data):
     if not partial and not (season_year and fixture_season and str(fixture_season) != str(season_year)):
         pages.append(fixture_data)
     if not any(page.get("events") for page in pages):
-        result = {"team": {}, "events": [], "message": "Team schedule not found", "last_game": None, "next_game": None}
+        result = {
+            "team": {},
+            "events": [],
+            "message": "Team schedule not found",
+            "last_game": None,
+            "next_game": None,
+            "days_off": None,
+        }
         if partial:
             result["coverage"] = {"completeness": "partial", "reason": "Upcoming fixtures unavailable."}
         return result
