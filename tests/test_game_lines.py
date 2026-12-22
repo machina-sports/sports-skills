@@ -64,6 +64,13 @@ def test_a_night_gives_each_games_total_and_spread_nearest_even(venue):
     assert result["data"]["dates_listed"] == ["2026-12-23", "2026-12-25"]
 
 
+def test_a_slate_says_that_no_game_is_missing(venue):
+    """"16 of 407 lines" read as a part of the slate, and a right "biggest spread" was refused."""
+    result = markets.get_game_lines(sport="nba", date="2026-12-23")
+    assert result["message"].startswith("The main line of every game listed")
+    assert result["message"].endswith("so no game is missing.")
+
+
 def test_a_price_is_what_a_buyer_pays(venue):
     """The best bid was given as the price, so every pick read one cent less than it costs."""
     line = markets.get_game_lines(sport="nba", date="2026-12-23")["data"]["kalshi"][0]["markets"][0]

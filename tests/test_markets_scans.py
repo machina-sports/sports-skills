@@ -185,6 +185,16 @@ class TestScanEv:
         none = _run(scan_ev, {"sport": "all"})["data"]
         assert none["opportunities"] == [] and none["closest"][0]["sport"] == "nba"
 
+    @pytest.mark.parametrize("sport", ["nba", "all"])
+    def test_a_scan_says_its_order_whose_odds_it_used_and_what_depth_counts(self, sport):
+        """An answer that named the best side, the sportsbook and the depth was refused for all three."""
+        result = _run(scan_ev, {"sport": sport, "min_edge": 0, "fee_per_contract": 0})
+        edges = [row["edge"] for row in result["data"]["opportunities"]]
+        assert len(edges) > 1 and edges == sorted(edges, reverse=True)
+        assert result["message"].endswith("Listed by edge, largest first.")
+        assert "sportsbook named in espn_line.provider" in result["data"]["fair_prob_method"]
+        assert result["data"]["depth_basis"] == "contracts on offer at the ask"
+
     def test_the_default_minimum_edge_uses_the_shared_cache(self, monkeypatch):
         """A caller that spells out the default got a new scan every time."""
         monkeypatch.setenv("SPORTS_SKILLS_ODDS_CACHE_SECONDS", "60")
