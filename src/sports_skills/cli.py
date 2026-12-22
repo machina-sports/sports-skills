@@ -261,6 +261,7 @@ _REGISTRY = {
     "markets": {
         "get_todays_markets": {"optional": ["sport", "date", "view"]},
         "search_entity": {"required": ["query"], "optional": ["sport"]},
+        "get_player_props": {"required": ["sport"], "optional": ["query", "stat", "date"]},
         "compare_odds": {"required": ["sport", "event_id"]},
         "compare_market_url": {"required": ["url"]},
         "get_sport_markets": {"required": ["sport"], "optional": ["status", "limit"]},

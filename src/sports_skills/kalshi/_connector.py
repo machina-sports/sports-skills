@@ -9,6 +9,7 @@ import json
 import re
 import threading
 import time
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -130,7 +131,7 @@ def _http_fetch(url):
     return _replay.fetch(url, lambda: _live_http_fetch(url))
 
 
-def _live_http_fetch(url, retry=True):
+def _live_http_fetch(url, waits=(1, 2)):
     _rate_limiter.acquire()
     req = urllib.request.Request(url)
     req.add_header("User-Agent", _USER_AGENT)
@@ -140,10 +141,10 @@ def _live_http_fetch(url, retry=True):
         with urllib.request.urlopen(req, timeout=30) as resp:
             return resp.read(), None
     except urllib.error.HTTPError as e:
-        if e.code == 429 and retry:
+        if e.code == 429 and waits:
             # A sport is read as up to 13 lists in a row; Kalshi asks for a pause, not a refusal.
-            time.sleep(1)
-            return _live_http_fetch(url, retry=False)
+            time.sleep(waits[0])
+            return _live_http_fetch(url, waits[1:])
         body = e.read().decode() if e.fp else ""
         return None, {
             "error": True,
@@ -598,7 +599,7 @@ KALSHI_SERIES = {
         "KXNFLSPREAD",
         "KXNFLTOTAL",
         "KXNFLTEAMTOTAL",
-        "KXNFLANYTD",
+        "KXNFLTD",
         "KXNFL1HWINNER",
         "KXNFL2HWINNER",
         "KXSB",  # Super Bowl winner
@@ -1021,6 +1022,12 @@ def _teams_in(query, sport):
     return groups, query
 
 
+def _plain(text):
+    """Lower case without accents: people type "Luka Doncic", Kalshi lists "Luka Dončić"."""
+    decomposed = unicodedata.normalize("NFKD", str(text or "").lower())
+    return "".join(c for c in decomposed if not unicodedata.combining(c))
+
+
 def search_markets(request_data):
     """Search Kalshi markets by sport and/or keyword.
 
@@ -1040,7 +1047,7 @@ def search_markets(request_data):
     try:
         params = request_data.get("params", {})
         sport = _sport_code(params.get("sport"))
-        query = str(params.get("query") or "").lower()
+        query = _plain(params.get("query"))
         status = params.get("status", "open")
         limit = min(int(params.get("limit", 50)), 1000)
 
@@ -1137,7 +1144,7 @@ def search_markets(request_data):
                     )
 
                 # Check if the event title matches
-                title_match = _matches(str(title).lower())
+                title_match = _matches(_plain(title))
 
                 # Also check each market field independently. Joining title and
                 # subtitle can fabricate a match from unrelated text surfaces.
@@ -1147,7 +1154,7 @@ def search_markets(request_data):
                     markets = [
                         m
                         for m in markets
-                        if _matches(str(m.get("title") or "").lower()) or _matches(str(m.get("subtitle") or "").lower())
+                        if _matches(_plain(m.get("title"))) or _matches(_plain(m.get("subtitle")))
                     ]
             else:
                 markets = event.get("markets", [])
