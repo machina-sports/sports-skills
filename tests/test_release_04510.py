@@ -19,9 +19,9 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = "0.45.10"
 TAG = f"v{VERSION}"
-REVIEWED_SOURCE_COMMIT = "6b65b74dd577b165c206624e279f19a8839c9823"
-REVIEWED_SOURCE_TREE = "a711ac1a96b8cc175b81463906e62103c878f8b7"
-SOURCE_DATE_EPOCH = 1797897387
+REVIEWED_SOURCE_COMMIT = "e27d4aaf241e8ef4c69176e2ffdaf290d34f73ea"
+REVIEWED_SOURCE_TREE = "ea9edd4e3e342dcef1811685657e43d311c9b0a5"
+SOURCE_DATE_EPOCH = 1797898395
 AUTHORITY = ROOT / "release" / VERSION / "SHA256SUMS"
 REVIEW_RECEIPT = ROOT / "release" / VERSION / "review-receipt.json"
 WHEEL_NAME = f"sports_skills-{VERSION}-py3-none-any.whl"
@@ -144,6 +144,7 @@ def test_every_active_version_surface_is_04510():
     assert "`last_game` and `next_game`" in current and "`shootout`" in current
     assert "`get_championship_standings`" in current and "seasons without sprints" in current
     assert "return an error if a results page fails to load" in current
+    assert "`home_ticker` and `away_ticker`" in current
     assert "no games are dropped" not in current and "part of a season" not in current
     assert "## [Unreleased]" not in changelog
     entry, previous = changelog.split("\n## [0.45.7]\n", 1)
@@ -1002,6 +1003,16 @@ def test_artifacts_ship_the_kalshi_champion_search(release_builds):
     assert '"championship": ["championship", "champion"],' in kalshi
     assert '"title": ["title", "champion"],' in kalshi
     assert "kalshi champion search drift" in (ROOT / "packaging/probe_installed.py").read_text(encoding="utf-8")
+
+
+def test_artifacts_ship_the_moneyline_board_tickers(release_builds):
+    """0.45.10 (#397): each moneyline board row carries the Kalshi ticker behind each price."""
+    markets = _shipped_source(release_builds, MARKETS_CONNECTOR)
+    assert '"home_ticker": moneyline["home"]["ticker"],' in markets
+    assert '"away_ticker": moneyline["away"]["ticker"],' in markets
+    probe = (ROOT / "packaging/probe_installed.py").read_text(encoding="utf-8")
+    assert "moneyline board ticker drift" in probe
+    assert probe.index("moneyline board ticker drift") < probe.index("for operation, fixture_id, mode in successes:")
 
 
 def test_artifacts_ship_dashboard_winners_and_nba_team_scoring(release_builds):

@@ -197,6 +197,58 @@ _tonight = {"event_ticker": "KXNHLGAME-26NOV27SEAEDM"}
 _rematch = {"event_ticker": "KXNHLGAME-26NOV28EDMSEA"}
 if connector._on_the_venue_day([_rematch], _identity) or connector._on_the_venue_day([_tonight], _identity) != [_tonight]:
     raise SystemExit("dashboard winner identity drift")
+# 0.45.10: each moneyline board row names the Kalshi market behind each price.
+_board_game = {
+    "sport": "nba",
+    "event_id": "401900000",
+    "name": "Miami Heat at Philadelphia 76ers",
+    "short_name": "MIA @ PHI",
+    "start_time": "2026-11-25T22:00Z",
+    "status": "scheduled",
+    "status_detail": "",
+    "home": {"name": "Philadelphia 76ers", "abbreviation": "PHI", "id": "1"},
+    "away": {"name": "Miami Heat", "abbreviation": "MIA", "id": "2"},
+    "espn_odds": {},
+}
+_board_event = {
+    "source": "kalshi",
+    "event_ticker": "KXNBAGAME-26NOV25MIAPHI",
+    "title": "Miami vs Philadelphia",
+    "status": "active",
+    "markets": [
+        {"ticker": f"KXNBAGAME-26NOV25MIAPHI-{side}", "title": "Winner?", "yes_price": price}
+        for side, price in (("MIA", 30), ("PHI", 71))
+    ],
+}
+_board_stubs = {
+    "_fetch_all_schedules": lambda *args, **kwargs: ([_board_game], []),
+    "_search_kalshi": lambda *args, **kwargs: [_board_event],
+    # The board view reads Kalshi only; the other venues stay offline if that changes.
+    **{
+        name: lambda *args, **kwargs: []
+        for name in ("_search_polymarket", "_search_prophetx", "_search_novig", "_search_gemini")
+    },
+}
+_board_saved = {name: getattr(connector, name) for name in _board_stubs}
+# A cache of 0 seconds neither serves another process's live slate nor stores this fixture.
+_board_cache = os.environ.get(connector.ODDS_CACHE_ENV)
+os.environ[connector.ODDS_CACHE_ENV] = "0"
+try:
+    for _name, _stub in _board_stubs.items():
+        setattr(connector, _name, _stub)
+    _board = connector.get_todays_markets({"params": {"sport": "nba", "date": "2026-11-25", "view": "board"}})
+finally:
+    for _name, _original in _board_saved.items():
+        setattr(connector, _name, _original)
+    if _board_cache is None:
+        os.environ.pop(connector.ODDS_CACHE_ENV, None)
+    else:
+        os.environ[connector.ODDS_CACHE_ENV] = _board_cache
+_board_rows = (_board.get("data") or {}).get("moneyline_board") or []
+if [(row.get("home_ticker"), row.get("away_ticker")) for row in _board_rows] != [
+    ("KXNBAGAME-26NOV25MIAPHI-PHI", "KXNBAGAME-26NOV25MIAPHI-MIA")
+]:
+    raise SystemExit(f"moneyline board ticker drift: {_board!r}")
 
 for name in [name for name in sys.modules if name == "sports_skills.nba" or name.startswith("sports_skills.nba.")]:
     del sys.modules[name]
