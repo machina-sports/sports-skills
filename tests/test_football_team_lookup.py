@@ -453,3 +453,49 @@ def test_search_order_among_similar_names(monkeypatch, query, items, expected):
     """ESPN's answers as observed. Both sides of a shared name stay in the results."""
     _search(monkeypatch, [{**_hit(t, name, slug), "abbreviation": abbr} for t, name, abbr, slug in items])
     assert [r["team"]["id"] for r in _find(query)] == expected
+
+
+@pytest.mark.parametrize("reply", [None, [], "down", {"events": None}, {"events": [None]}])
+def test_a_reply_that_is_not_a_schedule_never_costs_the_league_answer(monkeypatch, reply):
+    _install(monkeypatch, lambda league, asked: reply if league == "all" else _between_seasons(league, asked))
+    result = _schedule(competition_id="serie-a-brazil")
+    assert result["next_game"]["id"] == "4" and "next_game_any_competition" not in result
+
+
+@pytest.mark.parametrize(
+    ("eid", "date", "sooner"),
+    [
+        ("4", "2027-01-27T19:00Z", False),  # the same game, listed an hour apart
+        ("3", "2027-01-27T18:00-03:00", False),  # 21:00 UTC: reads as earlier, is later
+        ("3", "2027-01-27T21:00+03:00", True),  # 18:00 UTC: reads as later, is earlier
+    ],
+)
+def test_the_sooner_game_is_another_game_that_starts_earlier(monkeypatch, eid, date, sooner):
+    other = _event(eid, date, 2027, "bra.camp.carioca")
+    _install(monkeypatch, lambda league, asked: {"events": [other]} if league == "all" else _between_seasons(league, asked))
+    result = _schedule(competition_id="serie-a-brazil")
+    assert result["next_game"]["id"] == "4"
+    assert ("next_game_any_competition" in result) is sooner
+
+
+def test_a_game_under_way_elsewhere_is_not_called_a_game_to_come(monkeypatch):
+    """In the second half of a Super Cup final the note said that the team "plays sooner"."""
+    playing = _event("3", "2026-12-22T19:00Z", 2026, "bra.camp.carioca", "STATUS_SECOND_HALF", 1, 0)
+    playing["competitions"][0]["status"]["type"]["state"] = "in"
+    _install(monkeypatch, lambda league, asked: {"events": [playing]} if league == "all" else _between_seasons(league, asked))
+    result = _schedule(competition_id="serie-a-brazil")
+    assert result["next_game_any_competition"]["id"] == "3"
+    assert "has a game under way in another" in result["note"] and "plays sooner" not in result["note"]
+
+
+def test_the_extra_read_is_tried_once(monkeypatch):
+    tries = []
+
+    def read(league_slug, resource="scoreboard", params=None, max_retries=None):
+        if league_slug == "all":
+            tries.append(max_retries)
+        return _between_seasons(league_slug, params or {})
+
+    monkeypatch.setattr(fc, "_espn_request", read)
+    _schedule(competition_id="serie-a-brazil")
+    assert tries == [0]

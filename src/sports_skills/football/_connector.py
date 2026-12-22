@@ -28,6 +28,7 @@ from sports_skills._espn_base import (
     _as_dict,
     _request_deadline,
     _summarize_http_error,
+    epoch_seconds,
     espn_player_game_log,
     incomplete_page,
     merge_schedule_pages,
@@ -3915,14 +3916,19 @@ def get_team_schedule(request_data):
         note = "One competition's games only. Leave the competition out for the team's last or next game in any of them."
         result = {"note": note, **result, "days_off": None}
         if espn_slug != "all" and not season_year and not partial:
-            every = _espn_request("all", f"teams/{tid}/schedule", {"fixture": "true"})
-            rows = [] if _as_dict(every).get("error") else normalize_team_schedule(
+            every = _as_dict(_espn_request("all", f"teams/{tid}/schedule", {"fixture": "true"}, max_retries=0))
+            rows = normalize_team_schedule(
                 every, tid, "soccer", lambda row: _normalize_espn_schedule_row(row, "all")
             ).get("events")
             sooner, here = schedule_bookends(rows)["next_game"], result["next_game"]
-            if sooner and (not here or sooner["start_time"] < here["start_time"]):
-                result["note"] = ("One competition's games only. The team plays sooner in another: "
-                                  "next_game_any_competition is its next game.")
+            if sooner and (not here or (
+                sooner["id"] != here["id"] and epoch_seconds(sooner["start_time"]) < epoch_seconds(here["start_time"])
+            )):
+                result["note"] = "One competition's games only. " + (
+                    "The team plays sooner in another: next_game_any_competition is its next game."
+                    if sooner["status"] == "not_started" else
+                    "The team has a game under way in another: next_game_any_competition is that game."
+                )
                 result["next_game_any_competition"] = sooner
     if name_note:
         result["name_note"] = name_note
