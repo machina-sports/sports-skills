@@ -24,11 +24,15 @@ _NOT_FILED = "NOT YET SUBMITTED"
 _REACH = 15
 #: A player's name as the report prints it: "Last, First".
 _NAME = re.compile(r"[^,\s](?:[^,]*[^,\s])?, [^,\s](?:[^,]*[^,\s])?")
-#: How far the middle of a row's lines may sit from its status: the rounding of two lines' heights.
-#: In the real layout every wrapped cell is centered on its status, at most 0.05 off.
-_OFF_CENTER = 0.15
-#: The distance between the lines of one row in the real layout: 7.0 or 7.1 after rounding.
-_PITCH = 7.05
+#: A name printed "Last, Suffix, First", with a suffix real reports print ("Udeh, Jr., Ernest").
+_SUFFIXED = re.compile(r"([^,\s](?:[^,]*[^,\s])?), (Jr\.|II|III), ([^,\s](?:[^,]*[^,\s])?)")
+#: How far the middle of a row's lines may sit from its status. In real reports every wrapped cell is
+#: centered on its status, two lines at most 0.05 off and three lines 0.067.
+_OFF_CENTER = 0.07
+#: The distance between the lines of one cell in real reports, rounded to the 0.1 pt the lines are on.
+_PITCH = (14.0, 14.1)
+#: Lines are kept to 0.1 pt, so the words of one printed line may land 0.1 apart.
+_ROUNDING = 0.1
 #: The statuses the report uses.
 _STATUSES = {"Out", "Questionable", "Doubtful", "Probable", "Available"}
 #: The teams as the report names them, with the code its matchups use.
@@ -45,11 +49,11 @@ _TEAMS = {
 #: The only lines that are not cells: the title, the header and the page number, left of the reason column.
 _TITLE = re.compile(r"Injury Report: \d\d/\d\d/\d\d \d\d:\d\d [AP]M")
 _HEADER = "Game Date Game Time Matchup Team Player Name Current Status Reason"
-_FOOTER = re.compile(r"Page \d+ of \d+")
+_FOOTER = re.compile(r"Page (\d+) of (\d+)")
 #: What the game cells hold: 12/22/2026, 10:30 (ET) and DAL@GSW.
 _CELLS = {
     "date": re.compile(r"\d\d/\d\d/\d{4}"),
-    "time": re.compile(r"\d\d:\d\d \(ET\)"),
+    "time": re.compile(r"(0[1-9]|1[0-2]):[0-5]\d \(ET\)"),
     "matchup": re.compile(r"[A-Z]+@[A-Z]+"),
 }
 _TEXT = re.compile(rb"BT|(-?[\d.]+) (-?[\d.]+) Td|\(((?:\\.|[^\\)])*)\) Tj")
@@ -60,7 +64,10 @@ def _now():
 
 
 def _pages(pdf):
-    """The printed lines of each page, top to bottom: (y, [(x, word), ...]); a page without text is []."""
+    """The printed lines of each page, top to bottom: (y, [(x, word), ...]); a page without text is [].
+
+    A page whose text cannot be placed is None, and is the last.
+    """
     for stream in re.finditer(rb"stream\r?\n(.*?)endstream", pdf, re.S):
         try:
             content = zlib.decompressobj().decompress(stream.group(1))
@@ -74,7 +81,11 @@ def _pages(pdf):
             if token.group(0) == b"BT":
                 x = y = 0.0
             elif token.group(1):
-                x, y = x + float(token.group(1)), y + float(token.group(2))
+                try:
+                    x, y = x + float(token.group(1)), y + float(token.group(2))
+                except ValueError:  # a position that is no number
+                    yield None
+                    return
             else:
                 word = re.sub(rb"\\(.)", rb"\1", token.group(3)).decode("cp1252", "replace")
                 lines.setdefault(round(y, 1), []).append((x, word))
@@ -90,13 +101,13 @@ def _nearest(rows, y):
 
 
 def _centered(at, lines):
-    return not lines or abs(sum(y for y, _ in lines) / len(lines) - at) <= _OFF_CENTER + 1e-6
+    return not lines or abs(sum(y for y, _ in lines) / len(lines) - at) <= _OFF_CENTER
 
 
 def _consecutive(ys):
     """Whether lines follow one another at the real line pitch, with no line missing between them."""
     ys = sorted(ys)
-    return all(abs(below - above - _PITCH) <= _OFF_CENTER for above, below in zip(ys, ys[1:]))
+    return all(round(below - above, 1) in _PITCH for above, below in zip(ys, ys[1:]))
 
 
 def _crosses(teams, y, at):
@@ -109,7 +120,7 @@ def _name(at, lines):
     texts = [text for _, text in lines]
     if not _centered(at, lines) or len(texts) not in (1, 2) or len(texts) == 2 and not texts[0].endswith(","):
         return None  # two whole names, or a wrap we do not know
-    name = " ".join(texts)
+    name = _SUFFIXED.sub(r"\1 \2, \3", re.sub(r"(?<=\w)- (?=\w)", "-", " ".join(texts)))
     return name if _NAME.fullmatch(name) else None
 
 
@@ -124,8 +135,6 @@ def _cells(words, starts):
         return None
     if "status" in row and row["status"] not in _STATUSES:
         return None  # an empty status, two, or one the report does not use
-    if _NOT_FILED in row.get("reason", "") and (row["reason"] != _NOT_FILED or {"player", "status"} & row.keys()):
-        return None  # "NOT YET SUBMITTED" is only ever a team's whole reason cell
     if {"date", "time"} & row.keys() and "matchup" not in row or "matchup" in row and "team" not in row:
         return None  # a game without its matchup, or without the team it is for
     return row
@@ -136,24 +145,33 @@ def _parse(pdf):
 
     Every cell of every line has one place, or the report is unreadable. The only lines that are no
     cells are the exact title, header and page number. A row is anchored on its status, and its other
-    cells are centered on it, one line pitch apart: a name or reason that wraps onto two lines has its
-    status line between them. A name or reason never joins a row across a team's row, a team's line is
-    its first player's status line, and the lines above a page's first row may only end the previous
-    page's last reason.
+    cells are centered on it, the lines of each cell one line pitch apart: a name or reason on two lines
+    has its status line between them, and on three lines the middle one beside it. A name or reason never
+    joins a row across a team's row, a team's line is its first player's status line, and lines more than
+    a row's reach above a page's first row of any kind may only end the previous page's last reason. The
+    pages are numbered 1 to M.
     """
-    starts, teams, player, seen, game = None, [], None, {}, []
+    starts, teams, player, seen, game, numbers = None, [], None, {}, [], []
     for page in _pages(pdf):
+        if page is None:
+            return None
         rows, here, names, reasons, unfiled, top, last = [], [], [], [], [], None, None
         for y, words in page:
             text = " ".join(word for _, word in words)
             if len({round(x, 1) for x, _ in words}) != len(words):
                 return None  # two words in one place: a line printed twice
             left = not starts or words[-1][0] < starts[-1][0]
-            if left and (_TITLE.fullmatch(text) or starts and _FOOTER.fullmatch(text)):
+            if left and _TITLE.fullmatch(text):
+                continue
+            if left and starts and _FOOTER.fullmatch(text):
+                numbers.append(tuple(int(number) for number in _FOOTER.fullmatch(text).groups()))
                 continue
             if text == _HEADER:
                 titles = [(x, word) for x, word in words if word in _COLUMNS.values()]
-                starts = [(x - 5, column) for (x, _), column in zip(titles, _COLUMNS)]
+                columns = [(x - 5, column) for (x, _), column in zip(titles, _COLUMNS)]
+                if starts and columns != starts:
+                    return None  # the header is where the first page has it
+                starts = columns
                 continue
             row = _cells(words, starts) if starts else None
             if row is None:
@@ -168,14 +186,11 @@ def _parse(pdf):
                     return None
                 if "matchup" not in seen:
                     return None
-                if "matchup" in row:
-                    if game and len(game) != 2:
-                        return None  # every game lists both its teams
-                    game = []
+                game = [] if "matchup" in row else game
                 if _TEAMS.get(row["team"]) not in seen["matchup"].split("@"):
-                    return None  # each team is one side of its game's matchup
-                if game and game[0]["team"] == row["team"]:
-                    return None
+                    return None  # a team is one side of its game's matchup
+                if any(mine["team"] == row["team"] for mine in game):
+                    return None  # and is in its game once: a game has two teams at most
                 team = {"team": row["team"], "game": seen["matchup"], "game_date": f"{date:%Y-%m-%d}"}
                 team |= {"submitted": True, "players": [], "y": y, "first": None}
                 teams.append(team)
@@ -204,7 +219,7 @@ def _parse(pdf):
         for y in unfiled:
             near = _nearest(anchors, y)
             team = anchors[near][1] if near is not None and near >= 0 else None
-            if not team or abs(team["y"] - y) > _OFF_CENTER or not team["submitted"] or team["players"]:
+            if not team or round(abs(team["y"] - y), 1) > _ROUNDING or not team["submitted"] or team["players"]:
                 return None
             team["submitted"] = False
 
@@ -239,15 +254,14 @@ def _parse(pdf):
             near = place(y, team)
             if near is not None and near >= 0:
                 own[near].append((y, text))
-            elif near is None and team is None and y < (top if top is not None else math.inf):
+            elif near is None and team is None and y < (top - _REACH if top is not None else math.inf):
                 carried.append((y, text))  # above the page's first row: the rest of a reason the page cut
             else:
                 return None
         if any(not _centered(at, lines) for (at, _, _), lines in zip(rows, own)):
             return None
-        for (at, _, _), mine, theirs in zip(rows, named, own):
-            if not _consecutive({at, *(y for y, _ in mine + theirs)}):
-                return None  # a row's lines follow one another at the line pitch
+        if not all(_consecutive(y for y, _ in lines) for lines in named + own):
+            return None  # the lines of a cell follow one another at the line pitch
         if not _consecutive(y for y, _ in carried):
             return None  # the rest of one reason is one block of lines
         carried = [text for _, text in carried]
@@ -258,14 +272,16 @@ def _parse(pdf):
         for (_, entry, _), lines in zip(rows, own):
             entry["reason"] += [text for _, text in lines]
         player = last  # only the page's last row, when it is a player, may go on over the page break
-    if game and len(game) != 2:
-        return None
+    if not numbers or numbers != [(page, numbers[0][1]) for page in range(1, numbers[0][1] + 1)]:
+        return None  # a page missing or out of order: "Page N of M" runs 1 to M
     for team in teams:
         del team["y"], team["first"]
         for entry in team["players"]:
             last, _, first = entry["name"].partition(", ")
             entry["name"] = f"{first} {last}"
             entry["reason"] = " ".join(entry["reason"]).removeprefix("Injury/Illness - ")
+            if _NOT_FILED in entry["reason"]:
+                return None  # "NOT YET SUBMITTED" is only ever a team's whole reason cell
     return teams or None
 
 

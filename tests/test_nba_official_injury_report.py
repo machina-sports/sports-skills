@@ -56,10 +56,19 @@ PAGE_2 = [
 ]  # fmt: skip
 
 
-def _pdf(*pages):
-    """The shape the league's file has: one compressed text stream for each page, among other streams."""
+def _pdf(*pages, numbered=True):
+    """The shape the league's file has: one compressed text stream for each page, among other streams.
+
+    A page with text and no page number gets the one the league prints, unless ``numbered`` is false.
+    """
     out = b"%PDF-1.4\n1 0 obj\nstream\n<?xpacket?>\nendstream\n"
-    for lines in pages:
+    for number, lines in enumerate(pages, 1):
+        if (
+            numbered
+            and lines
+            and not any(words and words[0] == (398.5, "Page") or words[:1] == [(398, "Page")] for _, words in lines)
+        ):
+            lines = [*lines, (545.4, [(398.5, "Page"), (420.4, str(number)), (427.8, "of"), (438.3, str(len(pages)))])]
         text = "q\n"
         for y, words in lines:
             text += "BT\n/F1 -10 Tf\n"
@@ -137,13 +146,13 @@ def test_reads_the_report_before_when_the_newest_is_not_out_yet(league):
     assert asked == [SLOT, EARLIER]
 
 
-def test_a_file_without_the_known_columns_is_an_error_not_an_empty_report(league):
+def test_a_file_without_the_known_columns_is_an_error_not_an_empty_pdf(league):
     league({SLOT: _pdf([TITLE, _footer(1)]), EARLIER: b"<html>moved</html>"})
     report, error = _injury_report.official_injury_report()
     assert report is None and "injury report" in error["message"]
 
 
-def test_the_injury_list_carries_the_official_report(league, monkeypatch):
+def test_the_injury_list_carries_the_official_pdf(league, monkeypatch):
     league({SLOT: _pdf(PAGE_1, PAGE_2)})
     monkeypatch.setattr(_connector, "espn_request", lambda *a, **k: {"injuries": []})
     data = nba.get_injuries()["data"]
@@ -156,7 +165,7 @@ def test_the_injury_list_carries_the_official_report(league, monkeypatch):
 
 GAME = [(24, "12/22/2026"), (121, "07:30"), (146, r"\(ET\)"), (201, "OKC@MEM")]
 OKC = [(265, "Oklahoma"), (307, "City"), (330, "Thunder")]
-#: The other team of a test's last game, as the real report lists it when that team has not filed.
+#: Teams as the report prints them.
 _OTHER = {
     "MEM": [(265, "Memphis"), (305, "Grizzlies")],
     "OKC": OKC,
@@ -165,44 +174,6 @@ _OTHER = {
     "CLE": [(265, "Cleveland"), (318, "Cavaliers")],
     "WAS": [(265, "Washington"), (318, "Wizards")],
 }
-
-
-def _cell(words, left, right):
-    return " ".join(word for x, word in words if left <= x < right)
-
-
-def _closed(pages):
-    """The pages with each game's second team added where only one is listed: every real game lists both.
-
-    The missing team's line goes one row below the game's last line, and the lines below it move one row down.
-    """
-    pages = [list(page) for page in pages]
-    lines = [
-        (p, y, words) for p, page in enumerate(pages) for y, words in page if 70 < y < 540 and (y, words) != HEADER
-    ]
-    starts = [i for i, (_, _, words) in enumerate(lines) if "@" in _cell(words, 195, 259)]
-    for g, start in reversed(list(enumerate(starts))):
-        end = starts[g + 1] if g + 1 < len(starts) else len(lines)
-        listed = [_cell(words, 259, 420) for _, _, words in lines[start:end]]
-        listed = [team for team in listed if team and team != "Team"]  # not a header's column name
-        if len(listed) != 1:
-            continue
-        matchup = _cell(lines[start][2], 195, 259)
-        other = next(code for code in matchup.split("@") if _cell(_OTHER[code], 0, 999) != listed[0])
-        # the game's last line, above the lines of the next game's first row
-        p, y = lines[start][:2]
-        nxt = lines[end][:2] if end < len(lines) else None
-        for q, at, _ in lines[start:end]:
-            if (q, at) != nxt and not (nxt and q == nxt[0] and at > nxt[1] - 10):
-                p, y = q, at
-        shifted = [(at + 23 if y < at < 540 else at, words) for at, words in pages[p]]
-        pages[p] = sorted([*shifted, (y + 23, [*_OTHER[other], *NOT_FILED])])
-    return pages
-
-
-def _report(*pages):
-    """A file of the test's pages, its last game complete."""
-    return _pdf(*_closed(pages))
 
 
 #: A name the column wraps, with its status centered between the two lines; a reason line that starts "Injury".
@@ -399,7 +370,7 @@ REAL_TEAMS = [
         [
             ("Scottie Barnes", "Out", "Right Knee Strain"),
             ("Jaden Bradley", "Out", "G League - On Assignment"),
-            ("Trayce Jackson- Davis", "Out", "Left Ankle Sprain"),
+            ("Trayce Jackson-Davis", "Out", "Left Ankle Sprain"),
             ("Kawhi Leonard", "Out", "Left Knee Surgery"),
             ("Jakob Poeltl", "Questionable", "Right Oblique Strain"),
         ],
@@ -527,7 +498,7 @@ def test_the_real_report_of_22_december_reads_whole():
 
 
 def test_a_wrapped_name_keeps_its_status_and_a_reason_line_may_start_with_injury():
-    teams = _injury_report._parse(_report([TITLE, HEADER, *WRAPPED, _footer(1)]))
+    teams = _injury_report._parse(_pdf([TITLE, HEADER, *WRAPPED]))
     assert teams[0]["players"] == [
         {"name": "Shai Gilgeous-Alexander", "status": "Out", "reason": "Right Ankle"},
         {"name": "Chet Holmgren", "status": "Out", "reason": "Right Hip Injury Management"},
@@ -542,7 +513,7 @@ def test_the_rest_of_a_cut_reason_stays_with_the_player_before_the_page_break():
                  (667, "Illness")]),
         _footer(2),
     ]  # fmt: skip
-    teams = _injury_report._parse(_report([TITLE, HEADER, *WRAPPED, _footer(1)], page_2))
+    teams = _injury_report._parse(_pdf([TITLE, HEADER, *WRAPPED, _footer(1)], page_2))
     assert teams[0]["players"][1] == {
         "name": "Chet Holmgren",
         "status": "Out",
@@ -553,7 +524,7 @@ def test_the_rest_of_a_cut_reason_stays_with_the_player_before_the_page_break():
 
 def test_a_reason_far_below_every_row_is_not_given_to_the_page_before():
     page_2 = [TITLE, (100.0, [(426, "Morant,"), (458, "Ja"), (587, "Questionable")]), (140.0, [(667, "Illness")])]
-    assert _injury_report._parse(_report([TITLE, HEADER, *WRAPPED, _footer(1)], page_2)) is None
+    assert _injury_report._parse(_pdf([TITLE, HEADER, *WRAPPED, _footer(1)], page_2)) is None
 
 
 @pytest.mark.parametrize(
@@ -571,7 +542,7 @@ def test_a_reason_far_below_every_row_is_not_given_to_the_page_before():
     ],
 )
 def test_a_row_that_cannot_be_placed_makes_the_report_unreadable(league, lines):
-    pdf = _report([TITLE, HEADER, *lines, _footer(1)])
+    pdf = _pdf([TITLE, HEADER, *lines])
     league({SLOT: pdf, EARLIER: pdf})
     report, error = _injury_report.official_injury_report()
     assert report is None and error["message"] == UNREAD
@@ -604,7 +575,7 @@ def _wrapped(second, first="Hip"):
 
 
 def _players(*pages):
-    teams = _injury_report._parse(_report([TITLE, HEADER, *pages[0]], *([TITLE, *page] for page in pages[1:])))
+    teams = _injury_report._parse(_pdf([TITLE, HEADER, *pages[0]], *([TITLE, *page] for page in pages[1:])))
     return teams and [player for team in teams for player in team["players"]]
 
 
@@ -793,11 +764,13 @@ def test_a_line_the_layout_does_not_place_makes_the_report_unreadable(pages):
     assert _players(*pages) is None
 
 
-@pytest.mark.parametrize(
-    "lines", [[ALPHA], [ALPHA, UNFILED], [ALPHA, (222, [*_OTHER["MEM"], *NOT_FILED]), (245, [*CAVS, *NOT_FILED])]]
-)
-def test_a_game_with_one_of_its_teams_makes_the_report_unreadable(lines):
-    assert _injury_report._parse(_pdf([TITLE, HEADER, *lines])) is None
+def test_a_game_may_list_only_one_of_its_teams():
+    # a team with nothing to report is not listed: real reports have games with one team
+    teams = _injury_report._parse(_pdf([TITLE, HEADER, ALPHA, UNFILED]))
+    assert [(team["team"], team["game"], team["submitted"]) for team in teams] == [
+        ("Oklahoma City Thunder", "OKC@MEM", True),
+        ("Cleveland Cavaliers", "CLE@WAS", False),
+    ]
 
 
 GSW = {"id": "9", "name": "Golden State Warriors", "abbreviation": "GS"}
@@ -879,7 +852,7 @@ def test_a_game_the_report_does_not_cover_leaves_the_answer_as_it_was(ask):
     assert out["official_report"] is None and "official" not in out["summary"]
 
 
-@pytest.mark.parametrize("files", [{}, {SLOT: _report([TITLE, HEADER, ALPHA, _row(210, "Gamma, Gus"), BETA])}])
+@pytest.mark.parametrize("files", [{}, {SLOT: _pdf([TITLE, HEADER, ALPHA, _row(210, "Gamma, Gus"), BETA])}])
 def test_an_unread_report_is_named_and_never_reads_as_on_track(ask, files):
     out = ask("Stephen Curry", GSW, files=files)
     assert out["official_report"] is None and "official injury report" in out["unavailable"]
@@ -911,7 +884,7 @@ def _changed_layouts(name, pages):
 def _fuzzed():
     layouts = (
         ("real", [PAGE_1, PAGE_2]),
-        ("wrapped", _closed([[TITLE, HEADER, *WRAPPED, _footer(1)]])),
+        ("wrapped", [[TITLE, HEADER, *WRAPPED]]),
         ("22 December", REAL),
     )
     for name, pages in layouts:
@@ -919,37 +892,56 @@ def _fuzzed():
             yield label, pages, changed
 
 
+def _handed_on(teams, before, reason):
+    """``teams`` with the end of a deleted row's reason given to the row ``before`` it, as many words as it may be."""
+    words = reason.split()
+    for cut in range(1, len(words)):
+        end = " ".join(words[cut:])
+        yield [
+            {
+                **team,
+                "players": [{**p, "reason": f"{p['reason']} {end}"} if p is before else p for p in team["players"]],
+            }
+            for team in teams
+        ]
+
+
 def _losses(teams):
     """What a report can lose when one line is deleted and the rest still reads as a known report."""
+    rows = [player for team in teams for player in team["players"]]
     for t, team in enumerate(teams):
         for p, player in enumerate(team["players"]):
-            # a whole single-line row: the rest is that report without the player
-            yield [*teams[:t], {**team, "players": team["players"][:p] + team["players"][p + 1 :]}, *teams[t + 1 :]]
+            # a whole row: the rest is that report without the player; when the row went on from the page
+            # before, the end of its reason reads as the end of the row above
+            left = [*teams[:t], {**team, "players": team["players"][:p] + team["players"][p + 1 :]}, *teams[t + 1 :]]
+            yield left
+            above = rows.index(player)
+            if above:
+                yield from _handed_on(left, rows[above - 1], player["reason"])
             words = player["reason"].split()
             for cut in range(1, len(words)):
                 # the end of a reason cut by the page break: the reason above reads as complete
                 shorter = {**player, "reason": " ".join(words[:cut])}
                 players = [*team["players"][:p], shorter, *team["players"][p + 1 :]]
                 yield [*teams[:t], {**team, "players": players}, *teams[t + 1 :]]
-
-
-#: Deleting Taurean Prince's whole row, the last of page 1, hands the end of his reason cut by the
-#: page break ("Arthroscopy") to the row above: the page set left is one we would read.
-_HANDED_ON = "22 December page 1 line 24 deleted"
-
-
-def _handed_on(teams):
-    detroit = next(team for team in teams if team["team"] == "Detroit Pistons")
-    *players, onyenso, _prince = detroit["players"]
-    onyenso = {**onyenso, "reason": onyenso["reason"] + " Arthroscopy"}
-    return [{**team, "players": [*players, onyenso]} if team is detroit else team for team in teams]
+        if not team["players"]:
+            # a whole team row without players: a game may list one team
+            yield [*teams[:t], *teams[t + 1 :]]
+        elif t and teams[t - 1]["game"] == team["game"]:
+            # a team's first row: the team's other rows read as rows of the team above it in its game
+            first = team["players"][0]
+            merged = {**teams[t - 1], "players": teams[t - 1]["players"] + team["players"][1:]}
+            left = [*teams[: t - 1], merged, *teams[t + 1 :]]
+            yield left
+            if rows.index(first):
+                yield from _handed_on(left, rows[rows.index(first) - 1], first["reason"])
 
 
 def test_a_changed_real_layout_reads_the_same_or_not_at_all():
     differ = []
     for label, pages, changed in _fuzzed():
         before, after = _injury_report._parse(_pdf(*pages)), _injury_report._parse(_pdf(*changed))
-        if after is None or after == before or (label == _HANDED_ON and after == _handed_on(before)):
+        if after is None or after == before:
             continue
         if not (label.endswith(" deleted") and after in list(_losses(before))):
             differ.append(label)
@@ -957,8 +949,8 @@ def test_a_changed_real_layout_reads_the_same_or_not_at_all():
 
 
 def test_a_page_without_text_ends_a_reason_cut_by_the_page_before():
-    assert _injury_report._parse(_report([TITLE, HEADER, ALPHA], [], [TITLE, _row(89, reason="Ghost"), MORANT])) is None
-    assert _injury_report._parse(_report([TITLE, HEADER, ALPHA], [TITLE, _row(89, reason="Rest"), MORANT]))[0][
+    assert _injury_report._parse(_pdf([TITLE, HEADER, ALPHA], [], [TITLE, _row(89, reason="Ghost"), MORANT])) is None
+    assert _injury_report._parse(_pdf([TITLE, HEADER, ALPHA], [TITLE, _row(89, reason="Rest"), MORANT]))[0][
         "players"
     ] == [{"name": "Ann Alpha", "status": "Out", "reason": "Hip Rest"}]
 
@@ -970,8 +962,8 @@ def test_not_yet_submitted_a_fraction_off_its_team_reads_the_same():
 
 
 GOLDEN_STATE = [*GAME[:3], (201, "DAL@GSW"), (265, "Golden"), (297, "State"), (320, "Warriors")]
-GOOD = _report([TITLE, HEADER, _row(200, "Curry, Stephen", "Out", "Wrist", GOLDEN_STATE)])
-BAD = _report([TITLE, HEADER, ALPHA, UNFILED, _row(270, "Beta, Bob", "Out", "Knee")])
+GOOD = _pdf([TITLE, HEADER, _row(200, "Curry, Stephen", "Out", "Wrist", GOLDEN_STATE)])
+BAD = _pdf([TITLE, HEADER, ALPHA, UNFILED, _row(270, "Beta, Bob", "Out", "Knee")])
 
 
 def test_an_unreadable_newest_report_is_said_when_the_one_before_is_read(league):
@@ -983,10 +975,296 @@ def test_an_unreadable_newest_report_is_said_when_the_one_before_is_read(league)
     assert _injury_report.official_injury_report() == (None, {"error": True, "message": UNREAD})
 
 
-@pytest.mark.parametrize("earlier", [GOOD, _report([TITLE, HEADER, ALPHA])])
+@pytest.mark.parametrize("earlier", [GOOD, _pdf([TITLE, HEADER, ALPHA])])
 def test_an_answer_from_the_report_before_says_the_newest_was_unread(ask, earlier):
     out = ask("Stephen Curry", GSW, files={SLOT: BAD, EARLIER: earlier})
     assert "official injury report" in out["unavailable"]
     assert "Could not read: official injury report." in out["summary"]
     if earlier is GOOD:
         assert out["official_report"]["published"] == "Tue, Dec 22, 3:15 AM PST"
+
+
+#: The real report of 3 June 2026 at 6:30 PM Eastern, a Finals game, as printed: one game, and only one of its teams.
+FINALS = [
+    (62.0, [(289.1, 'Injury'), (355.6, 'Report:'), (438.3, '06/03/26'), (539.8, '06:30'), (602.5, 'PM')]),
+    (115.2, [(23.1, 'Game'), (53.0, 'Date'), (119.6, 'Game'), (149.4, 'Time'), (200.0, 'Matchup'), (264.2, 'Team'),
+             (425.0, 'Player'), (456.9, 'Name'), (585.7, 'Current'), (624.1, 'Status'), (666.1, 'Reason')]),
+    (136.3, [(667.1, 'Injury/Illness'), (721.8, '-'), (727.1, 'Right'), (750.4, 'Hand;'), (776.9, 'Fractured')]),
+    (143.3, [(24.1, '06/03/2026'), (120.6, '08:30'), (145.8, r"\(ET\)"), (201.0, 'NYK@SAS'), (265.2, 'New'),
+             (286.1, 'York'), (306.5, 'Knicks'), (426.0, 'Robinson,'), (468.7, 'Mitchell'), (586.7, 'Questionable')]),
+    (150.3, [(667.1, 'Right'), (690.4, '5th'), (706.3, 'Metacarpal')]),
+    (545.4, [(398.5, 'Page'), (420.4, '1'), (427.8, 'of'), (438.3, '1')]),
+]  # fmt: skip
+#: Page 2 of the real report of 14 November 2026 at 5:30 PM Eastern: Cleveland's rows as printed, among them
+#: "Udeh, Jr., Ernest". The report prints the date, time and matchup of their game on page 1; here they are on
+#: the team's line, where a game's first line has them, and the page's rows of the game before are left out.
+CLEVELAND = [
+    (135.0, [(667.1, 'Injury/Illness'), (721.8, '-'), (727.1, 'Right'), (750.4, 'Knee'), (773.1, 'Injury')]),
+    (142.0, [(24.1, '11/14/2026'), (120.6, '07:30'), (145.8, r"\(ET\)"), (201.0, 'DAL@CLE'), (265.2, 'Cleveland'), (307.2, 'Cavaliers'), (426.0, 'Allen,'), (451.3, 'Jarrett'),
+             (586.7, 'Questionable')]),
+    (149.0, [(667.1, 'Management')]),
+    (171.1, [(667.1, 'Injury/Illness'), (721.8, '-'), (727.1, 'Left'), (745.0, 'Lower'), (772.3, 'Leg/Calf')]),
+    (178.1, [(426.0, 'Harden,'), (460.7, 'James'), (586.7, 'Questionable')]),
+    (185.1, [(667.1, 'Tightness')]),
+    (207.2, [(667.1, 'Injury/Illness'), (721.8, '-'), (727.1, 'Right'), (750.4, 'Elbow'), (777.5, 'Injury')]),
+    (214.2, [(426.0, 'Merrill,'), (458.1, 'Sam'), (586.7, 'Out')]),
+    (221.2, [(667.1, 'Management')]),
+    (243.2, [(667.1, 'Injury/Illness'), (721.8, '-'), (727.1, 'Left'), (745.0, 'Knee')]),
+    (250.2, [(426.0, 'Mitchell,'), (464.0, 'Donovan'), (586.7, 'Questionable')]),
+    (257.3, [(667.1, 'Contusion/Injury'), (737.8, 'Management')]),
+    (279.3, [(426.0, 'Mobley,'), (461.6, 'Evan'), (586.7, 'Out'), (667.1, 'Injury/Illness'), (721.8, '-'),
+             (727.1, 'Left'), (745.0, 'Great'), (770.1, 'Toe'), (787.5, 'Sprain')]),
+    (301.3, [(667.1, 'Injury/Illness'), (721.8, '-'), (727.1, 'Low'), (746.0, 'Back'), (767.3, 'Stress')]),
+    (308.4, [(426.0, 'Tomlin,'), (458.7, "Nae'Qwan"), (586.7, 'Out')]),
+    (315.4, [(667.1, 'Reaction')]),
+    (337.4, [(426.0, 'Udeh,'), (452.6, 'Jr.,'), (466.6, 'Ernest'), (586.7, 'Out'), (667.1, 'G'), (675.6, 'League'),
+             (706.8, '-'), (712.1, 'Two-'), (732.5, 'Way')]),
+    (359.5, [(667.1, 'Injury/Illness'), (721.8, '-'), (727.1, 'Right'), (750.4, 'Hamstring'), (794.7, 'Injury')]),
+    (366.5, [(426.0, 'Watson,'), (462.2, 'Peyton'), (586.7, 'Questionable')]),
+    (373.5, [(667.1, 'Management')]),
+]  # fmt: skip
+#: Page 4 of the real report of 1 February 2026 at 9:30 AM Eastern, LA Clippers at Phoenix as printed, with the date
+#: the report prints on page 1; the page's other games are left out. Jalen Green's reason is on three lines, the middle one 0.1 below his status.
+PHOENIX = [
+    (90.9, [(24.1, '02/01/2026'), (120.6, '08:00'), (145.8, r"\(ET\)"), (201.0, 'LAC@PHX'), (265.2, 'LA'), (277.5, 'Clippers'),
+            (426.0, 'Beal,'), (448.2, 'Bradley'), (586.7, 'Out'), (667.1, 'Injury/Illness'), (721.8, '-'),
+            (727.1, 'Left'), (745.0, 'Hip;'), (763.7, 'Fracture')]),
+    (113.0, [(426.0, 'Jones'), (450.8, 'Jr.,'), (464.8, 'Derrick'), (586.7, 'Out'), (667.1, 'Injury/Illness'),
+             (721.8, '-'), (727.1, 'Right'), (750.4, 'Knee;'), (775.7, 'Sprain')]),
+    (135.0, [(426.0, 'Paul,'), (448.2, 'Chris'), (586.7, 'Out'), (667.1, 'Not'), (684.4, 'With'), (706.5, 'Team')]),
+    (157.0, [(426.0, 'Washington'), (477.2, 'Jr.,'), (491.2, 'TyTy'), (586.7, 'Out'), (667.1, 'G'),
+             (675.6, 'League'), (706.8, '-'), (712.1, 'Two-'), (732.5, 'Way')]),
+    (180.1, [(265.2, 'Phoenix'), (300.1, 'Suns'), (426.0, 'Booker,'), (459.7, 'Devin'), (586.7, 'Out'),
+             (667.1, 'Injury/Illness'), (721.8, '-'), (727.1, 'Right'), (750.4, 'Ankle;'), (778.2, 'Sprain')]),
+    (202.1, [(667.1, 'Injury/Illness'), (721.8, '-'), (727.1, 'Right'), (750.4, 'Hamstring;')]),
+    (216.1, [(667.1, 'Injury'), (692.8, 'Management;'), (752.3, 'Left'), (770.2, 'Hip')]),
+    (216.2, [(426.0, 'Green,'), (455.7, 'Jalen'), (586.7, 'Questionable')]),
+    (230.2, [(667.1, 'Contusion')]),
+]  # fmt: skip
+REAL_HEADER = REAL[0][1]
+
+
+def _second_page(title, lines):
+    """A report of the lines of a real page after the first: a first page with only its title and header."""
+    footer = [(398.5, "Page"), (420.4, "1"), (427.8, "of"), (438.3, "2")]
+    return _pdf(
+        [title, REAL_HEADER, (545.4, footer)], [title, *lines, (545.4, [*footer[:1], (420.4, "2"), *footer[2:]])]
+    )
+
+
+def test_a_real_game_that_lists_one_team_reads():
+    assert _read(_injury_report._parse(_pdf(FINALS))) == [
+        (
+            "New York Knicks",
+            "NYK@SAS",
+            True,
+            [("Mitchell Robinson", "Questionable", "Right Hand; Fractured Right 5th Metacarpal")],
+        ),
+    ]
+
+
+def test_a_real_name_with_its_suffix_between_commas_reads_first_last_suffix():
+    title = (62.0, [(289.1, "Injury"), (355.6, "Report:"), (438.3, "11/14/26"), (539.8, "05:30"), (602.5, "PM")])
+    assert _read(_injury_report._parse(_second_page(title, CLEVELAND))) == [
+        (
+            "Cleveland Cavaliers",
+            "DAL@CLE",
+            True,
+            [
+                ("Jarrett Allen", "Questionable", "Right Knee Injury Management"),
+                ("James Harden", "Questionable", "Left Lower Leg/Calf Tightness"),
+                ("Sam Merrill", "Out", "Right Elbow Injury Management"),
+                ("Donovan Mitchell", "Questionable", "Left Knee Contusion/Injury Management"),
+                ("Evan Mobley", "Out", "Left Great Toe Sprain"),
+                ("Nae'Qwan Tomlin", "Out", "Low Back Stress Reaction"),
+                ("Ernest Udeh Jr.", "Out", "G League - Two- Way"),
+                ("Peyton Watson", "Questionable", "Right Hamstring Injury Management"),
+            ],
+        )
+    ]
+
+
+def test_a_real_reason_on_three_lines_reads_whole():
+    title = (62.0, [(288.1, "Injury"), (354.6, "Report:"), (437.3, "02/01/26"), (538.8, "09:30"), (601.5, "AM")])
+    assert _read(_injury_report._parse(_second_page(title, PHOENIX))) == [
+        (
+            "LA Clippers",
+            "LAC@PHX",
+            True,
+            [
+                ("Bradley Beal", "Out", "Left Hip; Fracture"),
+                ("Derrick Jones Jr.", "Out", "Right Knee; Sprain"),
+                ("Chris Paul", "Out", "Not With Team"),
+                ("TyTy Washington Jr.", "Out", "G League - Two- Way"),
+            ],
+        ),
+        (
+            "Phoenix Suns",
+            "LAC@PHX",
+            True,
+            [
+                ("Devin Booker", "Out", "Right Ankle; Sprain"),
+                ("Jalen Green", "Questionable", "Right Hamstring; Injury Management; Left Hip Contusion"),
+            ],
+        ),
+    ]
+
+
+def test_a_name_wrapped_at_its_hyphen_is_found_by_the_player_status_lookup(ask):
+    tor = {"id": "28", "name": "Toronto Raptors", "abbreviation": "TOR"}
+    out = ask("Trayce Jackson-Davis", tor, start="2026-12-23T00:00Z", files={SLOT: _pdf(*REAL)})
+    assert (out["official_report"]["status"], out["official_report"]["reason"]) == ("Out", "Left Ankle Sprain")
+    assert "does not list" not in out["summary"]
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Udeh, Sr., Ernest",  # a suffix real reports do not print
+        "Udeh, Jr., Ernest, Bob",
+        "Alpha, Ann Beta, Bob",
+        "Udeh, Jr.,",
+    ],
+)
+def test_a_name_that_is_not_one_real_name_is_unreadable(name):
+    assert _injury_report._parse(_pdf([TITLE, HEADER, _row(200, name, "Out", "Hip", [*GAME, *OKC])])) is None
+
+
+def _ann(name_ys, reason_ys, at=200.0):
+    """Ann Alpha on the status line ``at``, her name and reason on the lines given."""
+    lines = {at: [*GAME, *OKC, (587, "Out")]}
+    for y, word in zip(
+        name_ys, {1: ["Alpha, Ann"], 2: ["Alpha,", "Ann"]}.get(len(name_ys), ["Alpha,", "Ann", "Marie"])
+    ):
+        lines.setdefault(y, []).append((426, word))
+    for y, word in zip(reason_ys, ["Left", "Hip", "Knee", "Ankle", "Foot"]):
+        lines.setdefault(y, []).append((667, word))
+    return _players(sorted(lines.items()))
+
+
+@pytest.mark.parametrize("at", [140.0, 200.0, 250.0, 487.7])
+def test_the_lines_of_a_cell_are_the_real_pitch_apart_and_centered_on_its_status(at):
+    for below in (14.0, 14.1):
+        top = round(at - below / 2, 1)
+        assert _ann([at], [top, round(top + below, 1)], at)[0]["reason"] == "Left Hip"
+    for gap in (6.9, 7.2, 13.9, 14.2):  # a gap no real cell has
+        top = round(at - gap / 2, 1)
+        assert _ann([at], [top, round(top + gap, 1)], at) is None
+    assert _ann([at], [round(at - 6.9, 1), round(at + 7.2, 1)], at) is None  # 0.15 off its status
+    assert _ann([at], [round(at - 6.9, 1), round(at + 7.1, 1)], at) is None  # 0.1 off
+    three = [round(at - 14.1, 1), round(at - 0.1, 1), round(at + 14.0, 1)]
+    assert _ann([at], three, at)[0]["reason"] == "Left Hip Knee"  # as Jalen Green's
+    assert _ann([at], [round(at - 7, 1), at, round(at + 7, 1)], at) is None  # three lines at half the pitch
+
+
+def test_each_cell_keeps_its_own_lines():
+    assert _ann([200], [193, 207])[0]["name"] == "Ann Alpha"
+    assert _ann([193, 207], [200])[0]["name"] == "Ann Alpha"
+    assert _ann([193, 207], [186, 214]) is None  # a reason with a gap the name fills
+    assert _ann([196.5, 203.5], [200]) is None  # a name at half the pitch
+    assert _ann([193, 207], [200]) is not None and _ann([186, 200, 214], [200]) is None  # a name on three lines
+    assert _ann([200], [186, 193, 200, 207, 214]) is None  # five lines at half the pitch
+    assert _ann([200], [179, 193, 207, 221]) is None  # four lines: no real reason has them
+    assert _ann([200], [172, 186, 200, 214, 228]) is None
+
+
+def test_not_yet_submitted_is_never_gathered_into_a_players_reason():
+    page = [(193, [(667, "NOT"), (687, "YET")]), _row(200, "Alpha, Ann", "Out", start=[*GAME, *OKC]),
+            (207, [(667, "SUBMITTED")])]  # fmt: skip
+    assert _players(page) is None
+    assert _players([ALPHA], [(90, [(667, "NOT"), (687, "YET"), (704, "SUBMITTED")]), MORANT]) is None
+
+
+def test_a_line_just_above_a_pages_first_row_is_no_rest_of_a_reason():
+    for y in (196, 188):  # 4 and 12 points above an unfiled team: within a row's reach
+        assert _players([ALPHA], [_row(y, reason="Stray"), (200, [*_OTHER["MEM"], *NOT_FILED])]) is None
+    assert (
+        _players([ALPHA], [_row(184.9, reason="Stray"), (200, [*_OTHER["MEM"], *NOT_FILED])])[0]["reason"]
+        == "Hip Stray"
+    )
+    assert _players([ALPHA], [_row(196, reason="Stray"), _row(200, "Morant, Ja", "Out", "Hip", _OTHER["MEM"])]) is None
+    # a reason's two lines carried to the top of the next page, the real pitch apart, above the page's first row
+    carried = [
+        _row(88.0, reason="Left"),
+        _row(102.1, reason="Knee"),
+        _row(130.0, "Morant, Ja", "Out", "Hip", _OTHER["MEM"]),
+    ]
+    assert [(p["name"], p["reason"]) for p in _players([ALPHA], carried)] == [
+        ("Ann Alpha", "Hip Left Knee"),
+        ("Ja Morant", "Hip"),
+    ]
+    for gap in (7.05, 13.9):
+        carried[1] = _row(round(88.0 + gap, 1), reason="Knee")
+        assert _players([ALPHA], carried) is None
+
+
+def test_a_reason_is_not_carried_over_a_page_without_text():
+    def footer(number):
+        return (545.4, [(398.5, "Page"), (420.4, str(number)), (427.8, "of"), (438.3, "2")])
+
+    first = [TITLE, HEADER, ALPHA, footer(1)]
+    second = [TITLE, _row(88.0, reason="Left"), _row(130.0, "Morant, Ja", "Out", "Hip", _OTHER["MEM"]), footer(2)]
+    teams = _injury_report._parse(_pdf(first, second))
+    assert [p["reason"] for team in teams for p in team["players"]] == ["Hip Left", "Hip"]
+    assert _injury_report._parse(_pdf(first, [], second)) is None  # what the page between held is unknown
+
+
+def test_a_report_with_a_page_missing_or_out_of_order_is_unreadable():
+    assert _read(_injury_report._parse(_pdf(*REAL))) == REAL_TEAMS
+    assert _injury_report._parse(_pdf(*REAL[:2], *REAL[3:])) is None  # page 3 of 5 missing
+    assert _injury_report._parse(_pdf(*REAL[:4])) is None  # the last page missing
+    assert _injury_report._parse(_pdf(REAL[0], REAL[2], REAL[1], *REAL[3:])) is None
+    assert _injury_report._parse(_pdf(*REAL, REAL[4])) is None  # a page twice
+    assert _injury_report._parse(_pdf(*REAL, numbered=False)) is not None  # REAL has its own numbers
+    assert _injury_report._parse(_pdf([line for line in FINALS if line[1][0][1] != "Page"], numbered=False)) is None
+    swapped = [[*REAL[0][:-1], REAL[1][-1]], [*REAL[1][:-1], REAL[0][-1]], *REAL[2:]]  # numbered 2, 1, 3, 4, 5
+    assert _injury_report._parse(_pdf(*swapped)) is None
+    of_six = [*REAL[:2], [*REAL[2][:-1], (545.4, [*REAL[2][-1][1][:3], (438.3, "6")])], *REAL[3:]]
+    assert _injury_report._parse(_pdf(*of_six)) is None
+    for numbers in (("1", "2"), ("2", "1"), ("0", "1")):
+        footer = [(398.5, "Page"), (420.4, numbers[0]), (427.8, "of"), (438.3, numbers[1])]
+        assert _injury_report._parse(_pdf([*FINALS[:-1], (545.4, footer)])) is None
+
+
+def test_a_page_whose_text_cannot_be_placed_makes_the_report_unreadable_and_raises_nothing():
+    broken = b"2 0 obj\nstream\n" + zlib.compress(b"BT 4..2 5 Td (A) Tj ET") + b"\nendstream\n"
+    assert _injury_report._parse(_pdf(PAGE_1, PAGE_2) + broken) is None
+    assert _injury_report._parse(_pdf(PAGE_1) + broken + _pdf(PAGE_2)) is None
+    no_text = b"2 0 obj\nstream\n" + zlib.compress(b"BT 4..2 5 Td ET") + b"\nendstream\n"
+    assert _injury_report._parse(_pdf(PAGE_1, PAGE_2)) is not None
+    assert _injury_report._parse(_pdf(PAGE_1, PAGE_2) + no_text) is None
+
+
+def test_a_team_twice_or_a_third_team_in_one_game_is_unreadable():
+    alpha = _row(200, "Alpha, Ann", "Out", "Hip", [*GAME, *OKC])
+    mem = _row(222, "Beta, Bob", "Out", "Knee", _OTHER["MEM"])
+    okc = _row(244, "Gamma, Gus", "Out", "Hip", OKC)
+    assert len(_players([alpha, mem])) == 2
+    assert _players([alpha, mem, okc]) is None  # [A, B, A]
+    assert _players([alpha, mem, _row(244, "Gamma, Gus", "Out", "Hip", _OTHER["MEM"])]) is None  # [A, B, B]
+    assert _players([alpha, mem, _row(244, "Gamma, Gus", "Out", "Hip", _OTHER["GSW"])]) is None  # a third team
+
+
+def test_a_teams_line_is_exactly_its_first_players_status_line():
+    for off in (0.1, 1.0):
+        page = [(200, [*GAME, *OKC]), _row(round(200 + off, 1), "Alpha, Ann", "Out", "Hip")]
+        assert _players(page) is None
+
+
+def test_not_yet_submitted_more_than_a_rounding_off_its_team_is_unreadable():
+    assert _players([ALPHA, (245, CAVS), (245.1, NOT_FILED)]) is not None
+    assert _players([ALPHA, (245, CAVS), (245.2, NOT_FILED)]) is None
+
+
+def test_the_header_is_only_where_the_first_page_has_it():
+    moved = (300, [(667 + 14 * i, word) for i, word in enumerate(_injury_report._HEADER.split())])
+    assert _players([ALPHA, moved]) is None
+    assert _players([ALPHA], [HEADER, _row(200, "Morant, Ja", "Out", "Hip", _OTHER["MEM"])]) is not None
+
+
+@pytest.mark.parametrize(
+    "time, readable", [("12:30", True), ("01:00", True), ("99:99", False), ("13:00", False), ("07:60", False)]
+)
+def test_a_game_time_is_a_clock_time(time, readable):
+    game = [(24, "12/22/2026"), (121, time), (146, r"\(ET\)"), (201, "OKC@MEM")]
+    assert (_players([_row(200, "Alpha, Ann", "Out", "Hip", [*game, *OKC])]) is not None) is readable
