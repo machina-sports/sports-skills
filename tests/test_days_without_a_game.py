@@ -38,9 +38,20 @@ def test_names_the_days_between_two_games(last, nxt, words):
 def test_says_nothing_without_both_games_or_during_one():
     assert schedule_bookends([_game("2026-12-21T01:00Z", "closed")])["days_off"] is None
     assert schedule_bookends([_game("2026-12-24T00:30Z", "not_started")])["days_off"] is None
+    assert schedule_bookends([_game("2026-12-21T01:00Z", "closed"), _game("2026-12-24T00:30Z", "live")])["days_off"] is None
     assert schedule_bookends([])["days_off"] is None
     assert schedule_bookends([_game("2026-12-21T01:00Z", "a new status")]) == {
         "last_game": None,
         "next_game": None,
         "days_off": None,
     }
+
+
+def test_football_missing_team_schedule_includes_days_off_none(monkeypatch):
+    from sports_skills.football import _connector as football
+
+    monkeypatch.setattr(football, "_espn_request", lambda *a, **k: {"events": []})
+    result = football.get_team_schedule({"params": {"team_id": "359", "league_slug": "premier-league"}})
+    assert result["last_game"] is None
+    assert result["next_game"] is None
+    assert result["days_off"] is None

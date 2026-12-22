@@ -577,11 +577,16 @@ def test_a_season_fastf1_does_not_have_yet_comes_from_espn(monkeypatch):
 
 def test_no_calendar_anywhere_is_an_error_not_an_empty_season(monkeypatch):
     monkeypatch.setattr(f1, "_event_schedule", lambda year: _schedule().iloc[0:0])
-    for reply in ({"events": []}, {"error": True, "message": "HTTP 503"}):
-        monkeypatch.setattr(f1, "espn_request", lambda *a, _reply=reply, **k: _reply)
-        result = f1.get_race_schedule({"params": {"year": 2031}})
-        assert result["status"] is False
-        assert "2031" in result["message"]
+    monkeypatch.setattr(f1, "espn_request", lambda *a, **k: {"events": []})
+    empty = f1.get_race_schedule({"params": {"year": 2031}})
+    assert empty["status"] is False
+    assert "2031" in empty["message"] and "published" in empty["message"]
+
+    monkeypatch.setattr(f1, "espn_request", lambda *a, **k: {"error": True, "message": "HTTP 503"})
+    outage = f1.get_race_schedule({"params": {"year": 2031}})
+    assert outage["status"] is False
+    assert "2031" in outage["message"] and "HTTP 503" in outage["message"]
+    assert "published" not in outage["message"]
 
 
 def test_the_calendar_gives_each_race_start_in_utc(monkeypatch):
@@ -623,6 +628,12 @@ def test_the_current_season_names_its_next_race(monkeypatch):
     assert asked == []
 
 
+def test_a_race_starting_now_is_no_longer_the_next_race(monkeypatch):
+    race, asked = _next_race(monkeypatch, "2026-03-15T07:00+00:00")
+    assert (race["event_name"], race["race_start"]) == ("Japanese Grand Prix", "2026-03-29T05:00Z")
+    assert asked == []
+
+
 def test_after_the_last_race_the_next_one_is_next_season(monkeypatch):
     race, asked = _next_race(monkeypatch, "2026-12-22T07:00+00:00")
     assert (race["event_name"], race["race_start"]) == ("Gulf Air Bahrain Grand Prix", "2027-03-14T15:00Z")
@@ -631,3 +642,17 @@ def test_after_the_last_race_the_next_one_is_next_season(monkeypatch):
 
 def test_a_past_season_has_no_next_race(monkeypatch):
     assert _next_race(monkeypatch, "2027-05-01T00:00+00:00") == (None, [])
+
+
+def test_next_season_outage_keeps_the_current_season_calendar(monkeypatch):
+    schedule = _schedule()
+    schedule["Session5DateUtc"] = pd.to_datetime(["2026-03-15 07:00", "2026-03-29 05:00"])
+    monkeypatch.setattr(f1, "_event_schedule", lambda _year: schedule)
+    monkeypatch.setattr(_Now, "at", datetime.fromisoformat("2026-12-22T07:00+00:00"))
+    monkeypatch.setattr(f1, "datetime", _Now)
+    monkeypatch.setattr(f1, "espn_request", lambda *a, **k: {"error": True, "message": "HTTP 503"})
+
+    result = f1.get_race_schedule({"params": {"year": 2026}})
+    assert result["status"] is True
+    assert "next_race" not in result
+    assert len(result["data"]) == 2
