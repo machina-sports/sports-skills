@@ -67,6 +67,7 @@ def get_hot_players(request_data):
         return {"error": True, "message": f"days must be 7, 15 or 30, got {days!r}."}
     if stat not in _STATS:
         return {"error": True, "message": f"stat must be one of points, rebounds, assists or threes, got {stat!r}."}
+    max_rostered = 100 if params.get("max_rostered") is None else params["max_rostered"]
     season = _end_year_season()
     listed, err = _read(season, _WINDOWS[days])
     if err:
@@ -97,7 +98,10 @@ def get_hot_players(request_data):
             **now,
             f"{stat}_season": usual[stat],
             f"{stat}_change": round(now[stat] - usual[stat], 1),
+            "rostered_percent": round(player["ownership"]["percentOwned"]),
         }
+        if row["rostered_percent"] > max_rostered:
+            continue
         if player.get("injuryStatus") not in (None, "ACTIVE"):
             row["injury_status"] = player["injuryStatus"].lower().replace("_", " ")
         rows.append(row)
