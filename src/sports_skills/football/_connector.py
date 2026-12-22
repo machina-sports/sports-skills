@@ -3203,16 +3203,9 @@ _SIDE_WORDS = _GENDER_WORDS | {"youth", "reserves", "jong", "b", "ii"} | {f"u{n}
 
 
 def _name_words(value):
-    """A name's whole words ("FC" kept), folded, with "&" read as "and" and "U-21" as "u21"."""
+    """A name's words, folded and normalized, with "U-21" read as "u21"."""
     folded = re.sub(r"\bu[- ]?(\d\d)\b", r"u\1", _fold_team_name(value)) if isinstance(value, str) else ""
-    found = re.sub(r"[.'’]", "", folded.replace("-", " ")).split()
-    return {"and" if w == "&" else w for w in found}
-
-
-def _owns_words(team, asked):
-    """True when every word in ``asked`` is in the team's own name, short name or location."""
-    own = set().union(*(_name_words(team.get(k)) for k in ("displayName", "shortDisplayName", "name", "location")))
-    return bool(asked) and all(w in own or _ABBREV.get(w) in own for w in asked)
+    return set(_normalize_name(folded).split())
 
 
 def _schedule_team(team_id, competition_id, league_slug):
@@ -3221,8 +3214,8 @@ def _schedule_team(team_id, competition_id, league_slug):
     An id passes through. A name is looked up in the named competition's team list when
     one is given, otherwise in ESPN's team search, where a club's or country's women's
     side gives way to its men's side. A shared name ("Liverpool") or a short one
-    ("Tottenham") is taken when one team clearly fits, and the
-    note says which and what else it can mean. A name that fits several ("Inter") is an error whose message lists
+    ("Tottenham") is taken when one team clearly fits, and the note says which and what
+    else it can mean. A name that fits several ("Inter") is an error whose message lists
     the candidates (name, id, league), so the caller can pass an id; a search that
     failed says so rather than that no team exists.
     """
@@ -3231,11 +3224,15 @@ def _schedule_team(team_id, competition_id, league_slug):
         tid = tid.replace("urn:machina:team:", "")
     if not tid or tid.isdigit():
         return tid, None
-    wanted = _fold_team_name(tid)
+    name = tid  # what is looked up: in a women's competition, without its gender words ("PSG Women")
     scope = next((s for s in (competition_id, league_slug) if s and _resolve_competition(s)[0]), "")
     where = f" in {_resolve_competition(scope)[1]}" if scope else ""
     if scope:
         league, slug = _resolve_competition(scope)
+        if _is_womens_league(league["espn"]):
+            name = " ".join(w for w in tid.split() if not _name_words(w) or not _name_words(w) <= _GENDER_WORDS)
+            if not name:
+                return None, {"team": {}, "events": [], "error": True, "message": f"No soccer team found for '{tid}'{where}."}
         data = _espn_request(league["espn"], "teams")
 
         def listed(value):
@@ -3253,7 +3250,7 @@ def _schedule_team(team_id, competition_id, league_slug):
             failed = _as_dict(data).get("error") and _as_dict(data).get("message") or "a reply in an unexpected shape"
             return None, {"team": {}, "events": [], "error": True,
                           "message": f"Could not read the teams{where} to find '{tid}': {failed}"}
-        near = [t for t in found if _teams_match(tid, t["name"])]
+        near = [t for t in found if _teams_match(name, t["name"])]
     else:
         items, failed = _espn_team_search_items(tid)
         if items is None:
@@ -3264,6 +3261,7 @@ def _schedule_team(team_id, competition_id, league_slug):
                   "womens": _is_womens_league(i.get("defaultLeagueSlug", "")), "raw": i} for i in items]
         near = found
     fields = ("displayName", "shortDisplayName", "name", "location", "abbreviation")
+    wanted = _fold_team_name(name)
     exact = [t for t in found if wanted in {_fold_team_name(t["raw"].get(k)) for k in fields}]
 
     def listing(teams):
@@ -3276,27 +3274,19 @@ def _schedule_team(team_id, competition_id, league_slug):
     else:
         mens, note = mens or exact, None
     if len(mens) == 1:
-        return mens[0]["id"], note
+        return mens[0]["id"], note or (f"'{tid}' is read as {listing(mens)}." if name != tid else None)
     # Several share the name, or it is a short form ("Tottenham"): senior men's sides whose name fits, and
     # of those the only one in a competition we cover. A shared exact name in none we cover is ESPN's first.
     senior = mens or [t for t in near if not t.get("womens") and not _YOUTH_SIDE.search(t["name"])]
-    fits = mens or [t for t in senior if _teams_match(tid, t["name"])] or senior
+    fits = mens or [t for t in senior if _teams_match(name, t["name"])] or senior
     covered = [t for t in fits if _resolve_competition(t["league"])[0]]
-    # An exact name shared in two we cover ("Santos") is not settled; a near one from ESPN's search is
-    # taken only in one we cover. In a competition's list the near match is ours: the one team there that
-    # carries every word of the name, or else the near match as before, unless the name still says a side
-    # ("Arsenal Women" is not Arsenal's men; in a women's competition the gender word is not counted).
+    # An exact name shared in two we cover ("Santos") is not settled. In a competition's list a near name
+    # that still says a side is not the senior side the near match finds ("Arsenal Women", "Real Sociedad
+    # B"); from ESPN's search a near name is taken only in one we cover.
     if mens:
         chosen = covered[0] if len(covered) == 1 else None if covered else mens[0]
     elif scope:
-        asked = _name_words(tid) - (_GENDER_WORDS if _is_womens_league(league["espn"]) else set())
-        owners = [t for t in found if _owns_words(t["raw"], asked)]
-        if len(owners) == 1:
-            chosen = owners[0]
-        elif asked & _SIDE_WORDS:  # "Arsenal Women", "Real Sociedad B": not the senior side the near match finds
-            chosen = None
-        else:
-            chosen = fits[0] if len(fits) == 1 else covered[0] if len(covered) == 1 else None
+        chosen = None if _name_words(name) & _SIDE_WORDS else fits[0] if len(fits) == 1 else covered[0] if len(covered) == 1 else None
     else:
         chosen = covered[0] if len(covered) == 1 else None
     if chosen:

@@ -271,10 +271,10 @@ def get_team_schedule(
     """Get a team's results and fixtures, with its ``last_game`` and ``next_game``, from its id or its name ("Flamengo"); no search needed first.
 
     ``name_note`` says how a shared or short name was read, and what else it can mean (the
-    men's side is taken over a women's side of the same name). Within a competition, a name
-    that is not exact is the one team there that carries every word of it, or else the
-    closest match unless the name still says a side ("Women", "Ladies", "II", "U21"; gender
-    words aside in a women's competition), so "Arsenal Women" in the Premier League is no team.
+    men's side is taken over a women's side of the same name). Within a competition, gender
+    words are set aside in a women's competition, and a name that is not exact and still says
+    a side ("Women", "Ladies", "B", "II", "U21") is no team, so "Arsenal Women" in the Premier
+    League is an error while in the WSL it is Arsenal.
     A name that fits several teams, such as "Inter", or that teams in two covered
     competitions share ("Santos"), is an error that lists the candidates (name, id, league); pass
     one's id as ``team_id``.

@@ -2749,6 +2749,188 @@
 "shortDisplayName": "Washington"
 }
 }
+],
+"uefa.wchampions": [
+{
+"team": {
+"id": "19973",
+"location": "Arsenal",
+"name": "Arsenal",
+"abbreviation": "ARS",
+"displayName": "Arsenal",
+"shortDisplayName": "Arsenal"
+}
+},
+{
+"team": {
+"id": "131643",
+"location": "Austria Vienna",
+"name": "Austria Vienna",
+"abbreviation": "VIE",
+"displayName": "Austria Vienna",
+"shortDisplayName": "Vienna"
+}
+},
+{
+"team": {
+"id": "21124",
+"location": "BK Häcken",
+"name": "BK Häcken",
+"abbreviation": "BK",
+"displayName": "BK Häcken",
+"shortDisplayName": "BK Häcken"
+}
+},
+{
+"team": {
+"id": "20091",
+"location": "Barcelona",
+"name": "Barcelona",
+"abbreviation": "BAR",
+"displayName": "Barcelona",
+"shortDisplayName": "Barcelona"
+}
+},
+{
+"team": {
+"id": "20103",
+"location": "Bayern Munich",
+"name": "Bayern Munich",
+"abbreviation": "MUN",
+"displayName": "Bayern Munich",
+"shortDisplayName": "Bayern"
+}
+},
+{
+"team": {
+"id": "20830",
+"location": "Benfica",
+"name": "Benfica",
+"abbreviation": "BEN",
+"displayName": "Benfica",
+"shortDisplayName": "Benfica"
+}
+},
+{
+"team": {
+"id": "19970",
+"location": "Chelsea",
+"name": "Chelsea",
+"abbreviation": "CHE",
+"displayName": "Chelsea",
+"shortDisplayName": "Chelsea "
+}
+},
+{
+"team": {
+"id": "21127",
+"location": "HB Køge",
+"name": "HB Køge",
+"abbreviation": "HBK",
+"displayName": "HB Køge",
+"shortDisplayName": "HB Køge"
+}
+},
+{
+"team": {
+"id": "131635",
+"location": "Internazionale",
+"name": "Internazionale",
+"abbreviation": "INT",
+"displayName": "Internazionale",
+"shortDisplayName": "Inter Milan"
+}
+},
+{
+"team": {
+"id": "20092",
+"location": "Juventus",
+"name": "Juventus",
+"abbreviation": "JUV",
+"displayName": "Juventus",
+"shortDisplayName": "Juventus"
+}
+},
+{
+"team": {
+"id": "19257",
+"location": "Manchester City",
+"name": "Manchester City",
+"abbreviation": "MNC",
+"displayName": "Manchester City",
+"shortDisplayName": "Man City"
+}
+},
+{
+"team": {
+"id": "131423",
+"location": "Oud-Heverlee Leuven",
+"name": "Oud-Heverlee Leuven",
+"abbreviation": "OHL",
+"displayName": "OH Leuven",
+"shortDisplayName": "OH Leuven"
+}
+},
+{
+"team": {
+"id": "19256",
+"location": "OL Lyonnes",
+"name": "OL Lyonnes",
+"abbreviation": "LYON",
+"displayName": "OL Lyonnes",
+"shortDisplayName": "Lyonnes"
+}
+},
+{
+"team": {
+"id": "21640",
+"location": "Paris FC",
+"name": "Paris FC",
+"abbreviation": "PFC",
+"displayName": "Paris FC",
+"shortDisplayName": "Paris FC"
+}
+},
+{
+"team": {
+"id": "19258",
+"location": "Paris Saint-Germain",
+"name": "Paris Saint-Germain",
+"abbreviation": "PSG",
+"displayName": "Paris Saint-Germain",
+"shortDisplayName": "PSG"
+}
+},
+{
+"team": {
+"id": "21128",
+"location": "Real Madrid",
+"name": "Real Madrid",
+"abbreviation": "RMA",
+"displayName": "Real Madrid",
+"shortDisplayName": "Real Madrid"
+}
+},
+{
+"team": {
+"id": "21685",
+"location": "Roma",
+"name": "Roma",
+"abbreviation": "ROMA",
+"displayName": "Roma",
+"shortDisplayName": "Roma"
+}
+},
+{
+"team": {
+"id": "20835",
+"location": "Servette",
+"name": "Servette",
+"abbreviation": "SER",
+"displayName": "Servette",
+"shortDisplayName": "Servette"
+}
+}
 ]
 }
 }

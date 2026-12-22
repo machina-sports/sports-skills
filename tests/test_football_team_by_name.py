@@ -182,10 +182,10 @@ def test_a_name_that_says_a_side_is_not_the_senior_side(espn, name, competition,
     ("Arsenal Ladies", "wsl", "19973"),  # the gender word is not counted in a women's competition
     ("Chelsea Women", "wsl", "19970"),
     ("Man United Women", "wsl", "20061"),
-    ("Spurs Women", "wsl", "20062"),  # "Spurs" is Tottenham's
-    ("Paris Saint Germain", "ligue-1", "160"),  # Paris FC lacks "Saint" and "Germain"
+    ("Spurs Women", "wsl", "20062"),  # read as "Spurs" there
+    ("PSG Women", "womens-champions-league", "19258"),  # read as "PSG" there, not Paris FC
 ])
-def test_a_near_name_in_a_competition_is_the_one_team_there_that_carries_every_word(espn, name, competition, tid):
+def test_a_near_name_in_a_competition_is_the_team_the_near_match_finds(espn, name, competition, tid):
     _schedule(name, competition_id=competition)
     assert _team_asked(espn) == [tid] and _searches(espn) == []
 
@@ -216,11 +216,25 @@ def test_a_fuller_name_no_team_carries_is_the_near_match(espn, name, competition
     ("Sparta Prague", "eredivisie", "ned.1"),  # not Sparta Rotterdam
     ("Paris SG", "ligue-1", "fra.1"),  # Paris FC or Paris Saint-Germain
     ("Atletico Nacional", "la-liga", "esp.1"),  # not Atlético Madrid
+    ("Paris Saint Germain", "ligue-1", "fra.1"),
+    ("PSG FC", "ligue-1", "fra.1"),  # not Paris FC
+    ("Milan", "champions-league", "uefa.champions"),  # not Internazionale
+    ("Milan Women", "womens-champions-league", "uefa.wchampions"),
 ])
-def test_another_club_that_shares_a_word_is_not_taken(espn, name, competition, code):
+def test_a_near_name_no_one_team_fits_is_not_taken(espn, name, competition, code):
     result = _schedule(name, competition_id=competition)
     assert any(f"/soccer/{code}/teams" in u for u in espn["sent"])
     assert result["error"] is True and _team_asked(espn) == [] and _searches(espn) == []
+
+
+def test_a_gender_word_in_a_women_s_competition_is_set_aside_and_said(espn):
+    assert fc._schedule_team("Arsenal Women", "wsl", None) == ("19973", "'Arsenal Women' is read as Arsenal (19973, wsl).")
+
+
+def test_a_name_that_is_only_a_gender_word_in_a_women_s_competition_is_no_team(espn):
+    result = _schedule("Women", competition_id="womens-champions-league")
+    assert result["error"] is True and espn["sent"] == []
+    assert result["message"] == "No soccer team found for 'Women' in womens-champions-league."
 
 
 def test_a_near_name_several_teams_in_a_competition_carry_is_none_of_them(espn):
