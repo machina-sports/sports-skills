@@ -18,7 +18,7 @@ import unicodedata
 import urllib.parse
 from pathlib import Path
 
-VERSION = "0.45.10"
+VERSION = "0.45.11"
 SCOREBOARD_SPORTS = ("nba", "nfl", "mlb", "nhl", "wnba", "cfb", "cbb")
 POLYMARKET_TODAYS_PARAMS = ("offset", "date", "timezone", "sports_market_types", "compact")
 GLEAGUE_SOURCES = ("__init__.py", "_cdn.py", "_connector.py", "_stats.py")
@@ -249,6 +249,22 @@ if [(row.get("home_ticker"), row.get("away_ticker")) for row in _board_rows] != 
     ("KXNBAGAME-26NOV25MIAPHI-PHI", "KXNBAGAME-26NOV25MIAPHI-MIA")
 ]:
     raise SystemExit(f"moneyline board ticker drift: {_board!r}")
+# 0.45.11: a tight Polymarket order book gives a midpoint, a wide or empty one gives no price.
+_book_module = types.ModuleType("sports_skills.polymarket")
+_book_saved = sys.modules.get("sports_skills.polymarket")
+sys.modules["sports_skills.polymarket"] = _book_module
+try:
+    _book_prices = []
+    for _bid, _ask in ((0.40, 0.41), (0.05, 0.95), (0, 0)):
+        _book_module.get_order_book = lambda token_id, _b=_bid, _a=_ask: {"data": {"best_bid": _b, "best_ask": _a}}
+        _book_prices.append(connector._poly_book_mid("token"))
+finally:
+    if _book_saved is None:
+        del sys.modules["sports_skills.polymarket"]
+    else:
+        sys.modules["sports_skills.polymarket"] = _book_saved
+if _book_prices != [0.405, None, None]:
+    raise SystemExit(f"polymarket book price drift: {_book_prices!r}")
 
 for name in [name for name in sys.modules if name == "sports_skills.nba" or name.startswith("sports_skills.nba.")]:
     del sys.modules[name]
