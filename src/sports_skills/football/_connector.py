@@ -5058,17 +5058,38 @@ def _league_totals(player_id, league, season):
     return {"league": league, "season": season, "stats": {n: found[n] for n in _LEAGUE_TOTAL_STATS if n in found}}, None
 
 
-def _player_league(overview, competitions):
+def _is_domestic_league(code):
+    """ESPN also lists national divisions outside our directory, such as ksa.1."""
+    if not isinstance(code, str):
+        return False
+    if code in _DOMESTIC_LEAGUES:
+        return True
+    if code.partition(".")[0] in ("afc", "caf", "ofc", "uefa", "fifa", "concacaf", "conmebol"):
+        return False
+    return re.fullmatch(r"[a-z]{3}(?:\.w)?\.[1-9]\d*", code) is not None
+
+
+def _player_league(player_id, competitions):
     """Pick a domestic league, noting when ESPN lists more than one without identifying the current one."""
-    current = _as_dict(overview.get("league")).get("slug")
-    if isinstance(current, str) and current in _DOMESTIC_LEAGUES:
+    # The overview only names each split's team. The profile names the current
+    # club and league independently of the league used in the URL.
+    url = f"https://site.api.espn.com/apis/common/v3/sports/soccer/eng.1/athletes/{player_id}"
+    raw, err = _http_fetch(url, headers={"User-Agent": _USER_AGENT}, rate_limiter=_espn_rate_limiter, max_retries=0)
+    profile = {}
+    if not err and raw:
+        try:
+            profile = _as_dict(json.loads(raw))
+        except ValueError:
+            pass  # A failed profile lookup still leaves the overview's splits.
+    current = _as_dict(profile.get("league")).get("slug")
+    if _is_domestic_league(current):
         return current, None
-    team = _as_dict(_as_dict(overview.get("athlete")).get("team")).get("id")
+    team = _as_dict(_as_dict(profile.get("athlete")).get("team")).get("id")
     leagues = []
     team_leagues = []
     for split in competitions:
         code = split["league"]
-        if not isinstance(code, str) or code not in _DOMESTIC_LEAGUES:
+        if not _is_domestic_league(code):
             continue
         if code not in leagues:
             leagues.append(code)
@@ -5136,7 +5157,7 @@ def get_player_season_stats(request_data):
     season_totals = _season_totals(data.get("statistics"))
     warnings = []
     if not asked_league:
-        league_slug, warning = _player_league(data, season_totals["competitions"])
+        league_slug, warning = _player_league(player_id, season_totals["competitions"])
         if warning:
             warnings.append(warning)
     # The league's split is named for its season ("2026 Futebol Brasileiro",
@@ -5150,7 +5171,7 @@ def get_player_season_stats(request_data):
     if season is None:
         league_totals = None
         listed = ", ".join(c["competition"] or "" for c in season_totals["competitions"]) or "none"
-        reason = f"the player has no {league_slug} season" if league_slug else "no supported domestic league identified"
+        reason = f"the player has no {league_slug} season" if league_slug else "no domestic league identified"
         warnings.append(
             f"league_totals unavailable: {reason} in ESPN's overview. "
             f"Competitions listed: {listed}."
