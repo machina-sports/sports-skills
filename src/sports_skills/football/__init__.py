@@ -265,15 +265,15 @@ def get_team_schedule(
     season_year: str | None = None,
     competition_id: str | None = None,
 ) -> dict:
-    """Get a team's results and fixtures, with its ``last_game`` and ``next_game``.
+    """Get a team's results and fixtures, with its ``last_game`` and ``next_game``, from its id or its name ("Flamengo"); no search needed first.
 
     Covers every competition, cups and friendlies included. Name a competition
     only when the question is about that competition.
 
     Args:
-        team_id: ESPN team ID (numeric string), from search_team().
+        team_id: The club or national team's full name (e.g. "Flamengo", "Inter Milan"), or its ESPN team ID.
         league_slug: ESPN league slug (e.g. "eng.1", "esp.1"); narrows the lookup to one league.
-        season_year: 4-digit season year (e.g. "2025"). NOT a season/league slug.
+        season_year: Only for an earlier season, as a 4-digit year (e.g. "2025"). NOT a season/league slug.
         competition_id: Competition slug from get_competitions() (e.g. "premier-league", "la-liga"). Optional — filters the schedule to one competition.
     """
     return wrap(
