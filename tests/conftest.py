@@ -87,6 +87,12 @@ def _offline_polymarket_us(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _offline_polymarket_book(monkeypatch):
+    """compare_odds never reads a Polymarket order book from unrelated tests."""
+    monkeypatch.setattr("sports_skills.markets._connector._poly_book_mid", lambda _token: None)
+
+
+@pytest.fixture(autouse=True)
 def _no_odds_answer_cache(monkeypatch):
     """Tests call compare_odds for one game several times with different stubs.
 

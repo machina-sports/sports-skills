@@ -939,6 +939,9 @@ def _normalize_price(price: float, source: str) -> dict:
 # 2E-bis. Executable prices, game identity, validated discovery
 # ============================================================
 
+# Past this spread a midpoint says little about the price.
+_MAX_BOOK_SPREAD = 0.10
+
 # Prices you can actually transact at come from the top of an order book. A
 # last trade or a midpoint is neither side of that book: it is a reference.
 _REFERENCE_NOTE = "reference price (last trade / midpoint) — not an executable quote"
@@ -1954,6 +1957,17 @@ def _lookup_poly_us_event(global_slug: str) -> tuple[dict | None, str, str]:
     return data["us_event"], "", ""
 
 
+def _poly_book_mid(token_id: str) -> float | None:
+    """The midpoint of a Polymarket outcome's order book, or None when the book is wide or empty."""
+    from sports_skills import polymarket
+
+    book = polymarket.get_order_book(token_id=token_id).get("data") or {}
+    bid, ask = book.get("best_bid"), book.get("best_ask")
+    if not bid or not ask or not 0 <= ask - bid <= _MAX_BOOK_SPREAD:
+        return None
+    return round((bid + ask) / 2, 4)
+
+
 def _poly_us_legs(us_event: dict, identity: dict, side_for_label) -> tuple[list, dict | None, str]:
     """Per-side (side, mid, label, provenance) legs for this game's US moneyline, or ([], market, reason)."""
     market, reason = _poly_us_moneyline(us_event)
@@ -2184,6 +2198,13 @@ def compare_odds(request_data: dict) -> dict:
         (m for m in poly_valid if any(o is outcome for o in m.get("outcomes") or [] for outcome in poly_outcomes)),
         {},
     )
+    # Gamma's outcomePrices trail the order book by several cents during a game,
+    # so a tight book prices both outcomes.
+    poly_price_kind = "outcome_price"
+    poly_mid = _poly_book_mid(poly_outcomes[0].get("token_id")) if poly_outcomes else None
+    if poly_mid is not None:
+        poly_outcomes[0]["price"], poly_outcomes[1]["price"] = poly_mid, round(1 - poly_mid, 4)
+        poly_price_kind = "book_mid"
     for outcome in poly_outcomes:
         side = _side_for_label(outcome.get("outcome"))
         if side:
@@ -2191,8 +2212,8 @@ def compare_odds(request_data: dict) -> dict:
                 market_id=poly_market.get("market_id") or None,
                 # The CLOB token is the tradable contract for this outcome.
                 contract_id=outcome.get("token_id") or None,
-                # Gamma outcomePrices: a reference price, no venue timestamp.
-                price_kind="outcome_price",
+                # A reference price either way, with no venue timestamp.
+                price_kind=poly_price_kind,
             )
             side_prices[side].append((outcome["price"], f"poly_{outcome.get('outcome', '')}", provenance))
 

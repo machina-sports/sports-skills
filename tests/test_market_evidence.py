@@ -16,6 +16,7 @@ from sports_skills.markets._connector import (
     _kalshi_ticker_identity,
     _kalshi_yes_ask,
     _normalized_espn_odds,
+    _poly_book_mid,
     _poly_market_identity,
     _team_nickname,
     compare_odds,
@@ -1496,6 +1497,28 @@ def _provenance_of(quote):
 
 
 class TestQuoteProvenance:
+    @pytest.mark.parametrize(
+        ("bid", "ask", "away", "home", "kind"),
+        [
+            (0.40, 0.41, 0.405, 0.595, "book_mid"),  # a live book ahead of the listing price
+            (0.05, 0.95, 0.265, 0.735, "outcome_price"),  # too wide for a midpoint to mean anything
+            (0, 0, 0.265, 0.735, "outcome_price"),  # an empty book
+        ],
+    )
+    def test_polymarket_is_priced_from_its_order_book_when_the_book_is_tight(self, bid, ask, away, home, kind):
+        book = {"status": True, "data": {"best_bid": bid, "best_ask": ask}}
+        with (
+            patch("sports_skills.markets._connector._poly_book_mid", _poly_book_mid),
+            patch("sports_skills.polymarket.get_order_book", return_value=book),
+        ):
+            result = _compare(NFL_SUMMARY, poly=[copy.deepcopy(POLY_GAME_MARKET)])
+        quotes = {
+            side: next(q for q in result["data"]["side_prices"][side]["quotes"] if q["venue"] == "polymarket")
+            for side in ("home", "away")
+        }
+        assert (quotes["away"]["implied_probability"], quotes["home"]["implied_probability"]) == (away, home)
+        assert quotes["away"]["price_kind"] == quotes["home"]["price_kind"] == kind
+
     def test_every_venue_quote_carries_its_own_identity_and_provenance(self):
         prophetx = _prophetx_event([PROPHETX_FULL_GAME_MARKET])
         result = _compare(
