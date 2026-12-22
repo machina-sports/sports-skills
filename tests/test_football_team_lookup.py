@@ -218,6 +218,9 @@ def test_cup_ties_settled_late_are_finished(status, shootout, expected):
     assert event["status"] == "closed"
     assert event["scores"] == {"home": 1, "away": 1}
     assert event.get("shootout") == expected
+    # "No winner shown", an answer said of a final won on penalties: it had read the teams and the score only.
+    sides = [(c.get("shootout_score"), c.get("winner")) for c in event["competitors"]]
+    assert sides == ([(4, True), (3, False)] if expected else [(None, None), (None, None)])
 
 
 # ---- search_team ----

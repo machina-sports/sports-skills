@@ -2210,6 +2210,10 @@ def _normalize_espn_event(espn_event, league_slug=""):
     as_ = _parse_espn_score(away.get("score"))
     venue = comp.get("venue", {})
     shootout = _espn_shootout(home, away)
+    # On the teams too: a reader who takes the teams and the score only would report a draw.
+    best = max(shootout.values()) if shootout else 0
+    decided = {side: {"shootout_score": n, "winner": n == best} for side, n in (shootout or {}).items()}
+    decided = decided or {"home": {}, "away": {}}
     return {
         "id": str(espn_event.get("id", "")),
         "status": ESPN_STATUS_MAP.get(status_type, "not_started"),
@@ -2242,6 +2246,7 @@ def _normalize_espn_event(espn_event, league_slug=""):
                 },
                 "qualifier": "home",
                 "score": hs,
+                **decided["home"],
             },
             {
                 "team": {
@@ -2252,6 +2257,7 @@ def _normalize_espn_event(espn_event, league_slug=""):
                 },
                 "qualifier": "away",
                 "score": as_,
+                **decided["away"],
             },
         ],
         "scores": {
