@@ -27,7 +27,7 @@ Returns `athletes[]` with name, position, jersey number, height, weight, experie
 
 ### get_team_schedule
 Get schedule for a specific team.
-- `team_id` (str, required): ESPN team ID
+- `team_id` (str, required): ESPN team ID, abbreviation or name
 - `season` (int, optional): Season year
 
 Returns `events[]` with opponent, date, score (if played), and venue.
@@ -93,13 +93,19 @@ Get depth chart for a specific team.
 
 Returns `charts[]` with positional depth (lineup, rotation, bullpen) and player depth order.
 
+### get_team_rankings
+Every MLB team ranked by one stat, from the teams' own figures. Current regular season only.
+- `stat` (str, required): `runs`, `home_runs`, `batting_average`, `on_base_pct`, `slugging`, `ops`, `stolen_bases`, `era`, `whip`, `strikeouts`, `opponent_average`, `errors`
+
+Returns `stat`, `order` (`highest first` or `lowest first`), `season` (such as `2026-27`), `season_type` and `teams[]` with `rank`, `team` and `value`. Teams that are level share a rank.
+
 ### get_team_stats
 Get full team statistical profile for a season.
-- `team_id` (str, required): ESPN team ID
+- `team_id` (str, required): ESPN team ID, abbreviation or name
 - `season_year` (int, optional): Season year. Defaults to current.
 - `season_type` (int, optional): 2=regular (default), 3=postseason.
 
-Returns `categories[]` (Batting, Pitching, Fielding) with detailed stats including value, rank, and per-game averages.
+Returns `key_stats` (the main numbers, with a league rank where ESPN's ranks the league) and `categories[]` (Batting, Pitching, Fielding) with detailed stats including value, rank, and per-game averages.
 
 ### get_player_status
 Find one player's current team, latest game, next game and injury listing in one call. Use it first for "is he playing tonight?", "how did he do?" or "what team is he on?": players change teams, so never assume the team.

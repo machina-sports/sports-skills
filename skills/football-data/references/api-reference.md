@@ -104,6 +104,20 @@ Search for a team by name across all leagues. Uses fuzzy matching.
 
 Returns `data.results[]` with `team`, `competition`, `season` for each match.
 
+### get_player_status
+One player's club, season, latest match, next match and injury listing in one call.
+- `player_name` (str, required): Full name, or the name on the shirt ("Haaland", "Vinicius Junior")
+- `timezone` (str, optional): IANA zone for the days and times. Defaults to "America/New_York".
+
+Returns:
+- `data.summary`: the answer in words.
+- `data.player`, `data.team` (club and league) and `data.other_players` (others the name can mean).
+- `data.last_game`: the club's latest match. `played` says whether the player was in it, with `role` ("Started" or "Sub") and `stats`. When not, `data.last_played` is the player's own latest match, for club or country.
+- `data.next_game`: the club's next match, or the one being played.
+- `data.season_stats`: `for_team` (this season's competitive matches for the club, added up; null when ESPN's list disagrees with its league totals, and for Brazilian clubs, whose cups it covers in part: `cups_incomplete`), `competitions` and `league` (league totals).
+- `data.injury` and `data.injury_checked`: the player's listing in Fantasy Premier League. It covers Premier League players only: when `injury_checked` is false, nothing says whether the player is fit.
+- `data.unavailable`: sources that could not be read.
+
 ### search_player
 Search for a football player by name.
 - `query` (str, required): Player name
@@ -159,7 +173,7 @@ Event `type` values: `goal`, `penalty_goal`, `own_goal`, `penalty_missed` (misse
 
 ### get_team_schedule
 Get schedule for a specific team (past results + upcoming fixtures).
-- `team_id` (str, required): ESPN team ID
+- `team_id` (str, required): ESPN team ID, or the team's name ("Flamengo")
 - `league_slug` (str, optional): League hint
 - `season_year` (str, optional): Season year filter
 - `competition_id` (str, optional): Filter to a single competition
