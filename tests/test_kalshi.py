@@ -9,6 +9,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from sports_skills.kalshi import _connector as k
 from sports_skills.kalshi import get_market
 from sports_skills.kalshi._connector import (
     KALSHI_SERIES,
@@ -1816,11 +1817,11 @@ class TestEveryAnswerSaysWhatKalshiLeftUnread:
         "resolve_game_market": lambda mk: mk.resolve_game_market(sport="nba", event_id="401810001"),
         "get_live_tick": lambda mk: mk.get_live_tick(sport="nba", event_id="401810001"),
         "get_upsets": lambda mk: mk.get_upsets(sport="nba", date="2026-12-15"),
+        "get_season_odds": lambda mk: mk.get_season_odds(sport="nba"),
     }
 
     #: Public markets commands that read no Kalshi listing, or say its gaps elsewhere, and why.
     NOT_LISTED = {
-        "get_season_odds": "reads one futures list per call; its gap handling is being reworked on its own",
         "normalize_price": "converts a price; reads nothing",
         "evaluate_market": "evaluates the prices it is given; reads nothing",
         "get_market_price": "reads one market by its ticker, never a listing",
@@ -1891,6 +1892,7 @@ class TestEveryAnswerSaysWhatKalshiLeftUnread:
                 "get_game_lines": "KXNBATOTAL",
                 "get_player_props": "KXNBAPTS",
                 "get_sport_markets (meta sport)": "KXEPLGAME",
+                "get_season_odds": "KXNBA",
             }.get(reader, "KXNBAGAME")
             gap = f"{series} Kalshi repeated a page cursor"
             assert gap in cuts, result
@@ -2708,6 +2710,127 @@ def test_a_page_with_no_events_list_is_a_failed_page(reply, why, monkeypatch):
     assert events == [] and why in err["message"]
     result = kalshi.search_markets(sport="nba", query="AAA")
     assert any(r.startswith("KXNBAGAME") and why in r for r in result["data"]["failed_reasons"]), result
+
+
+class TestRowsThatShareATitle:
+    """Every row of an award reads "Who will win Hart Memorial Trophy?": each names whom it is for."""
+
+    @staticmethod
+    def _search(monkeypatch, rows, **params):
+        event = {"event_ticker": "KXNHLHART-27", "series_ticker": "KXNHLHART", "title": "NHL Hart Memorial Trophy"}
+        event["markets"] = [
+            {
+                "ticker": f"KXNHLHART-27-{i}",
+                "title": title,
+                "yes_sub_title": runner,
+                "status": "active",
+                "yes_bid_dollars": "0.10",
+            }
+            for i, (title, runner) in enumerate(rows)
+        ]
+        page = json.dumps({"events": [event], "cursor": ""}).encode()
+        monkeypatch.setattr(k, "_cache", {})
+        monkeypatch.setattr(k, "_http_fetch", lambda url: (page, None))
+        monkeypatch.setenv("SPORTS_SKILLS_SHARED_CACHE", "off")
+        return k.search_markets({"params": {"series_ticker": "KXNHLHART", **params}})
+
+    HART = [
+        ("Who will win Hart Memorial Trophy?", "Connor McDavid"),
+        ("Who will win Hart Memorial Trophy?", "Nathan MacKinnon"),
+    ]
+
+    def test_a_shared_title_names_the_runner(self, monkeypatch):
+        result = self._search(monkeypatch, self.HART)
+        assert [m["title"] for m in result["data"]["markets"]] == [
+            "Who will win Hart Memorial Trophy: Connor McDavid",
+            "Who will win Hart Memorial Trophy: Nathan MacKinnon",
+        ]
+
+    def test_a_query_finds_the_runner_a_shared_title_names(self, monkeypatch):
+        result = self._search(monkeypatch, self.HART, query="MacKinnon")
+        assert [m["ticker"] for m in result["data"]["markets"]] == ["KXNHLHART-27-1"]
+
+    def test_a_title_of_its_own_is_left_alone(self, monkeypatch):
+        rows = [("Will Connor McDavid win?", "Connor McDavid"), ("Will Nathan MacKinnon win?", "Nathan MacKinnon")]
+        result = self._search(monkeypatch, rows)
+        assert [m["title"] for m in result["data"]["markets"]] == [title for title, _ in rows]
+
+    def test_rows_without_a_title_read_as_before(self, monkeypatch):
+        result = self._search(monkeypatch, [(None, "Connor McDavid"), (None, "Nathan MacKinnon")])
+        assert result["status"] is True
+        assert [m["title"] for m in result["data"]["markets"]] == [None, None]
+
+
+class TestARunnerQueryReadsOneFieldAtATime:
+    """A row matches when every query word is in one of its title, subtitle or runner."""
+
+    @staticmethod
+    def _tickers(monkeypatch, event, query, series):
+        page = json.dumps({"events": [event], "cursor": ""}).encode()
+        monkeypatch.setattr(k, "_cache", {})
+        monkeypatch.setattr(k, "_http_fetch", lambda url: (page, None))
+        monkeypatch.setenv("SPORTS_SKILLS_SHARED_CACHE", "off")
+        result = k.search_markets({"params": {"series_ticker": series, "query": query}})
+        return [m["ticker"] for m in result["data"]["markets"]]
+
+    @staticmethod
+    def _award(*rows):
+        return {
+            "event_ticker": "KXNBAMVP-27",
+            "series_ticker": "KXNBAMVP",
+            "title": "Pro Basketball MVP",
+            "markets": [
+                {"ticker": f"KXNBAMVP-27-{i}", "title": title, "yes_sub_title": runner, "status": "active"}
+                for i, (title, runner) in enumerate(rows)
+            ],
+        }
+
+    @pytest.mark.parametrize(
+        "rows",
+        [
+            [("Who wins?", "Victor Jones")],
+            [("Winner A?", "Victor Jones"), ("Winner B?", "Luka Smith")],
+            [(None, "Victor Jones"), (None, "Luka Smith")],
+        ],
+        ids=["singleton", "distinct", "null"],
+    )
+    def test_the_runner_is_found_whatever_the_title(self, monkeypatch, rows):
+        assert self._tickers(monkeypatch, self._award(*rows), "Victor", "KXNBAMVP") == ["KXNBAMVP-27-0"]
+
+    def test_words_from_two_fields_do_not_make_a_match(self, monkeypatch):
+        event = self._award(("Who wins in Dallas?", "Victor Jones"), ("Who wins in Dallas?", "Luka Smith"))
+        assert self._tickers(monkeypatch, event, "Dallas Victor", "KXNBAMVP") == []
+
+    GAME = {
+        "event_ticker": "KXNBAGAME-26DEC22LALDAL",
+        "series_ticker": "KXNBAGAME",
+        "title": "Los Angeles L at Dallas",
+        "markets": [
+            {
+                "ticker": f"KXNBAGAME-26DEC22LALDAL-{code}",
+                "title": "Los Angeles L at Dallas Winner?",
+                "yes_sub_title": team,
+                "status": "active",
+            }
+            for code, team in (("LAL", "Los Angeles L"), ("DAL", "Dallas"))
+        ],
+    }
+
+    @pytest.mark.parametrize(
+        "query, expected",
+        [
+            ("Lakers", ["LAL", "DAL"]),
+            ("Dallas", ["LAL", "DAL"]),
+            ("Mavericks", ["LAL", "DAL"]),
+            ("Los Angeles Dallas", ["LAL", "DAL"]),
+            ("Dallas Victor", []),
+            ("Celtics", []),
+            ("winner", ["LAL", "DAL"]),
+        ],
+    )
+    def test_ordinary_game_queries_are_unchanged(self, monkeypatch, query, expected):
+        tickers = self._tickers(monkeypatch, self.GAME, query, "KXNBAGAME")
+        assert tickers == [f"KXNBAGAME-26DEC22LALDAL-{code}" for code in expected]
 
 
 @pytest.mark.parametrize(

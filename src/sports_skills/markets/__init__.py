@@ -182,9 +182,21 @@ def get_season_odds(*, sport: str, market: str | None = None) -> dict:
     Args:
         sport: "nba", "nfl", "nhl", "mlb", "wnba", "cfb", "cbb", "epl", "ucl", "laliga", "bundesliga",
             "seriea", "ligue1", "mls" or "f1".
-        market: "champion" (default), "mvp", "rookie", "coach", "defensive_player", "east", "west",
-            "afc", "nfc", "offensive_rookie", "defensive_rookie", "heisman" or "constructors". Not every
-            sport has each one; an unknown name lists the sport's own.
+        market: "champion" (default); for nba also "east", "west", "mvp", "rookie", "defensive_player",
+            "sixth_man", "most_improved" or "coach"; for nfl "afc", "nfc", "mvp", "offensive_player",
+            "defensive_player", "offensive_rookie", "defensive_rookie" or "coach"; for nhl "east", "west",
+            "mvp", "rookie", "goalie", "defenseman", "top_goal_scorer", "top_points" or "coach"; "mvp" for
+            wnba, "heisman" for cfb and "constructors" for f1. A word only for another sport ("Super Bowl"
+            with nba) or not a string is an error that lists the sport's own.
+
+    Returns ``kalshi``: one entry per open season (``season``, e.g. "2026-27 season"), each with
+    ``names_listed``, ``names_bid`` and up to 10 ``markets``, favorite first: ``name`` (the
+    runner), ``yes_price`` and ``no_price`` (what a buyer pays in cents, exact to a tenth near 0 and 100)
+    and ``yes_ask``. A season with no bid lists its names by ask and says "listed, no bids now".
+    A listing not read whole is an error: no favourite is given from part of it. So is a row
+    that could not be read: it is named in ``warnings``, the rows read are still listed, and
+    ``complete`` is False. Kalshi's pages are cached for 60 s, so a page with an unreadable row
+    can give the same warning for up to 60 s; an answer with a warning is never cached.
     """
     return _get_season_odds(_req(sport=sport, market=market))
 
