@@ -126,7 +126,9 @@ def test_another_day_s_meeting_is_not_priced(night):
 
 def test_a_school_the_exchange_writes_differently_is_found_by_its_name(night, monkeypatch):
     # ESPN's MIZ is Kalshi's MIZZ.
-    illinois, missouri = _team("Illinois Fighting Illini", "ILL", "80"), _team("Missouri Tigers", "MIZ", "84")
+    # ESPN's schedule row carries each school's name; that is the name a Kalshi label must give.
+    illinois = {**_team("Illinois Fighting Illini", "ILL", "80"), "location": "Illinois"}
+    missouri = {**_team("Missouri Tigers", "MIZ", "84"), "location": "Missouri"}
     monkeypatch.setattr(
         connector, "_fetch_schedule", lambda sport, date, warnings=None: [_game(illinois, missouri, sport="cbb")] if sport == "cbb" else []
     )
@@ -145,6 +147,47 @@ def test_a_school_the_exchange_writes_differently_is_found_by_its_name(night, mo
     result = markets.get_upsets(sport="cbb", date="2026-12-21")
     assert [(u["winner"], u["winner_chance_before"]) for u in result["data"]["upsets"]] == [("Missouri Tigers", 30)]
 
+
+
+def _college_night(monkeypatch, night, away, home, listing, neutral=False):
+    game = {**_game(away, home, sport="cbb"), "neutral_site": neutral}
+    monkeypatch.setattr(connector, "_fetch_schedule", lambda sport, date, warnings=None: [game] if sport == "cbb" else [])
+    ticker, (first, second) = listing
+    night["events"] = [
+        {
+            "event_ticker": ticker,
+            "title": f"{first[0]} vs {second[0]}",
+            "markets": [
+                {"ticker": f"{ticker}-{code}", "title": f"{said} wins", "yes_sub_title": said} for said, code in (first, second)
+            ],
+        }
+    ]
+    return markets.get_upsets(sport="cbb", date="2026-12-21")
+
+
+def test_a_neutral_site_game_kalshi_lists_the_other_way_round_is_priced(night, monkeypatch):
+    # At a neutral site ESPN's home team is nominal; Kalshi may list it first.
+    duke = {**_team("Duke Blue Devils", "DUKE", "70"), "location": "Duke"}
+    texas_tech = {**_team("Texas Tech Red Raiders", "TTU", "75"), "location": "Texas Tech"}
+    listing = ("KXNCAAMBGAME-26DEC21TTUDUKE", (("Texas Tech", "TTU"), ("Duke", "DUKE")))
+    night["prices"] = {"TTU": 30}
+    result = _college_night(monkeypatch, night, duke, texas_tech, listing, neutral=True)
+    assert [(u["winner"], u["winner_chance_before"]) for u in result["data"]["upsets"]] == [("Texas Tech Red Raiders", 30)]
+    night["prices"] = {"TTU": 30}
+    result = _college_night(monkeypatch, night, duke, texas_tech, listing, neutral=False)
+    assert result["data"]["upsets"] == []
+    assert any("KXNCAAMBGAME-26DEC21TTUDUKE" in w for w in result["data"]["warnings"])
+
+
+def test_a_settled_listing_of_another_school_with_the_same_codes_is_not_priced(night, monkeypatch):
+    # ESPN's Miami is MIA; this listing's MIA is Miami (OH), so the price is not this game's.
+    duke = {**_team("Duke Blue Devils", "DUKE", "70"), "location": "Duke"}
+    miami = {**_team("Miami Hurricanes", "MIA", "75"), "location": "Miami"}
+    listing = ("KXNCAAMBGAME-26DEC21DUKEMIA", (("Duke", "DUKE"), ("Miami (OH)", "MIA")))
+    night["prices"] = {"MIA": 30}
+    result = _college_night(monkeypatch, night, duke, miami, listing)
+    assert result["data"]["upsets"] == []
+    assert any("KXNCAAMBGAME-26DEC21DUKEMIA" in w and "Miami (OH)" in w for w in result["data"]["warnings"])
 
 def test_a_day_without_finished_games_says_so(night):
     night["games"] = []

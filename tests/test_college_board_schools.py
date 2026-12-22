@@ -252,7 +252,21 @@ def _extra_contract():
 SAME_CODE = [((("Florida", "Gators", "ABC"), ("Miami", "Hurricanes", "ABC")))]
 RIVALS = [(FLORIDA, MIAMI), (FLORIDA_STATE, ("Miami (OH)", "RedHawks", "MIA"))]
 NCCU_MICHIGAN = (("North Carolina Central", "Eagles", "NCCU"), ("Michigan", "Wolverines", "MICH"))
-_MIAMI_OH_SHORT = _with_short(_game(1, MIAMI_OH, DUKE), "Miami", "Duke")
+# ESPN's short name for Miami (OH) is "Miami OH"; "Miami" is Miami (FL)'s.
+_MIAMI_OH_SHORT = _with_short(_game(1, MIAMI_OH, DUKE), "Miami OH", "Duke")
+_MIAMI_OH_FAKE_SHORT = _with_short(_game(1, MIAMI_OH, DUKE), "Miami", "Duke")
+AMERICAN, PENN = ("American University", "Eagles", "AMER"), ("Pennsylvania", "Quakers", "PENN")
+_AMERICAN_PENN = _with_short(_game(1, AMERICAN, PENN), "American", "Penn")
+WASHINGTON, WASHINGTON_STATE = ("Washington", "Huskies", "WASH"), ("Washington State", "Cougars", "WSU")
+
+
+def _neutral(game, neutral=True):
+    """The game at a neutral site, as ESPN's scoreboard marks it."""
+    game["competitions"][0]["neutralSite"] = neutral
+    return game
+
+
+TTU, DUKE_TTU = ("Texas Tech", "Red Raiders", "TTU"), _live(("Texas Tech", "TTU"), ("Duke", "DUKE"))
 
 # (row, games: (away, home) or ESPN events, listings, outcome per shape (see `_outcome`), ESPN's day incomplete)
 ROWS = [
@@ -331,6 +345,18 @@ ROWS = [
     ("Boston College is not Boston", [(("Boston", "Terriers", "BU"), DUKE)], [_listing(("Boston College", "BC"), ("Duke", "DUKE"))], "-1 -1 -1", False),
     ("Miami is not Miami (OH)", [(MIAMI_OH, DUKE)], [_listing(("Miami", "MIA"), ("Duke", "DUKE"))], "-1 -1 -1", False),
     ("ESPN's short name Miami is not Miami (OH)", [_MIAMI_OH_SHORT], [_listing(("Miami", "MIA"), ("Duke", "DUKE"))], "-1 -1 -1", False),
+    ("ESPN's short name Miami OH", [_MIAMI_OH_SHORT], [_listing(("Miami OH", "MOH"), ("Duke", "DUKE"))], "P0 P0 P0", False),
+    ("a short name another team of the day has", [_MIAMI_OH_FAKE_SHORT, _with_short(_game(2, FLORIDA, MIAMI), "Florida", "Miami")], [_listing(("Miami", "MOH"), ("Duke", "DUKE"))], "-1 -1 -1", False),
+    ("a day's other name, St. for State", [_with_short(_game(1, ("Alpha State", "Cats", "ALST"), DUKE), "Alpha St", "Duke"), _with_short(_game(2, ("Alpha State University", "Owls", "ASU"), ("Baylor", "Bears", "BAY")), "Alpha State", "Baylor")], [_listing(("Alpha St.", "ALST"), ("Duke", "DUKE"))], "-1 -1 -1", False),
+    ("a short name only this team has", [_MIAMI_OH_FAKE_SHORT], [_listing(("Miami", "MOH"), ("Duke", "DUKE"))], "P0 P0 P0", False),
+    ("ESPN's short name American", [_AMERICAN_PENN], [_live(("American", "AMER"), ("Penn", "PENN"))], "P0 P0 P0", False),
+    ("Washington St. is not Washington", [(WASHINGTON, DUKE)], [_listing(("Washington St.", "WSU"), ("Duke", "DUKE"))], "-1 -1 -1", False),
+    ("Washington is not Washington State", [(WASHINGTON_STATE, DUKE)], [_listing(("Washington", "WASH"), ("Duke", "DUKE"))], "-1 -1 -1", False),
+    ("FAU is not Florida", [(FAU, DUKE)], [_listing(("Florida", "FLA"), ("Duke", "DUKE"))], "-1 -1 -1", False),
+    # -- the ticker's pair: at a neutral site Kalshi lists the two teams either way round
+    ("neutral site, Kalshi's other order", [_neutral(_game(1, DUKE, TTU))], [DUKE_TTU], "P0 P0 -1", False),
+    ("home site, Kalshi's other order", [_neutral(_game(1, DUKE, TTU), False)], [DUKE_TTU], "-1 -1 -1", False),
+    ("neutral site, a third order", [_neutral(_game(1, DUKE, TTU))], [_retick(DUKE_TTU, "TTUDUKE", "TTDUKE")], "-1 -1 -1", False),
     ("ESPN's short name", [_with_short(_game(1, KANSAS_STATE, ("Michigan State", "Spartans", "MSU")), "Kansas St", "Michigan St")], [_listing(("Kansas St", "KST"), ("Michigan St", "MIST"))], "P0 P0 P0", False),
     ("words joined across sides", [NCCU_MICHIGAN], [_boundary()], "-1 -1 -1", False),
     ("words joined across sides, plain", [NCCU_MICHIGAN], [_listing(("North Carolina", "NCCU"), ("Central Michigan", "MICH"))], "-1 -1 -1", False),
@@ -471,16 +497,27 @@ def test_the_live_tick_and_the_resolver_carry_the_warnings_of_a_priced_game(venu
         assert warning.startswith("Kalshi listing KXNCAAMBGAME-26DEC22FSUMIA (Florida State vs Miami)")
 
 
-def test_a_pair_kalshi_orders_against_espn_stays_refused(venues):
-    """Kalshi lists "Eastern Washington vs Washington St." as EWUWSU; ESPN has Washington State at Eastern Washington."""
+def test_a_pair_kalshi_orders_against_espn_is_read_only_at_a_neutral_site(venues):
+    """Kalshi lists "Eastern Washington vs Washington St." as EWUWSU; ESPN has Washington State at Eastern Washington.
+
+    ESPN marks that game neutral, so its home team is nominal and Kalshi's order is not wrong; at a home site it is.
+    """
     ewu, wsu = ("Eastern Washington", "Eagles", "EWU"), ("Washington State", "Cougars", "WSU")
-    game = dict(_with_short(_game(1, wsu, ewu, start="2026-12-23T03:00Z"), "Washington St", "E Washington"), neutralSite=True)
-    venues.update(games=[game], listings=[_live(("Eastern Washington", "EWU"), ("Washington St.", "WSU"))])
-    for entry in ENTRY_POINTS:
-        priced, warnings = _priced(entry, "cbb")
-        assert not priced
-        (warning,) = [w for w in warnings if "EWUWSU" in w]
-        assert "lists EWUWSU in its ticker, not 'Washington State Cougars @ Eastern Washington Eagles' away then home" in warning
+    listing = _live(("Eastern Washington", "EWU"), ("Washington St.", "WSU"))
+    for neutral in (True, False):
+        game = _neutral(_game(1, wsu, ewu, start="2026-12-23T03:00Z"), neutral)
+        venues.update(games=[game], listings=[listing])
+        _espn_base._cache.clear()
+        kalshi._cache.clear()
+        for entry in ENTRY_POINTS:
+            priced, warnings = _priced(entry, "cbb")
+            said = [w for w in warnings if "EWUWSU" in w]
+            if neutral:
+                assert priced == {"KXNCAAMBGAME-26DEC22EWUWSU"} and not said, entry
+                continue
+            assert not priced
+            (warning,) = said
+            assert "lists EWUWSU in its ticker, not 'Washington State Cougars @ Eastern Washington Eagles' away then home" in warning
 
 
 def test_cost_one_scoreboard_read_cold_none_warm(venues):

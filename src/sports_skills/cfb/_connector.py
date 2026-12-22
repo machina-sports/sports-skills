@@ -117,6 +117,7 @@ def _normalize_event(espn_event):
         "start_time": comp.get("date", espn_event.get("date", "")),
         "start_ts": epoch_seconds(comp.get("date", espn_event.get("date", ""))),
         "season_type": event_season_type(espn_event),
+        "neutral_site": bool(comp.get("neutralSite")),
         "venue": {
             "name": comp.get("venue", {}).get("fullName", ""),
             "city": comp.get("venue", {}).get("address", {}).get("city", ""),
