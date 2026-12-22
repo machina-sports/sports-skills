@@ -1,3 +1,20 @@
+## [0.45.21]
+
+0.45.10 to 0.45.20 were tagged but not published. Their changes, listed below, are first published in 0.45.21.
+
+### Added
+- **nfl, nba, wnba, nhl, mlb: `get_team_rankings`.** Every team of the league ranked by one stat, from the teams' own figures, for the current regular season.
+- **nfl, nba, wnba, nhl, mlb: `playoff_race`.** `get_standings` lists who has clinched and who is out, in ESPN's own words.
+- **US leagues: `key_stats`.** `get_team_stats` starts with a team's main numbers.
+
+### Changed
+- **US leagues: `get_team_schedule` and `get_team_stats` take a team's name or abbreviation** as well as its ESPN id.
+- **markets: a value scan and a slate of game lines describe themselves:** the order, whose odds, what depth counts, and that no game is missing.
+- **nba: stats.nba.com is left alone for an hour after a timeout,** up from ten minutes.
+
+### Fixed
+- **nba: team ranks.** ESPN's ranks in `get_team_stats` were up to 24 places off the league order and are left out.
+
 ## [0.45.20]
 
 0.45.10 to 0.45.19 were tagged but not published. Their changes, listed below, are first published in 0.45.20.

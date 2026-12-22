@@ -1,4 +1,4 @@
-"""Release gates for the sports-skills 0.45.20 distribution candidate."""
+"""Release gates for the sports-skills 0.45.21 distribution candidate."""
 
 import ast
 import email
@@ -17,11 +17,11 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "0.45.20"
+VERSION = "0.45.21"
 TAG = f"v{VERSION}"
-REVIEWED_SOURCE_COMMIT = "750e25ec305de37e04f8a6ddadfa6556f2ea0256"
-REVIEWED_SOURCE_TREE = "45f19117160e8ab8483a25b071a287694795032b"
-SOURCE_DATE_EPOCH = 1797958783
+REVIEWED_SOURCE_COMMIT = "468ee2953a2037f144ecc5699fbeb5374de24100"
+REVIEWED_SOURCE_TREE = "db1c2e83314c79d1f182803eeab1345e8a3a72f0"
+SOURCE_DATE_EPOCH = 1797962833
 AUTHORITY = ROOT / "release" / VERSION / "SHA256SUMS"
 REVIEW_RECEIPT = ROOT / "release" / VERSION / "review-receipt.json"
 WHEEL_NAME = f"sports_skills-{VERSION}-py3-none-any.whl"
@@ -124,18 +124,20 @@ def release_builds(tmp_path_factory):
     return _build(first), _build(second)
 
 
-def test_every_active_version_surface_is_04520():
+def test_every_active_version_surface_is_04521():
     pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     package = (ROOT / "src/sports_skills/__init__.py").read_text(encoding="utf-8")
     phase1 = (ROOT / "src/sports_skills/canonical/_phase1.py").read_text(encoding="utf-8")
     lock = (ROOT / "uv.lock").read_text(encoding="utf-8")
     changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
 
-    assert re.search(r'^version = "0\.45\.20"$', pyproject, re.MULTILINE)
-    assert re.search(r'^__version__ = "0\.45\.20"$', package, re.MULTILINE)
-    assert '"package_version": "0.45.20"' in phase1
-    assert re.search(r'(?ms)^name = "sports-skills"\nversion = "0\.45\.20"$', lock)
-    assert changelog.startswith("## [0.45.20]\n")
+    assert re.search(r'^version = "0\.45\.21"$', pyproject, re.MULTILINE)
+    assert re.search(r'^__version__ = "0\.45\.21"$', package, re.MULTILINE)
+    assert '"package_version": "0.45.21"' in phase1
+    assert re.search(r'(?ms)^name = "sports-skills"\nversion = "0\.45\.21"$', lock)
+    assert changelog.startswith("## [0.45.21]\n")
+    current, changelog = changelog.split("\n## [0.45.20]\n", 1)
+    assert "0.45.10 to 0.45.20 were tagged but not published" in current and "`get_team_rankings`" in current
     current, changelog = changelog.split("\n## [0.45.19]\n", 1)
     assert "0.45.10 to 0.45.19 were tagged but not published" in current and "`next_event`" in current
     current, changelog = changelog.split("\n## [0.45.18]\n", 1)
@@ -733,7 +735,7 @@ def test_installed_wheel_imports_resources_wrappers_and_owner_inventory(release_
 def test_installed_probe_checks_polymarket_surface_without_importing_it():
     probe = (ROOT / "packaging/probe_installed.py").read_text(encoding="utf-8")
     tree = ast.parse(probe)
-    assert 'VERSION = "0.45.20"' in probe
+    assert 'VERSION = "0.45.21"' in probe
     assert 'POLYMARKET_TODAYS_PARAMS = ("offset", "date", "timezone", "sports_market_types", "compact")' in probe
     assert '"sports_skills/polymarket/__init__.py"' in probe
     imported = {
@@ -910,7 +912,7 @@ def test_artifacts_ship_devig_methods_lazy_imports_nba_cooldown_and_cbb_splits(r
     assert "from sports_skills import (" not in package
 
     nba_stats = _shipped_source(release_builds, "sports_skills/nba/_stats.py")
-    assert "_COOLDOWN_SECONDS = 600" in nba_stats and "def _cooling_down()" in nba_stats
+    assert "_COOLDOWN_SECONDS = 3600" in nba_stats and "def _cooling_down()" in nba_stats
 
     cbb = _shipped_source(release_builds, "sports_skills/cbb/_season.py")
     assert '_OPPONENT_SPLIT = "900"' in cbb
@@ -1106,6 +1108,14 @@ def test_artifacts_ship_the_hot_players(release_builds):
     """0.45.17 (#431)."""
     assert "def get_hot_players(" in _shipped_source(release_builds, "sports_skills/nba/_form.py")
     assert "hot players window drift" in (ROOT / "packaging/probe_installed.py").read_text(encoding="utf-8")
+
+
+def test_artifacts_ship_the_team_rankings(release_builds):
+    """0.45.21 (#466)."""
+    assert "def team_rankings(" in _shipped_source(release_builds, "sports_skills/_team_rankings.py")
+    for league in ("nfl", "nba", "wnba", "nhl", "mlb"):
+        assert "def get_team_rankings(*, stat: str)" in _shipped_source(release_builds, f"sports_skills/{league}/__init__.py")
+    assert "def espn_team_id(" in _shipped_source(release_builds, "sports_skills/_espn_base.py")
 
 
 def test_artifacts_ship_the_soccer_schedule_by_name(release_builds):
