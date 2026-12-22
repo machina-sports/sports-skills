@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from sports_skills._espn_player import espn_player_status as _espn_player_status
 from sports_skills._response import wrap
+from sports_skills._schedule_strength import schedule_strength as _schedule_strength
 from sports_skills.nfl._connector import SPORT_PATH as _SPORT_PATH
 from sports_skills.nfl._connector import (
     get_depth_chart as _get_depth_chart,
@@ -114,6 +115,20 @@ def get_standings(*, season: int | None = None) -> dict:
         season: Season year (e.g. 2025). Defaults to current.
     """
     return wrap(_get_standings(_params(season=season)))
+
+
+def get_schedule_strength(*, conference: str | None = None) -> dict:
+    """Rank every NFL team's remaining schedule, hardest first, in one call.
+
+    Use it for "hardest schedule left", "easiest remaining schedule" or "how tough is their run-in?"
+    instead of reading team schedules one by one. ``hardest`` and ``easiest`` say the answer in
+    words, with every team in a tie. ``teams`` ranks everyone by the combined record of the
+    opponents still to play.
+
+    Args:
+        conference: "AFC", "NFC" or a division such as "NFC East". Defaults to the whole league.
+    """
+    return wrap(_schedule_strength(_SPORT_PATH, _get_standings, _params(conference=conference)))
 
 
 def get_teams() -> dict:
