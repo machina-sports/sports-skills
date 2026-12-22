@@ -247,7 +247,7 @@ def missing_line(monkeypatch):
             "competitions": [{"date": start, "competitors": sides, "status": {"type": {"name": status}}}],
         }
 
-    def run(module, updated=None):
+    def run(module, updated=None, kind="Rest"):
         def fetch(url, **kwargs):
             if "/search?" in url:
                 data = {"items": [player]}
@@ -263,8 +263,8 @@ def missing_line(monkeypatch):
                 return None, {"error": True, "message": "Not published"}
             else:
                 assert url.endswith("/athletes/1")
-                rest = {"status": "Out", "date": updated, "details": {"type": "Rest", "returnDate": "2026-12-27"}}
-                data = {"athlete": {"injuries": [rest] if updated else []}}
+                listing = {"status": "Out", "date": updated, "details": {"type": kind, "returnDate": "2026-12-27"}}
+                data = {"athlete": {"injuries": [listing] if updated else []}}
             return json.dumps(data).encode(), None
 
         monkeypatch.setattr(_espn_base, "_cache", {})
@@ -282,6 +282,7 @@ def missing_line(monkeypatch):
         ("2026-12-22T04:45:00Z", False),  # after the game, same Eastern day
         ("2026-12-22T13:00:00Z", False),  # next Eastern day, still the same UTC date
         ("2026-12-22T00:45:00Z", True),
+        ("2026-12-22T01:15:00Z", False),  # exactly at kickoff
         ("2026-12-21T21:00:00-05:00", False),  # earlier calendar date, later instant
     ],
 )
@@ -300,6 +301,13 @@ def test_missing_stat_line_and_no_listing_do_not_establish_availability(missing_
     assert out["injury"] is None and out["last_game"]["stats"] is None
     assert "no stat line" in out["summary"] and "ESPN lists no injury" in out["summary"]
     assert "nothing rules" not in out["summary"] and "sat out" not in out["summary"]
+    assert "did not play" not in out["summary"]
+
+
+def test_before_kickoff_injury_is_not_a_rest_listing(missing_line):
+    out = missing_line(nfl, "2026-12-22T00:45:00Z", kind="Knee")
+    assert "Injury listing: Out (Knee)" in out["summary"]
+    assert "rest listing" not in out["summary"]
 
 
 def test_a_rest_listing_is_preserved_even_when_the_player_has_a_stat_line(ask):
