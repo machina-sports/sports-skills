@@ -3216,8 +3216,9 @@ def get_game_lines(request_data: dict) -> dict:
         spreads = [event["main_line"] for event in events if event["line"] == "spread" and "main_line" in event]
         if any(_near_even(line) for line in spreads):
             message += (
-                " The team named in a spread's main_line with both prices from 40 to 60 cents is the favorite, by"
-                " about that margin: prices near 50 cents mean that the number is right, not that the teams are even."
+                " The team named in a spread's main_line with both prices from 40 to 60 cents is the one Kalshi's"
+                " market favors, by about that margin, though another book can differ on a close game; prices near 50"
+                " cents do not mean that the teams are even."
             )
         if not all(_near_even(line) for line in spreads):
             message += (

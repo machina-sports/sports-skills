@@ -176,6 +176,94 @@
      "strike_type": "greater"
     }
    ]
+  },
+  {
+   "event_ticker": "KXNHLSPREAD-26DEC22MTLCBJ",
+   "series_ticker": "KXNHLSPREAD",
+   "title": "Montreal vs Columbus: Spread",
+   "sub_title": "MTL vs CBJ (Dec 22)",
+   "markets": [
+    {
+     "ticker": "KXNHLSPREAD-26DEC22MTLCBJ-CBJ3",
+     "event_ticker": "KXNHLSPREAD-26DEC22MTLCBJ",
+     "title": "Columbus wins by over 2.5 goals",
+     "status": "active",
+     "yes_bid_dollars": "0.1300",
+     "no_bid_dollars": "0.8600",
+     "yes_ask_dollars": "0.1400",
+     "no_ask_dollars": "0.8700",
+     "close_time": "2026-12-25T00:00:00Z",
+     "occurrence_datetime": "2026-12-23T03:00:00Z",
+     "expected_expiration_time": "2026-12-23T03:00:00Z",
+     "volume_fp": "12.00",
+     "open_interest_fp": "12.00",
+     "last_price_dollars": "0.1300",
+     "yes_sub_title": "Columbus wins by over 2.5 goals",
+     "no_sub_title": "Columbus wins by over 2.5 goals",
+     "floor_strike": 2.5,
+     "strike_type": "greater"
+    },
+    {
+     "ticker": "KXNHLSPREAD-26DEC22MTLCBJ-CBJ2",
+     "event_ticker": "KXNHLSPREAD-26DEC22MTLCBJ",
+     "title": "Columbus wins by over 1.5 goals",
+     "status": "active",
+     "yes_bid_dollars": "0.2000",
+     "no_bid_dollars": "0.7900",
+     "yes_ask_dollars": "0.2100",
+     "no_ask_dollars": "0.8000",
+     "close_time": "2026-12-25T00:00:00Z",
+     "occurrence_datetime": "2026-12-23T03:00:00Z",
+     "expected_expiration_time": "2026-12-23T03:00:00Z",
+     "volume_fp": "260.64",
+     "open_interest_fp": "260.64",
+     "last_price_dollars": "0.2100",
+     "yes_sub_title": "Columbus wins by over 1.5 goals",
+     "no_sub_title": "Columbus wins by over 1.5 goals",
+     "floor_strike": 1.5,
+     "strike_type": "greater"
+    },
+    {
+     "ticker": "KXNHLSPREAD-26DEC22MTLCBJ-MTL2",
+     "event_ticker": "KXNHLSPREAD-26DEC22MTLCBJ",
+     "title": "Montreal wins by over 1.5 goals",
+     "status": "active",
+     "yes_bid_dollars": "0.3700",
+     "no_bid_dollars": "0.6200",
+     "yes_ask_dollars": "0.3800",
+     "no_ask_dollars": "0.6300",
+     "close_time": "2026-12-25T00:00:00Z",
+     "occurrence_datetime": "2026-12-23T03:00:00Z",
+     "expected_expiration_time": "2026-12-23T03:00:00Z",
+     "volume_fp": "4361.69",
+     "open_interest_fp": "4229.73",
+     "last_price_dollars": "0.3800",
+     "yes_sub_title": "Montreal wins by over 1.5 goals",
+     "no_sub_title": "Montreal wins by over 1.5 goals",
+     "floor_strike": 1.5,
+     "strike_type": "greater"
+    },
+    {
+     "ticker": "KXNHLSPREAD-26DEC22MTLCBJ-MTL3",
+     "event_ticker": "KXNHLSPREAD-26DEC22MTLCBJ",
+     "title": "Montreal wins by over 2.5 goals",
+     "status": "active",
+     "yes_bid_dollars": "0.2500",
+     "no_bid_dollars": "0.7400",
+     "yes_ask_dollars": "0.2600",
+     "no_ask_dollars": "0.7500",
+     "close_time": "2026-12-25T00:00:00Z",
+     "occurrence_datetime": "2026-12-23T03:00:00Z",
+     "expected_expiration_time": "2026-12-23T03:00:00Z",
+     "volume_fp": "39.57",
+     "open_interest_fp": "39.57",
+     "last_price_dollars": "0.2500",
+     "yes_sub_title": "Montreal wins by over 2.5 goals",
+     "no_sub_title": "Montreal wins by over 2.5 goals",
+     "floor_strike": 2.5,
+     "strike_type": "greater"
+    }
+   ]
   }
  ]
 }
