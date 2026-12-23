@@ -70,7 +70,7 @@ def test_one_slow_start_is_still_asked_again(espn, module):
 
 def test_the_other_teams_page_that_hangs_costs_three_seconds_and_not_the_schedule(espn):
     espn["answers"] = lambda path, query: None if "football" in path else page([game("1", -3), game("2", 6)])
-    data = cbb.get_team_schedule(team_id="9", season=YEAR)["data"]
+    data = cbb.get_team_schedule(team_id="9")["data"]
     assert data["last_game"]["id"] == "1" and data["other_team_games"]["games"] == []
     assert espn["now"] == pytest.approx(1003.1)
 

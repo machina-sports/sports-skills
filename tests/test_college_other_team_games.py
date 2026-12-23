@@ -56,8 +56,9 @@ def espn(monkeypatch):
     return pages
 
 
-def schedule(module):
-    result = module.get_team_schedule(team_id="9", season=NOW.year)
+def schedule(module, season=None):
+    current = _espn_base._end_year_season() if module is cbb else NOW.year
+    result = module.get_team_schedule(team_id="9", season=season or current)
     assert result["status"] is True, result
     return result["data"]
 
@@ -126,3 +127,14 @@ def test_a_past_season_asks_nothing_about_today(espn, module):
     espn["schedule"] = [game("5", -400), game("6", -390)]
     schedule(module)
     assert espn.asked == []
+
+
+@pytest.mark.parametrize("module", [cbb, cfb])
+def test_an_empty_page_of_a_past_season_asks_nothing_about_today(espn, monkeypatch, module):
+    """Air Force's basketball postseason of 2025 has no games, and was answered with today's bowl."""
+    espn["schedule"] = []
+    whole = _espn_base.espn_request
+    seasons = {"season": {"year": NOW.year + 1, "type": 2}, "requestedSeason": {"year": NOW.year - 1, "type": 2}}
+    monkeypatch.setattr(_espn_base, "espn_request", lambda *a, **k: {**whole(*a, **k), **seasons})
+    data = schedule(module, NOW.year - 1)
+    assert data["season_note"] and "other_team_games" not in data
