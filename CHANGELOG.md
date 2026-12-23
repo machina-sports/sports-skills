@@ -1,3 +1,20 @@
+## [0.45.32]
+
+0.45.10 to 0.45.31 were tagged but not published. Their changes, listed below, are first published in 0.45.32.
+
+### Added
+- **cfb, cbb: `get_team_schedule` has `other_team_games`:** what the school's other team, basketball or football, plays today or played yesterday, with the result. ESPN gives a school one team id for both sports. When that page cannot be read, its `note` says so.
+- **nfl, cfb, mlb, wnba, and earlier seasons of nba, nhl and cbb: `get_team_schedule` has a `season_note` for a past season:** which season is being played now and the `season` to ask for. While a season is being played, it also names the team's last game, with its result and day.
+- **markets: a game on neutral ground has `home_team_on_paper`** in `get_sport_schedule(view="board")`.
+
+### Changed
+- **mlb, wnba, nba, nhl, cbb: `last_game`, `next_game` and `playoff_series` of `get_team_schedule` are the whole season's, playoffs included,** as they are for college football since 0.45.31. `events` is still the part asked for.
+
+### Fixed
+- **`season` of a team schedule is the season of its games.** A past season's schedule carried the current one.
+- **Standings asked for a season that has not started keep the season they are from,** with a note. They carried the season asked for.
+- **A regular-season doubleheader is not a playoff series.** ESPN names its games "Doubleheader - Game 1".
+
 ## [0.45.31]
 
 0.45.10 to 0.45.30 were tagged but not published. Their changes, listed below, are first published in 0.45.31.
