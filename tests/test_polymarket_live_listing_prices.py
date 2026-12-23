@@ -1,6 +1,8 @@
 """An open market of a listing is priced from its order book now: Gamma's copy of a price can be minutes old."""
 
 import json
+import threading
+import time
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -124,6 +126,7 @@ def test_a_refused_read_is_a_failed_read(venue, monkeypatch):
         {"71": ("0.77", "1")},  # nobody sells the first outcome
         {"71": ("0", "0.78")},  # nobody sells the other one
         {"71": ("0.60", "0.78")},  # too far apart
+        {"71": ("0", "1")},  # nobody buys or sells
         {},  # no order book
     ],
 )
@@ -133,6 +136,15 @@ def test_a_book_without_a_price_to_buy_at_gives_none(venue, touches):
     assert _prices(market) == [(0.755, None), (0.245, None)]
     # The middle price is still the listing's, so its time is too.
     assert market["price_at"] == LISTED_AT
+
+
+@pytest.mark.parametrize("touch, middle", [(("0.99", "1"), 0.995), (("0", "0.01"), 0.005), (("0.999", "1"), 0.9995)])
+def test_a_line_already_decided_shows_the_books_price_though_nobody_sells(venue, touch, middle):
+    """Late in a 3-1 game "Ducks -1.5" kept its listed 44 cents for minutes, with 99 cents bid and no seller."""
+    venue["touches"] = {"71": touch}
+    market, = polymarket.search_markets(sport="nba")["data"]["markets"]
+    assert _prices(market) == [(middle, None), (round(1 - middle, 4), None)]
+    assert _age(market) < timedelta(seconds=30)
 
 
 def test_a_closed_market_and_one_of_three_outcomes_are_not_read(venue):
@@ -161,7 +173,26 @@ def test_a_search_across_venues_says_when_polymarkets_price_was_read(venue, monk
     assert _age(row) < timedelta(seconds=30)
 
 
-def test_a_game_priced_from_its_own_book_does_not_read_the_listings_books(venue):
+def test_a_days_games_and_a_comparison_list_the_books_prices_too(venue):
     row, = markets_connector._search_polymarket("Warriors", "nba")
-    assert ([o["price"] for o in row["outcomes"]], row["price_at"]) == ([0.755, 0.245], LISTED_AT)
-    assert venue["asked"] == []
+    assert [o["price"] for o in row["outcomes"]] == [0.775, 0.225]
+    assert _age(row) < timedelta(seconds=30)
+
+
+def test_a_reply_that_keeps_trickling_does_not_hold_up_the_listing(venue, monkeypatch):
+    listing = connector._live_http_fetch
+    done = threading.Event()
+
+    def trickle(url, limiter, body=None, timeout=30):
+        if body:
+            done.wait(10)
+        return listing(url, limiter, body, timeout)
+
+    monkeypatch.setattr(connector, "_live_http_fetch", trickle)
+    monkeypatch.setattr(connector, "_BOOKS_WAIT", 0.2)
+    started = time.monotonic()
+    market, = polymarket.search_markets(sport="nba")["data"]["markets"]
+    took = time.monotonic() - started
+    done.set()
+    assert took < 5
+    assert (_prices(market), market["price_at"]) == ([(0.755, 0.76), (0.245, 0.25)], LISTED_AT)

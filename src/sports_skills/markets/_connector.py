@@ -758,7 +758,7 @@ def _search_polymarket(
     """Use polymarket.search_markets with sport filtering when available.
 
     ``at_buy_prices`` gives what a buyer pays, for a list shown as it is, and says so in ``price_kind``.
-    Without it each price is the listing's own: a game's caller prices it from the live book.
+    Without it each price is the middle of the market's order book.
     """
     try:
         from sports_skills import polymarket
@@ -768,7 +768,7 @@ def _search_polymarket(
         return []
 
     try:
-        kwargs = {"query": entity, "tag_id": 1, "live_prices": at_buy_prices}
+        kwargs = {"query": entity, "tag_id": 1}
         # Use sport-based filtering for much better results
         if sport and sport in POLYMARKET_SPORTS:
             kwargs["sport"] = POLYMARKET_SPORTS[sport]

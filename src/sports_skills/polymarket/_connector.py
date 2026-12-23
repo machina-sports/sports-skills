@@ -8,14 +8,13 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from concurrent.futures import ThreadPoolExecutor
 from datetime import date as _date
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sports_skills import _replay, _shared_cache, _tls
-from sports_skills._two_way_book import buy_prices
+from sports_skills._two_way_book import MAX_BOOK_SPREAD, buy_prices
 
 # ============================================================
 # Configuration
@@ -634,6 +633,8 @@ def _normalize_market(market):
 #: Markets of one ``/prices`` request (it takes 500 rows, two for each market), and of one listing.
 _MARKETS_PER_READ = 250
 _MARKETS_PRICED = 1000
+#: Seconds a listing waits for its books, in all.
+_BOOKS_WAIT = 3
 
 
 def _book_touches(token_ids):
@@ -658,16 +659,28 @@ def _price_from_books(markets):
 
     Gamma's copy of a price can be minutes old. ``price`` becomes the middle of the book, ``buy_price`` what
     a buyer pays and ``price_at`` the time of the read. A book without a price to buy at (``buy_prices``)
-    leaves no ``buy_price``. When the read fails, the listed prices stay, with the listing's own ``price_at``.
+    leaves no ``buy_price``. One more than ``MAX_BOOK_SPREAD`` wide, or a failed read, leaves the listed
+    prices, with the listing's own ``price_at``.
     """
     two_way = [m for m in markets if m["status"] == "active" and len(m["outcomes"]) == 2 and m["clob_token_ids"]]
     two_way = two_way[:_MARKETS_PRICED]
     parts = [two_way[i : i + _MARKETS_PER_READ] for i in range(0, len(two_way), _MARKETS_PER_READ)]
     if not parts:
         return
-    with ThreadPoolExecutor(len(parts)) as pool:
-        reads = list(pool.map(lambda part: _book_touches([m["clob_token_ids"][0] for m in part]), parts))
-    for part, read in zip(parts, reads):
+    reads = {}
+
+    def read_part(i):
+        reads[i] = _book_touches([m["clob_token_ids"][0] for m in parts[i]])
+
+    # The request's own timeout starts over with every byte; this one is for the whole read, and a
+    # thread still waiting after it neither changes a price nor keeps the process open.
+    threads = [threading.Thread(target=read_part, args=(i,), daemon=True) for i in range(len(parts))]
+    for thread in threads:
+        thread.start()
+    deadline = time.monotonic() + _BOOKS_WAIT
+    for thread in threads:
+        thread.join(max(0, deadline - time.monotonic()))
+    for part, read in [(part, reads.get(i)) for i, part in enumerate(parts)]:
         if read is None:
             continue
         touches, read_at = read
@@ -677,11 +690,15 @@ def _price_from_books(markets):
             prices = buy_prices(bid, ask)
             for outcome in market["outcomes"]:
                 outcome.pop("buy_price", None)
-            if prices:
-                middle = round((bid + ask) / 2, 4)
-                for outcome, price, buy_price in zip(market["outcomes"], (middle, round(1 - middle, 4)), prices):
-                    outcome.update(price=price, buy_price=buy_price)
-                market["price_at"] = read_at
+            # A side nobody quotes reads 0 or 1. Close to the other side, it is a line already decided.
+            if None in (bid, ask) or not 0 <= round(ask - bid, 6) <= MAX_BOOK_SPREAD:
+                continue
+            middle = round((bid + ask) / 2, 4)
+            for outcome, price in zip(market["outcomes"], (middle, round(1 - middle, 4))):
+                outcome["price"] = price
+            for outcome, buy_price in zip(market["outcomes"], prices or ()):
+                outcome["buy_price"] = buy_price
+            market["price_at"] = read_at
 
 
 def _normalize_event(event):
@@ -1154,7 +1171,6 @@ def search_markets(request_data):
         sports_market_types (str): Filter by type (e.g. 'moneyline', 'spreads', 'totals')
         tag_id (int): Tag ID (default: 1 = Sports)
         limit (int): Max results (default: 20, max: 100)
-        live_prices (bool): False keeps the listing's prices (default: True)
     """
     try:
         params = request_data.get("params", {})
@@ -1274,8 +1290,7 @@ def search_markets(request_data):
         if attempted and len(failed_reads) == attempted:
             # Every read failed: that is an outage, not "no markets".
             return _error("Polymarket search failed: " + "; ".join(f"{f['stage']}: {f['message']}" for f in failed_reads))
-        if str(params.get("live_prices", True)).lower() != "false":
-            _price_from_books(all_markets[:limit])
+        _price_from_books(all_markets[:limit])
         data = {
             "markets": all_markets[:limit],
             "count": len(all_markets[:limit]),
