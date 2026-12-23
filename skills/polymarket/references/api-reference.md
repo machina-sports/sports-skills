@@ -6,7 +6,7 @@
 |---|---|---|---|
 | `get_sports_config` | | | Available sport codes (nba, epl, nfl, bun, etc.) |
 | `get_todays_events` | sport | limit, offset, date, timezone, sports_market_types, compact | One league's games kicking off on `date` (default today) in `timezone` (default UTC), from ONE volume-sorted page — see coverage fields below |
-| `search_markets` | | query, sport, sports_market_types, tag_id, limit | Find markets by sport, keyword, and type |
+| `search_markets` | | query, sport, sports_market_types, tag_id, limit | Find markets, games and futures, by sport, keyword, and type |
 | `get_sports_markets` | | limit, offset, sports_market_types, game_id, active, closed, order, ascending | Browse all sports markets |
 | `get_sports_events` | | limit, offset, active, closed, order, ascending, series_id, sport | Browse sports events; `sport` resolves to the league series (unknown codes error), no date filter |
 | `get_series` | | limit, offset | List series (leagues) |
@@ -31,6 +31,7 @@
 - Every listing (`search_markets`, `get_todays_events`, `get_sports_events`, `get_event_details`, `get_sports_markets`, `get_market_details`, `get_esports_events`) reads the order books of its open two-outcome markets, up to 1,000 of them. Then `price` is the middle of the book, `buy_price` what a buyer pays, and `price_at` the time of the read.
 - A book without a seller for both outcomes gives no `buy_price`. When a book is more than 10 cents wide, or the books cannot be read, the listing's price stays, and `price_at` is the listing's own time, which can be minutes old. Give that time with such a price.
 - Use `get_order_book` / `get_market_prices` for the bid, the ask and the depth.
+- `search_markets` reads Polymarket's lists first. When fewer than `limit` markets there have the keyword in their name, it also asks Polymarket's own search, which knows futures by their usual names: "Super Bowl" finds "Pro Football: 2027 Champion". From that search it leaves out a market quoted more than 10 cents wide, and the message names its event: nobody is really pricing it yet. An empty result means that none was found, not that Polymarket has none.
 - A malformed provider response or API error returns `status: false`, never an empty success.
 
 Financial execution commands are intentionally omitted from this read-only reference. If a user explicitly asks to place/cancel orders, load the separate `polymarket-trading` skill and require explicit confirmation.

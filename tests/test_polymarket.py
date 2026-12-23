@@ -699,7 +699,11 @@ def test_unscoped_search_with_every_read_down_is_an_error(gamma):
 @pytest.mark.parametrize("down", ["/markets", "/events"])
 def test_unscoped_search_with_one_read_down_keeps_the_other_and_says_so(gamma, down):
     event = {"id": "e1", "title": "Nuggets vs. Lakers", "markets": [_gm("from-events")]}
-    answers = {"/markets": [dict(_gm("from-markets"), question="Denver Nuggets vs Lakers")], "/events": [event]}
+    answers = {
+        "/markets": [dict(_gm("from-markets"), question="Denver Nuggets vs Lakers")],
+        "/events": [event],
+        "/public-search": {"pagination": {}},
+    }
     del answers[down]
     gamma(answers)
     result = polymarket.search_markets(query="Nuggets")
