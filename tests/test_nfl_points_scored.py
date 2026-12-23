@@ -67,7 +67,7 @@ def espn(monkeypatch):
 
 
 def _game(team, name, week=1, season_type="REG", **scored):
-    return {"player_id": name, "player_display_name": name, "team": team, "week": week, "season_type": season_type, **scored}
+    return {"player_id": name, "player_display_name": name, "team": team, "week": week, "season_type": season_type, **dict.fromkeys(_nflverse._POINTS, 0), **scored}
 
 
 #: One row a player and game, as nflverse has them. Its season rows file all of a traded player's games under his last team.
@@ -140,8 +140,13 @@ def _renamed(*_):
     return pd.DataFrame([_game("GB", "A", rushing_tds=1)]).rename(columns={"player_display_name": "name"})
 
 
+def _no_field_goals(*_):
+    return pd.DataFrame(GAMES).drop(columns="fg_made")
+
+
 @pytest.mark.parametrize(
-    "load", [_fails, lambda *_: time.sleep(5), lambda *_: pd.DataFrame([_game("SF", "A", rushing_tds=1)]), _renamed], ids=["down", "hangs", "no rows", "other columns"]
+    "load", [_fails, lambda *_: time.sleep(5), lambda *_: pd.DataFrame([_game("SF", "A", rushing_tds=1)]), _renamed, _no_field_goals],
+    ids=["down", "hangs", "no rows", "other columns", "no field goals"],
 )
 def test_the_stats_come_without_top_scorers_that_cannot_be_read(espn, monkeypatch, load):
     monkeypatch.setattr(_nflverse, "_load_provider", lambda: ("test", None))

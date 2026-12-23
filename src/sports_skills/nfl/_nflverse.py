@@ -709,6 +709,8 @@ def top_scorers(team: Any, season: Any, postseason: bool = False) -> dict[str, s
         points: collections.Counter[tuple[str, str]] = collections.Counter()
         try:
             rows = _game_rows(int(season), _normalize_team(team), "POST" if postseason else "REG")
+            if missing := [name for name in _POINTS if name not in rows[0]]:
+                raise KeyError(missing)  # Without the field goals, a kicker's points would be 0 and another player lead.
             for row in rows:
                 points[(row["player_id"], row["player_display_name"])] += _points_scored(row)
             # nflverse does not have a game the moment it ends: the line says how far it counts.
