@@ -142,15 +142,18 @@ def get_team_roster(*, team_id: str) -> dict:
     return wrap(_get_team_roster(_params(team_id=team_id)))
 
 
-def get_team_schedule(*, team_id: str, season: int | None = None) -> dict:
+def get_team_schedule(*, team_id: str, season: int | None = None, season_type: str | None = None) -> dict:
     """Get schedule for a specific NHL team, by name, abbreviation or ESPN id.
 
     Args:
         team_id: ESPN team ID, abbreviation or name (e.g. "Bruins").
         season: The year the season ends: 2027 means the 2026-27 season. Omit it for the
             current season; set it only when a past season is asked for.
+        season_type: "regular", "postseason" (alias "playoffs"), "preseason", or "all"
+            (regular + postseason). Omitted, ESPN's default is returned: the regular season,
+            also for a season whose playoffs are over.
     """
-    return wrap(_get_team_schedule(_params(team_id=team_id, season=season)))
+    return wrap(_get_team_schedule(_params(team_id=team_id, season=season, season_type=season_type)))
 
 
 def get_game_summary(*, event_id: str) -> dict:
