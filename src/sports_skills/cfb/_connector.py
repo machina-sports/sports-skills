@@ -430,7 +430,8 @@ def get_scoreboard(request_data):
         # Asked for a week too, ESPN sends an empty list, or a whole bowl season for week 1.
         espn_params["dates"] = date.replace("-", "")
     elif week:
-        espn_params["week"] = week
+        # Explicit seasontype: during the bowls ESPN reads week 1 as every bowl, and finds no other week.
+        espn_params.update({"seasontype": 2, "week": week})
     if group:
         espn_params["groups"] = group
     if limit:
@@ -664,6 +665,9 @@ def get_schedule(request_data):
     if season_type:
         espn_params["seasontype"] = 3
         week = _POSTSEASON_WEEKS[season_type]
+    elif week:
+        # Explicit seasontype: during the bowls ESPN reads week 1 as every bowl, and finds no other week.
+        espn_params["seasontype"] = 2
     if week:
         espn_params["week"] = week
     if group:

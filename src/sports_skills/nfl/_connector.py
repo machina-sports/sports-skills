@@ -478,7 +478,9 @@ def get_scoreboard(request_data):
         if season:
             # With a week, ESPN reads a year in ``dates`` as the season.
             espn_params["dates"] = str(season)
-        espn_params.update(_resolve_week_params(week))
+        if week:
+            # Explicit seasontype: without it ESPN may pick the current postseason.
+            espn_params.update({"seasontype": 2, **_resolve_week_params(week)})
 
     data = espn_request(SPORT_PATH, "scoreboard", espn_params or None)
     if data.get("error"):
