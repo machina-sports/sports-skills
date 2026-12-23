@@ -106,7 +106,8 @@ def get_standings(*, season: int | None = None, group: int | None = None) -> dic
     """Get college football standings by conference.
 
     Args:
-        season: Season year (e.g. 2025). Defaults to current.
+        season: The year the season starts: 2026 means the 2026 season, its bowls and playoff in
+            January 2027 included. Omit it for the current season.
         group: Conference ID to filter (e.g. 1=ACC, 4=Big 12, 5=Big Ten, 8=SEC, 9=Pac-12).
     """
     return wrap(_get_standings(_params(season=season, group=group)))
@@ -131,7 +132,8 @@ def get_team_schedule(*, team_id: str, season: int | None = None, season_type: s
 
     Args:
         team_id: ESPN team ID, abbreviation or name (e.g. "Alabama").
-        season: Season year. Defaults to current.
+        season: The year the season starts: 2026 means the 2026 season, its bowls and playoff in
+            January 2027 included. Omit it for the current season.
         season_type: "regular", "postseason" (alias "playoffs"), "preseason", or "all"
             (regular + postseason). Omitted, ESPN's own choice is returned: the regular season,
             or the bowl and playoff games alone during the bowls.
@@ -160,7 +162,8 @@ def get_rankings(*, season: int | None = None, week: int | None = None) -> dict:
     week=regular_season_weeks from that response.
 
     Args:
-        season: Season year. Defaults to current.
+        season: The year the season starts: 2026 means the 2026 season, its bowls and playoff in
+            January 2027 included. Omit it for the current season.
         week: Regular-season week number for historical rankings.
     """
     return wrap(_get_rankings(_params(season=season, week=week)))
@@ -183,7 +186,8 @@ def get_schedule(
     Each game's ``event_note`` names its bowl and playoff round.
 
     Args:
-        season: Season year. Defaults to current.
+        season: The year the season starts: 2026 means the 2026 season, its bowls and playoff in
+            January 2027 included. Omit it for the current season.
         week: Regular-season week number.
         group: Conference group ID to filter by.
         season_type: "postseason" for every bowl and playoff game, "playoff" for the
@@ -241,7 +245,8 @@ def get_futures(*, limit: int | None = None, season_year: int | None = None) -> 
 
     Args:
         limit: Max entries per futures market. Defaults to 10.
-        season_year: Season year. Defaults to current.
+        season_year: The year the season starts: 2026 means the 2026 season, its bowls and playoff in
+            January 2027 included. Omit it for the current season.
     """
     return wrap(_get_futures(_params(limit=limit, season_year=season_year)))
 
@@ -253,7 +258,8 @@ def get_team_stats(
 
     Args:
         team_id: ESPN team ID, abbreviation or name (e.g. "Alabama").
-        season_year: Season year. Defaults to current.
+        season_year: The year the season starts: 2026 means the 2026 season, its bowls and playoff in
+            January 2027 included. Omit it for the current season.
         season_type: 2 = regular season (default), 3 = postseason.
     """
     return wrap(
@@ -270,7 +276,8 @@ def get_player_stats(
 
     Args:
         player_id: ESPN athlete ID.
-        season_year: Season year. Defaults to current.
+        season_year: The year the season starts: 2026 means the 2026 season, its bowls and playoff in
+            January 2027 included. Omit it for the current season.
         season_type: 2 = regular season (default), 3 = postseason.
     """
     return wrap(

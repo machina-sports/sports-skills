@@ -224,7 +224,8 @@ def get_futures(*, limit: int | None = None, season_year: int | None = None) -> 
 
     Args:
         limit: Max entries per futures market. Defaults to 10.
-        season_year: Season year. Defaults to current.
+        season_year: The year the season ends: 2027 means the 2026-27 season. Omit it for the
+            current season; set it only when a past season is asked for.
     """
     return wrap(_get_futures(_params(limit=limit, season_year=season_year)))
 
@@ -236,7 +237,8 @@ def get_team_stats(
 
     Args:
         team_id: ESPN team ID, abbreviation or name (e.g. "Bruins").
-        season_year: Season year. Defaults to current.
+        season_year: The year the season ends: 2027 means the 2026-27 season. Omit it for the
+            current season; set it only when a past season is asked for.
         season_type: 2 = regular season (default), 3 = postseason.
     """
     return wrap(
@@ -320,7 +322,8 @@ def get_player_stats(
 
     Args:
         player_id: ESPN athlete ID.
-        season_year: Season year. Defaults to current.
+        season_year: The year the season ends: 2027 means the 2026-27 season. Omit it for the
+            current season; set it only when a past season is asked for.
         season_type: 2 = regular season (default), 3 = postseason.
     """
     return wrap(

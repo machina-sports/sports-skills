@@ -113,7 +113,8 @@ def get_standings(*, season: int | None = None, group: int | None = None) -> dic
     """Get college basketball standings by conference.
 
     Args:
-        season: Season year (e.g. 2025). Defaults to current.
+        season: The year the season ends: 2027 means the 2026-27 season. Omit it for the
+            current season; set it only when a past season is asked for.
         group: Conference ID to filter (e.g. 2=ACC, 7=Big 12, 8=Big East, 23=SEC).
     """
     return wrap(_get_standings(_params(season=season, group=group)))
@@ -138,7 +139,8 @@ def get_team_schedule(*, team_id: str, season: int | None = None, season_type: s
 
     Args:
         team_id: ESPN team ID, abbreviation or name (e.g. "Duke").
-        season: Season year. Defaults to current.
+        season: The year the season ends: 2027 means the 2026-27 season. Omit it for the
+            current season; set it only when a past season is asked for.
         season_type: "regular", "postseason" (alias "playoffs"), "preseason", or "all"
             (regular + postseason). Omitted, ESPN's default (regular season) is returned.
     """
@@ -163,7 +165,8 @@ def get_rankings(*, season: int | None = None, week: int | None = None) -> dict:
     week=regular_season_weeks from that response.
 
     Args:
-        season: Season year. Defaults to current.
+        season: The year the season ends: 2027 means the 2026-27 season. Omit it for the
+            current season; set it only when a past season is asked for.
         week: Regular-season week number for historical rankings.
     """
     return wrap(_get_rankings(_params(season=season, week=week)))
@@ -183,7 +186,8 @@ def get_schedule(*, date: str | None = None, season: int | None = None, group: i
 
     Args:
         date: Date in YYYY-MM-DD format.
-        season: Season year. Defaults to current.
+        season: The year the season ends: 2027 means the 2026-27 season. Omit it for the
+            current season; set it only when a past season is asked for.
         group: Conference group ID to filter by.
     """
     return wrap(_get_schedule(_params(date=date, season=season, group=group)))
@@ -233,7 +237,8 @@ def get_futures(*, limit: int | None = None, season_year: int | None = None) -> 
 
     Args:
         limit: Max entries per futures market. Defaults to 10.
-        season_year: Season year. Defaults to current.
+        season_year: The year the season ends: 2027 means the 2026-27 season. Omit it for the
+            current season; set it only when a past season is asked for.
     """
     return wrap(_get_futures(_params(limit=limit, season_year=season_year)))
 
@@ -245,7 +250,8 @@ def get_team_stats(
 
     Args:
         team_id: ESPN team ID, abbreviation or name (e.g. "Duke").
-        season_year: Season year. Defaults to current.
+        season_year: The year the season ends: 2027 means the 2026-27 season. Omit it for the
+            current season; set it only when a past season is asked for.
         season_type: 2 = regular season (default), 3 = postseason.
     """
     return wrap(
@@ -262,7 +268,8 @@ def get_player_stats(
 
     Args:
         player_id: ESPN athlete ID.
-        season_year: Season year. Defaults to current.
+        season_year: The year the season ends: 2027 means the 2026-27 season. Omit it for the
+            current season; set it only when a past season is asked for.
         season_type: 2 = regular season (default), 3 = postseason.
     """
     return wrap(

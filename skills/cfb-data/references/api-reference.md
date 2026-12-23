@@ -13,7 +13,7 @@ Returns `events[]` with game info, scores, competitor names, and ranked status.
 
 ### get_standings
 Get college football standings by conference.
-- `season` (int, optional): Season year. Defaults to current.
+- `season` (int, optional): The year the season starts (`2026` has its games of January 2027). Defaults to current.
 - `group` (int, optional): Conference ID to filter.
 
 Returns conference standings with W-L records.
@@ -47,7 +47,7 @@ Returns `game_info`, `competitors`, `player_points`, `boxscore`, `scoring_plays`
 
 ### get_rankings
 Get college football rankings — AP Top 25, Coaches Poll, CFP rankings.
-- `season` (int, optional): Season year. Defaults to current.
+- `season` (int, optional): The year the season starts (`2026` has its games of January 2027). Defaults to current.
 - `week` (int, optional): Week number for historical rankings.
 
 Returns `polls[]` with poll name and `teams[]` containing rank, previous rank, record, points, and first-place votes.
@@ -105,7 +105,7 @@ If ESPN returns no summary for the event, the command returns an error with `No 
 
 ### get_schedule
 Get college football schedule by week.
-- `season` (int, optional): Season year. Defaults to current.
+- `season` (int, optional): The year the season starts (`2026` has its games of January 2027). Defaults to current.
 - `week` (int, optional): Regular-season week number.
 - `group` (int, optional): Conference group ID to filter.
 - `season_type` (str, optional): `postseason` for every bowl and playoff game, `playoff` for the College Football Playoff only. No week needed.
@@ -120,14 +120,14 @@ Returns `teams[]` with per-team injury lists including player name, position, st
 ### get_futures
 Get college football futures/odds markets (National Championship, Heisman, etc.).
 - `limit` (int, optional): Max entries per market. Defaults to 10.
-- `season_year` (int, optional): Season year. Defaults to current.
+- `season_year` (int, optional): The year the season starts (`2026` has its games of January 2027). Defaults to current.
 
 Returns `futures[]` with market name and entries (team/player name + odds value). Each market reports one provider: the group with usable entries and the lowest finite numeric priority. Numeric strings are accepted; missing/invalid priorities rank after numeric priorities, and ties use ESPN response order. `provider` is included only when the selected group has a name.
 
 ### get_team_stats
 Get full team statistical profile for a season.
 - `team_id` (str, required): ESPN team ID, abbreviation or name
-- `season_year` (int, optional): Season year. Defaults to current.
+- `season_year` (int, optional): The year the season starts (`2026` has its games of January 2027). Defaults to current.
 - `season_type` (int, optional): 2=regular (default), 3=postseason.
 
 Returns `key_stats` (the main numbers, with a league rank where ESPN's ranks the league) and `categories[]` with detailed stats including value, rank, and per-game averages.
@@ -135,7 +135,7 @@ Returns `key_stats` (the main numbers, with a league rank where ESPN's ranks the
 ### get_player_stats
 Get full player statistical profile for a season.
 - `player_id` (str, required): ESPN athlete ID.
-- `season_year` (int, optional): Season year. Defaults to current.
+- `season_year` (int, optional): The year the season starts (`2026` has its games of January 2027). Defaults to current.
 - `season_type` (int, optional): 2=regular (default), 3=postseason.
 
 Returns `categories[]` with detailed stats including value, rank, and per-game averages.

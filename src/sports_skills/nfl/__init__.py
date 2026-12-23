@@ -117,7 +117,8 @@ def get_standings(*, season: int | None = None) -> dict:
     """Get NFL standings by conference and division, and who has clinched or been eliminated.
 
     Args:
-        season: Season year (e.g. 2025). Defaults to current.
+        season: The year the season starts: 2026 means the 2026 season, its playoffs in
+            January 2027 included. Omit it for the current season.
     """
     return wrap(_get_standings(_params(season=season)))
 
@@ -157,7 +158,8 @@ def get_team_schedule(*, team_id: str, season: int | None = None) -> dict:
 
     Args:
         team_id: ESPN team ID, abbreviation or name (e.g. "49ers").
-        season: Season year. Defaults to current.
+        season: The year the season starts: 2026 means the 2026 season, its playoffs in
+            January 2027 included. Omit it for the current season.
     """
     return wrap(_get_team_schedule(_params(team_id=team_id, season=season)))
 
@@ -175,7 +177,8 @@ def get_leaders(*, season: int | None = None, limit: int | None = None) -> dict:
     """Get NFL statistical leaders (passing, rushing, receiving, etc.).
 
     Args:
-        season: Season year. Defaults to current.
+        season: The year the season starts: 2026 means the 2026 season, its playoffs in
+            January 2027 included. Omit it for the current season.
         limit: Leaders per category. Defaults to 10.
     """
     return wrap(_get_leaders(_params(season=season, limit=limit)))
@@ -261,7 +264,8 @@ def get_futures(*, limit: int | None = None, season_year: int | None = None) -> 
 
     Args:
         limit: Max entries per futures market. Defaults to 10.
-        season_year: Season year. Defaults to current.
+        season_year: The year the season starts: 2026 means the 2026 season, its playoffs in
+            January 2027 included. Omit it for the current season.
     """
     return wrap(_get_futures(_params(limit=limit, season_year=season_year)))
 
@@ -282,7 +286,8 @@ def get_team_stats(
 
     Args:
         team_id: ESPN team ID, abbreviation or name (e.g. "49ers").
-        season_year: Season year. Defaults to current.
+        season_year: The year the season starts: 2026 means the 2026 season, its playoffs in
+            January 2027 included. Omit it for the current season.
         season_type: 2 = regular season (default), 3 = postseason.
     """
     return wrap(
@@ -308,7 +313,8 @@ def get_player_stats(
 
     Args:
         player_id: ESPN athlete ID.
-        season_year: Season year. Defaults to current.
+        season_year: The year the season starts: 2026 means the 2026 season, its playoffs in
+            January 2027 included. Omit it for the current season.
         season_type: 2 = regular season (default), 3 = postseason.
     """
     return wrap(
