@@ -67,14 +67,14 @@ If the user explicitly asks to place/cancel orders or manage a wallet, stop and 
 
 ### Find Single-Game Markets for a Sport
 1. `search_markets --sport=nba` (or epl, nfl, bun, etc.)
-2. Each market includes outcomes with prices: `price` is the middle of the book (about the probability), and `buy_price` is what a buyer pays. `buy_price` is missing when the book is one-sided or more than 10 cents wide. `search_markets` returns only open markets (its own `active` true and `closed` not true, even when the event is open). A `sport` search stays inside that league, and a sport code that cannot be resolved returns an error, never every sport. Use `get_event_details` to see closed markets.
+2. Each market includes outcomes with prices: `price` is the middle of the book (about the probability), and `buy_price` is what a buyer pays. `buy_price` is missing when the book is one-sided or more than 10 cents wide. Prices come from the order book when the tool is called, and `price_at` says when they were true: an older time is the listing's own, so give that time with the price. `search_markets` returns only open markets (its own `active` true and `closed` not true, even when the event is open). A `sport` search stays inside that league, and a sport code that cannot be resolved returns an error, never every sport. Use `get_event_details` to see closed markets.
 3. For detailed prices, use `get_market_prices --token_id=<clob_token_id>`.
 
 ### Today's Events for a League
 1. `get_todays_events --sport=epl` — games kicking off today (UTC); pass `--date=YYYY-MM-DD --timezone=<IANA zone>` for the user's local day. Kickoff is `game_start_time`, not the listing `start_date`.
 2. It reads ONE page. If `complete` is false (`truncated`/`next_offset`, `unknown_start`, `unknown_market_state`, or `offset>0`), say coverage is partial — never "no games". Page on with `--offset=<next_offset>`.
 3. Each event includes nested markets; known closed/inactive/not-accepting markets are dropped, `accepting_orders: null` means unknown. Add `--sports_market_types=moneyline --compact=true` for a short summary.
-4. Outcome prices are indicative. For executable bid/ask, take `clob_token_id` and call `get_order_book` / `get_market_prices`.
+4. For the bid, the ask and the depth, take `clob_token_id` and call `get_order_book` / `get_market_prices`.
 5. For upcoming fixtures on any date, use `get_sports_events --sport=epl`.
 
 ### Live Odds Check

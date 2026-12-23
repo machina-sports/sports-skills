@@ -758,7 +758,7 @@ def _search_polymarket(
     """Use polymarket.search_markets with sport filtering when available.
 
     ``at_buy_prices`` gives what a buyer pays, for a list shown as it is, and says so in ``price_kind``.
-    Without it each price is the listing's own: a game's caller prices it from the live book.
+    Without it each price is the middle of the market's order book.
     """
     try:
         from sports_skills import polymarket
@@ -814,6 +814,7 @@ def _search_polymarket(
                 "game_start_time": market.get("game_start_time"),
                 "sports_market_type": market.get("sports_market_type", ""),
                 **({"price_kind": "book_ask" if buyable else "outcome_price"} if at_buy_prices else {}),
+                "price_at": market.get("price_at", ""),
                 "outcomes": outcomes,
             }
         )
