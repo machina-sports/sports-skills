@@ -3037,6 +3037,29 @@ def _nearest_even(lines: list[dict]) -> dict:
 _MAIN_LINE_WIDEST = 20
 
 
+def _near_even(line: dict) -> bool:
+    """Both of a line's prices are from 40 to 60 cents."""
+    return all(40 <= line[side] <= 60 for side in ("yes_price", "no_price"))
+
+
+_MARGIN_TITLE_RE = re.compile(r"(.+) wins by over (\S+ \S+)")
+
+
+def _priced_as_the_other_team(main: dict, shown: list[dict]) -> bool:
+    """Another team's line at the same number, shown at the same YES price or a cent from it.
+
+    Utah at 48 and Chicago at 47 cents to win by over 1.5 was a game Kalshi's winner prices gave to Chicago.
+    """
+    own = _MARGIN_TITLE_RE.fullmatch(main["title"])
+    return bool(own) and any(
+        (other := _MARGIN_TITLE_RE.fullmatch(line["title"]))
+        and other[1] != own[1]
+        and other[2] == own[2]
+        and abs(line["yes_price"] - main["yes_price"]) <= 1
+        for line in shown
+    )
+
+
 def _main_line(shown: list[dict]) -> dict | None:
     """The line people mean among those shown: nearest an even price, with both sides quoted and close.
 
@@ -3123,7 +3146,7 @@ def get_player_props(request_data: dict) -> dict:
     )
 
 
-@_odds_cached("get_game_lines", ("sport", "query", "line", "date"))
+@_odds_cached("get_game_lines", ("sport", "query", "line", "date"), version=5)
 @_one_kalshi_budget
 @_kalshi_gap_scope
 def get_game_lines(request_data: dict) -> dict:
@@ -3178,6 +3201,7 @@ def get_game_lines(request_data: dict) -> dict:
     listed = sum(len(event["markets"]) for event in events)
     ladder = bool(query) and len(events) <= 2 * len(series)
     fell_back = unnamed = False
+    level = set()  # Games whose main line is priced like the other team's at that number.
     for event in events:
         lines = event.pop("markets")
         # The Super Bowl, the one NFL game of February, is at neither team's stadium.
@@ -3189,6 +3213,8 @@ def get_game_lines(request_data: dict) -> dict:
         if main := _main_line(in_doubt):
             # Ahead of the rungs: a reader took the most traded one for the line.
             event["main_line"] = {key: main[key] for key in ("title", "yes_price", "no_price")}
+            if _priced_as_the_other_team(main, in_doubt):
+                level.add(event["event_ticker"])
         unnamed = unnamed or bool(in_doubt and not main)
         event["markets"] = in_doubt or [_nearest_even(lines)]
     shown = sum(len(event["markets"]) for event in events)
@@ -3213,10 +3239,26 @@ def get_game_lines(request_data: dict) -> dict:
                 " When both prices of an over/under are near 50 cents, they alone favor neither side: say it is close"
                 " to even, and pick a side only for a reason you name."
             )
-        if "spread" in named:
+        # A spread's line names the favorite only when it is priced near even: the Islanders were the team of a
+        # 30/71 line "New York I wins by over 1.5 goals" while the books had Boston favored.
+        # Both teams' "wins by over 1.5" at 48/53 lean neither way, though one of them is the main line.
+        favors = [
+            _near_even(event["main_line"]) and event["event_ticker"] not in level
+            for event in events
+            if event["line"] == "spread" and "main_line" in event
+        ]
+        if any(favors):
             message += (
-                " The team named in a spread's main_line is the favorite, by about that many points: prices near 50"
-                " cents mean that the number is right, not that the teams are even."
+                " The team named in a spread's main_line with both prices from 40 to 60 cents, and not within a"
+                " cent of the other team's line at that number, is the one Kalshi's market favors, by about that margin,"
+                " though another book can differ on a close game; prices near 50 cents do not mean that the teams"
+                " are even."
+            )
+        if not all(favors):
+            message += (
+                " A spread's main_line with a price below 40 or above 60 cents, or within a cent of the other team's"
+                " line at that number, says only that its team must win by more than that number: it does not say"
+                " which team is the favorite."
             )
         if unnamed:
             message += (

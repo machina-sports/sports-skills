@@ -686,7 +686,7 @@ def _price_from_books(markets):
     Gamma's copy of a price can be minutes old. ``price`` becomes the middle of the book, ``buy_price`` what
     a buyer pays and ``price_at`` the time of the read. A book without a price to buy at (``buy_prices``)
     leaves no ``buy_price``. One more than ``MAX_BOOK_SPREAD`` wide, or a failed read, leaves the listed
-    prices, with the listing's own ``price_at``.
+    prices, with the listing's own ``spread`` and ``price_at``. A book read gives ``spread`` too.
     """
     two_way = [m for m in markets if m["status"] == "active" and len(m["outcomes"]) == 2 and m["clob_token_ids"]]
     two_way = two_way[:_MARKETS_PRICED]
@@ -706,6 +706,8 @@ def _price_from_books(markets):
             if None in (bid, ask) or not 0 <= round(ask - bid, 6) <= MAX_BOOK_SPREAD:
                 continue
             middle = round((bid + ask) / 2, 4)
+            # The book's own width, from the same read as its prices and of the same time.
+            market["spread"] = round(ask - bid, 4)
             for outcome, price in zip(market["outcomes"], (middle, round(1 - middle, 4))):
                 outcome["price"] = price
             for outcome, buy_price in zip(market["outcomes"], prices or ()):
