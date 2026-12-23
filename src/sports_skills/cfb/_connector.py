@@ -34,6 +34,7 @@ from sports_skills._espn_base import (
     event_note,
     event_season_type,
     fetch_season,
+    football_player_points,
     name_subject,
     normalize_boxscore,
     normalize_core_stats,
@@ -344,6 +345,9 @@ def _normalize_game_summary(summary_data):
     return {
         "game_info": game_info,
         "competitors": competitors,
+        "player_points": football_player_points(
+            scoring_plays, competitors, box_teams, live=comp.get("status", {}).get("type", {}).get("completed") is False
+        ),
         "boxscore": box_teams,
         "scoring_plays": scoring_plays,
         "leaders": leaders,
@@ -417,8 +421,9 @@ def get_scoreboard(request_data):
 
     espn_params = {}
     if date:
+        # Asked for a week too, ESPN sends an empty list, or a whole bowl season for week 1.
         espn_params["dates"] = date.replace("-", "")
-    if week:
+    elif week:
         espn_params["week"] = week
     if group:
         espn_params["groups"] = group

@@ -44,8 +44,8 @@ metadata:
         summary: Season schedule for one team — opponent, date, score (if played), venue.
         returns: events[]
       - name: get_game_summary
-        summary: Detailed box score, scoring plays, and leaders for a single game.
-        returns: "{ game_info, competitors, boxscore, scoring_plays, leaders }"
+        summary: Detailed box score, points by player, scoring plays, and leaders for a single game.
+        returns: "{ game_info, competitors, player_points, boxscore, scoring_plays, leaders }"
       - name: get_rankings
         summary: AP Top 25, Coaches Poll, and CFP rankings — rank, previous, record, votes.
         returns: polls[]

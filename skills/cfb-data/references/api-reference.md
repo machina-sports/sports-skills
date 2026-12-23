@@ -5,7 +5,7 @@
 ### get_scoreboard
 Get live/recent college football scores.
 - `date` (str, optional): Date in YYYY-MM-DD format. Defaults to today.
-- `week` (int, optional): CFB week number.
+- `week` (int, optional): CFB week number. Ignored with `date`.
 - `group` (int, optional): Conference group ID to filter.
 - `limit` (int, optional): Max events to return.
 
@@ -41,7 +41,9 @@ Returns `events[]` with opponent, date, score (if played), and venue.
 Get detailed game summary with box score, scoring plays, and leaders.
 - `event_id` (str, required): ESPN event ID.
 
-Returns `game_info`, `competitors`, `boxscore`, `scoring_plays`, and `leaders`.
+Returns `game_info`, `competitors`, `player_points`, `boxscore`, `scoring_plays`, and `leaders`.
+
+`player_points` lists every player's points, worked out from the scoring plays (a touchdown is for the player who scores it, not the passer), and `most` names the top scorer or every player tied for it. When the plays do not add up to the score, `players` is empty and `note` says so.
 
 ### get_rankings
 Get college football rankings — AP Top 25, Coaches Poll, CFP rankings.

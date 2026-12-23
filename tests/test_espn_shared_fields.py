@@ -70,6 +70,17 @@ def test_dated_college_scoreboard_reports_its_season(monkeypatch, connector, dat
     assert result["season"] == {"year": 2026, "type": 2}
 
 
+@pytest.mark.parametrize("connector", [nfl, cfb])
+def test_a_football_date_counts_over_a_week(monkeypatch, connector):
+    """Asked for both, ESPN sends no games on a day that has some, or a whole bowl season for week 1."""
+    calls = []
+    monkeypatch.setattr(connector, "espn_request", lambda *a, **k: calls.append(a[2]) or {"events": []})
+    for week in (1, 15, 20):
+        assert connector.get_scoreboard({"params": {"date": "2026-12-21", "week": week}})["day"] == "2026-12-21"
+    connector.get_scoreboard({"params": {"week": 15}})
+    assert calls == [{"dates": "20261221"}] * 3 + [{"week": 15}]
+
+
 @pytest.mark.parametrize("connector", [nhl, wnba, nba, mlb])
 def test_dated_schedule_reports_its_day(monkeypatch, connector):
     """ESPN leaves out ``day`` for an explicit date."""

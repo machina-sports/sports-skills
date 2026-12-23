@@ -107,7 +107,7 @@ def get_scoreboard(*, date: str | None = None, week: int | None = None, season: 
 
     Args:
         date: Date in YYYY-MM-DD format. Defaults to today.
-        week: NFL week number (1-18 regular season, 19+ postseason).
+        week: NFL week number (1-18 regular season, 19+ postseason). Ignored with ``date``.
         season: Season year for ``week`` (e.g. 2024). Defaults to current. Ignored with ``date``.
     """
     return wrap(_get_scoreboard(_params(date=date, week=week, season=season)))
@@ -163,7 +163,7 @@ def get_team_schedule(*, team_id: str, season: int | None = None) -> dict:
 
 
 def get_game_summary(*, event_id: str) -> dict:
-    """Get detailed game summary with box score and scoring plays.
+    """Get detailed game summary with box score, points by player and scoring plays.
 
     Args:
         event_id: ESPN event ID.

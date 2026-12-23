@@ -95,7 +95,7 @@ def get_scoreboard(*, date: str | None = None, week: int | None = None, group: i
 
     Args:
         date: Date in YYYY-MM-DD format. Defaults to today.
-        week: CFB week number.
+        week: CFB week number. Ignored with ``date``.
         group: Conference group ID to filter by.
         limit: Max number of events to return.
     """
@@ -139,7 +139,7 @@ def get_team_schedule(*, team_id: str, season: int | None = None, season_type: s
 
 
 def get_game_summary(*, event_id: str) -> dict:
-    """Get detailed game summary with box score and scoring plays.
+    """Get detailed game summary with box score, points by player and scoring plays.
 
     Args:
         event_id: ESPN event ID.

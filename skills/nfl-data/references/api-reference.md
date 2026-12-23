@@ -5,7 +5,7 @@
 ### get_scoreboard
 Get live/recent NFL scores.
 - `date` (str, optional): Date in YYYY-MM-DD format
-- `week` (int, optional): Week number (1-18 regular season, 19-23 postseason)
+- `week` (int, optional): Week number (1-18 regular season, 19-23 postseason). Ignored with `date`.
 - `season` (int, optional): Season year for `week` (e.g. 2024). Defaults to current; ignored with `date`.
 
 Returns `events[]` with game info, scores, status, and competitors.
@@ -48,7 +48,9 @@ postseason requests succeed; a failed postseason request is `partial`.
 Get detailed box score and scoring plays.
 - `event_id` (str, required): ESPN event ID
 
-Returns `game_info`, `competitors`, `boxscore` (passing/rushing/receiving stats), `scoring_plays`, and `leaders`.
+Returns `game_info`, `competitors`, `player_points`, `boxscore` (passing/rushing/receiving stats), `scoring_plays`, and `leaders`.
+
+`player_points` lists every player's points, worked out from the scoring plays (a touchdown is for the player who scores it, not the passer), and `most` names the top scorer or every player tied for it. When the plays do not add up to the score, `players` is empty and `note` says so.
 
 ### get_leaders
 Get NFL statistical leaders (passing, rushing, receiving).

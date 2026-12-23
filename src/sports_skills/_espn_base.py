@@ -6,6 +6,7 @@ ESPN API request functions. Used by nfl, nba, nhl, mlb, wnba modules.
 
 from __future__ import annotations
 
+import collections
 import datetime
 import gzip
 import html
@@ -2867,6 +2868,156 @@ def normalize_scoring_plays(summary_data, competitors=None):
             }
         )
     return scoring_plays
+
+
+# Who scored, in the words ESPN uses for a football scoring play: "Eli Raridon 49 Yd pass from Tommy DeVito (Andy Borregales Kick)".
+_FB_NAME = r"(?P<name>[A-Z][^()]*?)"
+_FB_FIELD_GOAL = re.compile(rf"^{_FB_NAME} \d+ Yds? Field Goal$", re.I)
+_FB_SAFETY = re.compile(r"\bSafety$", re.I)
+_FB_CONVERSION = re.compile(
+    rf"(?:^{_FB_NAME} Defensive PAT Conversion|\bPass to (?P<catch>[A-Z][^()]*?) for Two-Point Conversion|^(?P<run>[A-Z][^()]*?) (?:Run|Rush) for Two-Point Conversion)$",
+    re.I,
+)
+_FB_TOUCHDOWNS = [
+    re.compile(pattern, re.I)
+    for pattern in (
+        rf"\blateral to {_FB_NAME} for -?\d+ (?:yds?|yards?)$",
+        rf"\bpass to {_FB_NAME} for -?\d+ yds?, for a TD$",
+        rf"^{_FB_NAME} run for -?\d+ yds?, for a TD$",
+        rf"^{_FB_NAME} -?\d+ Yds? (?:pass from [^()]+|Run|Rush|(?:Interception|Fumble|Punt|Kickoff) Return|Fumble Recovery|Return of Blocked (?:Punt|Field Goal))$",
+        rf"^{_FB_NAME} Fumble Recovery in End Zone$",
+        rf"^(?:\([^()]*\) )?{_FB_NAME} (?:up|left|right) [^()]* TOUCHDOWN$",
+    )
+]
+_FB_KICK = re.compile(rf"^{_FB_NAME} (?:Kick|extra point is GOOD\b.*)$", re.I)
+_FB_NO_EXTRA = re.compile(r"(?:failed|blocked)$", re.I)
+_FB_INITIAL = re.compile(r"[A-Z][a-z]?\. ?(?![A-Z]\.)")
+_FB_SUFFIX = re.compile(r" (?:Jr\.?|Sr\.?|II|III|IV|V)$")
+_FB_KINDS = (("touchdown", 6), ("field goal", 3), ("two-point conversion", 2), ("extra point", 1))
+
+
+def _football_play_points(text):
+    """``[(player, kind)]`` for one scoring play (player None: a safety), or None when the words are not known here."""
+    text = " ".join(str(text or "").split())
+    # A play written out in full gives the kick as a sentence of its own.
+    long_kick = re.search(r"TOUCHDOWN\. (.+? extra point is GOOD\b.*)$", text)
+    if long_kick:
+        text = f"{text[: long_kick.start()]}TOUCHDOWN ({long_kick.group(1)})"
+    text = text.rstrip(". ")
+    extras = []
+    while match := re.search(r"\.? ?\(([^()]*)\)$", text):
+        extras.append(match.group(1).strip())
+        text = text[: match.start()].rstrip(". ")
+    conversion = _FB_CONVERSION.search(text)
+    if conversion and not extras:
+        return [(next(name for name in conversion.groups() if name), "two-point conversion")]
+    if _FB_SAFETY.search(text) and not extras:
+        return [(None, "safety")]
+    if (kick := _FB_FIELD_GOAL.match(text)) and not extras:
+        return [(kick["name"], "field goal")]
+    scorer = next((match["name"] for pattern in _FB_TOUCHDOWNS if (match := pattern.search(text))), None)
+    if scorer is None:
+        return None
+    points = [(scorer, "touchdown")]
+    # A kick taken again is written twice: the last one counts.
+    if extras and not _FB_NO_EXTRA.search(extras[0]):
+        if conversion := _FB_CONVERSION.search(extras[0]):
+            points.append((next(name for name in conversion.groups() if name), "two-point conversion"))
+        elif kick := _FB_KICK.match(extras[0]):
+            points.append((kick["name"], "extra point"))
+        else:
+            return None
+    return points
+
+
+def football_player_points(scoring_plays, competitors, boxscore, live=False):
+    """Every player's points in a football game, and who has the most.
+
+    The box score has a points column for kickers only, so the top scorer has to be worked out from the scoring
+    plays. They must add up to both teams' scores: a play that is missing or not understood names nobody.
+    ``live``: the game is not over, so the points are those so far.
+    """
+    short = {c["team"]["id"]: c["team"]["abbreviation"] or c["team"]["name"] for c in competitors}
+    scores = {}
+    for c in competitors:
+        try:
+            scores[c["team"]["id"]] = int(c["score"])
+        except (TypeError, ValueError):
+            scores[c["team"]["id"]] = 0
+    if not scoring_plays and not any(scores.values()):
+        return {"players": [], "note": "No points scored yet."}
+    unknown = {
+        "players": [],
+        "note": "Points by player could not be worked out in full for this game: ESPN's scoring plays do not add up to the "
+        "score. The box score's points column is for kickers only. Don't name a top scorer from it.",
+    }
+    names = {
+        side["team"]["id"]: {row["name"] for table in side["statistics"] for row in table["athletes"] if row["name"]}
+        for side in boxscore
+    }
+
+    def parts(name):
+        first, _, last = name.replace(".", ". ", 1).partition(" ") if _FB_INITIAL.match(name) else name.partition(" ")
+        return first.replace(".", ""), _FB_SUFFIX.sub("", last.strip())
+
+    def full_name(name, team):
+        # "J.Gibbs", "Dy. Raiola" or "Deebo Samuel" for "Deebo Samuel Sr.": the one player in the box score it fits.
+        roster = names.get(team, ())
+        if name in roster:
+            return name
+        first, last = parts(name)
+        fits = [n for n, (f, l) in ((n, parts(n)) for n in roster) if l == last and (f.startswith(first) or first.startswith(f))]
+        if len(fits) == 1:
+            return fits[0]
+        # "C.J. Stroud Aborted Snap C.J. Stroud Fumble Woody Marks": the scorer is the last one named.
+        if last_named := [n for n in roster if name.endswith(f" {n}")]:
+            return max(last_named, key=len)
+        return None if _FB_INITIAL.match(name) or re.search(r"\b(?:Fumble|Snap)\b", name) else name
+
+    totals, kinds, safeties = collections.Counter(), collections.defaultdict(collections.Counter), collections.Counter()
+    worth = dict(_FB_KINDS)
+    for play in scoring_plays:
+        team = play["team"]["id"]
+        points = _football_play_points(play["text"])
+        if team not in scores or points is None:
+            return unknown
+        for name, kind in points:
+            if name is None:
+                safeties[team] += 2
+                continue
+            name = full_name(name, team)
+            if name is None:
+                return unknown
+            kinds[name, team][kind] += 1
+            totals[team] += worth[kind]
+    if any(totals[team] + safeties[team] != score for team, score in scores.items()):
+        return unknown
+    rows = [
+        {
+            "player": name,
+            "team": short[team],
+            "points": sum(worth[kind] * times for kind, times in scored.items()),
+            "from": ", ".join(f"{scored[kind]} {kind}{'s' if scored[kind] > 1 else ''}" for kind, _ in _FB_KINDS if scored[kind]),
+        }
+        for (name, team), scored in kinds.items()
+    ]
+    rows.sort(key=lambda row: -row["points"])
+    # ESPN's PTS is off by one now and then: 6 for a kicker with one field goal and four extra points.
+    note = (
+        "Every player with points, worked out from the scoring plays, which add up to the score: a touchdown is 6 for the player "
+        "who scores it, not the passer. Use these points, not the PTS column of the kicking table, which can be off."
+    )
+    for team, points in safeties.items():
+        note += f" {short[team]}'s {points} points from a safety are the team's, not a player's."
+    so_far = " so far" if live else ""
+    if live:
+        note += " The game is not over: these are the points so far."
+    result = {"players": rows, "note": note}
+    top = [f"{row['player']} ({row['team']})" for row in rows if row["points"] == rows[0]["points"]]
+    if top:
+        most = f"{top[0]}, {rows[0]['points']} points{so_far}" if len(top) == 1 else f"Tied at {rows[0]['points']} points{so_far}: {', '.join(top)}"
+        result = {"most": most, **result}
+    return result
 
 
 def _int_or_none(value):
