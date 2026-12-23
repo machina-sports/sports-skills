@@ -63,6 +63,7 @@ from sports_skills._espn_base import (
     standings_fields,
     team_logo,
     verify_final_summary,
+    within_schedule_time,
 )
 from sports_skills.nba import _cdn as nba_cdn
 from sports_skills.nba._injury_report import official_injury_report
@@ -558,6 +559,7 @@ def _echo_season(requested, data):
     return (data.get("requestedSeason") or data.get("season", {})).get("year", "")
 
 
+@within_schedule_time
 def get_team_schedule(request_data):
     """Get schedule for a specific NBA team."""
     params = request_data.get("params", {})

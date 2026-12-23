@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import collections
 import datetime
+import functools
 import gzip
 import html
 import json
@@ -91,6 +92,29 @@ def _cache_set(key, value, ttl=300):
 # ============================================================
 
 _request_deadline = ContextVar("espn_request_deadline", default=None)
+
+#: When a team schedule in progress has to be done, however many pages it reads. See ``within_schedule_time``.
+_schedule_deadline = ContextVar("espn_schedule_deadline", default=None)
+_SCHEDULE_SECONDS = 12
+
+
+def within_schedule_time(read):
+    """Give a connector's ``get_team_schedule`` twelve seconds in all.
+
+    Each read has its own limits, three seconds and then twice thirty: with ESPN hanging, one schedule took 66 seconds.
+    A read is still asked again, with what is left of the time.
+    """
+
+    @functools.wraps(read)
+    def limited(request_data):
+        token = _schedule_deadline.set(time.monotonic() + _SCHEDULE_SECONDS)
+        try:
+            return read(request_data)
+        finally:
+            _schedule_deadline.reset(token)
+
+    return limited
+
 
 
 def espn_with_deadline(deadline, read, *args, **kwargs):
@@ -307,6 +331,8 @@ def _live_http_fetch(
     deadline = _request_deadline.get()
     if deadline is not None:
         max_retries = 0
+    schedule_deadline = _schedule_deadline.get()
+    out_of_time = {"error": True, "message": f"ESPN did not answer within {_SCHEDULE_SECONDS} seconds"}
     quick_first_try = rate_limiter is _espn_rate_limiter and timeout is _UNSET and max_retries > 0
     if timeout is _UNSET:
         timeout = _DEFAULT_TIMEOUT
@@ -318,9 +344,13 @@ def _live_http_fetch(
             timeout = min(timeout, deadline - time.monotonic())
             if timeout <= 0:
                 raise TimeoutError("ESPN read budget exhausted")
+        if schedule_deadline is not None:
+            timeout = min(timeout, schedule_deadline - time.monotonic())
+            if timeout <= 0:
+                return None, out_of_time
         # Only the wait for the reply to start is short; see _allow_full_read.
         short = quick_first_try and attempt == 0
-        limit = _FIRST_TRY_TIMEOUT if short else timeout
+        limit = min(_FIRST_TRY_TIMEOUT, timeout) if short else timeout
         req = urllib.request.Request(url)
         for key, value in (headers or {}).items():
             req.add_header(key, value)
@@ -374,6 +404,8 @@ def _live_http_fetch(
             delay = min(_RETRY_BASE_DELAY * (2**attempt), _RETRY_MAX_DELAY)
             if isinstance(last_error, dict) and last_error.get("status_code") == 429:
                 delay = min(delay * 2, _RETRY_MAX_DELAY * 2)
+            if schedule_deadline is not None and time.monotonic() + delay >= schedule_deadline:
+                return None, out_of_time if _is_timeout(error) else last_error
             time.sleep(delay)
 
     if max_retries > 0:
