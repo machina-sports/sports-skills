@@ -643,7 +643,9 @@ def _verified_schedule_event(raw, team_id, sport_path, normalize):
             raise ValueError
         if "completed" in evidence and evidence["completed"] is not closed:
             raise ValueError
-        if "state" in evidence and (evidence["state"] == "post") != closed:
+        # ESPN files a postponed or canceled game under "post", though it was not played.
+        called_off = phase in ("postponed", "cancelled")
+        if "state" in evidence and (evidence["state"] == "post") != closed and not called_off:
             raise ValueError
     if phase and not closed:
         _verify_participants(sides, team_id)
@@ -673,6 +675,10 @@ def _verified_schedule_event(raw, team_id, sport_path, normalize):
             }
             for row in sides
         ]
+        raw = {**raw, "competitions": [{**competition, "competitors": sides}]}
+    elif phase in ("postponed", "cancelled"):
+        # ESPN sends 0-0 for a game that was not played. It is not a score.
+        sides = [{key: value for key, value in row.items() if key != "score"} for row in sides]
         raw = {**raw, "competitions": [{**competition, "competitors": sides}]}
     event = normalize(raw)
     if not name:
@@ -2747,6 +2753,8 @@ def normalize_scoring_plays(summary_data, competitors=None):
                     "name": team.get("displayName") or team.get("name") or info.get("name", ""),
                     "abbreviation": team.get("abbreviation") or info.get("abbreviation", ""),
                 },
+                # What this play was worth. The running score can be off for a few plays while a shot is reviewed.
+                "score_value": sp.get("scoreValue", ""),
                 "home_score": sp.get("homeScore", ""),
                 "away_score": sp.get("awayScore", ""),
             }

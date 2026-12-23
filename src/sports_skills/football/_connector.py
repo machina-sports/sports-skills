@@ -3924,11 +3924,13 @@ def get_team_schedule(request_data):
             if sooner and (not here or (
                 sooner["id"] != here["id"] and epoch_seconds(sooner["start_time"]) < epoch_seconds(here["start_time"])
             )):
-                result["note"] = "One competition's games only. " + (
-                    "The team plays sooner in another: next_game_any_competition is its next game."
-                    if sooner["status"] == "not_started" else
-                    "The team has a game under way in another: next_game_any_competition is that game."
-                )
+                # The list of all games can also have a game of this competition that its own list lacks.
+                asked = {_resolve_competition(wanted)[1] for wanted in (league_slug, competition_id) if wanted}
+                where = "" if sooner["competition"]["id"] in asked else " in another"
+                result["note"] = "One competition's games only. The team " + {
+                    "not_started": f"plays sooner{where}: next_game_any_competition is its next game.",
+                    "suspended": f"has a suspended game{where}: next_game_any_competition is that game.",
+                }.get(sooner["status"], f"has a game under way{where}: next_game_any_competition is that game.")
                 result["next_game_any_competition"] = sooner
     if name_note:
         result["name_note"] = name_note
