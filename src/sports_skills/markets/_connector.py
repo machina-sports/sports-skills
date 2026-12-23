@@ -6159,9 +6159,14 @@ def _schedule_board(
             ]
         if games:
             rows = [_board_row(game, league not in SCOREBOARD_SPORTS, zone, warnings) for game in listed]
-            leagues.append(
-                {"league": league, "games": len(games), "listed": rows, "not_listed": len(games) - len(rows)}
-            )
+            entry = {"league": league, "games": len(games), "listed": rows, "not_listed": len(games) - len(rows)}
+            if entry["not_listed"]:
+                # Whether the night is over depends on the games not listed too.
+                shown = {id(game) for game in listed}
+                entry["not_listed_status"] = dict(
+                    collections.Counter(game.get("status") or "unknown" for game in games if id(game) not in shown)
+                )
+            leagues.append(entry)
 
     scope = f"ESPN's schedule for {date}, which follows the US Eastern date"
     if from_openfootball:

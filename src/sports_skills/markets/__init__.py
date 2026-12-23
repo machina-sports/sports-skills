@@ -309,9 +309,10 @@ def get_sport_schedule(
             sent", with a warning, never 0. Soccer is on the board only with no sport or
             "all", and only from the competitions the football module covers, not every match ESPN
             lists. Across all sports it lists the college games with a ranked team or an event name and
-            counts the others in ``not_listed``; ask for that sport to see them all. ``counts_cover``
-            says which day and games the counts cover, names any league not read in full, and says
-            when the soccer games come from openfootball because none was read from ESPN.
+            counts the others in ``not_listed``, by status in ``not_listed_status`` ("closed" is
+            finished); ask for that sport to see them all. ``counts_cover`` says which day and games
+            the counts cover, names any league not read in full, and says when the soccer games come
+            from openfootball because none was read from ESPN.
             "full" (default) gives every field and the odds, without soccer.
         after: With "board", keep only games that start at or after this HH:MM in ``timezone``
             (16:00 for tonight), plus those being played and those without a start time.
