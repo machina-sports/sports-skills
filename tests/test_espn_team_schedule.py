@@ -4,7 +4,8 @@ import importlib
 
 import pytest
 
-from sports_skills import _espn_base, cbb, cfb, nba, wnba
+from sports_skills import _espn_base, cbb, cfb, mlb, nba, wnba
+from sports_skills.mlb import _connector as mlb_connector
 
 
 def _event(event_id, date, season_type):
@@ -182,3 +183,47 @@ def test_no_broadcasts_or_records(league):
     row = connector._normalize_event(_schedule_event("13", "20"))
     assert row["broadcasts"] == []
     assert [c["record"] for c in row["competitors"]] == ["", ""]
+
+
+# ESPN files a rained-out game under the state "post", not completed: every 2026 baseball
+# schedule had one, and the whole schedule was refused.
+@pytest.mark.parametrize("name, status", [("STATUS_POSTPONED", "postponed"), ("STATUS_CANCELED", "cancelled")])
+def test_a_postponed_or_canceled_game_keeps_the_schedule(monkeypatch, name, status):
+    def game(event_id, date, kind, completed, scores):
+        sides = [("home", "8", scores[0]), ("away", "7", scores[1])]
+        return {
+            "id": event_id,
+            "date": date,
+            "name": "Kansas City Royals at Milwaukee Brewers",
+            "competitions": [
+                {
+                    "date": date,
+                    "status": {"type": {"name": kind, "state": "post", "completed": completed}},
+                    "competitors": [
+                        {"homeAway": side, "team": {"id": team}, "score": {"displayValue": str(n), "value": n}}
+                        for side, team, n in sides
+                    ],
+                }
+            ],
+        }
+
+    games = [
+        game("1", "2026-04-02T23:40Z", "STATUS_FINAL", True, (5, 2)),
+        game("2", "2026-04-03T23:40Z", name, False, (0, 0)),
+    ]
+    monkeypatch.setattr(mlb_connector, "espn_request", lambda *a, **k: {"team": {"id": "8"}, "events": games})
+    data = mlb.get_team_schedule(team_id="8", season=2026)["data"]
+    assert [e["status"] for e in data["events"]] == ["closed", status]
+    assert data["last_game"]["id"] == "1"
+
+
+@pytest.mark.parametrize("name", ["STATUS_SCHEDULED", "STATUS_IN_PROGRESS"])
+def test_a_game_that_is_over_and_not_over_is_still_refused(monkeypatch, name):
+    row = _event("1", "2026-04-03T23:40Z", "2")
+    row["competitions"][0]["status"] = {"type": {"name": name, "state": "post", "completed": False}}
+    row["competitions"][0]["competitors"] = [
+        {"homeAway": "home", "team": {"id": "8"}},
+        {"homeAway": "away", "team": {"id": "7"}},
+    ]
+    monkeypatch.setattr(mlb_connector, "espn_request", lambda *a, **k: {"team": {"id": "8"}, "events": [row]})
+    assert mlb.get_team_schedule(team_id="8", season=2026)["status"] is False
