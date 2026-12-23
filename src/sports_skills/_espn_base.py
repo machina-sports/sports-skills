@@ -2720,6 +2720,8 @@ def normalize_scoring_plays(summary_data, competitors=None):
                     "name": team.get("displayName") or team.get("name") or info.get("name", ""),
                     "abbreviation": team.get("abbreviation") or info.get("abbreviation", ""),
                 },
+                # What this play was worth. The running score can be off for a few plays while a shot is reviewed.
+                "score_value": sp.get("scoreValue", ""),
                 "home_score": sp.get("homeScore", ""),
                 "away_score": sp.get("awayScore", ""),
             }
