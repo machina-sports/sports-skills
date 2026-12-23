@@ -187,7 +187,7 @@ def get_upsets(
 
 
 def get_season_odds(*, sport: str, market: str | None = None) -> dict:
-    """Who is favored to be champion, win a conference, MVP, rookie of the year or Heisman: prices, favorite first.
+    """Who is favored to be champion, win a conference, MVP, rookie of the year or Heisman: Kalshi's prices, favorite first. For Polymarket's, use polymarket search_markets.
 
     One read of the season's own market. ``search_entity`` and ``get_sport_markets`` search every
     listing instead and are much slower for these questions.

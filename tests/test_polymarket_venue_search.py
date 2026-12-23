@@ -174,6 +174,7 @@ def test_a_winner_is_asked_for_as_a_champion_too(venue):
     title = _event("EPL: 2027 Champion", [SPORTS], 29_000_000, _market("Will Arsenal win the 2026-27 English Premier League?"))
     venue["found"] = {"premier league champion": [title]}
     assert len(_questions(polymarket.search_markets(query="Premier League winner"))) == 1
+    assert len(_questions(polymarket.search_markets(query="Premier League title"))) == 1
 
 
 def test_one_word_is_not_what_is_left_of_a_question(venue):
@@ -187,7 +188,7 @@ def test_results_without_the_words_are_not_an_answer(venue):
     result = polymarket.search_markets(query="Heisman")
     assert _questions(result) == []
     assert result["message"] == (
-        "Found 0 markets: no open sports market named 'heisman' was found. Say that you could not find one, not that there is none"
+        "Found 0 markets: no open sports market named 'heisman' was found on Polymarket. Say that you could not find one, not that there is none"
     )
 
 
@@ -265,3 +266,28 @@ def test_a_search_of_every_venue_finds_the_future_and_never_says_there_is_none(v
         "Will the Seattle Seahawks win the 2027 NFL league championship?",
         "Will the Buffalo Bills win the 2027 NFL league championship?",
     ]
+
+
+def test_a_favorite_is_not_named_when_a_name_without_a_price_has_the_highest_bid(venue):
+    """ "Yankees lead" the 2027 World Series, said a reader: 10 cents were bid for the Dodgers, 8 for the Yankees."""
+    dodgers = _market("Will the Los Angeles Dodgers win the 2027 World Series?", 0.21, bestBid=0.1, bestAsk=0.32)
+    dodgers["groupItemTitle"] = "Los Angeles Dodgers"
+    yankees = _market("Will the New York Yankees win the 2027 World Series?", 0.105, bestBid=0.08, bestAsk=0.13)
+    title = "MLB World Series Champion 2027"
+    venue["found"] = {"world series": [_event(title, [SPORTS], 7_850, dodgers, yankees)]}
+    assert polymarket.search_markets(query="World Series")["message"] == (
+        f"Found 1 markets. Polymarket's own search has 1 with a real price: {title} (1)."
+        f" Open, with nobody really pricing them yet: {title} (1, and the highest bid there is for one of them:"
+        " Los Angeles Dodgers, 10¢ bid and 32¢ asked, so say that there is no clear favorite)"
+    )
+    # Said of the event most traded, the one asked about: not of a side market under it.
+    venue["found"] = {"world series": [_event(title, [SPORTS], 7_850, dodgers, yankees), _event("World Series: 2027 title", [SPORTS], 9_000, yankees)]}
+    connector._cache.clear()
+    assert "no clear favorite" not in polymarket.search_markets(query="World Series")["message"]
+
+
+def test_the_season_lookup_says_its_prices_are_kalshis():
+    """Asked for Polymarket's World Series odds, a reader of the first line took this lookup and found none."""
+    line = markets.get_season_odds.__doc__.splitlines()[0]
+    assert "Kalshi" in line
+    assert "polymarket search_markets" in line

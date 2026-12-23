@@ -1176,7 +1176,7 @@ _MARKETS_PER_EVENT = 10
 #: Tags of many leagues: sports, basketball, cricket, soccer and games.
 _SHARED_TAGS = frozenset({"1", "28", "517", "100350", "100639"})
 #: Words for the outcome, which Polymarket often names otherwise: its "Super Bowl winner" is "Pro Football: 2027 Champion".
-_WINNER_WORDS = frozenset(("win", "wins", "winner", "winners"))
+_WINNER_WORDS = frozenset(("win", "wins", "winner", "winners", "title"))
 _OUTCOME_WORDS = _WINNER_WORDS | {"champion", "odds", "price", "prices", "market", "markets", "future", "futures"}
 
 
@@ -1223,13 +1223,22 @@ def _venue_search(query, sport):
             and (m.get("endDate") or yesterday)[:10] >= yesterday
             and any(_query_matches(q, f"{about} {m.get('question')}") for q in queries)
         ]
-        quoted = [m for m in found if round((_unit(m.get("bestAsk")) or 1) - (_unit(m.get("bestBid")) or 0), 6) <= MAX_BOOK_SPREAD]
+        bids = {id(m): _unit(m.get("bestBid")) or 0 for m in found}
+        quoted = [m for m in found if round((_unit(m.get("bestAsk")) or 1) - bids[id(m)], 6) <= MAX_BOOK_SPREAD]
         quoted.sort(key=lambda m: -(_unit((_parse_json_field(m.get("outcomePrices")) or [0])[0]) or 0))
         rows += [(n // _MARKETS_PER_EVENT, m) for n, m in enumerate(quoted)]
         title = str(event.get("title") or "").strip()
-        for names, count in ((priced, len(quoted)), (unpriced, len(found) - len(quoted))):
-            if count:
-                names.append(f"{title} ({count})")
+        if quoted:
+            priced.append(f"{title} ({len(quoted)})")
+        if len(found) > len(quoted):
+            top, note = max(found, key=lambda m: bids[id(m)]), ""
+            if quoted and top not in quoted and len(priced) == 1 and not unpriced:  # the most traded event
+                note = (
+                    f", and the highest bid there is for one of them: {top.get('groupItemTitle') or top.get('question')},"
+                    f" {bids[id(top)] * 100:g}¢ bid and {(_unit(top.get('bestAsk')) or 1) * 100:g}¢ asked,"
+                    " so say that there is no clear favorite"
+                )
+            unpriced.append(f"{title} ({len(found) - len(quoted)}{note})")
     rows.sort(key=lambda row: row[0])
     line = ""
     for names, what in (
@@ -1392,7 +1401,7 @@ def search_markets(request_data):
             ids = {m.get("id", "") for m in found}
             all_markets = [_normalize_market(m) for m in found] + [m for m in all_markets if m["id"] not in ids]
         if query and not all_markets and not failed_reads and not venue_line:
-            venue_line = f": no open sports market named '{query}' was found. Say that you could not find one, not that there is none"
+            venue_line = f": no open sports market named '{query}' was found on Polymarket. Say that you could not find one, not that there is none"
         _price_from_books(all_markets[:limit])
         data = {
             "markets": all_markets[:limit],
