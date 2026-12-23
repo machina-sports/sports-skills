@@ -1,3 +1,22 @@
+## [0.45.33]
+
+0.45.10 to 0.45.32 were tagged but not published. Their changes, listed below, are first published in 0.45.33.
+
+### Added
+- **nfl: `get_team_stats` has `top_scorers`:** the points each player scored himself for this team in the season, and through which week. They are added up from nflverse's game rows, so a traded player's points stay with the team he scored them for. When nflverse does not answer in six seconds, the field is left out.
+- **nfl: `get_nflverse_player_stats` rows have `points_scored`.** A touchdown pass is the catcher's.
+- **nfl, cfb: `get_schedule` has a `season_note` for a past season,** as `get_team_schedule` has.
+- **nba, nhl, nfl, mlb: `get_team_schedule` has `other_team_games` for the Kings, Panthers, Jets, Rangers, Cardinals and Giants:** what the team of the same name in another league plays today or played yesterday.
+- **markets: `not_listed_are` on the board of all sports:** what the college games are that are only counted, and when the first and last of them start.
+
+### Changed
+- **markets: the board of all sports lists up to ten college games without a ranked team in full.** Bigger days still count them.
+- **`get_team_schedule` has twelve seconds in all.** With ESPN hanging, it took 66 seconds.
+
+### Fixed
+- **nfl: the nflverse functions take an empty text and week 0 as "not given".** A season's stats were refused with "has no week column".
+- **nhl: a goalie's goals and assists count in `player_tops`.** They come from the scoring plays, by athlete id. When the plays and the box score disagree, the category is left out and `player_tops_withheld` says why.
+
 ## [0.45.32]
 
 0.45.10 to 0.45.31 were tagged but not published. Their changes, listed below, are first published in 0.45.32.
