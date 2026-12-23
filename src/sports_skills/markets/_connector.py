@@ -3193,9 +3193,12 @@ def get_game_lines(request_data: dict) -> dict:
         return _error(f"Invalid date {params.get('date')!r}. Use YYYY-MM-DD.")
     if line:
         series = {line: series[line]}
-    unknown_bowl = False
+    unknown_bowl, read_as = False, ""
     if sport == "cfb" and "bowl" in _folded(query):
         schools = _bowl_schools(query)
+        if schools:
+            # Arizona plays in the Holiday Bowl: "Arizona bowl game" was told that the Arizona Bowl's line is not open.
+            read_as = f"This is the bowl called {query!r}, {schools}; for a school's own bowl game ask with the school's name alone. "
         query, unknown_bowl = schools or query, not schools
     if sport in _COLLEGE_LINE_SPORTS and query:
         spelled, schools = _kalshi_school_spelling(query)
@@ -3306,6 +3309,7 @@ def get_game_lines(request_data: dict) -> dict:
             else f"The main line of every game listed, the one nearest an even price: {counted}."
             " The rest are the same games at other numbers, so no game is missing."
         )
+    message = read_as + message
     return _success_partial(
         {"sport": sport, "kalshi": events, "lines_shown": shown, "lines_listed": listed, "dates_listed": dates},
         warnings,

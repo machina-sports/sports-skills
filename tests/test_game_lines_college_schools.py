@@ -484,7 +484,15 @@ def test_espns_nickname_finds_a_game_its_place_name_does_not(board):
 def test_a_bowl_asked_by_its_name_is_its_two_schools(board, query, expected):
     found, result = games("cfb", query)
     assert found == expected
-    assert result["message"].startswith(NOT_OPEN) is (expected == [])
+    assert (NOT_OPEN in result["message"]) is (expected == [])
+
+
+def test_a_bowl_with_a_schools_name_says_whose_game_it_is(board):
+    # Liberty plays elsewhere: "Liberty bowl game" was told that its line is not open.
+    message = games("cfb", "Liberty bowl game")[1]["message"]
+    assert message.startswith("This is the bowl called 'Liberty bowl game', Iowa State Cyclones vs LSU Tigers;")
+    assert "ask with the school's name alone" in message
+    assert "This is the bowl" not in games("cfb", "Arizona")[1]["message"]
 
 
 def test_a_bowl_keeps_the_date_asked(board):
