@@ -95,7 +95,7 @@ def get_scoreboard(*, date: str | None = None, week: int | None = None, group: i
 
     Args:
         date: Date in YYYY-MM-DD format. Defaults to today.
-        week: CFB week number.
+        week: CFB week number. Ignored with ``date``.
         group: Conference group ID to filter by.
         limit: Max number of events to return.
     """

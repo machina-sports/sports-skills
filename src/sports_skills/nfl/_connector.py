@@ -460,11 +460,13 @@ def get_scoreboard(request_data):
 
     espn_params = {}
     if date:
+        # Asked for a week too, ESPN sends an empty list, also for a day with games.
         espn_params["dates"] = date.replace("-", "")
-    elif season:
-        # With a week, ESPN reads a year in ``dates`` as the season.
-        espn_params["dates"] = str(season)
-    espn_params.update(_resolve_week_params(week))
+    else:
+        if season:
+            # With a week, ESPN reads a year in ``dates`` as the season.
+            espn_params["dates"] = str(season)
+        espn_params.update(_resolve_week_params(week))
 
     data = espn_request(SPORT_PATH, "scoreboard", espn_params or None)
     if data.get("error"):

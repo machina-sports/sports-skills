@@ -419,8 +419,9 @@ def get_scoreboard(request_data):
 
     espn_params = {}
     if date:
+        # Asked for a week too, ESPN sends an empty list, or a whole bowl season for week 1.
         espn_params["dates"] = date.replace("-", "")
-    if week:
+    elif week:
         espn_params["week"] = week
     if group:
         espn_params["groups"] = group

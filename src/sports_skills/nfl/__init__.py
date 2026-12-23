@@ -107,7 +107,7 @@ def get_scoreboard(*, date: str | None = None, week: int | None = None, season: 
 
     Args:
         date: Date in YYYY-MM-DD format. Defaults to today.
-        week: NFL week number (1-18 regular season, 19+ postseason).
+        week: NFL week number (1-18 regular season, 19+ postseason). Ignored with ``date``.
         season: Season year for ``week`` (e.g. 2024). Defaults to current. Ignored with ``date``.
     """
     return wrap(_get_scoreboard(_params(date=date, week=week, season=season)))

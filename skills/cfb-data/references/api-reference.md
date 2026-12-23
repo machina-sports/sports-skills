@@ -5,7 +5,7 @@
 ### get_scoreboard
 Get live/recent college football scores.
 - `date` (str, optional): Date in YYYY-MM-DD format. Defaults to today.
-- `week` (int, optional): CFB week number.
+- `week` (int, optional): CFB week number. Ignored with `date`.
 - `group` (int, optional): Conference group ID to filter.
 - `limit` (int, optional): Max events to return.
 
