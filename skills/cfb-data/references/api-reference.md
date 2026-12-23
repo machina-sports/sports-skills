@@ -43,7 +43,7 @@ Get detailed game summary with box score, scoring plays, and leaders.
 
 Returns `game_info`, `competitors`, `player_points`, `boxscore`, `scoring_plays`, and `leaders`.
 
-`player_points` lists every player's points, worked out from the scoring plays (a touchdown is for the player who scores it, not the passer), and `most` names the top scorer or every player tied for it. When the plays do not add up to the score, `players` is empty and `note` says so.
+`player_points` lists every player's points, worked out from the scoring plays (a touchdown is for the player who scores it, not the passer), `most` names the top scorer or every player tied for it, and `most_by_team` does so for each team. When the plays do not add up to the score, `players` is empty and `note` says so.
 
 ### get_rankings
 Get college football rankings — AP Top 25, Coaches Poll, CFP rankings.

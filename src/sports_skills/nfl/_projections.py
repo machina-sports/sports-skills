@@ -172,7 +172,8 @@ def _games(season, week):
         teams += [sides.get("home"), sides.get("away")] if len(competitors) == 2 else [None]
         status = _dict(_dict(comp.get("status") or _dict(event).get("status")).get("type")).get("name", "")
         status = ESPN_STATUS_MAP.get(status, status)
-        for own, other, word in (("home", "away", "vs"), ("away", "home", "at")):
+        away_word = "vs" if comp.get("neutralSite") is True else "at"
+        for own, other, word in (("home", "away", "vs"), ("away", "home", away_word)):
             if isinstance(sides.get(own), str) and isinstance(sides.get(other), str):
                 game = {"game": f"{word} {sides[other]}", "start_time": comp.get("date", _dict(event).get("date"))}
                 if status != "not_started":

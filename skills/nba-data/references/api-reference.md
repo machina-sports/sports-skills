@@ -60,7 +60,9 @@ add up to the team score. It never returns a partial ranking.
 Get detailed box score and scoring plays.
 - `event_id` (str, required): ESPN event ID
 
-Returns `game_info`, `competitors`, `boxscore` (stats per player), `scoring_plays`, and `leaders`.
+Returns `game_info`, `competitors`, `player_tops`, `boxscore` (stats per player), `scoring_plays`, and `leaders`.
+
+`player_tops` names who has the most points, rebounds and assists in the game (`game`) and on each team (`by_team`), with every player who is level. `leaders` is ESPN's own list and names one player a team.
 
 ### get_leaders
 Get NBA statistical leaders (points, rebounds, assists, etc.).

@@ -1505,6 +1505,7 @@ def _game_identity(summary_data: dict) -> dict | None:
         "start_utc": start_utc,
         "dates": _calendar_days(start),
         "venue_date": _venue_day(start),
+        **({"neutral": True} if (summary_data.get("game_info") or {}).get("neutral_site") is True else {}),
     }
 
 
@@ -2391,7 +2392,7 @@ def _scheduled_game_identity(game: dict) -> dict | None:
                 {"team": game.get("home") or {}, "home_away": "home"},
                 {"team": game.get("away") or {}, "home_away": "away"},
             ],
-            "game_info": {"start_time": game.get("start_time")},
+            "game_info": {"start_time": game.get("start_time"), "neutral_site": game.get("neutral_site")},
         }
     )
 
@@ -2866,6 +2867,8 @@ GAME_LINE_SERIES = {
 #: played in Boston, and was read as a game in Portland. College games on neutral ground come either way round,
 #: and soccer lists the home team first.
 _VISITOR_FIRST = ("nba", "nfl", "nhl")
+#: The longest the lines wait for ESPN to say which of their games are on neutral ground.
+_NEUTRAL_READ_SECONDS = 3
 #: A night's list stays short enough to read whole; a player's own list is never cut.
 _PROP_LINES_SHOWN = 60
 _PROP_PLAYERS_PER_GAME = 3
@@ -3202,10 +3205,13 @@ def get_game_lines(request_data: dict) -> dict:
     ladder = bool(query) and len(events) <= 2 * len(series)
     fell_back = unnamed = False
     level = set()  # Games whose main line is priced like the other team's at that number.
+    neutral = _neutral_pairs(sport, {e["game_date"] for e in events if e["game_date"]}) if sport in _VISITOR_FIRST else set()
     for event in events:
         lines = event.pop("markets")
         # The Super Bowl, the one NFL game of February, is at neither team's stadium.
-        if sport in _VISITOR_FIRST and not (sport == "nfl" and (event["game_date"] or "")[5:7] == "02"):
+        # So is a game ESPN marks neutral, such as the NBA's in Paris.
+        pair = _kalshi_event_date_pair(event["event_ticker"].partition("-")[2])
+        if sport in _VISITOR_FIRST and not (sport == "nfl" and (event["game_date"] or "")[5:7] == "02") and pair not in neutral:
             event["title"] = event["title"].replace(" vs ", " at ", 1)
         in_doubt = [m for m in lines if 10 <= m["yes_price"] <= 90] if ladder else []
         fell_back = fell_back or (ladder and not in_doubt)
@@ -3280,6 +3286,28 @@ def get_game_lines(request_data: dict) -> dict:
         warnings,
         message,
     )
+
+
+def _neutral_pairs(sport: str, dates: set[str]) -> set[tuple[str, str]]:
+    """The ``(date, pair)`` of each game ESPN marks as played on neutral ground, with the pair both ways round.
+
+    A day that ESPN does not give in time has none: the lines never wait for it, nor fail with it.
+    """
+    deadline = time.monotonic() + _NEUTRAL_READ_SECONDS
+
+    def read(*days):
+        calls = [functools.partial(_espn_base.espn_with_deadline, deadline, _fetch_schedule, sport, day) for day in days]
+        return [(_venue_day(game["start_time"]), game) for games, _ in _run_parallel(calls) for game in games or []]
+
+    # The NFL's page is the whole week: its five days took 1.7 seconds one by one, the page 0.2.
+    games = read(None) if sport == "nfl" and dates else []
+    games += read(*sorted(dates - {day for day, _ in games}))
+    pairs = set()
+    for day, game in games:
+        if game.get("neutral_site") is True:
+            away, home = (_kalshi_team_code(sport, game[side]) for side in ("away", "home"))
+            pairs |= {(day, f"{away}{home}"), (day, f"{home}{away}")}
+    return pairs
 
 
 def _yesterday() -> str:
@@ -5186,7 +5214,7 @@ def compare_odds(request_data: dict) -> dict:
 
     if not usable:
         return _error(
-            f"No usable price data for {away_team} @ {home_team}: "
+            f"No usable price data for {_matchup({'identity': identity})}: "
             + "; ".join(f"{name} {report['outcome']}" for name, report in sources.items()),
             data,
         )
@@ -5195,7 +5223,7 @@ def compare_odds(request_data: dict) -> dict:
     return _success_partial(
         data,
         warnings,
-        f"Odds comparison for {away_team} @ {home_team}."
+        f"Odds comparison for {_matchup({'identity': identity})}."
         + (" The comparison is incomplete: a venue's listing was read only in part (see warnings)." if incomplete else ""),
     )
 
@@ -5949,7 +5977,8 @@ def _board_start(game: dict) -> datetime | None:
 
 
 def _espn_note(event: dict | None) -> dict:
-    """What ESPN itself sent for one game: each side's score (None when it sent none), and whether play began."""
+    """What ESPN itself sent for one game: each side's score (None when it sent none), whether play began,
+    and the ``place`` of a game on neutral ground."""
     scores = {"home": None, "away": None}
     comps = event.get("competitions") if isinstance(event, dict) else None
     comp = comps[0] if isinstance(comps, list) and comps and isinstance(comps[0], dict) else {}
@@ -5957,7 +5986,11 @@ def _espn_note(event: dict | None) -> dict:
     for side in sides if isinstance(sides, list) else []:
         if isinstance(side, dict) and side.get("homeAway") in ("home", "away"):
             scores[side["homeAway"]] = plain_score(side.get("score"))
-    return {"source": "espn", "scores": scores, "started": play_began(event)}
+    note = {"source": "espn", "scores": scores, "started": play_began(event)}
+    if comp.get("neutralSite") is True:
+        venue = comp.get("venue") or {}
+        note["place"] = ", ".join(part for part in (venue.get("fullName"), (venue.get("address") or {}).get("city")) if part)
+    return note
 
 
 def _soccer_games(date: str) -> tuple[list[dict], list[str]]:
@@ -6022,7 +6055,10 @@ def _board_row(game: dict, soccer: bool, zone: ZoneInfo, warnings: list[str]) ->
             starts = "time not set"
     else:
         starts = "time not set"
-    row = {"game": f"{side(game[first])} {'vs' if soccer else 'at'} {side(game[second])}", "starts": starts}
+    neutral = game.get("neutral_site") is True
+    row = {"game": f"{side(game[first])} {'vs' if soccer or neutral else 'at'} {side(game[second])}", "starts": starts}
+    if neutral:
+        row["neutral_site"] = (game.get("_board") or {}).get("place") or "place not named"
     status = game.get("status")
     if status not in ("not_started", "scheduled"):
         row["status"] = status or ""
@@ -6939,7 +6975,7 @@ def _slate_contracts(
 
 def _matchup(game: dict) -> str:
     identity = game["identity"]
-    return f"{identity['away']['name']} @ {identity['home']['name']}"
+    return f"{identity['away']['name']} {'vs' if identity.get('neutral') else '@'} {identity['home']['name']}"
 
 
 def _scan_fee(params: dict) -> tuple[float | None, dict | None]:

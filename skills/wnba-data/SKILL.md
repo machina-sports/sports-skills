@@ -60,7 +60,7 @@ Derive the current year from the system prompt's date (e.g., `currentDate: 2026-
 | `get_teams` | All WNBA teams |
 | `get_team_roster` | Full roster for a team |
 | `get_team_schedule` | Schedule for a specific team |
-| `get_game_summary` | Detailed box score and scoring plays |
+| `get_game_summary` | Top players of the game and each team, detailed box score and scoring plays |
 | `get_leaders` | WNBA statistical leaders |
 | `get_news` | WNBA news articles |
 | `get_play_by_play` | Full play-by-play for a game |
