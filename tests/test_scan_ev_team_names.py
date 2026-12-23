@@ -542,6 +542,11 @@ _JAN16 = [
     _espn("401902336", ("Ole Miss Rebels", "MISS", "Ole Miss", "Rebels", "Ole Miss"), ("Auburn Tigers", "AUB", "Auburn", "Tigers", "Auburn")),
     _espn("401902339", ("Mississippi State Bulldogs", "MSST", "Mississippi State", "Bulldogs", "Mississippi St"), ("Georgia Bulldogs", "UGA", "Georgia", "Bulldogs", "Georgia")),
 ]
+_DEC22 = [
+    _espn("401917585", ("Harvard Crimson", "HARV", "Harvard", "Crimson", "Harvard"), ("Saint Mary's Gaels", "SMC", "Saint Mary's", "Gaels", "Saint Mary's")),
+    _espn("401926156", ("Saint Mary of the Woods Pomeroys", "SMWC", "Saint Mary of the Woods", "Pomeroys", "St Mary's"), ("Southeast Missouri State Redhawks", "SEMO", "Southeast Missouri State", "Redhawks", "SE Missouri")),
+    _espn("401917179", ("Saint Joseph's Hawks", "JOES", "Saint Joseph's", "Hawks", "Saint Joseph's"), ("Penn State Nittany Lions", "PSU", "Penn State", "Nittany Lions", "Penn State")),
+]
 _OCT3 = [
     _espn("401858252", ("Syracuse Orange", "SYR", "Syracuse", "Orange", "Syracuse"), ("UConn Huskies", "CONN", "UConn", "Huskies", "UConn")),
     _espn("401867899", ("Wagner Seahawks", "WAG", "Wagner", "Seahawks", "Wagner"), ("Central Connecticut Blue Devils", "CCSU", "Central Connecticut", "Blue Devils", "C Connecticut")),
@@ -587,6 +592,12 @@ _CHARGERS = [
         ("cbb", _JAN16, "St Mary's vs Pepperdine", ["401917616"]),
         ("cbb", _JAN16, "Pepperdine @ St. Mary's", ["401917616"]),
         ("cbb", _JAN16, "Saint Mary's vs Pepperdine", ["401917616"]),
+        # Another school's short name is "St Mary's": it does not rule out the game of Saint Mary's.
+        ("cbb", _DEC22, "St. Mary's vs Harvard", ["401917585"]),
+        ("cbb", _DEC22, "Harvard at St Mary's", ["401917585"]),
+        ("cbb", _DEC22, "St. Mary's vs SE Missouri", ["401926156"]),
+        ("cbb", _DEC22, "St. Joseph's vs Penn State", ["401917179"]),
+        ("cbb", _DEC22, "St. Mary's vs Penn State", []),
         # Connecticut is not Central Connecticut, Mississippi is not Mississippi State.
         ("cfb", _OCT3, "Connecticut at Syracuse", ["401858252"]),
         ("cbb", _JAN16, "Mississippi vs Auburn", ["401902336"]),
