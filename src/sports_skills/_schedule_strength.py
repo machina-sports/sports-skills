@@ -358,7 +358,12 @@ def schedule_strength(sport_path, get_standings, request_data):
         if consecutive:
             for name, sign in (("most_back_to_backs", -1), ("fewest_back_to_backs", 1)):
                 order = sorted(teams, key=lambda row: (sign * row["back_to_backs_left"], row["team"]))
-                result[name] = f"{_tied_with_first(order, 'back_to_backs_left')}: {order[0]['back_to_backs_left']}"
+                first = order[0]["back_to_backs_left"]
+                result[name] = f"{_tied_with_first(order, 'back_to_backs_left')}: {first}"
+                # Without it, a conference's own leader was taken for the league's second.
+                behind = [row for row in order if row["back_to_backs_left"] != first]
+                if behind:
+                    result[name] += f"; next {_tied_with_first(behind, 'back_to_backs_left')}: {behind[0]['back_to_backs_left']}"
             note += " A back-to-back is two games on consecutive Eastern days, both still to play."
             if tentative & wanted:
                 note += " Some times are unconfirmed; back-to-back counts use the listed dates and may change."

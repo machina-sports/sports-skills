@@ -253,14 +253,20 @@ def test_back_to_backs_left_are_counted_by_the_eastern_day(served):
         "Buffalo Bills": 0,
         "New Orleans Saints": 0,
     }
-    assert data["most_back_to_backs"] == "New York Jets: 2"
-    assert data["fewest_back_to_backs"] == "Buffalo Bills and New Orleans Saints, tied: 0"
+    assert data["most_back_to_backs"] == "New York Jets: 2; next New England Patriots: 1"
+    assert data["fewest_back_to_backs"] == "Buffalo Bills and New Orleans Saints, tied: 0; next New England Patriots: 1"
 
 
 def test_back_to_backs_name_everyone_in_a_tie(served):
     games = [_game(JETS, BILLS, date=f"2026-12-{day}T00:00Z") for day in (28, 29)]
     served({"202612": [*games, _game(SAINTS, FALCONS)]})
-    assert nhl.get_schedule_strength()["data"]["most_back_to_backs"] == "Buffalo Bills and New York Jets, tied: 1"
+    data = nhl.get_schedule_strength()["data"]
+    assert data["most_back_to_backs"] == "Buffalo Bills and New York Jets, tied: 1; next Atlanta Falcons and New Orleans Saints, tied: 0"
+
+
+def test_back_to_backs_name_no_one_after_a_tie_of_all(served):
+    served({"202612": [_game(JETS, BILLS)]})
+    assert nba.get_schedule_strength()["data"]["most_back_to_backs"] == "Buffalo Bills and New York Jets, tied: 0"
 
 
 @pytest.mark.parametrize("module", [nba, nhl])
