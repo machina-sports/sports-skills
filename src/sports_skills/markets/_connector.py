@@ -3025,6 +3025,26 @@ def _nearest_even(lines: list[dict]) -> dict:
     return min(lines, key=lambda line: (round(abs(_middle(line) - 50), 4), *_tie_order(line)))
 
 
+#: Widest a game's main line may be, in cents: its YES and NO buy prices add up to at most 100 plus this.
+#: On Kalshi's college, NBA, NFL and NHL ladders every main line that matched the posted line was 12 or
+#: narrower, and every wider one was a lopsided book (64/96, 94/89) whose middle says little of the game.
+_MAIN_LINE_WIDEST = 20
+
+
+def _main_line(shown: list[dict]) -> dict | None:
+    """The line people mean among those shown: nearest an even price, with both sides quoted and close.
+
+    A line with one side for sale, or sides far apart, is not one: none of them is named.
+    """
+    quoted = [
+        line
+        for line in shown
+        if type(line.get("no_price")) in (int, float)
+        and line["yes_price"] + line["no_price"] - 100 <= _MAIN_LINE_WIDEST
+    ]
+    return _nearest_even(quoted) if quoted else None
+
+
 def _main_player_lines(lines: list[dict], players_shown: int) -> list[dict]:
     """Each player's line nearest an even price, highest line first."""
     by_player: dict[str, list[dict]] = {}
@@ -3151,16 +3171,17 @@ def get_game_lines(request_data: dict) -> dict:
 
     listed = sum(len(event["markets"]) for event in events)
     ladder = bool(query) and len(events) <= 2 * len(series)
-    fell_back = False
+    fell_back = unnamed = False
     for event in events:
         lines = event.pop("markets")
         in_doubt = [m for m in lines if 10 <= m["yes_price"] <= 90] if ladder else []
         fell_back = fell_back or (ladder and not in_doubt)
-        main = _nearest_even(lines)
-        if in_doubt:
+        # Only a line the answer shows: one left out was named as the line at 94 and 89 cents.
+        if main := _main_line(in_doubt):
             # Ahead of the rungs: a reader took the most traded one for the line.
             event["main_line"] = {key: main[key] for key in ("title", "yes_price", "no_price")}
-        event["markets"] = in_doubt or [main]
+        unnamed = unnamed or bool(in_doubt and not main)
+        event["markets"] = in_doubt or [_nearest_even(lines)]
     shown = sum(len(event["markets"]) for event in events)
     counted, incomplete = _lines_counted(shown, listed, "", warnings)
     if not listed and warnings:
@@ -3174,8 +3195,13 @@ def get_game_lines(request_data: dict) -> dict:
         message = f"{counted}; those priced below 10 or above 90 cents are left out."
         if any("main_line" in event for event in events):
             message += (
-                " main_line is the over/under or the spread people mean, the line nearest an even price;"
+                " main_line is the over/under or the spread people mean, the line shown nearest an even price;"
                 " the rest are the same game at other numbers."
+            )
+        if unnamed:
+            message += (
+                " A game without main_line has no line shown whose YES and NO prices are both quoted and add up"
+                f" to {100 + _MAIN_LINE_WIDEST} cents or less, so none is the line people mean: do not name one."
             )
         if fell_back:
             message += " A game with no line from 10 to 90 cents shows its one line nearest an even price instead."
