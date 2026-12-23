@@ -3196,7 +3196,7 @@ def get_game_lines(request_data: dict) -> dict:
         if any("main_line" in event for event in events):
             message += (
                 " main_line is the over/under or the spread people mean, the line shown nearest an even price;"
-                " the rest are the same game at other numbers. Being the line nearest even, its prices alone favor"
+                " the rest are the same game at other numbers. When both its prices are near 50 cents, they alone favor"
                 " neither side: say it is close to even, and pick a side only for a reason you name."
             )
         if unnamed:
@@ -7135,7 +7135,7 @@ def _line_behind(game: dict, quotes: list[dict]) -> str | None:
     return None
 
 
-@_odds_cached("scan_ev", ("sport", "date", "query"))
+@_odds_cached("scan_ev", ("sport", "date", "query"), version=5)
 @_kalshi_gap_scope
 def _scan_ev(request_data: dict) -> dict:
     """Executable asks on the slate's game-winner contracts vs ESPN's de-vigged line.

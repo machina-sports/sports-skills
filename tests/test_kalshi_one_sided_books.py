@@ -284,8 +284,10 @@ def test_a_season_with_yes_bids_only_says_nobody_sells_yes(sent, monkeypatch):
 @pytest.mark.parametrize(
     "call, key",
     [(lambda: markets.get_game_lines(sport="nba", query="76ers"), "markets:v4:get_game_lines:"),
-     (lambda: markets.get_season_odds(sport="nfl"), "markets:v6:get_season_odds:")],
-    ids=["game-lines", "season-odds"],
+     (lambda: markets.get_season_odds(sport="nfl"), "markets:v6:get_season_odds:"),
+     # An answer from before a scan counted its games would stop the scan of every sport.
+     (lambda: markets.scan_ev(sport="nba"), "markets:v5:scan_ev:")],
+    ids=["game-lines", "season-odds", "value-scan"],
 )  # fmt: skip
 def test_an_answer_stored_with_bids_for_prices_is_not_served(sent, monkeypatch, call, key):
     """Answers cached before this change showed a one-sided book's bid as its price: they are not read back."""
