@@ -1259,7 +1259,7 @@ def _last_game_now(sport_path, team_id):
 
 
 def past_season_note(requested, sport_path, page):
-    """``{"season_note": ...}`` for a team schedule of a past season, or ``{}``. ``page`` is ESPN's reply.
+    """``{"season_note": ...}`` for a team schedule of a past season, or ``{}``. ``page`` is ESPN's reply, its games normalized.
 
     For the season before this one see ``_start_year_season_note``. An older one is often a guess of the caller's:
     "Who scored for the Packers against the Dolphins?" was answered with their game of two years before. The team's last
@@ -1272,7 +1272,8 @@ def past_season_note(requested, sport_path, page):
             return {}
         past, current = (_season_span_label(year, sport_path) or year for year in (requested, now))
         # ESPN turns to the new year months before its first game. 2 is the regular season and 3 the postseason.
-        latest = "" if int(requested) < now - 1 or season_now.get("type") in (2, 3) else (
+        finished = any(game.get("status") == "closed" for game in page.get("events") or [])
+        latest = "" if not finished or int(requested) < now - 1 or season_now.get("type") in (2, 3) else (
             " If that season has no finished game yet, the team's last game is the one here."
         )
         return {

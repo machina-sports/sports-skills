@@ -110,9 +110,14 @@ def test_last_season_has_the_last_game_only_outside_the_season(monkeypatch, modu
     """"Who led Washington in points in their bowl win?", asked the day after a bowl, was answered from last season's."""
     now = _espn_base._end_year_season()
     part = {}
+    sides = [
+        {"homeAway": where, "team": {"id": team, "displayName": team}, "winner": team == "9", "score": {"value": points, "displayValue": str(points)}}
+        for where, team, points in (("home", "9", 20), ("away", "8", 10))
+    ]
+    finished = {**_BY_TYPE["2"][0], "competitions": [{"competitors": sides, "status": {"type": {"name": "STATUS_FINAL", "completed": True}}}]}
 
     def request(*_, params=None, **__):
-        return {"season": {"year": now, "type": part["now"]}, "team": {"id": "9"}, "events": list(_BY_TYPE["2"])}
+        return {"season": {"year": now, "type": part["now"]}, "team": {"id": "9"}, "events": [finished]}
 
     monkeypatch.setattr(_espn_base, "espn_request", request)
     monkeypatch.setattr(importlib.import_module(f"{module.__name__}._connector"), "espn_request", request)
@@ -120,6 +125,20 @@ def test_last_season_has_the_last_game_only_outside_the_season(monkeypatch, modu
         note = module.get_team_schedule(team_id="9", season=now - 1)["data"]["season_note"]
         assert f"A question that names no season is about {now}: ask again with season={now}." in note
         assert note.endswith("the team's last game is the one here.") is hint
+
+
+@pytest.mark.parametrize("module", [nfl, cfb, mlb, wnba])
+def test_a_past_season_without_games_does_not_say_that_the_last_game_is_here(monkeypatch, module):
+    """Colorado played no bowl in 2025. Its empty page was said to hold the team's last game."""
+    now = _espn_base._end_year_season()
+
+    def request(*_, **__):
+        return {"season": {"year": now, "type": 4}, "team": {"id": "9"}, "events": []}
+
+    monkeypatch.setattr(_espn_base, "espn_request", request)
+    monkeypatch.setattr(importlib.import_module(f"{module.__name__}._connector"), "espn_request", request)
+    note = module.get_team_schedule(team_id="9", season=now - 1)["data"]["season_note"]
+    assert note.endswith(f"ask again with season={now}.")
 
 
 @pytest.mark.parametrize("module", [mlb, wnba, nba, nhl, cbb, cfb])
