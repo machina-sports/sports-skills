@@ -69,7 +69,7 @@ Derive the current year from the system prompt's date (e.g., `currentDate: 2026-
 | `get_teams` | All 360+ D1 men's basketball teams |
 | `get_team_roster` | Full roster for a team |
 | `get_team_schedule` | Schedule for a specific team |
-| `get_game_summary` | Detailed box score and player stats |
+| `get_game_summary` | Top players of the game and each team, detailed box score and player stats |
 | `get_rankings` | AP Top 25 and Coaches Poll rankings. Each poll has its `date`, `week_label` and `season_type`; a past season without a week returns its last (postseason) poll, so pass `week=<regular_season_weeks>` for the final regular-season poll |
 | `get_news` | College basketball news |
 | `get_play_by_play` | Full play-by-play for a game |

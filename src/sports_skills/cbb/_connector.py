@@ -32,6 +32,7 @@ from sports_skills._espn_base import (
     espn_week_rankings,
     event_season_type,
     fetch_season,
+    game_name,
     name_subject,
     normalize_boxscore,
     normalize_core_stats,
@@ -42,6 +43,7 @@ from sports_skills._espn_base import (
     normalize_summary_odds,
     normalize_team_schedule,
     normalize_team_stats,
+    player_tops,
     schedule_bookends,
     scoreboard_coverage,
     scoreboard_season,
@@ -106,7 +108,7 @@ def _normalize_event(espn_event):
 
     return {
         "id": str(espn_event.get("id", "")),
-        "name": espn_event.get("name", ""),
+        "name": game_name(espn_event, comp),
         "short_name": espn_event.get("shortName", ""),
         "status": ESPN_STATUS_MAP.get(status_type, status_type),
         "status_detail": status_detail,
@@ -283,6 +285,7 @@ def _normalize_game_summary(summary_data):
             "name": summary_data.get("gameInfo", {}).get("venue", {}).get("fullName", ""),
             "city": summary_data.get("gameInfo", {}).get("venue", {}).get("address", {}).get("city", ""),
         },
+        **({"neutral_site": True} if comp.get("neutralSite") is True else {}),
     }
 
     competitors = []
@@ -344,6 +347,7 @@ def _normalize_game_summary(summary_data):
     return {
         "game_info": game_info,
         "competitors": competitors,
+        **player_tops("basketball", box_teams, live=comp.get("status", {}).get("type", {}).get("completed") is False),
         "boxscore": box_teams,
         "scoring_plays": scoring_plays,
         "leaders": leaders,

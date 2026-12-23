@@ -1583,6 +1583,12 @@ def broadcast_names(competition):
     return names
 
 
+def game_name(espn_event, competition):
+    """ESPN's name of a game. ESPN writes "Pelicans at Spurs" for their game in Paris too: on neutral ground it is "vs"."""
+    name = espn_event.get("name", "")
+    return name.replace(" at ", " vs ", 1) if competition.get("neutralSite") is True else name
+
+
 def event_note(competition):
     """What the game is, e.g. "College Football Playoff Quarterfinal at the Vrbo Fiesta Bowl"; "" for most games."""
     return next((note["headline"] for note in competition.get("notes") or [] if note.get("headline")), "")
@@ -3013,11 +3019,56 @@ def football_player_points(scoring_plays, competitors, boxscore, live=False):
     if live:
         note += " The game is not over: these are the points so far."
     result = {"players": rows, "note": note}
-    top = [f"{row['player']} ({row['team']})" for row in rows if row["points"] == rows[0]["points"]]
-    if top:
-        most = f"{top[0]}, {rows[0]['points']} points{so_far}" if len(top) == 1 else f"Tied at {rows[0]['points']} points{so_far}: {', '.join(top)}"
-        result = {"most": most, **result}
+
+    if rows:
+        # A line per team as well: read off the table, a tie of five lost one of its names in four answers of nine.
+        whole = {short[c["team"]["id"]]: c["team"]["name"] or c["team"]["abbreviation"] for c in competitors}
+        most = _most_lines([(row["player"], row["team"], row["points"]) for row in rows], whole, f" points{so_far}")
+        result = {"most": most["game"], "most_by_team": most["by_team"], **result}
     return result
+
+
+def _most_lines(rows, teams, unit):
+    """Who has the most in a game and on each team, as lines that name everyone level.
+
+    ``rows`` is ``[(player, team code, number), ...]`` and ``teams`` is ``{team code: whole name}``.
+    """
+
+    def line(rows, coded):
+        top = max(number for _, _, number in rows)
+        names = [f"{player} ({team})" if coded else player for player, team, number in rows if number == top]
+        return f"{names[0]}, {top}{unit}" if len(names) == 1 else f"Tied at {top}{unit}: {', '.join(names)}"
+
+    own = {name: [row for row in rows if row[1] == code] for code, name in teams.items()}
+    return {"game": line(rows, True), "by_team": {name: line(theirs, False) for name, theirs in own.items() if theirs}}
+
+
+#: What a game's top players are named for, and the box score columns that add up to it.
+_TOPS = {
+    "basketball": {"points": ("PTS",), "rebounds": ("REB",), "assists": ("AST",)},
+    "hockey": {"goals": ("G",), "assists": ("A",), "points": ("G", "A")},
+}
+
+
+def player_tops(sport, boxscore, live=False):
+    """``{"player_tops": {...}}``: who has the most in a basketball or hockey game and on each team, everyone level named.
+
+    ESPN's own leaders name one player a team, whoever is level. ``{}`` before anyone has any.
+    """
+    teams = {side["team"]["abbreviation"] or side["team"]["name"]: side["team"]["name"] for side in boxscore}
+    tops = {}
+    for name, columns in _TOPS[sport].items():
+        rows = []
+        for side in boxscore:
+            code = side["team"]["abbreviation"] or side["team"]["name"]
+            for table in side["statistics"]:
+                for row in table["athletes"]:
+                    number = sum(_whole(row["stats"].get(column)) or 0 for column in columns)
+                    if number:
+                        rows.append((row["name"], code, number))
+        if rows:
+            tops[name] = _most_lines(rows, teams, " so far" if live else "")
+    return {"player_tops": tops} if tops else {}
 
 
 def _int_or_none(value):

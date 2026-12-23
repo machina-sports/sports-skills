@@ -90,6 +90,36 @@ def test_a_tie_names_every_player_level_at_the_top():
     assert points["most"] == "Tied at 6 points: Travis Kelce (KC), Hunter Henry (NE)"
 
 
+# Rams 30, Cowboys 23 on December 20, 2026: five Rams level behind Dak Prescott's 18.
+FIVE_LEVEL = [
+    (HOME, "Blake Corum 1 Yd Rush (Brandon McManus Kick)"),
+    (HOME, "Xavier Smith 5 Yd pass from Matthew Stafford (Brandon McManus Kick)"),
+    (HOME, "Kyren Williams 3 Yd Rush (Brandon McManus Kick)"),
+    (HOME, "Konata Mumpfield 9 Yd pass from Matthew Stafford (Brandon McManus Kick)"),
+    (AWAY, "Dak Prescott 1 Yd Rush (Brandon Aubrey Kick)"),
+    (AWAY, "Dak Prescott 2 Yd Rush (Brandon Aubrey Kick)"),
+]
+
+
+@pytest.mark.parametrize("normalize", [nfl_summary, cfb_summary])
+def test_each_teams_top_scorers_are_one_line_with_everyone_level_named(normalize):
+    """Four of nine answers left one of the five Rams out."""
+
+    points = _points(28, 14, FIVE_LEVEL, normalize=normalize)
+    assert points["most"] == "Dak Prescott (NE), 12 points"
+    assert points["most_by_team"] == {
+        "Kansas City Chiefs": "Tied at 6 points: Blake Corum, Xavier Smith, Kyren Williams, Konata Mumpfield",
+        "New England Patriots": "Dak Prescott, 12 points",
+    }
+
+
+def test_a_kicker_level_with_the_scorers_is_named_too():
+    plays = [(HOME, "Blake Corum 1 Yd Rush (Brandon McManus Kick)"), (HOME, "Brandon McManus 30 Yd Field Goal")]
+    plays += [(HOME, "Kyren Williams 3 Yd Rush (Brandon McManus Kick)"), (HOME, "Xavier Smith 3 Yd Rush (Brandon McManus Kick)")]
+    points = _points(24, 0, plays)
+    assert points["most_by_team"] == {"Kansas City Chiefs": "Tied at 6 points: Blake Corum, Brandon McManus, Kyren Williams, Xavier Smith"}
+
+
 @pytest.mark.parametrize("normalize", [nfl_summary, cfb_summary])
 def test_a_game_that_is_not_over_says_so_far(normalize):
     def points(completed, home, away, plays):
@@ -101,6 +131,7 @@ def test_a_game_that_is_not_over_says_so_far(normalize):
     assert halftime["most"] == "Kenneth Walker III (KC), 12 points so far"
     assert halftime["note"].endswith("The game is not over: these are the points so far.")
     assert points(False, 7, 7, MONDAY[:2])["most"] == "Tied at 6 points so far: Eli Raridon (NE), Kenneth Walker III (KC)"
+    assert points(False, 7, 7, MONDAY[:2])["most_by_team"]["New England Patriots"] == "Eli Raridon, 6 points so far"
     assert "so far" not in str(points(True, 20, 23, MONDAY))
 
 

@@ -216,7 +216,7 @@ def get_team_scoring(*, team_id: str, limit: int = 5, season: int | None = None,
 
 
 def get_game_summary(*, event_id: str) -> dict:
-    """Get detailed game summary with box score and scoring plays.
+    """Get detailed game summary with top players, box score and scoring plays.
 
     Args:
         event_id: ESPN event ID, from get_scoreboard.

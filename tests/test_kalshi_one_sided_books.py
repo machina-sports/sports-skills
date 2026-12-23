@@ -109,8 +109,9 @@ def rows(events):
     return {row["ticker"].rsplit("-", 1)[1]: (row["yes_price"], row["no_price"]) for event in events for row in event["markets"]}
 
 
-def test_a_line_only_yes_is_sold_on_is_priced_and_kept_on_the_ladder(sent):
+def test_a_line_only_yes_is_sold_on_is_priced_and_kept_on_the_ladder(sent, monkeypatch):
     """PHI27: YES bid 0, NO bid 87. YES is for sale at 13; nobody sells NO."""
+    monkeypatch.setattr(connector, "_fetch_schedule", lambda *_args: [])
     result = markets.get_game_lines(sport="nba", line="spread", query="Philadelphia", date="2026-12-25")
     (event,) = result["data"]["kalshi"]
     assert rows([event])["PHI27"] == (13, None)
@@ -178,12 +179,13 @@ def test_rows_tied_on_the_middle_pick_the_narrower_spread_then_the_ticker():
     assert connector._nearest_even([hughes, twin]) is twin
 
 
-def test_each_games_main_line_is_the_one_whose_middle_is_nearest_even(sent):
+def test_each_games_main_line_is_the_one_whose_middle_is_nearest_even(sent, monkeypatch):
     """Denver at Golden State totals: 236 (bids 48/46, so 54/52) has a middle of 51 and is the main line.
 
     232 (bids 52/36, so 64/48) is nearer even by its YES bid, 52, but its middle is 58; 238 (bids 41/48, so 52/59)
     has a middle of 46.5. By the middle, 238 is nearer even than 232.
     """
+    monkeypatch.setattr(connector, "_fetch_schedule", lambda *_args: [])
     result = markets.get_game_lines(sport="nba", line="total")
     assert [(m["ticker"], m["yes_price"], m["no_price"]) for e in result["data"]["kalshi"] for m in e["markets"]] == [
         ("KXNBATOTAL-26DEC25DENGSW-236", 54, 52)

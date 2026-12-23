@@ -30,6 +30,7 @@ from sports_skills._espn_base import (
     fetch_season,
     fill_team_divisions,
     football_player_points,
+    game_name,
     leaders_limit,
     merge_schedule_pages,
     name_subject,
@@ -158,7 +159,7 @@ def _normalize_event(espn_event):
 
     return {
         "id": str(espn_event.get("id", "")),
-        "name": espn_event.get("name", ""),
+        "name": game_name(espn_event, comp),
         "short_name": espn_event.get("shortName", ""),
         "status": ESPN_STATUS_MAP.get(status_type, status_type),
         "status_detail": status_detail,
@@ -301,6 +302,7 @@ def _normalize_game_summary(summary_data):
             "name": summary_data.get("gameInfo", {}).get("venue", {}).get("fullName", ""),
             "city": summary_data.get("gameInfo", {}).get("venue", {}).get("address", {}).get("city", ""),
         },
+        **({"neutral_site": True} if comp.get("neutralSite") is True else {}),
     }
 
     # Competitors from header

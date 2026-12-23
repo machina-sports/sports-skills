@@ -4,6 +4,7 @@ import pytest
 
 from sports_skills import markets
 from sports_skills.kalshi import _connector as kalshi
+from sports_skills.markets import _connector as connector
 
 
 def _event(series, day, pair, title, rungs):
@@ -43,6 +44,7 @@ def venue(monkeypatch):
         return ([], {"error": True, "message": events}) if isinstance(events, str) else (events, None)
 
     monkeypatch.setattr(kalshi, "_fetch_events_paged", fetch)
+    monkeypatch.setattr(connector, "_fetch_schedule", lambda *_args: [])
     monkeypatch.setenv("SPORTS_SKILLS_ODDS_CACHE_SECONDS", "0")
     series["KXNBATOTAL"] = [
         _event("KXNBATOTAL", "26DEC23", "DENLAL", "Denver vs Los Angeles L: Total Points", OVERS),

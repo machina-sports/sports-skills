@@ -146,7 +146,7 @@ def get_team_schedule(*, team_id: str, season: int | None = None, season_type: s
 
 
 def get_game_summary(*, event_id: str) -> dict:
-    """Get detailed game summary with box score.
+    """Get detailed game summary with top players and box score.
 
     Args:
         event_id: ESPN event ID.

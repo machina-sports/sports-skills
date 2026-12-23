@@ -37,6 +37,7 @@ from sports_skills._espn_base import (
     event_season_type,
     fetch_season,
     fill_team_divisions,
+    game_name,
     latest_completed_games,
     leaders_limit,
     name_subject,
@@ -52,6 +53,7 @@ from sports_skills._espn_base import (
     normalize_team_schedule,
     normalize_team_stats,
     normalize_transactions,
+    player_tops,
     playoff_race,
     schedule_bookends,
     scoreboard_coverage,
@@ -131,7 +133,7 @@ def _normalize_event(espn_event):
 
     return {
         "id": str(espn_event.get("id", "")),
-        "name": espn_event.get("name", ""),
+        "name": game_name(espn_event, comp),
         "short_name": espn_event.get("shortName", ""),
         "status": ESPN_STATUS_MAP.get(status_type, status_type),
         "status_detail": status_detail,
@@ -328,6 +330,7 @@ def _normalize_game_summary(summary_data):
             "name": summary_data.get("gameInfo", {}).get("venue", {}).get("fullName", ""),
             "city": summary_data.get("gameInfo", {}).get("venue", {}).get("address", {}).get("city", ""),
         },
+        **({"neutral_site": True} if comp.get("neutralSite") is True else {}),
     }
 
     # Competitors from header
@@ -391,6 +394,7 @@ def _normalize_game_summary(summary_data):
     return {
         "game_info": game_info,
         "competitors": competitors,
+        **player_tops("basketball", box_teams, live=comp.get("status", {}).get("type", {}).get("completed") is False),
         "boxscore": box_teams,
         "scoring_plays": scoring_plays,
         "leaders": leaders,
@@ -966,7 +970,8 @@ def _summary_event(summary):
     away, home = teams.get("away"), teams.get("home")
     if away and home:
         header.setdefault("name", f"{away.get('displayName', '')} at {home.get('displayName', '')}")
-        header.setdefault("shortName", f"{away.get('abbreviation', '')} @ {home.get('abbreviation', '')}")
+        word = "VS" if comp.get("neutralSite") is True else "@"  # as ESPN's scoreboard has it
+        header.setdefault("shortName", f"{away.get('abbreviation', '')} {word} {home.get('abbreviation', '')}")
     return header
 
 
