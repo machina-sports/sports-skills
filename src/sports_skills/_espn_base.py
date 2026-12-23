@@ -793,10 +793,12 @@ def _playoff_series(events):
     A series is the games of the same two teams, as ESPN can label one series two ways
     ("AL Wild Card - Game 1", "ALWC - Game 2"). It is left out unless every game the two
     have finished since its first game is numbered, 1 to n, with one winner each, and no
-    other pairing uses one of its labels.
+    other pairing uses one of its labels. Postponed and canceled games are not read.
     """
     pairs, labels = {}, {}
     for event in events:
+        if event.get("status") in ("postponed", "cancelled"):  # not played, and may have no date
+            continue
         pair = frozenset(str(_as_dict(_as_dict(side).get("team")).get("id")) for side in event.get("competitors") or [])
         named = re.fullmatch(r"(.+?) - game (\d+)(?: - makeup from .+)?", event.get("event_note") or "", re.IGNORECASE)
         pairs.setdefault(pair, []).append((int(named[2]) if named else 0, named and named[1], event))

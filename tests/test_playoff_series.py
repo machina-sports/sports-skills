@@ -175,6 +175,42 @@ def test_a_postponed_game_played_later_counts_once(monkeypatch):
     ]
 
 
+def _undated(game):
+    for row in (game, game["competitions"][0]):
+        row.pop("date")
+    return game
+
+
+def test_an_undated_postponed_game_is_not_read(monkeypatch):
+    """2020: ESPN's postponed rows can come without a date. The schedule must still load."""
+    nyy, cle = ("10", "New York Yankees"), ("5", "Cleveland Guardians")
+    games = [
+        _game(401467550, "2022-10-11T23:37Z", "ALDS - Game 1", nyy, cle, 4, 1),
+        _undated(_game(401467551, "2022-10-13T23:37Z", "ALDS - Game 2", nyy, cle, 0, 0, "STATUS_POSTPONED")),
+        _game(401498830, "2022-10-14T17:07Z", "ALDS - Game 2 - Makeup from Oct 13", nyy, cle, 2, 4),
+        _game(401467552, "2022-10-15T23:07Z", "ALDS - Game 3", cle, nyy, 6, 5),
+    ]
+    assert _mlb(monkeypatch, games, nyy) == [
+        {"round": "ALDS", "games_won": {"Cleveland Guardians": 2, "New York Yankees": 1}},
+    ]
+
+
+def test_an_undated_canceled_first_game_is_not_read(monkeypatch):
+    called_off = _undated(_game(401581109, "2023-10-03T19:08Z", "AL Wild Card - Game 1", TB, TEX, 0, 0,
+                                "STATUS_CANCELED"))
+    assert _mlb(monkeypatch, [called_off] + AL_WILD_CARD) == [
+        {"round": "AL Wild Card", "games_won": {"Texas Rangers": 2, "Tampa Bay Rays": 0}},
+    ]
+
+
+def test_a_series_is_left_out_when_its_second_label_is_shared(monkeypatch):
+    """The wild card is "AL Wild Card" then "ALWC"; another pairing's game is also "ALWC"."""
+    stray = _game(9, "2023-10-05T19:08Z", "ALWC - Game 3", TEX, ("99", "Other Club"), 5, 1)
+    assert _mlb(monkeypatch, AL_WILD_CARD + [stray] + ALCS) == [
+        {"round": "ALCS", "games_won": {"Texas Rangers": 4, "Houston Astros": 3}},
+    ]
+
+
 def test_a_round_label_shared_with_a_third_team_leaves_both_out(monkeypatch):
     """A "Game 5" against another club (or the same name under another id): which series is it in?"""
     stray = _game(9, "2026-06-16T00:30Z", "NBA Finals - Game 6", ("1", "Atlanta Hawks"), KNICKS, 90, 94)
