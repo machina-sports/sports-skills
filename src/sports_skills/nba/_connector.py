@@ -13,6 +13,7 @@ from concurrent.futures import TimeoutError as FutureTimeout
 from zoneinfo import ZoneInfo
 
 from sports_skills._espn_base import (
+    _LEADERS_SECONDS,
     _USER_AGENT,
     ESPN_STATUS_MAP,
     _cache_get,
@@ -59,6 +60,7 @@ from sports_skills._espn_base import (
     playoff_race,
     scoreboard_coverage,
     season_bookends,
+    season_leaders,
     season_span,
     standings_fields,
     team_logo,
@@ -627,7 +629,6 @@ def _team_points(summary, team_id, scores):
 # at least 5.5s on rate limiting. Leave time for the answer after this call.
 _SCORING_SECONDS = 10.0
 _SCORING_WORKERS = 3
-_LEADERS_SECONDS = 3.0
 
 
 def _scoring_read(future, deadline):
@@ -635,43 +636,6 @@ def _scoring_read(future, deadline):
     if time.monotonic() >= deadline:
         raise TimeoutError
     return value
-
-
-def _season_leaders(team_id, season, season_type):
-    """Who leads a team over a whole season in points, rebounds and assists; None when that cannot be read.
-
-    "Who leads the Lakers in points this season?" was answered with the sum of their last ten games, led by
-    Reaves: he has 25.4 a game to Doncic's 36.5.
-    """
-    try:
-        page = espn_with_deadline(
-            time.monotonic() + _LEADERS_SECONDS, espn_request, SPORT_PATH, f"teams/{team_id}/athletes/statistics",
-            {"season": season, "seasontype": season_type}, max_retries=0,
-        )
-        # A postseason that has not begun comes back as the regular season.
-        if (page["requestedSeason"]["year"], page["requestedSeason"]["type"]) != (int(season), int(season_type)):
-            return None
-        leaders, others = {}, []
-        for name in ("points", "rebounds", "assists"):
-            average = f"avg{name.capitalize()}"
-            rows = []
-            for row in page["results"][0]["leaders"]:
-                stats = {stat["name"]: stat for group in row["statistics"] for stat in group["stats"]}
-                rows.append((stats[average]["value"], {
-                    "player": row["athlete"]["displayName"], "per_game": float(stats[average]["displayValue"]),
-                    "total": int(stats[name]["value"]), "games": int(stats["gamesPlayed"]["value"]),
-                }))
-            ranked = [row for _, row in sorted(rows, key=lambda pair: pair[0], reverse=True)]
-            leaders[name] = ranked[:3]
-            # A star with four games leads per game, and somebody with thirty has the most points.
-            most = max(ranked, key=lambda row: row["total"])
-            if most["total"] > ranked[0]["total"]:
-                others.append(f" Someone else has the most {name} in total, so name both: {most['player']}, {most['total']} in {most['games']} games.")
-        note = "By average per game, the usual measure: say that it is per game." + "".join(others)
-        part = "postseason" if int(season_type) == 3 else "regular season"
-        return {"season": f"{season_span(season)} {part}", "note": note, **leaders}
-    except Exception:  # noqa: BLE001 — an addition to an answer that stands without it
-        return None
 
 
 def get_team_scoring(request_data):
@@ -711,8 +675,9 @@ def _recent_scoring(pool, deadline, team_id, limit, season, season_type):
         }
     ids = [event["id"] for event in window]
     part = {"all": 2, "regular": 2, "postseason": 3, "playoffs": 3}.get(season_type)
+    # The box scores take turns with this page at ESPN: it may take as long as they do, but not hold them up.
     leaders_by = min(deadline, time.monotonic() + _LEADERS_SECONDS)
-    leaders = part and pool.submit(_season_leaders, team_id, schedule["season"], part)
+    leaders = part and pool.submit(season_leaders, SPORT_PATH, team_id, schedule["season"], part, seconds=2 * _LEADERS_SECONDS)
 
     # Only fetch the chosen finals. Reconcile in schedule order even when a
     # later row finishes first, so a failed read never promotes an older game.
@@ -1133,7 +1098,7 @@ def get_team_stats(request_data):
     if data.get("error"):
         return data
     result = normalize_team_stats(data, SPORT_PATH)
-    leaders = _season_leaders(team_id, season_year, season_type)
+    leaders = season_leaders(SPORT_PATH, team_id, season_year, season_type)
     if leaders:
         result = {"season_leaders": leaders, **result}
     if season_note:

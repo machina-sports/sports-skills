@@ -50,6 +50,7 @@ from sports_skills._espn_base import (
     playoff_race,
     scoreboard_coverage,
     season_bookends,
+    season_leaders,
     season_span,
     standings_fields,
     team_logo,
@@ -717,6 +718,9 @@ def get_team_stats(request_data):
     if data.get("error"):
         return data
     result = normalize_team_stats(data, SPORT_PATH)
+    leaders = season_leaders(SPORT_PATH, team_id, season_year, season_type)
+    if leaders:
+        result = {"season_leaders": leaders, **result}
     if season_note:
         result["warnings"] = [season_note]
     result["team_id"] = str(team_id)

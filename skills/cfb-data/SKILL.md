@@ -160,7 +160,7 @@ Derive the current year from the system prompt's date (e.g., `currentDate: 2026-
 | `get_schedule` | Schedule by regular-season week, the bowls (`season_type=postseason`) or the College Football Playoff (`season_type=playoff`) |
 | `get_injuries` | Injury reports across all teams |
 | `get_futures` | Futures/odds markets (National Championship, Heisman, etc.) |
-| `get_team_stats` | Team statistical profile |
+| `get_team_stats` | Team statistical profile, and who leads the team in points scored, passing, rushing and receiving yards over the season |
 | `get_player_stats` | Player statistical profile |
 | `get_player_game_log` | One player's games in a season (opponent, home/away, result, stat line) |
 | `get_ncaa_scoreboard` | Official NCAA scoreboard — FBS and FCS |

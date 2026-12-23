@@ -72,7 +72,7 @@ Derive the active season from the system prompt's date — not just the calendar
 | `get_transactions` | Recent transactions |
 | `get_futures` | Futures/odds markets |
 | `get_depth_chart` | Depth chart for a team |
-| `get_team_stats` | Team statistical profile |
+| `get_team_stats` | Team statistical profile, and who leads the team in home runs, RBI, hits, pitching wins, strikeouts and saves over the season |
 | `get_team_rankings` | Every team ranked by one stat, such as points allowed |
 | `get_player_stats` | Player statistical profile |
 | `find_mlb_player` | Search MLB's player registry by name |

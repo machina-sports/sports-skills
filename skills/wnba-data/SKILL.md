@@ -70,7 +70,7 @@ Derive the current year from the system prompt's date (e.g., `currentDate: 2026-
 | `get_injuries` | Injury reports across all teams |
 | `get_transactions` | Recent transactions |
 | `get_futures` | Futures/odds markets |
-| `get_team_stats` | Team statistical profile |
+| `get_team_stats` | Team statistical profile, and who leads the team in points, rebounds and assists over the season |
 | `get_team_rankings` | Every team ranked by one stat, such as points allowed |
 | `get_player_status` | One player now: current team, season and career stats, injury listing, latest game with stat line, next game. Use it first for any question about one player |
 | `get_player_stats` | Player statistical profile |
