@@ -92,10 +92,27 @@ def test_the_day_turns_at_five_in_the_morning_eastern(espn, monkeypatch, hour, l
 
 
 @pytest.mark.parametrize("module", [cbb, cfb])
-@pytest.mark.parametrize("page", [[], [game("4", -5), game("5", 3)], {"error": True, "message": "down"}, TimeoutError()])
+@pytest.mark.parametrize("page", [[], [game("4", -5), game("5", 3)], {"error": True, "status_code": 400, "message": "no such team"}])
 def test_nothing_is_said_without_such_a_game(espn, module, page):
     espn["other"] = page
     assert "other_team_games" not in schedule(module)
+
+
+@pytest.mark.parametrize("module, sport", [(cbb, "football"), (cfb, "basketball")])
+@pytest.mark.parametrize(
+    "page",
+    [
+        {"error": True, "status_code": 500, "message": "down"},
+        TimeoutError(),
+        [{**game("4", -1), "competitions": []}],
+        [{**game("4", -1), "competitions": [{"status": {"type": {"name": "STATUS_FINAL"}}}]}],
+    ],
+)
+def test_games_that_could_not_be_read_are_not_a_day_without_a_game(espn, module, sport, page):
+    espn["other"] = page
+    data = schedule(module)
+    assert data["last_game"] and data["other_team_games"]["games"] == []
+    assert f"The {sport} games" in data["other_team_games"]["note"] and "could not be read" in data["other_team_games"]["note"]
 
 
 def test_a_school_without_a_bowl_has_its_basketball_game(espn):

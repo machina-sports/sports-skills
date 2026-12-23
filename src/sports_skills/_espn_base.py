@@ -781,41 +781,56 @@ def other_team_games(sport_path, team_id, events):
 
     A question that names a school and no sport is answered from one schedule. "Does Air Force play today?" got a "no"
     from the basketball schedule on the day of its bowl, and "Did Ole Miss win last night?" one from the football
-    schedule after a basketball win.
+    schedule after a basketball win. A read that fails is named, so that it is not taken for a day without a game.
     """
     now = time.time()
     if events and not any(event["start_ts"] and abs(event["start_ts"] - now) < 200 * 86400 for event in events):
         return {}  # A past season. A football team without a bowl has an empty page in December.
     sport, path = _OTHER_COLLEGE_SPORT[sport_path]
+    unread = {
+        "other_team_games": {
+            "note": f"The {sport} games the school plays today or played yesterday could not be read: when the question "
+            f"names no sport, say so, and not that the school has or had no game.",
+            "sport": sport,
+            "games": [],
+        }
+    }
     try:
         # Without a season ESPN sends the part of the year being played, bowls and tournaments included.
         page = espn_with_deadline(time.monotonic() + 3, espn_request, path, f"teams/{team_id}/schedule", max_retries=0)
     except TimeoutError:
-        return {}
+        return unread
+    if page.get("error"):
+        # ESPN answers 400 or 404 for a school without a team in the other sport.
+        return {} if page.get("status_code") in (400, 404) else unread
 
     def day(seconds):
         # ESPN's day is Eastern, and its last games end long after midnight there.
         return datetime.datetime.fromtimestamp(seconds - 5 * 3600, ZoneInfo("America/New_York")).date()
 
     games = []
-    for event in page.get("events") or []:
-        start = epoch_seconds(event.get("date"))
-        if start is None or not 0 <= (day(now) - day(start)).days <= 1:
-            continue
-        competition = event["competitions"][0]
-        name = competition.get("status", {}).get("type", {}).get("name", "")
-        row = {"name": game_name(event, competition), "start_time": event["date"], "status": ESPN_STATUS_MAP.get(name, name)}
-        winner, loser = (
-            next((side for side in competition["competitors"] if side.get("winner") is won), None) for won in (True, False)
-        )
-        if row["status"] == "closed" and winner and loser:
-            row["result"] = (
-                f"{winner['team']['displayName']} beat {loser['team']['displayName']} "
-                f"{winner['score']['displayValue']}-{loser['score']['displayValue']}"
+    try:
+        for event in page.get("events") or []:
+            start = epoch_seconds(event.get("date"))
+            if start is None or not 0 <= (day(now) - day(start)).days <= 1:
+                continue
+            competition = event["competitions"][0]
+            name = competition.get("status", {}).get("type", {}).get("name", "")
+            row = {"name": game_name(event, competition), "start_time": event["date"], "status": ESPN_STATUS_MAP.get(name, name)}
+            winner, loser = (
+                next((side for side in competition["competitors"] if side.get("winner") is won), None)
+                for won in (True, False)
             )
-        if event_note(competition):
-            row["event_note"] = event_note(competition)
-        games.append(row)
+            if row["status"] == "closed" and winner and loser:
+                row["result"] = (
+                    f"{winner['team']['displayName']} beat {loser['team']['displayName']} "
+                    f"{winner['score']['displayValue']}-{loser['score']['displayValue']}"
+                )
+            if event_note(competition):
+                row["event_note"] = event_note(competition)
+            games.append(row)
+    except (AttributeError, IndexError, KeyError, TypeError):
+        return unread  # An odd row of the other sport must not cost this schedule.
     if not games:
         return {}
     note = (
@@ -1174,9 +1189,11 @@ def past_season_note(requested, sport_path, page):
         if not isinstance(now, int) or not str(requested).isdigit() or int(requested) >= now:
             return {}
         past, current = (_season_span_label(year, sport_path) or year for year in (requested, now))
+        # ESPN turns to the new year months before its first game.
+        latest = " If that season has no finished game yet, the team's last game is the one here."
         return {
             "season_note": f"Only games of the {past} season are here. The season now is {current}: unless the question is "
-            f"about the {past} season, ask again with season={now}."
+            f"about the {past} season, ask again with season={now}.{latest if int(requested) == now - 1 else ''}"
         }
     current = _end_year_season()
     return {
