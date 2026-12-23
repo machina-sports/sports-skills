@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime
 import json
 import re
+import time
 import unicodedata
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
@@ -18,11 +19,18 @@ from sports_skills._espn_base import (
     _espn_rate_limiter,
     _http_fetch,
     epoch_seconds,
+    espn_summary,
+    espn_with_deadline,
     player_game_log,
+    summary_game_state,
 )
 
 _SEARCH = "https://site.api.espn.com/apis/common/v3/search"
 _PLAYER = "https://site.web.api.espn.com/apis/common/v3/sports"
+#: Seconds the box score may add to an answer that is complete without it.
+_BOX_SCORE_SECONDS = 5
+#: A running game's status, "6:25 - 2nd": the time left.
+_CLOCK = re.compile(r"^(\d{1,2}:\d{2}|\d{1,2}\.\d) - (\w+)$")
 #: Seconds to keep a search result: a trade shows within minutes.
 _SEARCH_TTL = 600
 _INJURY_TTL = 300
@@ -196,13 +204,53 @@ def _game(event, team_id, zone):
     return game
 
 
+def _box_score(sport_path, event_id, player_id):
+    """(the player's numbers or None, scores by team id, status text) from a game's box score, or None if it has none.
+
+    ESPN's game log gets a game well after its end and its team schedule has no score for some games in progress.
+    A line that spans several tables (passing and rushing) keeps them apart by name.
+    """
+    try:
+        deadline = time.monotonic() + _BOX_SCORE_SECONDS
+        summary = _as_dict(espn_with_deadline(deadline, espn_summary, sport_path, event_id))
+    except TimeoutError:
+        return None
+    if not summary:
+        return None
+    tables = {}
+    for side in _as_dict(summary.get("boxscore")).get("players") or []:
+        for table in side.get("statistics") or []:
+            for row in table.get("athletes") or []:
+                if str(_as_dict(row.get("athlete")).get("id")) == player_id and row.get("stats"):
+                    name = table.get("name") or table.get("type") or ""
+                    tables[name] = dict(zip(table.get("keys") or [], row["stats"]))
+    game = next(iter(_as_dict(summary.get("header")).get("competitions") or []), {})
+    scores = {str(side.get("id")): side.get("score") for side in game.get("competitors") or []}
+    detail = _as_dict(_as_dict(game.get("status")).get("type")).get("shortDetail")
+    stats = next(iter(tables.values())) if len(tables) == 1 else tables or None
+    return stats, scores, detail, summary_game_state(summary)
+
+
+def _add_live_line(game, box, team_id):
+    """Put the score and the player's numbers so far on a game in progress."""
+    stats, scores, detail, state = box
+    ours, theirs = scores.get(team_id), next((s for team, s in scores.items() if team != team_id), None)
+    if ours and theirs:
+        game["score"] = f"{ours}-{theirs}"
+        game["status_detail"] = detail or game["status_detail"]
+    game["played"], game["stats"] = bool(stats), stats
+    if state == "post":
+        # The team schedule is kept for two minutes and can still call a finished game live.
+        game["status"] = "closed"
+
+
 def _when(game):
     return ", ".join(part for part in (game["day"], game["local_start"]) if part)
 
 
 def _eastern_date(game):
-    """The league's date ("2026-12-22") of a game that has not started, or None."""
-    start = epoch_seconds(game["start_time"]) if game and game["status"] == "not_started" else None
+    """The league's date ("2026-12-22") of a game, or None."""
+    start = epoch_seconds(game["start_time"]) if game else None
     return start and f"{datetime.datetime.fromtimestamp(start, ZoneInfo('America/New_York')):%Y-%m-%d}"
 
 
@@ -230,6 +278,11 @@ def _official(report, name, team, game, zone):
     }
 
 
+def _time_left(match):
+    clock, period = match.groups()
+    return f"{clock} left in {'the ' if period[0].isdigit() else ''}{period}"
+
+
 def _summary(out, zone):
     name, team, last, nxt = out["player"]["name"], out["team"], out["last_game"], out["next_game"]
     said = [f"{name} plays for the {team['name']}." if team else f"ESPN lists no current team for {name}."]
@@ -243,16 +296,30 @@ def _summary(out, zone):
         said.append(text + ".")
     if out["last_played"]:
         said.append(f"Latest stat line for {name}: {out['last_played']['local_start']}.")
-    if (last or nxt) and "today" not in [g["day"] for g in (last, nxt) if g] and (not nxt or nxt["status"] != "live"):
+    if (
+        (last or nxt)
+        and "today" not in [g["day"] for g in (last, nxt) if g]
+        and (not nxt or nxt["status"] == "not_started")
+    ):
         today = _now().astimezone(zone)
         said.append(f"No game today ({today:%a}, {today:%b} {today.day}).")
     if nxt and nxt["status"] == "not_started":
         said.append(f"Next game: {_when(nxt)}, {nxt['home_away']} against the {nxt['opponent']}.")
     elif nxt:
-        said.append(
-            f"Playing now: {nxt['home_away']} against the {nxt['opponent']}, {nxt['score']} ({nxt['status_detail']})."
-            f' For {name}\'s line call get_game_summary(event_id="{nxt["event_id"]}").'
-        )
+        over = nxt["status"] == "closed"
+        text = f"{'Just finished' if over else 'Playing now'}, {nxt['home_away']} against the {nxt['opponent']}"
+        if nxt.get("score"):
+            # Named: "22-21" next to a player and an opponent was read the other way round.
+            ours, theirs = nxt["score"].split("-")
+            text += f": {team['name']} {ours}, {nxt['opponent']} {theirs}"
+        text += f" ({_CLOCK.sub(_time_left, nxt['status_detail'] or '')})."
+        if nxt.get("played"):
+            text += f" {name} has played in it; the {'line' if over else 'line so far'} is in next_game.stats."
+        elif "played" in nxt:
+            text += f" {name} has no stat line in it{'' if over else ' so far'}."
+        else:
+            text += f' For {name}\'s line call get_game_summary(event_id="{nxt["event_id"]}").'
+        said.append(text)
     injury, official = out["injury"], out["official_report"]
     filed = official["status"] if official else None
     if filed == "Not filed yet":
@@ -364,6 +431,9 @@ def espn_player_status(sport_path, params, get_team_schedule, get_official_repor
     if last:
         last["played"] = None if log.get("error") else bool(line) and line["game_id"] == last["event_id"]
         last["stats"] = line["stats"] if last["played"] else None
+        box = None if last["played"] else _box_score(sport_path, last["event_id"], found["player_id"])
+        if box and box[0] and box[3] != "in":
+            last["played"], last["stats"] = True, box[0]
     if line and not (last and last["played"]):
         day, local_start = _local(line["game_date"], zone)
         last_played = {
@@ -375,6 +445,10 @@ def espn_player_status(sport_path, params, get_team_schedule, get_official_repor
             "stats": line["stats"],
         }
     next_game = _game(schedule.get("next_game"), team["id"], zone) if team else None
+    if next_game and next_game["status"] != "not_started":
+        box = _box_score(sport_path, next_game["event_id"], found["player_id"])
+        if box:
+            _add_live_line(next_game, box, team["id"])
     out = {
         "player": {key: found[key] for key in ("player_id", "name", "active")},
         "team": team,

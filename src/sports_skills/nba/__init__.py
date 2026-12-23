@@ -480,13 +480,16 @@ def get_player_live_stats(*, player_name: str) -> dict:
 
     Searches all live/completed games to find the player and returns
     their full box score line including shooting splits, minutes,
-    steals, blocks, and plus/minus.
+    steals, blocks, and plus/minus. When NBA.com has no line for them the answer
+    is get_player_status, from ESPN: a game in progress is its ``next_game``, a
+    finished one its ``last_game``, each with the player's ``stats``.
 
     Args:
         player_name: Player name to search for (e.g. "Luka", "LeBron James").
                      Partial matches supported.
     """
-    return wrap(_get_player_live_stats(_params(player_name=player_name)))
+    result = _get_player_live_stats(_params(player_name=player_name))
+    return get_player_status(player_name=player_name) if result.get("error") else wrap(result)
 
 
 # ============================================================
@@ -711,7 +714,7 @@ def get_player_status(*, player_name: str, timezone: str | None = None) -> dict:
     Call this first for any question about one player ("is he playing tonight?", "how did he
     do?", "what team is he on?"): players change teams, so never assume the team. ``summary``
     says it in words. ``last_game`` has the player's stat line when they played in it, and
-    ``next_game`` can be a game in progress. ``season_stats`` has the season's per-game averages and
+    ``next_game`` can be a game in progress, with the numbers so far. ``season_stats`` has the season's per-game averages and
     the career's, so a question about those needs no other lookup. ``official_report`` is the
     player's line in the NBA's own injury report for the next game.
 
