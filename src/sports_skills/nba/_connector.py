@@ -435,6 +435,7 @@ def _normalize_news(espn_data):
 # ============================================================
 
 
+@within_schedule_time
 def get_scoreboard(request_data):
     """Get live/recent NBA scores."""
     params = request_data.get("params", {})
@@ -847,6 +848,7 @@ def get_news(request_data):
     return espn_news(SPORT_PATH, 46, team_id, _normalize_news)
 
 
+@within_schedule_time
 def get_schedule(request_data):
     """Get NBA schedule for a date."""
     params = request_data.get("params", {})

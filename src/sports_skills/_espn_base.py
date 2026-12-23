@@ -93,13 +93,13 @@ def _cache_set(key, value, ttl=300):
 
 _request_deadline = ContextVar("espn_request_deadline", default=None)
 
-#: When a team schedule in progress has to be done, however many pages it reads. See ``within_schedule_time``.
+#: When a schedule or scoreboard in progress has to be done, however many pages it reads. See ``within_schedule_time``.
 _schedule_deadline = ContextVar("espn_schedule_deadline", default=None)
 _SCHEDULE_SECONDS = 12
 
 
 def within_schedule_time(read):
-    """Give a connector's ``get_team_schedule`` twelve seconds in all.
+    """Give a connector's team schedule, or its schedule or scoreboard of a day, twelve seconds in all.
 
     Each read has its own limits, three seconds and then twice thirty: with ESPN hanging, one schedule took 66 seconds.
     A read is still asked again, with what is left of the time.

@@ -463,6 +463,7 @@ def _normalize_news(espn_data):
 # ============================================================
 
 
+@within_schedule_time
 def get_scoreboard(request_data):
     """Get live/recent NFL scores."""
     params = request_data.get("params", {})
@@ -764,6 +765,7 @@ def get_news(request_data):
     return result
 
 
+@within_schedule_time
 def get_schedule(request_data):
     """Get one NFL week (season + week, or week of the current season) or the current window.
 
