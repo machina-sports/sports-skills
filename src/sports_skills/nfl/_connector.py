@@ -29,6 +29,7 @@ from sports_skills._espn_base import (
     event_season_type,
     fetch_season,
     fill_team_divisions,
+    football_player_points,
     leaders_limit,
     merge_schedule_pages,
     name_subject,
@@ -357,6 +358,7 @@ def _normalize_game_summary(summary_data):
     return {
         "game_info": game_info,
         "competitors": competitors,
+        "player_points": football_player_points(scoring_plays, competitors, box_teams),
         "boxscore": box_teams,
         "scoring_plays": scoring_plays,
         "leaders": leaders,

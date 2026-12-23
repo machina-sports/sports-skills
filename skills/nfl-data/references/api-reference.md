@@ -48,7 +48,9 @@ postseason requests succeed; a failed postseason request is `partial`.
 Get detailed box score and scoring plays.
 - `event_id` (str, required): ESPN event ID
 
-Returns `game_info`, `competitors`, `boxscore` (passing/rushing/receiving stats), `scoring_plays`, and `leaders`.
+Returns `game_info`, `competitors`, `player_points`, `boxscore` (passing/rushing/receiving stats), `scoring_plays`, and `leaders`.
+
+`player_points` lists every player's points, worked out from the scoring plays (a touchdown is for the player who scores it, not the passer), and `most` names the top scorer or every player tied for it. When the plays do not add up to the score, `players` is empty and `note` says so.
 
 ### get_leaders
 Get NFL statistical leaders (passing, rushing, receiving).

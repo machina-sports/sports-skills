@@ -34,6 +34,7 @@ from sports_skills._espn_base import (
     event_note,
     event_season_type,
     fetch_season,
+    football_player_points,
     name_subject,
     normalize_boxscore,
     normalize_core_stats,
@@ -344,6 +345,7 @@ def _normalize_game_summary(summary_data):
     return {
         "game_info": game_info,
         "competitors": competitors,
+        "player_points": football_player_points(scoring_plays, competitors, box_teams),
         "boxscore": box_teams,
         "scoring_plays": scoring_plays,
         "leaders": leaders,
