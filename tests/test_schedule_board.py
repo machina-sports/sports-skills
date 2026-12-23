@@ -102,6 +102,8 @@ def test_the_games_it_does_not_list_are_counted_by_status(monkeypatch, night):
     """Counted without a status, 39 finished games left "every game tonight is over" impossible to say."""
     college = _league(_board(sport="all", date="2026-12-22"), "cbb")
     assert college["not_listed_status"] == {"not_started": 2}
+    # "Three games without listed start times", said an answer about the games that were only counted.
+    assert college["not_listed_are"] == 'games without a ranked team. Their names and start times: sport="cbb"'
     away, home = ("away", "Bryant Bulldogs", "BRY", "4-9"), ("home", "Penn Quakers", "PENN", "7-4")
     over = [_event(str(n), away, home, "2026-12-22T17:00Z", status="closed") for n in range(10, 13)]
     playing = _event("20", away, home, "2026-12-23T00:00Z", status="live")
@@ -113,6 +115,7 @@ def test_the_games_it_does_not_list_are_counted_by_status(monkeypatch, night):
 def test_a_league_listed_in_full_has_no_status_count(night):
     board = _board(sport="all", date="2026-12-22")
     assert "not_listed_status" not in _league(board, "nba")
+    assert "not_listed_are" not in _league(board, "nba")
     assert "not_listed_status" not in _league(_board(sport="cbb", date="2026-12-22"), "cbb")
 
 

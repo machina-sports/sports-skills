@@ -6227,6 +6227,7 @@ def _schedule_board(
             rows = [_board_row(game, league not in SCOREBOARD_SPORTS, zone, warnings) for game in listed]
             entry = {"league": league, "games": len(games), "listed": rows, "not_listed": len(games) - len(rows)}
             if entry["not_listed"]:
+                entry["not_listed_are"] = f'games without a ranked team. Their names and start times: sport="{league}"'
                 # Whether the night is over depends on the games not listed too.
                 shown = {id(game) for game in listed}
                 entry["not_listed_status"] = dict(
