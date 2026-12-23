@@ -8,8 +8,9 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date as _date
-from datetime import datetime
+from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -323,6 +324,10 @@ def _priced(key, zero_ok=False):
     return _object(lambda d: _in_unit(d.get(key), zero_ok=zero_ok), f"an object with a '{key}' price in {span}")
 
 
+def _touches(d):
+    return all(isinstance(row, dict) and all(_in_unit(row.get(side), zero_ok=True) for side in row) for row in d.values())
+
+
 def _point(row):
     return isinstance(row, dict) and _number(row.get("t")) is not None and _in_unit(row.get("p"), zero_ok=True)
 
@@ -386,6 +391,7 @@ _SHAPES = (
     ("clob", re.compile(r"/midpoint"), _priced("mid")),
     # A midpoint of 0 is no market; a side or last-trade price of 0 is still a price.
     ("clob", re.compile(r"/price"), _priced("price", zero_ok=True)),
+    ("clob", re.compile(r"/prices"), _object(_touches, "an object of 'BUY' and 'SELL' prices by token")),
     ("clob", re.compile(r"/last-trade-price"), _priced("price", zero_ok=True)),
     ("clob", re.compile(r"/books"), _rows(None, lambda row: _book(row) and _has_any("asset_id")(row), "order books with an asset id")),
     ("clob", re.compile(r"/book"), ("an order book with 'bids' and 'asks' levels", _book)),
@@ -473,7 +479,7 @@ def _get_json(url, rate_limiter, cache_key, ttl, body=None, read=None):
             _shared_cache.release(f"polymarket:{cache_key}")
 
 
-def _http_fetch(url, rate_limiter, body=None):
+def _http_fetch(url, rate_limiter, body=None, **options):
     """Public read honouring ``SPORTS_SKILLS_REPLAY`` (see ``_replay``).
 
     Returns (data_bytes, None) or (None, error_dict). In replay mode no network
@@ -483,10 +489,10 @@ def _http_fetch(url, rate_limiter, body=None):
     if body is None:
         return _replay.fetch(url, lambda: _live_http_fetch(url, rate_limiter))
     recorded = f"{url}#{hashlib.sha256(body).hexdigest()}"
-    return _replay.fetch(recorded, lambda: _live_http_fetch(url, rate_limiter, body))
+    return _replay.fetch(recorded, lambda: _live_http_fetch(url, rate_limiter, body, **options))
 
 
-def _live_http_fetch(url, rate_limiter, body=None):
+def _live_http_fetch(url, rate_limiter, body=None, timeout=30):
     rate_limiter.acquire()
     req = urllib.request.Request(url, data=body)
     if body is not None:
@@ -497,7 +503,7 @@ def _live_http_fetch(url, rate_limiter, body=None):
     req.add_header("Accept-Encoding", "gzip")
 
     try:
-        with urllib.request.urlopen(req, timeout=30, context=_tls.shared_context()) as resp:
+        with urllib.request.urlopen(req, timeout=timeout, context=_tls.shared_context()) as resp:
             raw = resp.read()
             if resp.headers.get("Content-Encoding") == "gzip":
                 raw = gzip.decompress(raw)
@@ -611,6 +617,8 @@ def _normalize_market(market):
         "end_date": market.get("endDate", ""),
         "created_at": market.get("createdAt", ""),
         "updated_at": market.get("updatedAt", ""),
+        # When these prices were true: the listing's own time, until ``_price_from_books`` reads the book.
+        "price_at": market.get("updatedAt", ""),
         "event_id": market.get("events", [{}])[0].get("id", "") if market.get("events") else "",
         "sports_market_type": market.get("sportsMarketType", ""),
         "game_id": market.get("gameId", ""),
@@ -621,6 +629,59 @@ def _normalize_market(market):
         "clob_token_ids": clob_token_ids,
         "tags": [t.get("label", "") if isinstance(t, dict) else t for t in (market.get("tags") or [])],
     }
+
+
+#: Markets of one ``/prices`` request (it takes 500 rows, two for each market), and of one listing.
+_MARKETS_PER_READ = 250
+_MARKETS_PRICED = 1000
+
+
+def _book_touches(token_ids):
+    """({token: {"BUY": best bid, "SELL": best ask}}, the time of the reply), or None for a failed read.
+
+    A token without an order book is absent. Never cached, so the time is the prices' own, and never
+    slow: a listing has a price to fall back on.
+    """
+    rows = [{"token_id": token_id, "side": side} for token_id in token_ids for side in ("BUY", "SELL")]
+    try:
+        raw, err = _http_fetch(f"{CLOB_BASE_URL}/prices", _clob_rate_limiter, json.dumps(rows).encode(), timeout=2)
+        touches = None if err else json.loads(raw.decode())
+    except Exception:
+        return None
+    if touches is None or _shape_error("clob", "/prices", touches):
+        return None
+    return touches, datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _price_from_books(markets):
+    """Price a listing's open two-way markets from their order books as they are now, in place.
+
+    Gamma's copy of a price can be minutes old. ``price`` becomes the middle of the book, ``buy_price`` what
+    a buyer pays and ``price_at`` the time of the read. A book without a price to buy at (``buy_prices``)
+    leaves no ``buy_price``. When the read fails, the listed prices stay, with the listing's own ``price_at``.
+    """
+    two_way = [m for m in markets if m["status"] == "active" and len(m["outcomes"]) == 2 and m["clob_token_ids"]]
+    two_way = two_way[:_MARKETS_PRICED]
+    parts = [two_way[i : i + _MARKETS_PER_READ] for i in range(0, len(two_way), _MARKETS_PER_READ)]
+    if not parts:
+        return
+    with ThreadPoolExecutor(len(parts)) as pool:
+        reads = list(pool.map(lambda part: _book_touches([m["clob_token_ids"][0] for m in part]), parts))
+    for part, read in zip(parts, reads):
+        if read is None:
+            continue
+        touches, read_at = read
+        for market in part:
+            touch = touches.get(market["clob_token_ids"][0]) or {}
+            bid, ask = _unit(touch.get("BUY")), _unit(touch.get("SELL"))
+            prices = buy_prices(bid, ask)
+            for outcome in market["outcomes"]:
+                outcome.pop("buy_price", None)
+            if prices:
+                middle = round((bid + ask) / 2, 4)
+                for outcome, price, buy_price in zip(market["outcomes"], (middle, round(1 - middle, 4)), prices):
+                    outcome.update(price=price, buy_price=buy_price)
+                market["price_at"] = read_at
 
 
 def _normalize_event(event):
@@ -715,6 +776,7 @@ def get_sports_markets(request_data):
             markets = []
 
         normalized = [_normalize_market(m) for m in markets]
+        _price_from_books(normalized)
 
         return _success(
             {
@@ -783,6 +845,7 @@ def get_sports_events(request_data):
             return _error("Unexpected Polymarket /events response")
 
         normalized = [_normalize_event(e) for e in events]
+        _price_from_books([m for e in normalized for m in e["markets"]])
 
         data = {"events": normalized, "count": len(normalized), "offset": query["offset"]}
         if sport:
@@ -865,6 +928,7 @@ def get_market_details(request_data):
             return _error(f"Market not found: {market_id or slug}")
 
         normalized = _normalize_market(response)
+        _price_from_books([normalized])
 
         return _success(normalized, f"Retrieved market: {normalized.get('question', '')}")
 
@@ -903,6 +967,7 @@ def get_event_details(request_data):
             return _error(f"Event not found: {event_id or slug}")
 
         normalized = _normalize_event(response)
+        _price_from_books(normalized["markets"])
 
         return _success(normalized, f"Retrieved event: {normalized.get('title', '')}")
 
@@ -1089,6 +1154,7 @@ def search_markets(request_data):
         sports_market_types (str): Filter by type (e.g. 'moneyline', 'spreads', 'totals')
         tag_id (int): Tag ID (default: 1 = Sports)
         limit (int): Max results (default: 20, max: 100)
+        live_prices (bool): False keeps the listing's prices (default: True)
     """
     try:
         params = request_data.get("params", {})
@@ -1208,6 +1274,8 @@ def search_markets(request_data):
         if attempted and len(failed_reads) == attempted:
             # Every read failed: that is an outage, not "no markets".
             return _error("Polymarket search failed: " + "; ".join(f"{f['stage']}: {f['message']}" for f in failed_reads))
+        if str(params.get("live_prices", True)).lower() != "false":
+            _price_from_books(all_markets[:limit])
         data = {
             "markets": all_markets[:limit],
             "count": len(all_markets[:limit]),
@@ -1354,7 +1422,7 @@ _ISO_DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
 _COMPACT_EVENT_KEYS = ("id", "title", "slug", "status", "game_start_time", "start_date", "end_date")
 _COMPACT_EVENT_KEYS += ("series_id", "market_count", "markets")
 _COMPACT_MARKET_KEYS = ("id", "question", "slug", "status", "sports_market_type", "game_id", "game_start_time")
-_COMPACT_MARKET_KEYS += ("end_date", "accepting_orders", "enable_order_book", "outcomes", "clob_token_ids")
+_COMPACT_MARKET_KEYS += ("end_date", "accepting_orders", "enable_order_book", "outcomes", "price_at", "clob_token_ids")
 
 
 def _parse_kickoff(value):
@@ -1552,12 +1620,13 @@ def get_todays_events(request_data):
                     isinstance(raw.get(key), bool) for key in ("active", "closed", "acceptingOrders", "enableOrderBook")
                 ):
                     unknown_market_state.append(str(raw.get("id") or raw.get("slug") or ""))
-            if compact:
-                normalized["markets"] = [
-                    {k: m[k] for k in _COMPACT_MARKET_KEYS if k in m} for m in normalized["markets"]
-                ]
-                normalized = {k: normalized[k] for k in _COMPACT_EVENT_KEYS if k in normalized}
             day_events.append(normalized)
+
+        _price_from_books([m for e in day_events for m in e["markets"]])
+        if compact:
+            for event in day_events:
+                event["markets"] = [{k: m[k] for k in _COMPACT_MARKET_KEYS if k in m} for m in event["markets"]]
+            day_events = [{k: e[k] for k in _COMPACT_EVENT_KEYS if k in e} for e in day_events]
 
         # A full page may hide more rows; skipped rows and unknown kickoffs were not checked.
         truncated = len(events) >= limit
@@ -1697,6 +1766,7 @@ def get_esports_events(request_data):
             normalized = [
                 e for e in normalized if query in e.get("title", "").lower() or query in e.get("slug", "").lower()
             ]
+        _price_from_books([m for e in normalized for m in e["markets"]])
         return _success(
             {"events": normalized, "count": len(normalized)},
             f"Retrieved {len(normalized)} esports events",

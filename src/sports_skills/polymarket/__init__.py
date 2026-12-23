@@ -278,6 +278,7 @@ def search_markets(
     sports_market_types: str | None = None,
     tag_id: int | None = None,
     limit: int = 20,
+    live_prices: bool = True,
 ) -> dict:
     """Find sports markets by keyword, sport, or market type.
 
@@ -288,6 +289,7 @@ def search_markets(
         sports_market_types: Filter by type ('moneyline', 'spreads', 'totals').
         tag_id: Tag ID (default: 1 = Sports).
         limit: Max results (default: 20, max: 100).
+        live_prices: False keeps the listing's prices, which can be minutes old (default: True).
     """
     return _search_markets(
         _req(
@@ -296,6 +298,7 @@ def search_markets(
             sports_market_types=sports_market_types,
             tag_id=tag_id,
             limit=limit,
+            live_prices=live_prices,
         )
     )
 

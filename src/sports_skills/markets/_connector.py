@@ -768,7 +768,7 @@ def _search_polymarket(
         return []
 
     try:
-        kwargs = {"query": entity, "tag_id": 1}
+        kwargs = {"query": entity, "tag_id": 1, "live_prices": at_buy_prices}
         # Use sport-based filtering for much better results
         if sport and sport in POLYMARKET_SPORTS:
             kwargs["sport"] = POLYMARKET_SPORTS[sport]
@@ -814,6 +814,7 @@ def _search_polymarket(
                 "game_start_time": market.get("game_start_time"),
                 "sports_market_type": market.get("sports_market_type", ""),
                 **({"price_kind": "book_ask" if buyable else "outcome_price"} if at_buy_prices else {}),
+                "price_at": market.get("price_at", ""),
                 "outcomes": outcomes,
             }
         )
