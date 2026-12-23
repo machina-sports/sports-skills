@@ -79,6 +79,7 @@ def ask(monkeypatch):
         name="Patrick Mahomes",
         timezone="America/Los_Angeles",
         season=SEASON,
+        box=None,
     ):
         monkeypatch.setattr(_espn_player, "_now", lambda: NOW)
         monkeypatch.setattr(_espn_player, "_cache_get", lambda key: None)
@@ -89,6 +90,7 @@ def ask(monkeypatch):
             return log if log and log.get("error") else {"games": [log] if log else [], "season_label": "2026-27"}
 
         monkeypatch.setattr(_espn_player, "player_game_log", game_log)
+        monkeypatch.setattr(_espn_player, "espn_summary", lambda path, event_id: box and box.get(event_id))
         schedule = {"error": True, "message": "down"} if last == "down" else {"last_game": last, "next_game": nxt}
         page = {"athlete": {"id": "3139477", "injuries": injuries}}
 
@@ -117,6 +119,43 @@ def ask(monkeypatch):
 
 
 MAHOMES = _found("3139477", "Patrick Mahomes", KC)
+
+
+def _box(detail, scores, *tables):
+    """ESPN's game summary: tables are (name, stat keys, {athlete id: his numbers})."""
+    return {
+        "header": {
+            "competitions": [
+                {
+                    "status": {"type": {"shortDetail": detail}},
+                    "competitors": [{"id": team, "score": score} for team, score in scores.items()],
+                }
+            ]
+        },
+        "boxscore": {
+            "players": [
+                {
+                    "statistics": [
+                        {
+                            "name": name,
+                            "keys": keys,
+                            "athletes": [
+                                {"athlete": {"id": pid}, "didNotPlay": not line, "stats": line}
+                                for pid, line in lines.items()
+                            ],
+                        }
+                        for name, keys, lines in tables
+                    ]
+                }
+            ]
+        },
+    }
+
+
+PASSING = ("passing", ["completions/passingAttempts", "passingYards"], {"3139477": ["9/14", "101"]})
+RUSHING = ("rushing", ["rushingAttempts", "rushingYards"], {"3139477": ["2", "11"], "99": ["8", "40"]})
+#: What ESPN's team schedule sends for an NBA game in progress: no score.
+UNSCORED = _event("402", SF, KC, "2026-12-22T04:25Z", "live", "3:10 - 2nd", (None, None))
 
 
 def test_names_the_current_team_and_both_games_in_the_callers_day(ask):
@@ -258,6 +297,91 @@ def test_a_game_in_progress_is_named_as_live(ask):
     assert "get_game_summary" in out["summary"]
 
 
+def test_a_game_in_progress_without_a_score_does_not_fail(ask):
+    out = ask([MAHOMES], nxt=UNSCORED)
+    assert "score" not in out["next_game"]
+    assert "Playing now: home against the San Francisco 49ers (3:10 - 2nd)." in out["summary"]
+    assert 'get_game_summary(event_id="402")' in out["summary"]
+
+
+def test_a_game_in_progress_has_the_players_line_so_far(ask):
+    out = ask([MAHOMES], nxt=UNSCORED, box={"402": _box("1:02 - 2nd", {"12": "10", "25": "14"}, PASSING)})
+    game = out["next_game"]
+    assert (game["score"], game["status_detail"]) == ("10-14", "1:02 - 2nd")
+    assert game["played"] is True
+    assert game["stats"] == {"completions/passingAttempts": "9/14", "passingYards": "101"}
+    assert (
+        "Playing now: home against the San Francisco 49ers, 10-14 (1:02 - 2nd)."
+        " Patrick Mahomes has played in it; the line so far is in next_game.stats." in out["summary"]
+    )
+    assert "get_game_summary" not in out["summary"]
+
+
+@pytest.mark.parametrize("status", ["period_break", "halftime", "delayed"])
+def test_a_break_in_the_game_still_has_the_players_line(ask, status):
+    yesterday = _event("400", KC, NE, "2026-12-21T01:15Z", "closed", "Final", ("20", "23"))
+    late = {**UNSCORED, "status": status, "start_time": "2026-12-21T07:30Z"}
+    out = ask([MAHOMES], last=yesterday, nxt=late, box={"402": _box("Half", {"12": "10", "25": "14"}, PASSING)})
+    assert out["next_game"]["stats"]["passingYards"] == "101"
+    assert "10-14 (Half)" in out["summary"] and "No game today" not in out["summary"]
+
+
+def test_a_line_in_several_tables_keeps_them_apart(ask):
+    # A pitcher who bats has "hits" in both tables.
+    out = ask([MAHOMES], nxt=UNSCORED, box={"402": _box("Half", {"12": "10", "25": "14"}, PASSING, RUSHING)})
+    assert out["next_game"]["stats"] == {
+        "passing": {"completions/passingAttempts": "9/14", "passingYards": "101"},
+        "rushing": {"rushingAttempts": "2", "rushingYards": "11"},
+    }
+
+
+def test_a_player_who_is_not_in_the_live_box_score_is_said_so(ask):
+    bench = ("", ["minutes", "points"], {"3139477": []})
+    for tables in ((bench,), ()):
+        out = ask([MAHOMES], nxt=UNSCORED, box={"402": _box("1:02 - 2nd", {"12": "10", "25": "14"}, *tables)})
+        assert out["next_game"]["played"] is False and out["next_game"]["stats"] is None
+        assert "Patrick Mahomes has no stat line in it so far." in out["summary"]
+
+
+def test_a_game_that_just_ended_takes_the_line_from_its_box_score(ask):
+    # ESPN's game log did not have a game that had ended over an hour before; its box score did.
+    earlier = {**LINE, "game_id": "390", "game_date": "2026-12-13T18:00:00.000+00:00"}
+    out = ask([MAHOMES], log=earlier, box={"401": _box("Final", {"12": "20", "17": "23"}, PASSING)})
+    assert out["last_game"]["played"] is True
+    assert out["last_game"]["stats"] == {"completions/passingAttempts": "9/14", "passingYards": "101"}
+    assert out["last_played"] is None
+    assert "lost 20-23; Patrick Mahomes played in it." in out["summary"]
+
+
+def test_a_game_log_that_fails_leaves_the_box_score(ask):
+    down = {"error": True, "message": "down"}
+    out = ask([MAHOMES], log=down, box={"401": _box("Final", {"12": "20", "17": "23"}, PASSING)})
+    assert out["last_game"]["played"] is True and out["last_game"]["stats"]["passingYards"] == "101"
+    assert ask([MAHOMES], log=down)["last_game"]["played"] is None
+
+
+def test_nba_live_stats_come_from_espn_when_the_nba_refuses(monkeypatch):
+    # cdn.nba.com answers servers with 403.
+    refused = {"error": True, "message": "HTTP 403 from cdn.nba.com", "status_code": 403}
+    monkeypatch.setattr(nba, "_get_player_live_stats", lambda request: refused)
+    asked = []
+
+    def status(path, params, *readers):
+        asked.append((path, params["player_name"]))
+        return {"next_game": {"stats": {"points": "31"}}}
+
+    monkeypatch.setattr(nba, "_espn_player_status", status)
+    out = nba.get_player_live_stats(player_name="Shai Gilgeous-Alexander")
+    assert out["status"] is True and out["data"]["next_game"]["stats"] == {"points": "31"}
+    assert asked == [("basketball/nba", "Shai Gilgeous-Alexander")]
+
+
+def test_nba_live_stats_keep_the_nbas_own_answer(monkeypatch):
+    monkeypatch.setattr(nba, "_get_player_live_stats", lambda request: {"stats": {"points": 31}})
+    monkeypatch.setattr(nba, "_espn_player_status", lambda *a: pytest.fail("ESPN was asked"))
+    assert nba.get_player_live_stats(player_name="Shai")["data"] == {"stats": {"points": 31}}
+
+
 def test_the_injury_comes_from_the_players_own_page(ask):
     # ESPN's league-wide injury report left out a quarterback on injured reserve; his page had it.
     listed = {
@@ -311,7 +435,7 @@ def missing_line(monkeypatch):
                     game("402", NEXT["start_time"], "STATUS_SCHEDULED"),
                 ]
                 data = {"events": [] if "seasontype" in url else events}
-            elif "/overview" in url or "/gamelog" in url:
+            elif "/overview" in url or "/gamelog" in url or "/summary?" in url:
                 data = {}
             elif url.endswith(".pdf"):
                 return None, {"error": True, "message": "Not published"}

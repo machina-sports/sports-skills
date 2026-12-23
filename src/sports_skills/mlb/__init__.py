@@ -250,7 +250,7 @@ def get_player_status(*, player_name: str, timezone: str | None = None) -> dict:
     Call this first for any question about one player ("is he playing tonight?", "how did he
     do?", "what team is he on?"): players change teams, so never assume the team. ``summary``
     says it in words. ``last_game`` has the player's stat line when they played in it, and
-    ``next_game`` can be a game in progress. ``season_stats`` has the season's totals and
+    ``next_game`` can be a game in progress, with the numbers so far. ``season_stats`` has the season's totals and
     the career's, so a question about those needs no other lookup.
 
     Args:
