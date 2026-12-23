@@ -192,7 +192,8 @@ message for other leagues (MLS, Brazil, Champions League, Euros, World Cup).
 Returns `data.events[]` (per meeting: `date`, `home_team`/`away_team`, `home_score`/
 `away_score`, `result` H/D/A, and a `stats` block with shots/SoT/corners when the
 source has them) plus `data.summary` (`total_meetings`, per-team `wins`+`goals`,
-`draws`). Only counts meetings played in a shared division; ESPN stays the fixture
+`draws`, and a `note` that names the league and the seasons counted: it is not the all-time
+record). Only counts meetings played in a shared division; ESPN stays the fixture
 authority for live/recent scores.
 
 Each entry in `data.teams[]` carries a `resolved` flag plus `matched_as` (the
