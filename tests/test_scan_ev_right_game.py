@@ -462,3 +462,71 @@ def test_a_priced_game_is_not_said_to_have_no_confirmed_market(venues):
     data = _scan(sport="nba", date="2026-12-13")["data"]
     assert [row["identifier"] for row in data["opportunities"]] == ["KXNBAGAME-26DEC13DETIND-IND"]
     assert not any("no confirmed market" in row["reason"] for row in data["skipped"])
+
+
+CELTICS = (("Boston Celtics", "BOS"), ("Miami Heat", "MIA"))
+
+
+@pytest.mark.parametrize("query", ["Boston vs Lakers", "Lakers @ Boston", "Philadelphia vs Celtics"])
+def test_a_city_and_a_nickname_that_do_not_meet_are_no_game(venues, query):
+    """'Boston vs Lakers' priced the Lakers' game against Philadelphia: Boston was never checked."""
+    venues.update(
+        games=[_espn_game(*CELTICS, "2026-12-25T19:30Z"), dict(_espn_game(*LAKERS, "2026-12-25T22:00Z"), id="2")],
+        more=[_listing("26DEC25MIABOS", ("BOS", "MIA"), "NBA"), _listing("26DEC25PHILAL", ("LAL", "PHI"), "NBA")],
+        bids={"BOS": ".55", "MIA": ".42", "LAL": ".55", "PHI": ".42"},
+    )
+    result = _scan(sport="nba", date="2026-12-25", query=query)
+    assert result["data"]["opportunities"] == [] and result["data"]["closest"] == []
+    assert result["message"].startswith(f"No game of {query}")
+
+
+@pytest.mark.parametrize("query", ["Philadelphia vs Lakers", "Philly vs Lakers", "LA vs 76ers", "Lakers @ Philadelphia"])
+def test_a_side_that_names_no_other_team_still_prices_the_game(venues, query):
+    venues.update(
+        games=[_espn_game(*CELTICS, "2026-12-25T19:30Z"), dict(_espn_game(*LAKERS, "2026-12-25T22:00Z"), id="2")],
+        more=[_listing("26DEC25MIABOS", ("BOS", "MIA"), "NBA"), _listing("26DEC25PHILAL", ("LAL", "PHI"), "NBA")],
+        bids={"BOS": ".55", "MIA": ".42", "LAL": ".55", "PHI": ".42"},
+    )
+    rows = _scan(sport="nba", date="2026-12-25", query=query)["data"]["opportunities"]
+    assert [row["identifier"] for row in rows] == ["KXNBAGAME-26DEC25PHILAL-LAL"]
+
+
+def _school(game, names):
+    """ESPN's location and short name of each school, home first."""
+    for row, (location, short) in zip(game["competitions"][0]["competitors"], names):
+        row["team"].update(location=location, shortDisplayName=short)
+    return game
+
+
+# A short name naming the school a second time rules nothing out, as before.
+@pytest.mark.parametrize("query", ["UMass vs Akron", "UMass @ Akron", "MASS vs Akron", "Massachusetts vs Akron", "UMass vs Massachusetts Minutemen"])
+def test_espns_short_name_of_a_school_names_it_beside_a_school_it_is_a_word_of(venues, query):
+    """'UMass' is Massachusetts by ESPN's short name, though it is also a word of UMass Lowell."""
+    massachusetts = (("Massachusetts Minutemen", "MASS"), ("Akron Zips", "AKR"))
+    lowell = (("UMass Lowell River Hawks", "UML"), ("Emerson Lions", "EMER"))
+    venues.update(
+        games=[
+            _school(_espn_game(*massachusetts, "2026-12-30T00:00Z"), (("Massachusetts", "UMass"), ("Akron", "Akron"))),
+            dict(_school(_espn_game(*lowell, "2026-12-30T00:00Z"), (("UMass Lowell", "UMass Lowell"), ("Emerson", "Emerson"))), id="2"),
+        ],
+        listing=dict(_listing("26DEC29AKRMASS", ("MASS", "AKR"), "NCAAMB"), title="Akron vs Massachusetts"),
+        bids={"ASS": ".55", "AKR": ".42"},
+    )
+    rows = _scan(sport="cbb", date="2026-12-29", query=query)["data"]["opportunities"]
+    assert [row["identifier"] for row in rows] == ["KXNCAAMBGAME-26DEC29AKRMASS-MASS"]
+
+
+def test_a_word_of_a_short_name_alone_names_no_school(venues):
+    """'Wash' is only part of ESPN's 'Wash St', so it rules nothing out, as before."""
+    washington_state = (("Washington State Cougars", "WSU"), ("Oregon State Beavers", "ORST"))
+    akron = (("Akron Zips", "AKR"), ("Kent State Golden Flashes", "KENT"))
+    venues.update(
+        games=[
+            _school(_espn_game(*washington_state, "2026-12-30T03:00Z"), (("Washington State", "Wash St"), ("Oregon State", "Oregon St"))),
+            dict(_school(_espn_game(*akron, "2026-12-30T00:00Z"), (("Akron", "Akron"), ("Kent State", "Kent St"))), id="2"),
+        ],
+        listing=dict(_listing("26DEC29KENTAKR", ("AKR", "KENT"), "NCAAMB"), title="Kent State vs Akron"),
+        bids={"AKR": ".55", "ENT": ".42"},
+    )
+    rows = _scan(sport="cbb", date="2026-12-29", query="Wash vs Akron")["data"]["opportunities"]
+    assert [row["identifier"] for row in rows] == ["KXNCAAMBGAME-26DEC29KENTAKR-AKR"]

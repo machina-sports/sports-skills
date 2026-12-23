@@ -3,7 +3,10 @@
 The scan keeps the base rule: the teams with every word asked, or else the teams with
 its last word ("Indy Pacers" is the Pacers). The last word alone may name two clubs
 ("Sox"), so the clubs a query names by nickname ("CHW White Sox", "Thunder vs Lakers")
-must each be a side of a game kept. The result is never more than the base rule.
+must each be a side of a game kept. Around one "vs", "v", "at" or "@", a side that names a
+team as a whole rules out every game that team is not in ("Boston vs Lakers" is no game
+unless they meet), and two sides naming teams must name both of a game's; a side that names
+no team ("Philly", "LA") rules nothing out. The result is never more than the base rule.
 """
 
 import pytest
@@ -239,6 +242,40 @@ def _base(query, games, last=True):
     return of(words) or (of(words[-1:]) if last else [])
 
 
+def _halves(query):
+    """The two sides of one "vs", "v", "at" or "@" (a leading "the" dropped), or None."""
+    tokens = query.lower().replace("@", " at ").split()
+    cuts = [n for n, token in enumerate(tokens) if token in ("vs", "vs.", "v", "at")]
+    if len(cuts) != 1:
+        return None
+    halves = [_normalize_name(" ".join(half)).split() for half in (tokens[: cuts[0]], tokens[cuts[0] + 1 :])]
+    return [half[1:] if half[:1] == ["the"] else half for half in halves]
+
+
+def _named(half, teams, nicknames):
+    """The league's teams a half names as a whole: name, code, city and nickname words, or a nickname.
+
+    "Philly" or "LA" names none (Kalshi's table writes the Clippers' city "Los Angeles").
+    """
+    asked = f" {' '.join(half)} "
+    found = {club for nickname, club in nicknames if f" {nickname} " in asked}
+    for name, abbreviation, location, nickname in teams:
+        words = _normalize_name(f"{'Los Angeles' if location == 'LA' else location} {nickname}").split()
+        if half and (half in (_normalize_name(name).split(), [_normalize_name(abbreviation)]) or set(half) <= set(words)):
+            found.add(name)
+    return found
+
+
+def _pair_keeps(game, halves, teams, nicknames):
+    """A half naming teams vetoes a game none of them plays in; two halves need two sides."""
+    sides = {game["home"]["name"], game["away"]["name"]}
+    named = [_named(half, teams, nicknames) for half in halves]
+    if any(teams_named and not teams_named & sides for teams_named in named):
+        return False
+    hit = [teams_named & sides for teams_named in named]
+    return not (hit[0] and hit[1] and len(hit[0] | hit[1]) == 1)
+
+
 def _queries(sport):
     """Every form of every team, and both teams of each game (and of two games that do not meet)."""
     teams, games = _league(sport)
@@ -250,8 +287,14 @@ def _queries(sport):
         rival = forms[games[(n + 1) % len(games)]["home"]["name"]]
         for first, second in ((away, home), (home, away), (home, rival)):
             for kind in range(4):
-                for between in (" ", " vs ", " at ", " @ "):
+                for between in (" ", " vs ", " at ", " @ ", " v ", " vs. "):
                     yield f"{first[kind]}{between}{second[kind]}"
+        # A city on one side, a nickname on the other ("Boston vs Lakers"), in both orders.
+        city = {team[0]: team[2] for team in teams}
+        for first, second in ((city[game["home"]["name"]], rival[2]), (city[game["away"]["name"]], home[2])):
+            for between in (" vs ", " at ", " @ ", " v ", " vs. "):
+                yield f"{first}{between}{second}"
+                yield f"{second}{between}{first}"
 
 
 @pytest.mark.parametrize("sport", ["nba", "nfl", "nhl", "mlb", "wnba"])
@@ -271,6 +314,9 @@ def test_a_query_drops_from_the_base_rule_only_games_a_club_it_names_is_not_in(s
         expected = base
         if clubs and not _base(query, games, last=False):
             expected = [g for g in base if all(team in (g["home"]["name"], g["away"]["name"]) for team in clubs)]
+        halves = _halves(query)
+        if halves and not _base(query, games, last=False):
+            expected = [g for g in expected if _pair_keeps(g, halves, teams, nicknames)]
         got = _games_of(query, games, sport)
         if got != expected:
             wrong.append((query, [g["event_id"] for g in base], [g["event_id"] for g in got]))
@@ -279,9 +325,13 @@ def test_a_query_drops_from_the_base_rule_only_games_a_club_it_names_is_not_in(s
 
 def _slate(*pairs):
     return [
-        {"event_id": str(n), "away": {"name": away, "abbreviation": a}, "home": {"name": home, "abbreviation": h}}
-        for n, ((away, a), (home, h)) in enumerate(pairs, 1)
+        {"event_id": str(n), "away": _side(*away), "home": _side(*home)}
+        for n, (away, home) in enumerate(pairs, 1)
     ]
+
+
+def _side(name, abbreviation, location=None):
+    return {"name": name, "abbreviation": abbreviation, **({"location": location} if location else {})}
 
 
 RED = (("New York Yankees", "NYY"), ("Boston Red Sox", "BOS"))
@@ -379,3 +429,240 @@ def test_the_games_a_query_names(sport, query, pairs, named):
 def test_two_clubs_that_meet_name_their_game(first, second, between):
     games = _slate(THUNDER, LAKERS, CLIPPERS)
     assert [game["event_id"] for game in _games_of(f"{first}{between}{second}", games, "nba")] == ["1"]
+
+
+CELTICS = (("Miami Heat", "MIA"), ("Boston Celtics", "BOS"))
+
+
+@pytest.mark.parametrize("between", [" vs ", " vs. ", " v ", " at ", " @ "])
+@pytest.mark.parametrize(
+    "first, second, named",
+    [
+        # A city on one side, a nickname on the other: no game unless the two meet.
+        ("Boston", "Lakers", []),
+        ("Lakers", "Boston", []),
+        ("Philadelphia", "Celtics", []),
+        ("Boston", "Heat", ["1"]),
+        ("Miami", "Boston", ["1"]),
+        ("Philadelphia", "Lakers", ["2"]),
+        ("Los Angeles", "76ers", ["2"]),
+        # Kalshi's code for a club is one of its names.
+        ("WAS", "Raptors", ["3"]),
+    ],
+)
+def test_each_side_of_a_vs_names_a_team_of_the_game(between, first, second, named):
+    games = _slate(CELTICS, LAKERS, (("Toronto Raptors", "TOR"), ("Washington Wizards", "WSH")))
+    assert [game["event_id"] for game in _games_of(f"{first}{between}{second}", games, "nba")] == named
+
+
+GSW = (("Golden State Warriors", "GS"), ("Denver Nuggets", "DEN"))
+
+
+@pytest.mark.parametrize(
+    "sport, query, pairs, named",
+    [
+        # A side the scan does not know as a team rules nothing out, as before.
+        ("nba", "Philly vs Lakers", [CELTICS, LAKERS], ["2"]),
+        ("nba", "LA vs 76ers", [CELTICS, LAKERS], ["2"]),
+        ("nba", "L.A. vs 76ers", [CELTICS, LAKERS], ["2"]),
+        ("nfl", "LA vs Seahawks", [RAMS], ["1"]),
+        ("nba", "the GSW vs Nuggets", [GSW], ["1"]),
+        # Kalshi's code names its club, which then rules out a game it is not in.
+        ("nba", "GSW vs Celtics", [CELTICS, GSW], []),
+        # A side names a club of the league even when it does not play that day.
+        ("nba", "Boston vs Lakers", [LAKERS], []),
+        ("nba", "the Boston vs Lakers", [LAKERS], []),
+        ("nba", "BOS Celtics vs Lakers", [LAKERS], []),
+        # A club's ESPN name is not a word of a city: "LA" is not the Clippers.
+        ("nba", "LA vs 76ers", [CELTICS, LAKERS, (("Denver Nuggets", "DEN"), ("LA Clippers", "LAC"))], ["2"]),
+        # A school is named by some of its words; "A&T" is not "at".
+        # A school's code names no one school: "Ohio" leaves Miami (OH) at Toledo, as before.
+        ("cfb", "Ohio vs Toledo", [(("Ohio Bobcats", "OHIO"), ("Kent State Golden Flashes", "KENT")), (("Miami (OH) RedHawks", "M-OH"), ("Toledo Rockets", "TOL"))], ["2"]),
+        (
+            "cbb",
+            "North Carolina A&T vs Howard",
+            [
+                (("Howard Bison", "HOW", "Howard"), ("Morgan State Bears", "MORG", "Morgan State")),
+                (("North Carolina A&T Aggies", "NCAT", "North Carolina A&T"), ("Elon Phoenix", "ELON", "Elon")),
+            ],
+            [],
+        ),
+        ("cfb", "WSU vs Washington State Cougars", [(("Washington Huskies", "WASH"), ("Washington State Cougars", "WSU"))], ["1"]),
+        ("cbb", "Murray St vs Mountaineers", [(("Murray State Racers", "MUR"), ("Mount St. Mary's Mountaineers", "MSM"))], ["1"]),
+        ("cfb", "Washington St vs Bears", [(("Washington St. Louis Bears", "WUSL"), ("Washington State Cougars", "WSU"))], ["1"]),
+        # Two sides naming teams name both teams of the game.
+        ("nba", "Los Angeles vs Lakers", [CLIPPERS], ["1"]),
+        ("nba", "Boston vs Celtics", [CELTICS], []),
+        ("nba", "GSW vs Warriors", [GSW], []),
+        ("nba", "BOS Celtics vs Boston", [CELTICS], []),
+        # Two separators: the rules before stand.
+        ("nba", "Boston at Philadelphia vs Lakers", [CELTICS, LAKERS], ["2"]),
+    ],
+)
+def test_a_side_rules_out_only_the_games_its_team_is_not_in(sport, query, pairs, named):
+    assert [game["event_id"] for game in _games_of(query, _slate(*pairs), sport)] == named
+
+
+@pytest.mark.parametrize(
+    "sport, query, pairs, named",
+    [
+        # "A&T", "(OH)" and "&" inside a name are not a "vs".
+        ("cbb", "North Carolina A&T vs Howard", [(("Howard Bison", "HOW"), ("North Carolina A&T Aggies", "NCAT"))], ["1"]),
+        ("cbb", "NC A&T Aggies vs Howard", [(("Howard Bison", "HOW"), ("North Carolina A&T Aggies", "NCAT"))], ["1"]),
+        (
+            "cbb",
+            "NC A&T Aggies",
+            [
+                (("Howard Bison", "HOW"), ("North Carolina A&T Aggies", "NCAT")),
+                (("Alabama Crimson Tide", "ALA"), ("Texas A&M Aggies", "TA&M")),
+            ],
+            ["1", "2"],
+        ),
+        ("cbb", "Miami (OH) at Toledo", [(("Miami (OH) RedHawks", "M-OH"), ("Toledo Rockets", "TOL"))], ["1"]),
+        ("cfb", "Texas A&M v LSU", [(("LSU Tigers", "LSU"), ("Texas A&M Aggies", "TA&M"))], ["1"]),
+        ("epl", "Brighton & Hove Albion vs Arsenal", [(("Arsenal", "ARS"), ("Brighton & Hove Albion", "BHA"))], ["1"]),
+        ("epl", "Brighton & Hove Albion v Chelsea", [(("Arsenal", "ARS"), ("Brighton & Hove Albion", "BHA"))], []),
+    ],
+)
+def test_a_name_with_a_and_or_brackets_is_not_split(sport, query, pairs, named):
+    assert [game["event_id"] for game in _games_of(query, _slate(*pairs), sport)] == named
+
+
+_KEYS = ("name", "abbreviation", "location", "mascot", "short_name")
+
+
+def _espn(event_id, away, home):
+    return {"event_id": event_id, "away": dict(zip(_KEYS, away)), "home": dict(zip(_KEYS, home))}
+
+
+# Rows as ESPN gives them on those dates.
+_JAN16 = [
+    _espn("401917616", ("Saint Mary's Gaels", "SMC", "Saint Mary's", "Gaels", "Saint Mary's"), ("Pepperdine Waves", "PEPP", "Pepperdine", "Waves", "Pepperdine")),
+    _espn("401920934", ("Fairfield Stags", "FAIR", "Fairfield", "Stags", "Fairfield"), ("Mount St. Mary's Mountaineers", "MSM", "Mount St. Mary's", "Mountaineers", "Mount St Marys")),
+    _espn("401902336", ("Ole Miss Rebels", "MISS", "Ole Miss", "Rebels", "Ole Miss"), ("Auburn Tigers", "AUB", "Auburn", "Tigers", "Auburn")),
+    _espn("401902339", ("Mississippi State Bulldogs", "MSST", "Mississippi State", "Bulldogs", "Mississippi St"), ("Georgia Bulldogs", "UGA", "Georgia", "Bulldogs", "Georgia")),
+]
+_OCT3 = [
+    _espn("401858252", ("Syracuse Orange", "SYR", "Syracuse", "Orange", "Syracuse"), ("UConn Huskies", "CONN", "UConn", "Huskies", "UConn")),
+    _espn("401867899", ("Wagner Seahawks", "WAG", "Wagner", "Seahawks", "Wagner"), ("Central Connecticut Blue Devils", "CCSU", "Central Connecticut", "Blue Devils", "C Connecticut")),
+]
+_MAR6 = [
+    _espn("401918251", ("Duke Blue Devils", "DUKE", "Duke", "Blue Devils", "Duke"), ("North Carolina Tar Heels", "UNC", "North Carolina", "Tar Heels", "North Carolina")),
+    _espn("401927328", ("Duquesne Dukes", "DUQ", "Duquesne", "Dukes", "Duquesne"), ("Davidson Wildcats", "DAV", "Davidson", "Wildcats", "Davidson")),
+]
+_NOV28 = [
+    _espn("401858312", ("Duke Blue Devils", "DUKE", "Duke", "Blue Devils", "Duke"), ("Wake Forest Demon Deacons", "WAKE", "Wake Forest", "Demon Deacons", "Wake Forest")),
+    _espn("401869947", ("Coastal Carolina Chanticleers", "CCU", "Coastal Carolina", "Chanticleers", "Coastal"), ("James Madison Dukes", "JMU", "James Madison", "Dukes", "James Madison")),
+]
+_SPARKS = [
+    _espn("401857075", ("Los Angeles Sparks", "LA"), ("Chicago Sky", "CHI")),
+    _espn("401857076", ("Connecticut Sun", "CON"), ("Phoenix Mercury", "PHX")),
+]
+_MIAMIS = [
+    _espn("401918139", ("Virginia Cavaliers", "UVA", "Virginia", "Cavaliers", "Virginia"), ("Miami Hurricanes", "MIA", "Miami", "Hurricanes", "Miami")),
+    _espn("401911096", ("Miami (OH) RedHawks", "M-OH", "Miami (OH)", "RedHawks", "Miami OH"), ("Kent State Golden Flashes", "KENT", "Kent State", "Golden Flashes", "Kent State")),
+]
+_DEC26 = [
+    _espn("401910187", ("Portland Trail Blazers", "POR", "Portland", "Trail Blazers", "Trail Blazers"), ("Washington Wizards", "WSH", "Washington", "Wizards", "Wizards")),
+    _espn("401910194", ("Memphis Grizzlies", "MEM", "Memphis", "Grizzlies", "Grizzlies"), ("LA Clippers", "LAC", "LA", "Clippers", "Clippers")),
+]
+_DEC25 = [
+    _espn("401909098", ("Miami Heat", "MIA", "Miami", "Heat", "Heat"), ("Boston Celtics", "BOS", "Boston", "Celtics", "Celtics")),
+    _espn("401909101", ("Denver Nuggets", "DEN", "Denver", "Nuggets", "Nuggets"), ("Golden State Warriors", "GS", "Golden State", "Warriors", "Warriors")),
+]
+_DEC29 = [
+    _espn("401921824", ("South Carolina State Bulldogs", "SCST", "South Carolina State", "Bulldogs", "SC State"), ("South Carolina Gamecocks", "SC", "South Carolina", "Gamecocks", "South Carolina")),
+]
+_CHARGERS = [
+    _espn("401873150", ("Los Angeles Chargers", "LAC"), ("Miami Dolphins", "MIA")),
+    _espn("401873152", ("Tennessee Titans", "TEN"), ("Las Vegas Raiders", "LV")),
+]
+
+
+@pytest.mark.parametrize(
+    "sport, slate, query, named",
+    [
+        # Words of a longer name are not that name: St. Mary's is not Mount St. Mary's.
+        ("cbb", _JAN16, "St. Mary's vs Pepperdine", ["401917616"]),
+        ("cbb", _JAN16, "St Mary's vs Pepperdine", ["401917616"]),
+        ("cbb", _JAN16, "Pepperdine @ St. Mary's", ["401917616"]),
+        ("cbb", _JAN16, "Saint Mary's vs Pepperdine", ["401917616"]),
+        # Connecticut is not Central Connecticut, Mississippi is not Mississippi State.
+        ("cfb", _OCT3, "Connecticut at Syracuse", ["401858252"]),
+        ("cbb", _JAN16, "Mississippi vs Auburn", ["401902336"]),
+        # A possessive is the team: "LA's" is LA, not Las Vegas; "Duke's" is Duke, not the Dukes.
+        ("wnba", _SPARKS, "LA's vs Chicago Sky", ["401857075"]),
+        ("nfl", _CHARGERS, "LA's vs Miami Dolphins", ["401873150"]),
+        ("cbb", _MAR6, "Duke's vs North Carolina", ["401918251"]),
+        ("cbb", _MAR6, "Duke\u2019s @ North Carolina", ["401918251"]),
+        ("cfb", _NOV28, "Duke's vs Wake Forest", ["401858312"]),
+        # A whole name still rules out the games its team is not in.
+        ("cbb", _JAN16, "Saint Mary's vs Auburn", []),
+        ("cbb", _JAN16, "Mount St. Mary's vs Pepperdine", []),
+        ("cbb", _JAN16, "Mississippi State vs Auburn", []),
+        ("cbb", _JAN16, "Mississippi St vs Auburn", []),
+        ("cfb", _OCT3, "Central Connecticut vs Syracuse", []),
+        ("cbb", _MAR6, "Duquesne vs North Carolina", []),
+        ("cbb", _MAR6, "Dukes vs North Carolina", []),
+        ("nfl", _CHARGERS, "Las Vegas vs Miami Dolphins", []),
+        ("cbb", _MAR6, "Duke's vs Davidson", ["401927328"]),
+        ("nba", _DEC25, "Boston's vs Celtics", []),
+        # "Tar Heel's" is no name with an "'s", so it does not rule out games as "Tar Heels" would.
+        ("cbb", _MAR6, "Tar Heel's vs Davidson", ["401927328"]),
+        ("cbb", _MIAMIS, "Miami's vs Kent State", ["401911096"]),
+        ("nba", _DEC25, "LA Lakers vs Celtics", []),
+        # A whole name of one school leaves a school it is a word of ("Miami" of Miami (OH)).
+        ("cbb", _MIAMIS, "Miami vs Kent State", ["401911096"]),
+        # ESPN's "LA" of the Clippers is no one club, and a side that is no whole name is not a second name.
+        ("nba", _DEC26, "LA vs Wizards", ["401910187"]),
+        ("nba", _DEC25, "Golden vs Warriors", ["401909101"]),
+        # A code of one side that is also a word of the other side's name is not the same team twice.
+        ("cbb", _DEC29, "SC vs South Carolina Gamecocks", ["401921824"]),
+        ("cbb", _DEC29, "South Carolina Gamecocks @ SC", ["401921824"]),
+        ("cbb", _DEC29, "SC vs South Carolina", ["401921824"]),
+    ],
+)
+def test_a_side_rules_games_out_only_by_a_whole_name(sport, slate, query, named):
+    assert [game["event_id"] for game in _games_of(query, slate, sport)] == named
+
+
+def _pair(*rows):
+    return [_espn(event_id, away, home) for event_id, (away, home) in rows]
+
+
+_SC = ("South Carolina Gamecocks", "SC", "South Carolina", "Gamecocks", "South Carolina")
+_USC = ("USC Trojans", "USC", "USC", "Trojans", "USC")
+_OHIO_STATE = ("Ohio State Buckeyes", "OSU", "Ohio State", "Buckeyes", "Ohio State")
+_OKLAHOMA_STATE = ("Oklahoma State Cowboys", "OKST", "Oklahoma State", "Cowboys", "Oklahoma St")
+_MICHIGAN = ("Michigan Wolverines", "MICH", "Michigan", "Wolverines", "Michigan")
+_MICHIGAN_STATE = ("Michigan State Spartans", "MSU", "Michigan State", "Spartans", "Michigan St")
+_BOSTON_U = ("Boston University Terriers", "BU", "Boston University", "Terriers", "Boston U")
+_ARMY = ("Army Black Knights", "ARMY", "Army", "Black Knights", "Army")
+
+
+# A code or short word several schools are written by ("USC", "OSU", "MSU", "BU", "NU",
+# "OU", "CSU", "Jax") rules out no game, though one school on the slate has it as its code.
+@pytest.mark.parametrize(
+    "sport, query, rows, named",
+    [
+        ("cfb", "USC vs Clemson", [("401856764", (_SC, ("Clemson Tigers", "CLEM", "Clemson", "Tigers", "Clemson"))), ("401858543", (_USC, ("UCLA Bruins", "UCLA", "UCLA", "Bruins", "UCLA")))], ["401856764"]),
+        ("cfb", "SC vs Washington", [("401858478", (("Washington Huskies", "WASH", "Washington", "Huskies", "Washington"), _USC)), ("401856709", (("Kentucky Wildcats", "UK", "Kentucky", "Wildcats", "Kentucky"), _SC))], ["401858478"]),
+        ("cbb", "USC vs Missouri", [("401902337", (_SC, ("Missouri Tigers", "MIZ", "Missouri", "Tigers", "Missouri"))), ("401921860", (("Wisconsin Badgers", "WIS", "Wisconsin", "Badgers", "Wisconsin"), _USC))], ["401902337"]),
+        ("cfb", "OSU vs Kansas", [("401856877", (("Kansas Jayhawks", "KU", "Kansas", "Jayhawks", "Kansas"), _OKLAHOMA_STATE)), ("401858540", (_MICHIGAN, _OHIO_STATE))], ["401856877"]),
+        ("cfb", "OSU vs Fresno State", [("401860927", (("Oregon State Beavers", "ORST", "Oregon State", "Beavers", "Oregon St"), ("Fresno State Bulldogs", "FRES", "Fresno State", "Bulldogs", "Fresno St"))), ("401858540", (_MICHIGAN, _OHIO_STATE))], ["401860927"]),
+        ("cfb", "MSU vs Liberty", [("401871063", (("Liberty Flames", "LIB", "Liberty", "Flames", "Liberty"), ("Missouri State Bears", "MOST", "Missouri State", "Bears", "Missouri St"))), ("401858542", (_MICHIGAN_STATE, ("Rutgers Scarlet Knights", "RUTG", "Rutgers", "Scarlet Knights", "Rutgers")))], ["401871063"]),
+        ("cbb", "MSU vs Georgia", [("401902339", (("Mississippi State Bulldogs", "MSST", "Mississippi State", "Bulldogs", "Mississippi St"), ("Georgia Bulldogs", "UGA", "Georgia", "Bulldogs", "Georgia"))), ("401921921", (("Oregon Ducks", "ORE", "Oregon", "Ducks", "Oregon"), _MICHIGAN_STATE))], ["401902339"]),
+        ("cbb", "BU vs UCF", [("401922707", (("UCF Knights", "UCF", "UCF", "Knights", "UCF"), ("Baylor Bears", "BAY", "Baylor", "Bears", "Baylor"))), ("401923412", (_BOSTON_U, _ARMY))], ["401922707"]),
+        ("cbb", "BU vs Xavier", [("401920636", (("Xavier Musketeers", "XAV", "Xavier", "Musketeers", "Xavier"), ("Butler Bulldogs", "BTLR", "Butler", "Bulldogs", "Butler"))), ("401923412", (_BOSTON_U, _ARMY))], ["401920636"]),
+        ("cbb", "NU vs Iowa", [("401921922", (("Iowa Hawkeyes", "IOWA", "Iowa", "Hawkeyes", "Iowa"), ("Nebraska Cornhuskers", "NEB", "Nebraska", "Cornhuskers", "Nebraska"))), ("401921923", (("Rutgers Scarlet Knights", "RUTG", "Rutgers", "Scarlet Knights", "Rutgers"), ("Northwestern Wildcats", "NU", "Northwestern", "Wildcats", "Northwestern")))], ["401921922"]),
+        ("cbb", "OU vs EMU", [("401911098", (("Eastern Michigan Eagles", "EMU", "Eastern Michigan", "Eagles", "E Michigan"), ("Ohio Bobcats", "OHIO", "Ohio", "Bobcats", "Ohio"))), ("401902342", (("Oklahoma Sooners", "OU", "Oklahoma", "Sooners", "Oklahoma"), ("Texas Longhorns", "TEX", "Texas", "Longhorns", "Texas")))], ["401911098"]),
+        ("cbb", "CSU vs UC Irvine", [("401917457", (("Cal State Northridge Matadors", "CSUN", "Cal State Northridge", "Matadors", "CSU Northridge"), ("UC Irvine Anteaters", "UCI", "UC Irvine", "Anteaters", "UC Irvine"))), ("401927791", (("Oregon State Beavers", "ORST", "Oregon State", "Beavers", "Oregon St"), ("Colorado State Rams", "CSU", "Colorado State", "Rams", "Colorado St")))], ["401917457"]),
+        ("cbb", "Jax vs Sam Houston", [("401905627", (("Jacksonville State Gamecocks", "JXST", "Jacksonville State", "Gamecocks", "Jax State"), ("Sam Houston Bearkats", "SHSU", "Sam Houston", "Bearkats", "Sam Houston"))), ("401905414", (("Jacksonville Dolphins", "JAX", "Jacksonville", "Dolphins", "Jacksonville"), ("West Florida Argonauts", "UWF", "West Florida", "Argonauts", "West Florida")))], ["401905627"]),
+        # A school's whole name still rules out the games it is not in.
+        ("cfb", "South Carolina vs Washington", [("401858478", (("Washington Huskies", "WASH", "Washington", "Huskies", "Washington"), _USC)), ("401856709", (("Kentucky Wildcats", "UK", "Kentucky", "Wildcats", "Kentucky"), _SC))], []),
+        ("cfb", "Ohio State vs Kansas", [("401856877", (("Kansas Jayhawks", "KU", "Kansas", "Jayhawks", "Kansas"), _OKLAHOMA_STATE)), ("401858540", (_MICHIGAN, _OHIO_STATE))], []),
+        ("cbb", "Boston University vs Xavier", [("401920636", (("Xavier Musketeers", "XAV", "Xavier", "Musketeers", "Xavier"), ("Butler Bulldogs", "BTLR", "Butler", "Bulldogs", "Butler"))), ("401923412", (_BOSTON_U, _ARMY))], []),
+    ],
+)
+def test_a_code_schools_share_rules_out_no_game(sport, query, rows, named):
+    assert [game["event_id"] for game in _games_of(query, _pair(*rows), sport)] == named
