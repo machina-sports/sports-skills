@@ -768,47 +768,61 @@ def _only_at(pick, pairs):
     return found[0] if len(found) == 1 else None
 
 
-#: ESPN gives a school one team id for both sports: each one's other sport, its path, and ESPN's group for all of Division I.
+#: ESPN gives a school one team id for both sports: each one's other sport and its path.
 _OTHER_COLLEGE_SPORT = {
-    "basketball/mens-college-basketball": ("football", "football/college-football", 90),
-    "football/college-football": ("basketball", "basketball/mens-college-basketball", 50),
+    "basketball/mens-college-basketball": ("football", "football/college-football"),
+    "football/college-football": ("basketball", "basketball/mens-college-basketball"),
 }
 
 
-def other_team_today(sport_path, team_id, events):
-    """``{"other_team_today": {...}}``: the game that the same school's football or basketball team has today, or ``{}``.
+def other_team_games(sport_path, team_id, events):
+    """``{"other_team_games": {...}}``: what the same school's football or basketball team plays today and played
+    yesterday, or ``{}``.
 
     A question that names a school and no sport is answered from one schedule. "Does Air Force play today?" got a "no"
-    from the basketball schedule on the day of its bowl.
+    from the basketball schedule on the day of its bowl, and "Did Ole Miss win last night?" one from the football
+    schedule after a basketball win.
     """
     now = time.time()
-    if not any(event["start_ts"] and abs(event["start_ts"] - now) < 200 * 86400 for event in events):
-        return {}  # A past season.
-    sport, path, division = _OTHER_COLLEGE_SPORT[sport_path]
-    # ESPN's day is Eastern, and its last games end long after midnight there.
-    day = datetime.datetime.fromtimestamp(now - 5 * 3600, ZoneInfo("America/New_York")).strftime("%Y%m%d")
+    if events and not any(event["start_ts"] and abs(event["start_ts"] - now) < 200 * 86400 for event in events):
+        return {}  # A past season. A football team without a bowl has an empty page in December.
+    sport, path = _OTHER_COLLEGE_SPORT[sport_path]
     try:
-        params = {"dates": day, "groups": division, "limit": 500}
-        page = espn_with_deadline(time.monotonic() + 3, espn_request, path, "scoreboard", params, max_retries=0)
+        # Without a season ESPN sends the part of the year being played, bowls and tournaments included.
+        page = espn_with_deadline(time.monotonic() + 3, espn_request, path, f"teams/{team_id}/schedule", max_retries=0)
     except TimeoutError:
         return {}
+
+    def day(seconds):
+        # ESPN's day is Eastern, and its last games end long after midnight there.
+        return datetime.datetime.fromtimestamp(seconds - 5 * 3600, ZoneInfo("America/New_York")).date()
+
+    games = []
     for event in page.get("events") or []:
+        start = epoch_seconds(event.get("date"))
+        if start is None or not 0 <= (day(now) - day(start)).days <= 1:
+            continue
         competition = event["competitions"][0]
-        if any(side["team"]["id"] == str(team_id) for side in competition["competitors"]):
-            status = competition.get("status", {}).get("type", {}).get("name", "")
-            note = event_note(competition)
-            return {
-                "other_team_today": {
-                    "note": f"The school's {sport} team has this game today. This schedule is not about it: when the "
-                    "question names no sport, name this game too.",
-                    "sport": sport,
-                    "name": game_name(event, competition),
-                    "start_time": event["date"],
-                    "status": ESPN_STATUS_MAP.get(status, status),
-                    **({"event_note": note} if note else {}),
-                }
-            }
-    return {}
+        name = competition.get("status", {}).get("type", {}).get("name", "")
+        row = {"name": game_name(event, competition), "start_time": event["date"], "status": ESPN_STATUS_MAP.get(name, name)}
+        winner, loser = (
+            next((side for side in competition["competitors"] if side.get("winner") is won), None) for won in (True, False)
+        )
+        if row["status"] == "closed" and winner and loser:
+            row["result"] = (
+                f"{winner['team']['displayName']} beat {loser['team']['displayName']} "
+                f"{winner['score']['displayValue']}-{loser['score']['displayValue']}"
+            )
+        if event_note(competition):
+            row["event_note"] = event_note(competition)
+        games.append(row)
+    if not games:
+        return {}
+    note = (
+        f"What the school's {sport} team plays today or played yesterday. This schedule is not about it: when the "
+        "question names no sport, answer with this too."
+    )
+    return {"other_team_games": {"note": note, "sport": sport, "games": games}}
 
 
 def _days_off(last, nxt):

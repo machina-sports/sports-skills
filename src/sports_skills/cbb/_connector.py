@@ -43,7 +43,7 @@ from sports_skills._espn_base import (
     normalize_summary_odds,
     normalize_team_schedule,
     normalize_team_stats,
-    other_team_today,
+    other_team_games,
     player_tops,
     schedule_bookends,
     scoreboard_coverage,
@@ -563,7 +563,7 @@ def get_team_schedule(request_data):
         },
         "events": events,
         **schedule_bookends(events),
-        **other_team_today(SPORT_PATH, team_id, events),
+        **other_team_games(SPORT_PATH, team_id, events),
         # Prefer the requested season: ESPN's envelope reports the *current*
         # season regardless of the season filter applied to the events.
         "season": _echo_season(season, data),

@@ -144,7 +144,7 @@ def get_team_schedule(*, team_id: str, season: int | None = None, season_type: s
         season_type: "regular", "postseason" (alias "playoffs"), "preseason", or "all"
             (regular + postseason). Omitted, ESPN's default (regular season) is returned.
 
-    ``other_team_today`` is the game that the school's football team has today, when it has one.
+    ``other_team_games`` has what the school's football team plays today or played yesterday, if anything.
     """
     return wrap(_get_team_schedule(_params(team_id=team_id, season=season, season_type=season_type)))
 
