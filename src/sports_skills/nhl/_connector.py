@@ -494,6 +494,7 @@ def get_team_schedule(request_data):
     events = data["events"]
 
     team_info = data.get("team", {})
+    past = past_season_note(season, SPORT_PATH, data)
     return {
         "team": {
             "id": str(team_info.get("id", team_id)),
@@ -502,11 +503,12 @@ def get_team_schedule(request_data):
         },
         "events": events,
         **season_bookends(SPORT_PATH, _normalize_event, events, team_id, season, params.get("season_type")),
-        **other_team_games(SPORT_PATH, team_id, events),
+        # What the other team plays today has no place beside a past season, also when its page has no games.
+        **({} if past else other_team_games(SPORT_PATH, team_id, events)),
         # Prefer the requested season: ESPN's envelope reports the *current*
         # season regardless of the season filter applied to the events.
         "season": _echo_season(season, data),
-        **past_season_note(season, SPORT_PATH, data),
+        **past,
         "count": len(events),
     }
 
