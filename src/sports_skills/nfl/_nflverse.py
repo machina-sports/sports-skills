@@ -435,6 +435,15 @@ def _normalize_roster_row(row: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+#: What each of a player's scores is worth to himself. A touchdown pass is the catcher's, and ``pt_return_tds`` are
+#: the touchdowns a punter gave up.
+_POINTS = {
+    "rushing_tds": 6, "receiving_tds": 6, "special_teams_tds": 6, "def_tds": 6, "fumble_recovery_tds": 6,
+    "rushing_2pt_conversions": 2, "receiving_2pt_conversions": 2, "def_2pt_made": 2, "def_safeties": 2,
+    "fg_made": 3, "pat_made": 1,
+}  # fmt: skip
+
+
 def _normalize_player_stats_row(row: Mapping[str, Any]) -> dict[str, Any]:
     base = {
         "player_id": str(_pick(row, "player_id", "gsis_id", default="")),
@@ -463,6 +472,8 @@ def _normalize_player_stats_row(row: Mapping[str, Any]) -> dict[str, Any]:
         normalized = _normalize_value(value)
         if normalized is not None:
             stats[str(key)] = normalized
+    if _POINTS.keys() & row.keys():
+        stats["points_scored"] = int(sum(worth * (stats.get(name) or 0) for name, worth in _POINTS.items()))
     base["stats"] = stats
     return base
 

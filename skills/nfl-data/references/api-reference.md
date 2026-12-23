@@ -218,7 +218,7 @@ Get normalized nflverse player stat rows. **Returns regular-season totals by def
 - `limit` (int, optional): Max rows to return, applied after `sort_by`
 - `fields` (str, optional): Comma-separated columns to keep; always keeps `player_id`, `player_name`, `position`, `team`, `week`
 
-Returns `players[]`, each with identity fields (`player_id`, `player_name`, `position`, `team`) plus a `stats` object containing backend columns (completions, passing_yards, passing_tds, rushing_yards, etc.). Season aggregates include `games`; only `summary_level="week"` rows carry `week`, `game_id`, and `opponent_team`.
+Returns `players[]`, each with identity fields (`player_id`, `player_name`, `position`, `team`) plus a `stats` object containing backend columns (completions, passing_yards, passing_tds, rushing_yards, etc.). Season aggregates include `games`; only `summary_level="week"` rows carry `week`, `game_id`, and `opponent_team`. `points_scored` is what the player scored himself: a touchdown pass is the catcher's. A season row has all of a player's games, under his last team.
 
 ### get_nflverse_team_stats
 Get normalized nflverse team stat rows. **Returns regular-season totals by default.**
