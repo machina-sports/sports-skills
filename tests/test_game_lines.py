@@ -109,7 +109,7 @@ def test_an_over_under_near_even_favors_neither_side_and_a_spread_names_the_favo
     Said of a spread too, it turned "Houston by about 6.5" into "doesn't clearly favor either team".
     """
     total = "When both prices of an over/under are near 50 cents, they alone favor neither side: say it is close to even, and pick a side only for a reason you name."
-    spread = "The team named in a spread's main_line is the favorite, by about that many points: prices near 50 cents mean that the number is right, not that the teams are even."
+    spread = "The team named in a spread's main_line with both prices from 40 to 60 cents is the favorite, by about that margin: prices near 50 cents mean that the number is right, not that the teams are even."
 
     def message(**kwargs):
         return markets.get_game_lines(sport="nba", **kwargs)["message"]

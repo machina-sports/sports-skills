@@ -283,7 +283,7 @@ def test_a_season_with_yes_bids_only_says_nobody_sells_yes(sent, monkeypatch):
 
 @pytest.mark.parametrize(
     "call, key",
-    [(lambda: markets.get_game_lines(sport="nba", query="76ers"), "markets:v4:get_game_lines:"),
+    [(lambda: markets.get_game_lines(sport="nba", query="76ers"), "markets:v5:get_game_lines:"),
      (lambda: markets.get_season_odds(sport="nfl"), "markets:v6:get_season_odds:"),
      # An answer from before a scan counted its games would stop the scan of every sport.
      (lambda: markets.scan_ev(sport="nba"), "markets:v5:scan_ev:")],
