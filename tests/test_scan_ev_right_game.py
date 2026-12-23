@@ -530,3 +530,63 @@ def test_a_word_of_a_short_name_alone_names_no_school(venues):
     )
     rows = _scan(sport="cbb", date="2026-12-29", query="Wash vs Akron")["data"]["opportunities"]
     assert [row["identifier"] for row in rows] == ["KXNCAAMBGAME-26DEC29KENTAKR-AKR"]
+
+
+NIGHT = "2026-12-22"
+SHARKS = (("Seattle Kraken", "SEA"), ("San Jose Sharks", "SJ"))
+DUCKS = (("Anaheim Ducks", "ANA"), ("Vegas Golden Knights", "VGK"))
+STARS = (("Dallas Stars", "DAL"), ("Calgary Flames", "CGY"))
+
+
+def _night(*games):
+    """Games of one evening: (teams, ESPN status)."""
+    return [{**_espn_game(*teams, f"{NIGHT}T{20 + n}:00Z", status=status), "id": str(n)} for n, (teams, status) in enumerate(games)]
+
+
+def test_a_scan_when_every_game_has_started_says_so(venues):
+    """Dec 22, 2026, 8:43 PM Pacific: "no hockey game had prices", with two of them being played."""
+    venues["games"] = _night((SHARKS, "STATUS_IN_PROGRESS"), (DUCKS, "STATUS_END_PERIOD"), (STARS, "STATUS_FINAL"))
+    result = _scan(sport="nhl", date=NIGHT)
+    assert (result["data"]["games_priced"], result["data"]["games_started"], result["data"]["games_over"]) == (0, 2, 1)
+    assert result["message"] == (
+        "No game on this date is left to scan: 2 have started and 1 is over, and this scan prices a game only before"
+        " it starts. The games that have started can still have prices: see get_game_lines. Scan the next date for value."
+    )
+
+
+def test_a_scan_with_a_game_left_counts_those_that_have_started(venues):
+    venues["games"] = _night((SHARKS, "STATUS_IN_PROGRESS"), (DUCKS, "STATUS_SCHEDULED"), (STARS, "STATUS_FINAL"))
+    result = _scan(sport="nhl", date=NIGHT)
+    assert "across 1 pregame game(s)." in result["message"]
+    assert result["message"].endswith(" Not scanned: 1 has started and 1 is over.")
+
+
+def test_a_date_without_games_says_so(venues):
+    assert _scan(sport="nhl", date=NIGHT)["message"] == "No game on this date."
+
+
+def test_a_postponed_game_is_not_called_started(venues):
+    venues["games"] = _night((SHARKS, "STATUS_POSTPONED"))
+    result = _scan(sport="nhl", date=NIGHT)
+    assert (result["data"]["games_started"], result["data"]["games_over"]) == (0, 0)
+    assert "across 0 pregame game(s)." in result["message"]
+
+
+def test_a_team_whose_game_has_started_is_told_so(venues):
+    venues["games"] = _night((SHARKS, "STATUS_IN_PROGRESS"), (DUCKS, "STATUS_SCHEDULED"))
+    result = _scan(sport="nhl", date=NIGHT, query="Kraken")
+    assert result["message"] == (
+        "The game of Kraken on this date has started; this scan prices a game only before it starts."
+        " It can still have prices: see get_game_lines."
+    )
+    assert _scan(sport="nhl", date=NIGHT, query="Ducks")["message"].startswith("0 side(s)")
+
+
+def test_a_scan_of_every_sport_adds_up_what_has_started(venues):
+    venues["by_sport"] = {
+        "nhl": _night((SHARKS, "STATUS_IN_PROGRESS"), (STARS, "STATUS_FINAL")),
+        "nba": _night((PACERS, "STATUS_HALFTIME")),
+    }
+    result = _scan(sport="all", date=NIGHT)
+    assert (result["data"]["games_started"], result["data"]["games_over"]) == (2, 1)
+    assert result["message"].startswith("No game on this date is left to scan: 2 have started and 1 is over,")

@@ -103,6 +103,13 @@ def test_a_ladder_says_which_line_is_the_main_one(venue):
     assert "main_line" in result["message"]
 
 
+def test_a_main_line_is_said_to_favor_neither_side(venue):
+    """The same prices, over 53 and under 49, were "Slight Under Lean" once and "Lean Over" a minute later."""
+    message = markets.get_game_lines(sport="nba", query="Lakers")["message"]
+    assert "its prices alone favor neither side: say it is close to even, and pick a side only for a reason you name" in message
+    assert "favor neither side" not in markets.get_game_lines(sport="nba")["message"]
+
+
 def test_a_game_nearly_decided_has_no_main_line(venue):
     """Late in a 6-3 game the only line left was "Over 10.5 goals" at 1 cent, and it was called the line people mean."""
     venue["KXNBATOTAL"] = [_event("KXNBATOTAL", "26DEC23", "DENLAL", "Denver vs Los Angeles L: Total Points", [OVERS[0], OVERS[-1]])]
