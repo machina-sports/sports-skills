@@ -3046,13 +3046,16 @@ _MARGIN_TITLE_RE = re.compile(r"(.+) wins by over (\S+ \S+)")
 
 
 def _priced_as_the_other_team(main: dict, shown: list[dict]) -> bool:
-    """Another team's line at the same number, shown at the same YES and NO prices."""
+    """Another team's line at the same number, shown at the same YES price or a cent from it.
+
+    Utah at 48 and Chicago at 47 cents to win by over 1.5 was a game Kalshi's winner prices gave to Chicago.
+    """
     own = _MARGIN_TITLE_RE.fullmatch(main["title"])
     return bool(own) and any(
         (other := _MARGIN_TITLE_RE.fullmatch(line["title"]))
         and other[1] != own[1]
         and other[2] == own[2]
-        and (line["yes_price"], line.get("no_price")) == (main["yes_price"], main["no_price"])
+        and abs(line["yes_price"] - main["yes_price"]) <= 1
         for line in shown
     )
 
@@ -3198,7 +3201,7 @@ def get_game_lines(request_data: dict) -> dict:
     listed = sum(len(event["markets"]) for event in events)
     ladder = bool(query) and len(events) <= 2 * len(series)
     fell_back = unnamed = False
-    level = set()  # Games whose main line is priced the same as the other team's at that number.
+    level = set()  # Games whose main line is priced like the other team's at that number.
     for event in events:
         lines = event.pop("markets")
         # The Super Bowl, the one NFL game of February, is at neither team's stadium.
@@ -3246,14 +3249,14 @@ def get_game_lines(request_data: dict) -> dict:
         ]
         if any(favors):
             message += (
-                " The team named in a spread's main_line with both prices from 40 to 60 cents, and not priced the same"
-                " as the other team's line at that number, is the one Kalshi's market favors, by about that margin,"
+                " The team named in a spread's main_line with both prices from 40 to 60 cents, and not within a"
+                " cent of the other team's line at that number, is the one Kalshi's market favors, by about that margin,"
                 " though another book can differ on a close game; prices near 50 cents do not mean that the teams"
                 " are even."
             )
         if not all(favors):
             message += (
-                " A spread's main_line with a price below 40 or above 60 cents, or priced the same as the other team's"
+                " A spread's main_line with a price below 40 or above 60 cents, or within a cent of the other team's"
                 " line at that number, says only that its team must win by more than that number: it does not say"
                 " which team is the favorite."
             )

@@ -10,6 +10,7 @@ import urllib.request
 from pathlib import Path
 
 from sports_skills import _shared_cache, markets
+from sports_skills.markets import _connector
 
 FIXTURES = Path(__file__).parent / "fixtures"
 LADDER = json.loads((FIXTURES / "kalshi_nhl_spread_20261222.json").read_text())
@@ -17,12 +18,12 @@ LADDER = json.loads((FIXTURES / "kalshi_nhl_spread_20261222.json").read_text())
 LEVEL = json.loads((FIXTURES / "kalshi_nba_spread_20261223.json").read_text())
 
 FAVORITE = (
-    "The team named in a spread's main_line with both prices from 40 to 60 cents, and not priced the same as the"
+    "The team named in a spread's main_line with both prices from 40 to 60 cents, and not within a cent of the"
     " other team's line at that number, is the one Kalshi's market favors, by about that margin, though another"
     " book can differ on a close game; prices near 50 cents do not mean that the teams are even."
 )
 CONTRACT = (
-    "A spread's main_line with a price below 40 or above 60 cents, or priced the same as the other team's line at"
+    "A spread's main_line with a price below 40 or above 60 cents, or within a cent of the other team's line at"
     " that number, says only that its team must win by more than that number: it does not say which team is the"
     " favorite."
 )
@@ -82,6 +83,17 @@ def test_a_main_line_priced_the_same_as_the_other_teams_names_no_favorite(monkey
     other = next(m for m in game["markets"] if m["title"] == "Oklahoma City wins by over 1.5 points")
     assert (other["yes_price"], other["no_price"]) == (48, 53)
     assert CONTRACT in result["message"] and "Kalshi's market favors" not in result["message"]
+
+
+def test_a_main_line_a_cent_from_the_other_teams_names_no_favorite():
+    """Dec 16, 2026: Utah at 48 cents and Chicago at 47 to win by over 1.5, in a game Kalshi gave to Chicago."""
+
+    def line(team, yes, no):
+        return {"title": f"{team} wins by over 1.5 points", "yes_price": yes, "no_price": no}
+
+    utah = line("Utah", 48, 53)
+    assert _connector._priced_as_the_other_team(utah, [utah, line("Chicago", 47, 54)])
+    assert not _connector._priced_as_the_other_team(utah, [utah, line("Chicago", 46, 55)])
 
 
 def test_a_spread_priced_near_even_names_the_team_kalshi_favors(monkeypatch):
