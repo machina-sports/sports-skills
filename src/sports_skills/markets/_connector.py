@@ -758,7 +758,8 @@ def _search_polymarket(
     """Use polymarket.search_markets with sport filtering when available.
 
     ``at_buy_prices`` gives what a buyer pays, for a list shown as it is, and says so in ``price_kind``.
-    Without it each price is the middle of the market's order book.
+    Such a list also has the futures that Polymarket's own search finds. Without it, for the lookup of
+    one game, each price is the middle of the market's order book.
     """
     try:
         from sports_skills import polymarket
@@ -768,7 +769,7 @@ def _search_polymarket(
         return []
 
     try:
-        kwargs = {"query": entity, "tag_id": 1}
+        kwargs = {"query": entity, "tag_id": 1, "lists_only": not at_buy_prices}
         # Use sport-based filtering for much better results
         if sport and sport in POLYMARKET_SPORTS:
             kwargs["sport"] = POLYMARKET_SPORTS[sport]
@@ -4338,6 +4339,7 @@ def search_entity(request_data: dict) -> dict:
         data,
         warnings,
         f"Found {total} market(s) matching '{query}'."
+        + ("" if total or failed or partial else " Say that you could not find one, not that there is none.")
         + (f" Search failed on {', '.join(failed)}." if failed else "")
         + (f" Partial listing from {', '.join(partial)}." if partial else "")
         + (" Results are incomplete." if failed or partial else ""),
@@ -5748,7 +5750,7 @@ def _get_meta_sport_markets(sport: str, status: str, limit: int) -> dict:
         try:
             from sports_skills import polymarket
 
-            result = polymarket.search_markets(query=keyword, limit=limit)
+            result = polymarket.search_markets(query=keyword, limit=limit, lists_only=True)
             if result.get("status"):
                 # A keyword search can answer from one of its two reads: say so, do not drop it.
                 tally.answered(warnings, f"Polymarket keyword '{keyword}'", result)
