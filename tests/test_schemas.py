@@ -72,3 +72,13 @@ def test_every_espn_season_of_a_winter_league_is_named_by_the_year_it_ends(leagu
         fields = next(t for t in _generate_schema(league)["tools"] if t["name"] == f"{league}_{name}")["parameters"]["properties"]
         season = (fields.get("season") or fields["season_year"])["description"]
         assert "year the season ends" in season and "2026-27" in season and "Omit" in season, (league, name)
+
+
+@pytest.mark.parametrize("league", ["nfl", "cfb"])
+def test_an_espn_season_of_football_is_named_by_the_year_it_starts(league):
+    # With "2027 means the 2026-27 season" in college basketball alone, 2 of 5 college football schedules
+    # were asked for 2027 too, and came back empty.
+    for name in ("get_team_schedule", "get_standings", "get_team_stats", "get_player_stats", "get_futures"):
+        fields = next(t for t in _generate_schema(league)["tools"] if t["name"] == f"{league}_{name}")["parameters"]["properties"]
+        season = (fields.get("season") or fields["season_year"])["description"]
+        assert "year the season starts" in season and "January 2027" in season and "Omit" in season, (league, name)
