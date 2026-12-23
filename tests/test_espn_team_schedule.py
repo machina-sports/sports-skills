@@ -46,7 +46,7 @@ def _ids(result):
 @pytest.mark.parametrize("module", [nba, wnba, cfb, cbb])
 def test_default_request_is_unchanged(fake_espn, module):
     assert _ids(module.get_team_schedule(team_id="9", season=2025)) == ["1"]
-    assert fake_espn[-1][2] == {"season": 2025}
+    assert fake_espn[0][2] == {"season": 2025}
 
 
 @pytest.mark.parametrize("module", [nba, wnba, cfb, cbb])
