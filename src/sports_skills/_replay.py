@@ -52,6 +52,7 @@ import io
 import json
 import logging
 import os
+import re
 import tempfile
 import urllib.parse
 from importlib.metadata import PackageNotFoundError
@@ -85,16 +86,21 @@ def replay_dir():
     return value or None
 
 
+#: The fragment a request with a body is recorded under: the body's SHA-256.
+_BODY_HASH = re.compile(r"[0-9a-f]{64}")
+
+
 def normalize_url(url):
     """Canonical form of a URL for keying: query parameters sorted, rest intact.
 
-    The fragment is kept: no server sees it, and a caller names a request with a body by the body's hash
-    there, so requests to one URL with different bodies have their own entries and replies.
+    A fragment is dropped unless it is a request body's SHA-256 (64 lowercase hex characters), which a
+    caller appends so that requests to one URL with different bodies have their own entries and replies.
     """
     parts = urllib.parse.urlsplit(url)
     query = urllib.parse.parse_qsl(parts.query, keep_blank_values=True)
     normalized_query = urllib.parse.urlencode(sorted(query))
-    return urllib.parse.urlunsplit((parts.scheme.lower(), parts.netloc.lower(), parts.path, normalized_query, parts.fragment))
+    body_hash = parts.fragment if _BODY_HASH.fullmatch(parts.fragment) else ""
+    return urllib.parse.urlunsplit((parts.scheme.lower(), parts.netloc.lower(), parts.path, normalized_query, body_hash))
 
 
 def request_key(url, method="GET"):
