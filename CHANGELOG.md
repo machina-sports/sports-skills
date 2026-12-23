@@ -1,3 +1,19 @@
+## [0.45.27]
+
+0.45.10 to 0.45.26 were tagged but not published. Their changes, listed below, are first published in 0.45.27.
+
+### Added
+- **`get_player_status` has a player's numbers while the game is on and right after it.** A game in progress has `score`, `played` and `stats` in `next_game`, from ESPN's box score. A game that has just ended has the player's line in `last_game` before ESPN's game log gets it.
+
+### Changed
+- **The summary of `get_player_status` names both teams with a live score,** says the clock is the time left, and says "Just finished" when the game is over.
+- **markets: `main_line` of `get_game_lines` is always one of the lines shown,** with both prices quoted and adding up to 120 cents or less. A game without such a line has no `main_line`.
+
+### Fixed
+- **nba: `get_player_live_stats` answers when NBA.com cannot be read,** with `get_player_status`.
+- **nba: the official injury report also counts during the game,** not only before it.
+- **`playoff_series` counts a series by its two teams,** as ESPN can label one series two ways ("AL Wild Card - Game 1", "ALWC - Game 2"). A series is left out when its count is not certain.
+
 ## [0.45.26]
 
 0.45.10 to 0.45.25 were tagged but not published. Their changes, listed below, are first published in 0.45.26.
