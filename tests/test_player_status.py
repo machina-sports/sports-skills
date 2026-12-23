@@ -121,13 +121,13 @@ def ask(monkeypatch):
 MAHOMES = _found("3139477", "Patrick Mahomes", KC)
 
 
-def _box(detail, scores, *tables):
-    """ESPN's game summary: tables are (name, stat keys, {athlete id: his numbers})."""
+def _box(detail, scores, *tables, state="in"):
+    """ESPN's game summary: tables are (name, stat keys, {athlete id: their numbers})."""
     return {
         "header": {
             "competitions": [
                 {
-                    "status": {"type": {"shortDetail": detail}},
+                    "status": {"type": {"shortDetail": detail, "state": state}},
                     "competitors": [{"id": team, "score": score} for team, score in scores.items()],
                 }
             ]
@@ -346,16 +346,60 @@ def test_a_player_who_is_not_in_the_live_box_score_is_said_so(ask):
 def test_a_game_that_just_ended_takes_the_line_from_its_box_score(ask):
     # ESPN's game log did not have a game that had ended over an hour before; its box score did.
     earlier = {**LINE, "game_id": "390", "game_date": "2026-12-13T18:00:00.000+00:00"}
-    out = ask([MAHOMES], log=earlier, box={"401": _box("Final", {"12": "20", "17": "23"}, PASSING)})
+    out = ask([MAHOMES], log=earlier, box={"401": _box("Final", {"12": "20", "17": "23"}, PASSING, state="post")})
     assert out["last_game"]["played"] is True
     assert out["last_game"]["stats"] == {"completions/passingAttempts": "9/14", "passingYards": "101"}
     assert out["last_played"] is None
     assert "lost 20-23; Patrick Mahomes played in it." in out["summary"]
 
 
+def test_a_live_box_score_is_not_the_last_games_final_line(ask):
+    # The schedule can say final a few seconds before the box score does: the numbers are not final yet.
+    earlier = {**LINE, "game_id": "390", "game_date": "2026-12-13T18:00:00.000+00:00"}
+    out = ask([MAHOMES], log=earlier, box={"401": _box("0:04 - 4th", {"12": "20", "17": "23"}, PASSING)})
+    assert out["last_game"]["played"] is False and out["last_game"]["stats"] is None
+    assert out["last_played"]["event_id"] == "390"
+
+
+def test_a_game_that_just_ended_is_not_called_live(ask):
+    # The team schedule is kept for two minutes: "Playing now: ..., 3-9 (Final)".
+    over = {"402": _box("Final", {"12": "31", "25": "27"}, PASSING, state="post")}
+    out = ask([MAHOMES], nxt=UNSCORED, box=over)
+    assert (out["next_game"]["status"], out["next_game"]["score"]) == ("closed", "31-27")
+    assert (
+        "Just finished: home against the San Francisco 49ers, 31-27 (Final)."
+        " Patrick Mahomes has played in it; the line is in next_game.stats." in out["summary"]
+    )
+    over = {"402": _box("Final", {"12": "31", "25": "27"}, state="post")}
+    out = ask([MAHOMES], nxt=UNSCORED, box=over)
+    assert "Patrick Mahomes has no stat line in it." in out["summary"]
+
+
+def test_a_box_score_that_hangs_does_not_cost_the_answer(ask, monkeypatch):
+    # With only this read hanging, an injured player's status took 67 seconds: every retry, 30 seconds each.
+    waits = []
+
+    def hang(request, timeout, **kwargs):
+        waits.append(timeout)
+        raise TimeoutError("timed out")
+
+    class OverHttp(dict):
+        def get(self, event_id):
+            return _espn_base.espn_summary("football/nfl", event_id)
+
+    monkeypatch.setattr(_espn_base, "_cache", {})
+    monkeypatch.setattr(_espn_base.urllib.request, "urlopen", hang)
+    monkeypatch.setattr(_espn_base.time, "sleep", lambda seconds: None)
+    earlier = {**LINE, "game_id": "390", "game_date": "2026-12-13T18:00:00.000+00:00"}
+    out = ask([MAHOMES], log=earlier, nxt=UNSCORED, box=OverHttp(any=1))
+    assert len(waits) == 2 and max(waits) <= 5
+    assert out["last_game"]["played"] is False and out["last_played"]["event_id"] == "390"
+    assert 'get_game_summary(event_id="402")' in out["summary"]
+
+
 def test_a_game_log_that_fails_leaves_the_box_score(ask):
     down = {"error": True, "message": "down"}
-    out = ask([MAHOMES], log=down, box={"401": _box("Final", {"12": "20", "17": "23"}, PASSING)})
+    out = ask([MAHOMES], log=down, box={"401": _box("Final", {"12": "20", "17": "23"}, PASSING, state="post")})
     assert out["last_game"]["played"] is True and out["last_game"]["stats"]["passingYards"] == "101"
     assert ask([MAHOMES], log=down)["last_game"]["played"] is None
 
