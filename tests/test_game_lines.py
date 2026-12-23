@@ -103,6 +103,16 @@ def test_a_ladder_says_which_line_is_the_main_one(venue):
     assert "main_line" in result["message"]
 
 
+def test_a_game_nearly_decided_has_no_main_line(venue):
+    """Late in a 6-3 game the only line left was "Over 10.5 goals" at 1 cent, and it was called the line people mean."""
+    venue["KXNBATOTAL"] = [_event("KXNBATOTAL", "26DEC23", "DENLAL", "Denver vs Los Angeles L: Total Points", [OVERS[0], OVERS[-1]])]
+    result = markets.get_game_lines(sport="nba", query="Lakers", line="total")
+    assert "main_line" not in result["data"]["kalshi"][0] and "main_line" not in result["message"]
+    # Its spread is still open, and only that one is named.
+    both = markets.get_game_lines(sport="nba", query="Lakers")
+    assert ["main_line" in event for event in both["data"]["kalshi"]] == [False, True] and "main_line" in both["message"]
+
+
 def test_a_slate_has_nothing_but_main_lines(venue):
     assert all("main_line" not in event for event in markets.get_game_lines(sport="nba")["data"]["kalshi"])
 
