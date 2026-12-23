@@ -681,7 +681,8 @@ def _verified_schedule_event(raw, team_id, sport_path, normalize):
         event["status"] = "unknown"
     if closed and (event["status"] != "closed" or epoch_seconds(event.get("start_time")) is None):
         raise ValueError
-    return event
+    note = event_note(competition)
+    return {**event, "event_note": note} if note else event
 
 
 def normalize_team_schedule(data, team_id, sport_path, normalize):
@@ -780,6 +781,25 @@ def _days_off(last, nxt):
     return f"No game {off}. Last game: {named(played)}. Next game: {named(plays)}."
 
 
+def _playoff_series(events):
+    """Games won by each side in each playoff series, from names like "NBA Finals - Game 5"."""
+    rounds = {}
+    for event in events:
+        named = re.fullmatch(r"(.+) - Game (\d+)", event.get("event_note") or "")
+        if named and event["status"] == "closed":
+            rounds.setdefault(named[1], {})[int(named[2])] = event
+    found = []
+    for name, games in rounds.items():
+        won = {}
+        for event in games.values():
+            for side in event["competitors"]:
+                won[side["team"]["name"]] = won.get(side["team"]["name"], 0) + (side.get("winner") is True)
+        # A missing game, a third team or a game without a winner: the count would be wrong.
+        if len(games) == max(games) == sum(won.values()) and len(won) == 2:
+            found.append({"round": name, "games_won": dict(sorted(won.items(), key=lambda row: -row[1]))})
+    return found
+
+
 def schedule_bookends(events):
     """The team's latest finished game and its next one, from normalized events.
 
@@ -789,6 +809,7 @@ def schedule_bookends(events):
     start, ``next_game`` the earliest game not yet finished (live counts).
     Either is None when there is no such game, or when two games share its start.
     ``days_off`` says in words which days between the two have no game.
+    ``playoff_series``, only when there is one, has the games each side won.
     """
     finished = []
     upcoming = []
@@ -807,7 +828,13 @@ def schedule_bookends(events):
             upcoming.append((start, event))
     last = _only_at(max, finished)
     nxt = _only_at(min, upcoming)
-    return {"last_game": last, "next_game": nxt, "days_off": _days_off(last, nxt)}
+    series = _playoff_series(events or [])
+    return {
+        "last_game": last,
+        "next_game": nxt,
+        "days_off": _days_off(last, nxt),
+        **({"playoff_series": series} if series else {}),
+    }
 
 
 def article_team_ids(article, sport_id):

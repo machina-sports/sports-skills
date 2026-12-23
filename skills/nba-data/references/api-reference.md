@@ -39,7 +39,7 @@ Get schedule for a specific team.
 - `season` (int, optional): Season year
 - `season_type` (str, optional): `regular`, `postseason` (alias `playoffs`), `playin`, `preseason`, or `all` (regular + play-in + playoffs). Omitted, ESPN returns the regular season only, so playoff and play-in games need `postseason`/`playin` or `all`.
 
-Returns `events[]` with opponent, date, score (if played), and venue.
+Returns `events[]` with opponent, date, score (if played), and venue. A playoff game has its name in `event_note`, and `playoff_series[]` has the games each side won in every series.
 
 ### get_team_scoring
 For a team's recent top scorers, use this instead of collecting and adding individual box scores.
