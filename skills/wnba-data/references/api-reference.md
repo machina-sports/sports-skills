@@ -31,7 +31,7 @@ Get schedule for a specific team.
 - `season` (int, optional): Season year
 - `season_type` (str, optional): `regular`, `postseason` (alias `playoffs`), `preseason`, or `all` (regular + postseason). Omitted, ESPN returns every game (preseason and exhibitions included); each row's `season_type` says which.
 
-Returns `events[]` with opponent, date, score (if played), and venue.
+Returns `events[]` with opponent, date, score (if played), and venue. `last_game` and `next_game` are the season's, playoffs included, also when `events` has the regular season only.
 
 ### get_game_summary
 Get detailed box score and scoring plays.

@@ -34,7 +34,7 @@ Get schedule for a specific college basketball team.
 - `season` (int, optional): The year the season ends (`2027` = 2026-27). Defaults to current.
 - `season_type` (str, optional): `regular`, `postseason` (alias `playoffs`), `preseason`, or `all` (regular + postseason). Omitted, ESPN returns the regular season only, so NCAA-tournament (and NIT/CBI) games need `postseason` or `all`.
 
-Returns `events[]` with opponent, date, score (if played), and venue. `other_team_games` has what the school's football team plays today or played yesterday, if anything.
+Returns `events[]` with opponent, date, score (if played), and venue. `last_game` and `next_game` are the season's, tournament included, also when `events` has the regular season only. `other_team_games` has what the school's football team plays today or played yesterday, if anything.
 
 ### get_game_summary
 Get detailed game summary with box score and player stats.
