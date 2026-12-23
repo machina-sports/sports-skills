@@ -6,7 +6,6 @@ rankings (AP/Coaches polls), and news for NCAA Division I FBS football.
 
 import json
 import logging
-import time
 import urllib.parse
 
 from sports_skills._espn_base import (
@@ -533,10 +532,6 @@ def _echo_season(requested, data):
     return data.get("season", {}).get("year", "")
 
 
-#: A regular season that ended this many days ago or fewer may still have its bowls and playoff ahead.
-_BOWLS_WITHIN_DAYS = 120
-
-
 def _season_bookends(events, team_id, season, season_type):
     """``schedule_bookends`` of the whole season, from the part of it asked for.
 
@@ -545,13 +540,9 @@ def _season_bookends(events, team_id, season, season_type):
     """
     ends = schedule_bookends(events)
     asked = str(season_type or "").strip().lower()
-    last = ends["last_game"]
-    if asked not in ("", "regular", "2") or (last and ends["next_game"]):
+    in_season = ends["next_game"] and any(event["season_type"] == "regular" for event in events)
+    if asked not in ("", "regular", "2") or in_season:
         return ends
-    if last and time.time() - epoch_seconds(last["start_time"]) > _BOWLS_WITHIN_DAYS * 86400:
-        return ends  # A past season.
-    if not last and (asked or any(event["season_type"] == "regular" for event in events)):
-        return ends  # The season has not started.
     whole = normalize_team_schedule(
         espn_team_schedule(SPORT_PATH, team_id, season, "all"), team_id, SPORT_PATH, _normalize_event
     )

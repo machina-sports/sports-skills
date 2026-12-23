@@ -98,13 +98,18 @@ def test_nothing_more_is_read_in_the_regular_season(espn):
     assert espn.asked == [None, "2"]
 
 
-def test_nothing_more_is_read_before_the_season_or_for_a_past_one(espn):
-    espn[None] = [game("5", 30, "2", final=False)]
+def test_nothing_more_is_read_before_the_season(espn):
+    espn["2"] = espn[None] = [game("5", 30, "2", final=False)]
     assert schedule()[1:] == (None, "5")
+    assert schedule(season_type="regular")[1:] == (None, "5")
+    assert espn.asked == [None, "2"]
+
+
+@pytest.mark.parametrize("params", [{}, {"season_type": "regular"}])
+def test_a_past_season_ended_with_its_bowl(espn, params):
     espn["2"] = espn[None] = [game("6", -390, "2", final=True)]
-    assert schedule()[1:] == ("6", None)
-    assert schedule(season_type="regular")[1:] == ("6", None)
-    assert espn.asked == [None, None, "2"]
+    espn["3"] = [game("7", -355, "3", final=True)]
+    assert schedule(**params)[1:] == ("7", None)
 
 
 def test_the_part_named_postseason_stands_alone(espn):
