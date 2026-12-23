@@ -2930,11 +2930,12 @@ def _football_play_points(text):
     return points
 
 
-def football_player_points(scoring_plays, competitors, boxscore):
+def football_player_points(scoring_plays, competitors, boxscore, live=False):
     """Every player's points in a football game, and who has the most.
 
     The box score has a points column for kickers only, so the top scorer has to be worked out from the scoring
     plays. They must add up to both teams' scores: a play that is missing or not understood names nobody.
+    ``live``: the game is not over, so the points are those so far.
     """
     short = {c["team"]["id"]: c["team"]["abbreviation"] or c["team"]["name"] for c in competitors}
     scores = {}
@@ -2968,7 +2969,10 @@ def football_player_points(scoring_plays, competitors, boxscore):
         fits = [n for n, (f, l) in ((n, parts(n)) for n in roster) if l == last and (f.startswith(first) or first.startswith(f))]
         if len(fits) == 1:
             return fits[0]
-        return None if _FB_INITIAL.match(name) else name
+        # "C.J. Stroud Aborted Snap C.J. Stroud Fumble Woody Marks": the scorer is the last one named.
+        if last_named := [n for n in roster if name.endswith(f" {n}")]:
+            return max(last_named, key=len)
+        return None if _FB_INITIAL.match(name) or re.search(r"\b(?:Fumble|Snap)\b", name) else name
 
     totals, kinds, safeties = collections.Counter(), collections.defaultdict(collections.Counter), collections.Counter()
     worth = dict(_FB_KINDS)
@@ -3005,10 +3009,13 @@ def football_player_points(scoring_plays, competitors, boxscore):
     )
     for team, points in safeties.items():
         note += f" {short[team]}'s {points} points from a safety are the team's, not a player's."
+    so_far = " so far" if live else ""
+    if live:
+        note += " The game is not over: these are the points so far."
     result = {"players": rows, "note": note}
     top = [f"{row['player']} ({row['team']})" for row in rows if row["points"] == rows[0]["points"]]
     if top:
-        most = f"{top[0]}, {rows[0]['points']} points" if len(top) == 1 else f"Tied at {rows[0]['points']} points: {', '.join(top)}"
+        most = f"{top[0]}, {rows[0]['points']} points{so_far}" if len(top) == 1 else f"Tied at {rows[0]['points']} points{so_far}: {', '.join(top)}"
         result = {"most": most, **result}
     return result
 

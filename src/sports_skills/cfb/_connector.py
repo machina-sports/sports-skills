@@ -345,7 +345,9 @@ def _normalize_game_summary(summary_data):
     return {
         "game_info": game_info,
         "competitors": competitors,
-        "player_points": football_player_points(scoring_plays, competitors, box_teams),
+        "player_points": football_player_points(
+            scoring_plays, competitors, box_teams, live=comp.get("status", {}).get("type", {}).get("completed") is False
+        ),
         "boxscore": box_teams,
         "scoring_plays": scoring_plays,
         "leaders": leaders,

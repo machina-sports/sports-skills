@@ -90,6 +90,27 @@ def test_a_tie_names_every_player_level_at_the_top():
     assert points["most"] == "Tied at 6 points: Travis Kelce (KC), Hunter Henry (NE)"
 
 
+@pytest.mark.parametrize("normalize", [nfl_summary, cfb_summary])
+def test_a_game_that_is_not_over_says_so_far(normalize):
+    def points(completed, home, away, plays):
+        summary = _summary(home, away, plays)
+        summary["header"]["competitions"][0]["status"] = {"type": {"name": "STATUS_HALFTIME", "completed": completed}}
+        return normalize(summary)["player_points"]
+
+    halftime = points(False, 14, 10, MONDAY[:4])
+    assert halftime["most"] == "Kenneth Walker III (KC), 12 points so far"
+    assert halftime["note"].endswith("The game is not over: these are the points so far.")
+    assert points(False, 7, 7, MONDAY[:2])["most"] == "Tied at 6 points so far: Eli Raridon (NE), Kenneth Walker III (KC)"
+    assert "so far" not in str(points(True, 20, 23, MONDAY))
+
+
+def test_a_scorer_named_after_the_fumble_before_him():
+    # Texans 40, Cardinals 20 on December 14, 2025: the whole sentence was given as the player's name.
+    play = [(HOME, "C.J. Stroud Aborted Snap C.J. Stroud Fumble Woody Marks 1 Yd Fumble Recovery (Ka'imi Fairbairn Kick)")]
+    assert _points(7, 0, play, {HOME: ["C.J. Stroud", "Woody Marks"]})["most"] == "Woody Marks (KC), 6 points"
+    assert _points(7, 0, play, {HOME: ["C.J. Stroud"]})["players"] == []
+
+
 def test_a_two_point_conversion_is_for_the_player_who_scores_it():
     points = _points(
         14,
