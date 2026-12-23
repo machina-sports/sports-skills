@@ -24,12 +24,12 @@ from sports_skills._espn_base import (
     espn_request,
     espn_summary,
     espn_team_id,
+    espn_team_schedule,
     espn_web_request,
     event_season_type,
     fetch_season,
     fill_team_divisions,
     leaders_limit,
-    merge_schedule_pages,
     name_subject,
     normalize_boxscore,
     normalize_core_stats,
@@ -472,12 +472,7 @@ def get_team_schedule(request_data):
     if unknown:
         return unknown
 
-    espn_params = {}
-    if season:
-        espn_params["season"] = season
-
-    data = espn_request(SPORT_PATH, f"teams/{team_id}/schedule", espn_params or None)
-    data = merge_schedule_pages([data], team_id, season)
+    data = espn_team_schedule(SPORT_PATH, team_id, season, params.get("season_type"))
     data = normalize_team_schedule(data, team_id, SPORT_PATH, _normalize_event)
     if data.get("error"):
         return data
