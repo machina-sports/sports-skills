@@ -1,5 +1,7 @@
 """Schema quality guards — the generated tool schemas are what agents see."""
 
+import pytest
+
 from sports_skills.cli import _REGISTRY, _generate_schema
 
 
@@ -56,3 +58,17 @@ def test_nba_descriptions_say_what_a_model_got_wrong():
     assert "no player statistics" in scoreboard and "get_game_summary" in scoreboard
     event_id = _nba_tool("nba_get_game_summary")["parameters"]["properties"]["event_id"]["description"]
     assert "get_scoreboard" in event_id
+
+
+@pytest.mark.parametrize("league", ["nba", "nhl", "cbb"])
+def test_every_espn_season_of_a_winter_league_is_named_by_the_year_it_ends(league):
+    # Dec 23, 2026: 14 of 41 college schedules were asked for season 2026, last season's, whose words were only
+    # "Season year". Nothing was on that day, so a team with a game was said to have none.
+    for tool in _generate_schema(league)["tools"]:
+        for name, field in tool["parameters"]["properties"].items():
+            if name in ("season", "season_year"):
+                assert not field["description"].startswith("Season year"), tool["name"]
+    for name in ("get_team_schedule", "get_standings", "get_team_stats", "get_player_stats", "get_futures"):
+        fields = next(t for t in _generate_schema(league)["tools"] if t["name"] == f"{league}_{name}")["parameters"]["properties"]
+        season = (fields.get("season") or fields["season_year"])["description"]
+        assert "year the season ends" in season and "2026-27" in season and "Omit" in season, (league, name)

@@ -10,7 +10,7 @@ Returns `events[]` with game info, scores, status, and competitors.
 
 ### get_standings
 Get NHL standings by conference and division.
-- `season` (int, optional): Season year
+- `season` (int, optional): The year the season ends (`2027` = 2026-27). Defaults to current.
 
 Returns `groups[]` with Eastern/Western conferences and division standings including W-L-OTL, points, regulation wins, goals for/against, and streak.
 
@@ -36,7 +36,7 @@ Returns `athletes[]` with name, position, jersey number, height, weight, experie
 ### get_team_schedule
 Get schedule for a specific team.
 - `team_id` (str, required): ESPN team ID, abbreviation or name
-- `season` (int, optional): Season year
+- `season` (int, optional): The year the season ends (`2027` = 2026-27). Defaults to current.
 - `season_type` (str, optional): `regular`, `postseason` (alias `playoffs`), `preseason`, or `all` (regular + playoffs). Omitted, ESPN returns the regular season only, so playoff games need `postseason` or `all`.
 
 Returns `events[]` with opponent, date, score (if played), and venue. A playoff game has its name in `event_note`, and `playoff_series[]` has the games each side won in every series.
@@ -49,7 +49,7 @@ Returns `game_info`, `competitors`, `boxscore` (stats per player), `scoring_play
 
 ### get_leaders
 Get NHL statistical leaders (goals, assists, points, etc.).
-- `season` (int, optional): Season year
+- `season` (int, optional): The year the season ends (`2027` = 2026-27). Defaults to current.
 
 Returns `categories[]` with leader rankings per stat category.
 
@@ -86,7 +86,7 @@ Returns `transactions[]` with date, team, and description.
 ### get_futures
 Get NHL futures/odds markets (Stanley Cup winner, Hart Trophy, etc.).
 - `limit` (int, optional): Max entries per market. Defaults to 10.
-- `season_year` (int, optional): Season year. Defaults to current.
+- `season_year` (int, optional): The year the season ends (`2027` = 2026-27). Defaults to current.
 
 Returns `futures[]` with market name and entries (team/player name + odds value). Each market reports one provider: the group with usable entries and the lowest finite numeric priority. Numeric strings are accepted; missing/invalid priorities rank after numeric priorities, and ties use ESPN response order. `provider` is included only when the selected group has a name.
 
@@ -99,7 +99,7 @@ Returns `stat`, `order` (`highest first` or `lowest first`), `season` (such as `
 ### get_team_stats
 Get full team statistical profile for a season.
 - `team_id` (str, required): ESPN team ID, abbreviation or name
-- `season_year` (int, optional): Season year. Defaults to current.
+- `season_year` (int, optional): The year the season ends (`2027` = 2026-27). Defaults to current.
 - `season_type` (int, optional): 2=regular (default), 3=postseason.
 
 Returns `key_stats` (the main numbers, with a league rank where ESPN's ranks the league) and `categories[]` with detailed stats including value, rank, and per-game averages.
@@ -114,7 +114,7 @@ Returns `player` (`player_id` is ESPN's athlete id), `team`, `last_game` (the te
 ### get_player_stats
 Get full player statistical profile for a season.
 - `player_id` (str, required): ESPN athlete ID
-- `season_year` (int, optional): Season year. Defaults to current.
+- `season_year` (int, optional): The year the season ends (`2027` = 2026-27). Defaults to current.
 - `season_type` (int, optional): 2=regular (default), 3=postseason.
 
 Returns `categories[]` with detailed stats including value, rank, and per-game averages.

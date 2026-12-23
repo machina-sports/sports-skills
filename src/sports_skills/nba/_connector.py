@@ -37,6 +37,7 @@ from sports_skills._espn_base import (
     event_season_type,
     fetch_season,
     fill_team_divisions,
+    last_season_note,
     latest_completed_games,
     leaders_limit,
     name_subject,
@@ -583,6 +584,7 @@ def get_team_schedule(request_data):
         # Prefer the requested season: ESPN's envelope reports the *current*
         # season regardless of the season filter applied to the events.
         "season": _echo_season(season, data),
+        **last_season_note(season, SPORT_PATH),
         "count": len(events),
     }
 

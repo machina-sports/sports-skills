@@ -4,7 +4,7 @@ import importlib
 
 import pytest
 
-from sports_skills import _espn_base, cbb, cfb, mlb, nba, wnba
+from sports_skills import _espn_base, cbb, cfb, mlb, nba, nhl, wnba
 
 
 def _event(event_id, date, season_type):
@@ -66,6 +66,22 @@ def test_all_merges_regular_and_postseason(fake_espn, module):
 def test_nba_all_includes_play_in_in_date_order(fake_espn):
     result = nba.get_team_schedule(team_id="9", season=2025, season_type="all")
     assert _ids(result) == ["1", "5", "3"]
+
+
+@pytest.mark.parametrize("module", [nba, nhl, cbb])
+def test_the_season_before_says_that_it_is_not_the_current_one(fake_espn, module):
+    """In December 2026 "2026" is last season here. Its schedule ended in spring, so no team seemed to play today."""
+    current = _espn_base._end_year_season()
+    note = module.get_team_schedule(team_id="9", season=current - 1)["data"]["season_note"]
+    assert f"season={current - 1} is the {_espn_base.season_span(current - 1)} season" in note
+    assert f"the {_espn_base.season_span(current)} season" in note and "no season" in note
+    for season in (None, current, current - 2):
+        assert "season_note" not in module.get_team_schedule(team_id="9", season=season)["data"]
+
+
+@pytest.mark.parametrize("module", [wnba, cfb])
+def test_a_season_named_by_one_year_needs_no_such_note(fake_espn, module):
+    assert "season_note" not in module.get_team_schedule(team_id="9", season=_espn_base._end_year_season() - 1)["data"]
 
 
 def test_unknown_season_type_is_an_error(fake_espn):

@@ -1079,6 +1079,17 @@ def _start_year_season_note(requested, sport_path):
     )
 
 
+def last_season_note(requested, sport_path):
+    """``{"season_note": ...}`` for a team schedule of the season before this one, or ``{}``: see ``_start_year_season_note``."""
+    if not _start_year_season_note(requested, sport_path):
+        return {}
+    current = _end_year_season()
+    return {
+        "season_note": f"season={requested} is the {season_span(requested)} season: ESPN counts seasons by the year they end. "
+        f"No game of the {season_span(current)} season is here. For today, a team's last or next game, ask again with no season."
+    }
+
+
 def _fetch_game_log(sport_path, player_id, season):
     """ESPN's athlete gamelog payload for one season (or ESPN's default) -> (data, error)."""
     url = f"https://site.web.api.espn.com/apis/common/v3/sports/{sport_path}/athletes/{player_id}/gamelog"
