@@ -42,7 +42,7 @@ Get schedule for a specific team.
 
 Returns `events[]` with opponent, date, score (if played), and venue, plus a
 `coverage` block. Coverage is `unknown` even when both regular- and
-postseason requests succeed; a failed postseason request is `partial`.
+postseason requests succeed; a failed postseason request is `partial`. `other_team_games` has what a team of the same name in another league plays today or played yesterday, if anything: the Panthers and Jets (NHL) and the Cardinals and Giants (MLB).
 
 ### get_game_summary
 Get detailed box score and scoring plays.

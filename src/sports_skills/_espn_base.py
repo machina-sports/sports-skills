@@ -774,6 +774,16 @@ _OTHER_COLLEGE_SPORT = {
     "football/college-football": ("basketball", "basketball/mens-college-basketball"),
 }
 
+#: The names that two leagues have, each with ESPN's path and team id.
+_NAMESAKES = [
+    (("Sacramento Kings", "basketball/nba", "23"), ("Los Angeles Kings", "hockey/nhl", "8")),
+    (("Carolina Panthers", "football/nfl", "29"), ("Florida Panthers", "hockey/nhl", "26")),
+    (("New York Jets", "football/nfl", "20"), ("Winnipeg Jets", "hockey/nhl", "28")),
+    (("New York Rangers", "hockey/nhl", "13"), ("Texas Rangers", "baseball/mlb", "13")),
+    (("Arizona Cardinals", "football/nfl", "22"), ("St. Louis Cardinals", "baseball/mlb", "24")),
+    (("New York Giants", "football/nfl", "19"), ("San Francisco Giants", "baseball/mlb", "26")),
+]
+
 
 def _espn_day(seconds):
     """The Eastern day of a game or of now: ESPN's last games end long after midnight there."""
@@ -792,28 +802,39 @@ def _result_in_words(competition):
 
 
 def other_team_games(sport_path, team_id, events):
-    """``{"other_team_games": {...}}``: what the same school's football or basketball team plays today and played
-    yesterday, or ``{}``.
+    """``{"other_team_games": {...}}``: what the same school's football or basketball team, or the team of the same name
+    in another league, plays today and played yesterday, or ``{}``.
 
     A question that names a school and no sport is answered from one schedule. "Does Air Force play today?" got a "no"
     from the basketball schedule on the day of its bowl, and "Did Ole Miss win last night?" one from the football
-    schedule after a basketball win. A read that fails is named, so that it is not taken for a day without a game.
+    schedule after a basketball win. "Did the Kings win last night?" got Sacramento's day off, and Los Angeles had won.
+    A read that fails is named, so that it is not taken for a day without a game.
     """
+    if sport_path in _OTHER_COLLEGE_SPORT:
+        sport, path = _OTHER_COLLEGE_SPORT[sport_path]
+        other_id, who = team_id, {"sport": sport}
+        about = f"What the school's {sport} team plays today or played yesterday. This schedule is not about it: when the "
+        about += "question names no sport, answer with this too."
+        failed = f"The {sport} games the school plays today or played yesterday could not be read: when the question "
+        failed += "names no sport, say so, and not that the school has or had no game."
+    else:
+        pair = next((pair for pair in _NAMESAKES if (sport_path, str(team_id)) in (side[1:] for side in pair)), None)
+        if not pair:
+            return {}
+        name, path, other_id = next(side for side in pair if side[1] != sport_path)
+        league, shared = path.split("/")[1].upper(), name.split()[-1]
+        who = {"sport": league, "team": f"the {name} ({league})"}
+        about = f"What {who['team']} play today or played yesterday. This schedule is not about them: when the question "
+        about += f'says only "{shared}", answer with this too.'
+        failed = f"The games of {who['team']} today or yesterday could not be read: when the question says only "
+        failed += f'"{shared}", say so, and not that the {shared} have or had no game.'
     now = time.time()
     if events and not any(event["start_ts"] and abs(event["start_ts"] - now) < 200 * 86400 for event in events):
         return {}  # A past season. A football team without a bowl has an empty page in December.
-    sport, path = _OTHER_COLLEGE_SPORT[sport_path]
-    unread = {
-        "other_team_games": {
-            "note": f"The {sport} games the school plays today or played yesterday could not be read: when the question "
-            f"names no sport, say so, and not that the school has or had no game.",
-            "sport": sport,
-            "games": [],
-        }
-    }
+    unread = {"other_team_games": {"note": failed, **who, "games": []}}
     try:
         # Without a season ESPN sends the part of the year being played, bowls and tournaments included.
-        page = espn_with_deadline(time.monotonic() + 3, espn_request, path, f"teams/{team_id}/schedule", max_retries=0)
+        page = espn_with_deadline(time.monotonic() + 3, espn_request, path, f"teams/{other_id}/schedule", max_retries=0)
     except TimeoutError:
         return unread
     if page.get("error"):
@@ -838,11 +859,7 @@ def other_team_games(sport_path, team_id, events):
         return unread  # An odd row of the other sport must not cost this schedule.
     if not games:
         return {}
-    note = (
-        f"What the school's {sport} team plays today or played yesterday. This schedule is not about it: when the "
-        "question names no sport, answer with this too."
-    )
-    return {"other_team_games": {"note": note, "sport": sport, "games": games}}
+    return {"other_team_games": {"note": about, **who, "games": games}}
 
 
 def _days_off(last, nxt):
