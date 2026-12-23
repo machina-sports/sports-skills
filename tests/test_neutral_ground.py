@@ -34,7 +34,9 @@ def test_the_board_says_where_a_game_on_neutral_ground_is_played(espn):  # noqa:
     espn["pages"]["nba"] = {"events": [_game(), espn_event("2", "Dallas Mavericks", "Detroit Pistons", "2027-01-15T00:00Z")]}
     paris, detroit = rows(board(sport="nba", date="2027-01-14"), "nba")
     assert (paris["game"], paris["neutral_site"]) == (f"{PELS} vs {SPURS}", "Accor Arena, Paris")
-    assert detroit["game"] == "Dallas Mavericks at Detroit Pistons" and "neutral_site" not in detroit
+    assert paris["home_team_on_paper"] == SPURS  # "A vs B" alone was read as A at home
+    assert detroit["game"] == "Dallas Mavericks at Detroit Pistons"
+    assert not {"neutral_site", "home_team_on_paper"} & set(detroit)
 
 
 def test_a_neutral_site_espn_does_not_name_is_still_no_home_game(espn):  # noqa: F811

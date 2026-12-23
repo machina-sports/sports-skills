@@ -6088,6 +6088,7 @@ def _board_row(game: dict, soccer: bool, zone: ZoneInfo, warnings: list[str]) ->
     row = {"game": f"{side(game[first])} {'vs' if soccer or neutral else 'at'} {side(game[second])}", "starts": starts}
     if neutral:
         row["neutral_site"] = (game.get("_board") or {}).get("place") or "place not named"
+        row["home_team_on_paper"] = game["home"].get("name", "")
     status = game.get("status")
     if status not in ("not_started", "scheduled"):
         row["status"] = status or ""
