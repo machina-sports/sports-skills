@@ -122,10 +122,10 @@ def test_level_teammates_can_be_missing_and_the_result_says_so(board):
         )
     ]
     assert board(nhl, night)["best_of_day"]["note"] == (
-        "One player a team is listed for points and assists; a teammate level with that player is not."
+        "Each game lists one player a team for points and assists; a teammate level with that player in that game is not listed."
     )
     assert board(nba, NIGHT)["best_of_day"]["note"] == (
-        "One player a team is listed for points, rebounds and assists; a teammate level with that player is not."
+        "Each game lists one player a team for points, rebounds and assists; a teammate level with that player in that game is not listed."
     )
 
 
@@ -143,6 +143,37 @@ def test_the_note_names_only_the_categories_the_answer_has(board):
     assert "note" not in best
     goals_only = [_game(_side("away", "CAR", 1, {"goals": [("Jarvis", 1)]}), _side("home", "VGK", 4, {"goals": [("Marner", 2)]}))]
     assert "note" not in board(nhl, goals_only)["best_of_day"]
+
+
+def test_a_team_playing_twice_in_a_day_can_have_two_leaders(board):
+    """An all-star day: two teammates had 4 assists in two games, and both were listed under a note saying one was."""
+    day = [
+        _game(
+            _basket("away", "STR", 40, ("Booker", 12), ("Mobley", 6), ("Booker", 4)),
+            _basket("home", "WLD", 35, ("Edwards", 11), ("Wemby", 7), ("Murray", 3)),
+        ),
+        _game(
+            _basket("away", "STR", 38, ("Cunningham", 10), ("Mobley", 5), ("Cunningham", 4)),
+            _basket("home", "USA", 36, ("Brown", 9), ("Duren", 6), ("Brunson", 2)),
+        ),
+    ]
+    best = board(nba, day)["best_of_day"]
+    assert best["assists"] == [
+        {"player": "Booker", "team": "Team STR", "value": 4},
+        {"player": "Cunningham", "team": "Team STR", "value": 4},
+    ]
+    assert best["note"] == (
+        "Each game lists one player a team for points, rebounds and assists; "
+        "a teammate level with that player in that game is not listed."
+    )
+
+
+def test_one_category_is_named_alone(board):
+    """A game being played with one unassisted goal has points but no assists."""
+    live = [_game(_side("away", "CAR", 1, {"goals": [("Jarvis", 1)], "points": [("Jarvis", 1)]}), _side("home", "VGK", 0, {}), state="in")]
+    assert board(nhl, live)["best_of_day"]["note"] == (
+        "Each game lists one player a team for points; a teammate level with that player in that game is not listed."
+    )
 
 
 def _hockey_night(state):
@@ -168,7 +199,7 @@ def test_saves_while_a_game_is_played_say_they_count_finished_games(board):
     assert best["saves"] == [{"player": "Forsberg", "team": "Team LAK", "value": 31}]
     assert best["points"] == [{"player": "Kucherov", "team": "Team TBL", "value": 4}]
     assert best["note"] == (
-        "One player a team is listed for points and assists; a teammate level with that player is not. "
+        "Each game lists one player a team for points and assists; a teammate level with that player in that game is not listed. "
         "Saves count finished games only."
     )
     final = board(nhl, _hockey_night("post"))["best_of_day"]
