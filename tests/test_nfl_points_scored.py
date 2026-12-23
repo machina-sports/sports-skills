@@ -4,18 +4,21 @@
 counted his touchdown passes. Josh Jacobs led with 96.
 """
 
+import json
+import time
+
 import pytest
 
-from sports_skills import nfl
+from sports_skills import _espn_base, nfl
 from sports_skills.nfl import _nflverse
 
 pd = pytest.importorskip("pandas")
 
-LOVE = {"player_name": "J.Love", "position": "QB", "passing_tds": 25, "passing_2pt_conversions": 2, "rushing_tds": 1}
-JACOBS = {"player_name": "J.Jacobs", "position": "RB", "rushing_tds": 15, "receiving_tds": 1}
-MCMANUS = {"player_name": "B.McManus", "position": "K", "fg_made": 20, "pat_made": 30, "fg_made_distance": 700}
+LOVE = {"player_name": "J.Love", "player_display_name": "Jordan Love", "position": "QB", "passing_tds": 25, "passing_2pt_conversions": 2, "rushing_tds": 1}
+JACOBS = {"player_name": "J.Jacobs", "player_display_name": "Josh Jacobs", "position": "RB", "rushing_tds": 15, "receiving_tds": 1}
+MCMANUS = {"player_name": "B.McManus", "player_display_name": "Brandon McManus", "position": "K", "fg_made": 20, "pat_made": 30, "fg_made_distance": 700}
 OTHERS = {
-    "player_name": "Every other way", "position": "CB", "special_teams_tds": 1, "def_tds": 2, "fumble_recovery_tds": 1,
+    "player_name": "Every other way", "player_display_name": "Every other way", "position": "CB", "special_teams_tds": 1, "def_tds": 2, "fumble_recovery_tds": 1,
     "pt_return_tds": 3, "rushing_2pt_conversions": 1, "receiving_2pt_conversions": 1, "def_2pt_made": 1, "def_safeties": 1,
 }  # fmt: skip
 
@@ -45,3 +48,76 @@ def test_no_week_is_the_whole_season(season, week):
     result = _nflverse.get_nflverse_player_stats({"params": {"season": 2024, "week": week, "player_id": "", "position": "", "summary_level": "reg"}})
     assert [row["player_name"] for row in result.get("players", [])] == ["J.Love", "Every other way", "B.McManus", "J.Jacobs"], result
     assert result["week"] is None
+
+
+TEAMS = {"sports": [{"leagues": [{"teams": [{"team": {"id": "9", "abbreviation": "GB", "name": "Packers"}}]}]}]}
+STATS = {"splits": {"categories": [{"displayName": "Scoring", "stats": [{"name": "totalPoints", "displayName": "Total Points", "displayValue": "460"}]}]}}
+
+
+@pytest.fixture
+def espn(monkeypatch):
+    def fetch(url, **_):
+        path = url.split("?")[0]
+        reply = STATS if path.endswith("/statistics") else TEAMS if path.endswith("/nfl/teams") else {"displayName": "Green Bay Packers"}
+        return json.dumps(reply).encode(), None
+
+    monkeypatch.setattr(_espn_base, "_http_fetch", fetch)
+    monkeypatch.setattr(_espn_base, "_cache_get", lambda key: None)
+    monkeypatch.setattr(_espn_base, "_cache_set", lambda *a, **k: None)
+
+
+def _game(team, name, week=1, season_type="REG", **scored):
+    return {"player_id": name, "player_display_name": name, "team": team, "week": week, "season_type": season_type, **scored}
+
+
+#: One row a player and game, as nflverse has them. Its season rows file all of a traded player's games under his last team.
+GAMES = [
+    _game("GB", "Jordan Love", passing_tds=25, rushing_tds=1), _game("GB", "Josh Jacobs", rushing_tds=9),
+    _game("GB", "Josh Jacobs", 2, rushing_tds=6, receiving_tds=1), _game("GB", "Brandon McManus", 2, fg_made=20, pat_made=30),
+    _game("GB", "Brayden Narveson", fg_made=12, pat_made=16), _game("TEN", "Brayden Narveson", 9, fg_made=30),
+    _game("SF", "Brandon McManus", 9, fg_made=30), _game("GB", "Jordan Love", 20, "POST", rushing_tds=2),
+]  # fmt: skip
+
+
+@pytest.fixture
+def games(monkeypatch):
+    asked = []
+    monkeypatch.setattr(_nflverse, "_load_provider", lambda: ("test", None))
+    monkeypatch.setattr(_nflverse, "_load_player_stats", lambda *a: asked.append(a[2:]) or pd.DataFrame(GAMES))
+    return asked
+
+
+@pytest.mark.parametrize("team", ["9", "GB", "Packers"])
+def test_a_teams_stats_name_who_scored_the_most_himself_for_it(games, espn, team):
+    data = nfl.get_team_stats(team_id=team, season_year=2024)["data"]
+    assert data["top_scorers"].startswith("Josh Jacobs 96, Brandon McManus 90, Brayden Narveson 52 (")
+    assert "in the 2024 regular season through week 2: a touchdown pass is the catcher's" in data["top_scorers"]
+    assert games == [(2024, "week")]
+    assert data["categories"]
+
+
+def test_the_playoffs_have_their_own_top_scorers(games, espn):
+    scorers = nfl.get_team_stats(team_id="GB", season_year=2024, season_type=3)["data"]["top_scorers"]
+    assert scorers.startswith("Jordan Love 12 (") and "2024 playoffs through week 20:" in scorers
+
+
+def test_everyone_level_with_the_third_is_named(espn, monkeypatch):
+    rows = [_game("GB", f"Player {n}", rushing_tds=tds) for n, tds in enumerate((5, 4, 1, 1, 0))]
+    monkeypatch.setattr(_nflverse, "_load_provider", lambda: ("test", None))
+    monkeypatch.setattr(_nflverse, "_load_player_stats", lambda *_: pd.DataFrame(rows))
+    assert nfl.get_team_stats(team_id="GB", season_year=2024)["data"]["top_scorers"].startswith("Player 0 30, Player 1 24, Player 2 6, Player 3 6 (")
+
+
+def _fails(*_):
+    raise ConnectionError("down")
+
+
+@pytest.mark.parametrize("load", [_fails, lambda *_: time.sleep(5), lambda *_: pd.DataFrame([_game("SF", "A", rushing_tds=1)])], ids=["down", "hangs", "no rows"])
+def test_the_stats_come_without_top_scorers_that_cannot_be_read(espn, monkeypatch, load):
+    monkeypatch.setattr(_nflverse, "_load_provider", lambda: ("test", None))
+    monkeypatch.setattr(_nflverse, "_load_player_stats", load)
+    monkeypatch.setattr(_nflverse, "_TOP_SCORERS_SECONDS", 0.2, raising=False)
+    start = time.monotonic()
+    data = nfl.get_team_stats(team_id="GB", season_year=2024)["data"]
+    assert data["categories"] and "top_scorers" not in data
+    assert time.monotonic() - start < 2

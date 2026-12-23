@@ -7,12 +7,15 @@ compatibility. Returns plain normalized dicts that are wrapped by
 
 from __future__ import annotations
 
+import collections
+import contextvars
 import functools
 import inspect
 import logging
 import shlex
 import subprocess
 import sys
+import threading
 from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import Any
@@ -447,6 +450,10 @@ _POINTS = {
 }  # fmt: skip
 
 
+def _points_scored(row: Mapping[str, Any]) -> int:
+    return int(sum(worth * (_normalize_value(row.get(name)) or 0) for name, worth in _POINTS.items()))
+
+
 def _normalize_player_stats_row(row: Mapping[str, Any]) -> dict[str, Any]:
     base = {
         "player_id": str(_pick(row, "player_id", "gsis_id", default="")),
@@ -476,7 +483,7 @@ def _normalize_player_stats_row(row: Mapping[str, Any]) -> dict[str, Any]:
         if normalized is not None:
             stats[str(key)] = normalized
     if _POINTS.keys() & row.keys():
-        stats["points_scored"] = int(sum(worth * (stats.get(name) or 0) for name, worth in _POINTS.items()))
+        stats["points_scored"] = _points_scored(row)
     base["stats"] = stats
     return base
 
@@ -671,6 +678,44 @@ def get_nflverse_player_stats(request_data: dict[str, Any]) -> dict[str, Any]:
     if warnings:
         result["warnings"] = warnings
     return result
+
+
+_TOP_SCORERS_SECONDS = 4
+
+
+def top_scorers(team: Any, season: Any, postseason: bool = False) -> dict[str, str]:
+    """``{"top_scorers": "Josh Jacobs 96, Brandon McManus 90, Tucker Kraft 44 (...)"}`` of one team's season.
+
+    Added up from the game rows: a season row has all of a traded player's points under his last team, and ESPN's
+    leaders have them under the team he plays for today. ``{}`` when nflverse does not answer in time or has no
+    points for the team: the team's other numbers don't wait for it.
+    """
+    points: collections.Counter[tuple[str, str]] = collections.Counter()
+    weeks: list[int] = []  # the last week counted: nflverse does not have a game the moment it ends
+
+    def read():
+        try:
+            df = _load_player_stats(*_load_provider(), int(season), "week")
+            df = df[(df["team"] == _normalize_team(team)) & (df["season_type"] == ("POST" if postseason else "REG"))]
+            for row in _records(df):
+                points[(row["player_id"], row["player_display_name"])] += _points_scored(row)
+            weeks.append(int(df["week"].max()))
+        except Exception:  # noqa: BLE001 — an extra, never the reason the team's stats fail
+            logger.debug("no top scorers", exc_info=True)
+
+    thread = threading.Thread(target=contextvars.copy_context().run, args=(read,), daemon=True)
+    thread.start()
+    thread.join(_TOP_SCORERS_SECONDS)
+    scorers = [(name, scored) for (_, name), scored in points.most_common() if scored] if weeks else []
+    if not scorers:
+        return {}
+    least = scorers[:3][-1][1]
+    names = ", ".join(f"{name} {scored}" for name, scored in scorers if scored >= least)
+    part = "playoffs" if postseason else "regular season"
+    return {
+        "top_scorers": f"{names} (points each player scored himself for this team in the {season} {part} through"
+        f" week {weeks[0]}: a touchdown pass is the catcher's, not the quarterback's)"
+    }
 
 
 @_guard

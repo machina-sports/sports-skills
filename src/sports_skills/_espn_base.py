@@ -1237,6 +1237,8 @@ def _last_game_now(sport_path, team_id):
 
     ESPN's page can have another part: the regular season alone would hide a playoff game that came after it.
     """
+    if not team_id:
+        return ""
     try:
         page = espn_with_deadline(time.monotonic() + 3, espn_request, sport_path, f"teams/{team_id}/schedule", max_retries=0)
         now, shown = ([_as_dict(page.get(key)).get(field) for field in ("year", "type")] for key in ("season", "requestedSeason"))
@@ -1283,6 +1285,19 @@ def past_season_note(requested, sport_path, page):
         "season_note": f"season={requested} is the {season_span(requested)} season: ESPN counts seasons by the year they end. "
         f"No game of the {season_span(current)} season is here. For today, a team's last or next game, ask again with no season."
     }
+
+
+def past_league_season_note(requested, sport_path):
+    """``past_season_note`` for the games of a whole league, whose page names only the season asked for.
+
+    "Who led Washington in points in their bowl win?" was answered with Washington State's bowl of the year before,
+    from a list of the bowls of 2025 that did not say they were last season's.
+    """
+    try:
+        page = espn_with_deadline(time.monotonic() + 3, espn_request, sport_path, "scoreboard", max_retries=0)
+    except TimeoutError:
+        return {}
+    return past_season_note(requested, sport_path, {"season": page.get("season")})
 
 
 def _fetch_game_log(sport_path, player_id, season):

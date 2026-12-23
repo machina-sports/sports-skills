@@ -49,6 +49,7 @@ from sports_skills._espn_base import (
     normalize_team_schedule,
     normalize_team_stats,
     other_team_games,
+    past_league_season_note,
     past_season_note,
     scoreboard_coverage,
     scoreboard_season,
@@ -682,6 +683,7 @@ def get_schedule(request_data):
         }
 
     return {
+        **(past_league_season_note(season, SPORT_PATH) if season else {}),
         "events": events,
         "season": scoreboard_season(data),
         "week": {

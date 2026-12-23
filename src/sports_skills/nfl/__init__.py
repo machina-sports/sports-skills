@@ -176,7 +176,7 @@ def get_game_summary(*, event_id: str) -> dict:
 def get_leaders(*, season: int | None = None, limit: int | None = None) -> dict:
     """Get NFL statistical leaders (passing, rushing, receiving, etc.), league-wide.
 
-    One team's leaders, such as its top scorer: get_nflverse_player_stats with team and sort_by.
+    One team's top scorers: get_team_stats. Its other leaders: get_nflverse_player_stats with team and sort_by.
 
     Args:
         season: The year the season starts: 2026 means the 2026 season, its playoffs in
@@ -284,7 +284,7 @@ def get_depth_chart(*, team_id: str) -> dict:
 def get_team_stats(
     *, team_id: str, season_year: int | None = None, season_type: int | None = None
 ) -> dict:
-    """Get NFL team season statistics, main numbers first, by team name, abbreviation or ESPN id.
+    """Get NFL team season statistics, top scorers and main numbers first, by team name, abbreviation or ESPN id.
 
     Args:
         team_id: ESPN team ID, abbreviation or name (e.g. "49ers").
@@ -480,8 +480,8 @@ def get_nflverse_player_stats(
     ``summary_level="week"``) for per-game rows. Rows are wide (100+ stat
     columns); use sort_by/limit/fields to get e.g. a week's passing leaders.
     ``points_scored`` is what the player scored himself: a touchdown pass is the
-    catcher's. A team's top scorer: team and sort_by="points_scored".
-    A season row has all of a player's games, under his last team.
+    catcher's. A season row has all of a player's games, under his last team:
+    for a team's top scorers use get_team_stats.
 
     Args:
         season: Season year. Defaults to current NFL season.

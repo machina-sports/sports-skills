@@ -150,7 +150,7 @@ Get full team statistical profile for a season.
 - `season_year` (int, optional): The year the season starts (`2026` has its games of January 2027). Defaults to current.
 - `season_type` (int, optional): 1=preseason, 2=regular (default), 3=postseason.
 
-Returns `key_stats` (the main numbers, with a league rank where ESPN's ranks the league) and `categories[]` (Passing, Rushing, Receiving, etc.) with detailed stats including value, rank, and per-game averages.
+Returns `top_scorers` (the points each player scored himself for this team, from nflverse), `key_stats` (the main numbers, with a league rank where ESPN's ranks the league) and `categories[]` (Passing, Rushing, Receiving, etc.) with detailed stats including value, rank, and per-game averages.
 
 ### get_player_status
 Find one player's current team, latest game, next game and injury listing in one call. Use it first for "is he playing tonight?", "how did he do?" or "what team is he on?": players change teams, so never assume the team.
@@ -218,7 +218,7 @@ Get normalized nflverse player stat rows. **Returns regular-season totals by def
 - `limit` (int, optional): Max rows to return, applied after `sort_by`
 - `fields` (str, optional): Comma-separated columns to keep; always keeps `player_id`, `player_name`, `position`, `team`, `week`
 
-Returns `players[]`, each with identity fields (`player_id`, `player_name`, `position`, `team`) plus a `stats` object containing backend columns (completions, passing_yards, passing_tds, rushing_yards, etc.). Season aggregates include `games`; only `summary_level="week"` rows carry `week`, `game_id`, and `opponent_team`. `points_scored` is what the player scored himself: a touchdown pass is the catcher's. A season row has all of a player's games, under his last team.
+Returns `players[]`, each with identity fields (`player_id`, `player_name`, `position`, `team`) plus a `stats` object containing backend columns (completions, passing_yards, passing_tds, rushing_yards, etc.). Season aggregates include `games`; only `summary_level="week"` rows carry `week`, `game_id`, and `opponent_team`. `points_scored` is what the player scored himself: a touchdown pass is the catcher's. A season row has all of a player's games, under his last team: for a team's top scorers use `get_team_stats`.
 
 ### get_nflverse_team_stats
 Get normalized nflverse team stat rows. **Returns regular-season totals by default.**

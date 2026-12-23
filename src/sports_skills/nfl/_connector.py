@@ -16,6 +16,7 @@ from sports_skills._espn_base import (
     _current_year,
     _http_fetch,
     _resolve_leaders,
+    _team_list,
     broadcast_names,
     competitor_record,
     default_standings_season,
@@ -48,6 +49,7 @@ from sports_skills._espn_base import (
     normalize_team_stats,
     normalize_transactions,
     other_team_games,
+    past_league_season_note,
     past_season_note,
     playoff_race,
     schedule_bookends,
@@ -57,6 +59,7 @@ from sports_skills._espn_base import (
     team_logo,
     within_schedule_time,
 )
+from sports_skills.nfl._nflverse import top_scorers
 
 logger = logging.getLogger("sports_skills.nfl")
 
@@ -813,6 +816,7 @@ def get_schedule(request_data):
         reason = "ESPN's current scoreboard window, not a full season."
 
     return {
+        **(past_league_season_note(season, SPORT_PATH) if season else {}),
         "events": events,
         "season": scoreboard_season(data),
         "week": {
@@ -964,6 +968,10 @@ def get_team_stats(request_data):
     result["team_id"] = str(team_id)
     result["season_year"] = season_year
     result["season_type"] = season_type
+    if str(season_type) in ("2", "3"):
+        teams = _team_list(espn_request(SPORT_PATH, "teams", {"limit": 1000}))
+        code = next((t.get("abbreviation") for t in teams if t["id"] == str(team_id)), team_id)
+        result = {**top_scorers(code, season_year, str(season_type) == "3"), **result}
     return name_subject(result, "team", SPORT_PATH, team_id)
 
 
