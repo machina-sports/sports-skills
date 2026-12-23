@@ -1,4 +1,4 @@
-"""Release gates for the sports-skills 0.45.33 distribution candidate."""
+"""Release gates for the sports-skills 0.45.34 distribution candidate."""
 
 import ast
 import email
@@ -18,11 +18,11 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "0.45.33"
+VERSION = "0.45.34"
 TAG = f"v{VERSION}"
-REVIEWED_SOURCE_COMMIT = "3901f56f63e95767c16df9fbc76e18e7eedf1bd0"
-REVIEWED_SOURCE_TREE = "54178dc5969241d972355e13a54479b5b6dbec0a"
-SOURCE_DATE_EPOCH = 1798048690
+REVIEWED_SOURCE_COMMIT = "8c3fe9a586ef5c63cb7328e99fa63069166c5fa7"
+REVIEWED_SOURCE_TREE = "80c2d05d3e60266602a15172e0e135718738e8b5"
+SOURCE_DATE_EPOCH = 1798054108
 AUTHORITY = ROOT / "release" / VERSION / "SHA256SUMS"
 REVIEW_RECEIPT = ROOT / "release" / VERSION / "review-receipt.json"
 WHEEL_NAME = f"sports_skills-{VERSION}-py3-none-any.whl"
@@ -125,18 +125,20 @@ def release_builds(tmp_path_factory):
     return _build(first), _build(second)
 
 
-def test_every_active_version_surface_is_04533():
+def test_every_active_version_surface_is_04534():
     pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     package = (ROOT / "src/sports_skills/__init__.py").read_text(encoding="utf-8")
     phase1 = (ROOT / "src/sports_skills/canonical/_phase1.py").read_text(encoding="utf-8")
     lock = (ROOT / "uv.lock").read_text(encoding="utf-8")
     changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
 
-    assert re.search(r'^version = "0\.45\.33"$', pyproject, re.MULTILINE)
-    assert re.search(r'^__version__ = "0\.45\.33"$', package, re.MULTILINE)
-    assert '"package_version": "0.45.33"' in phase1
-    assert re.search(r'(?ms)^name = "sports-skills"\nversion = "0\.45\.33"$', lock)
-    assert changelog.startswith("## [0.45.33]\n")
+    assert re.search(r'^version = "0\.45\.34"$', pyproject, re.MULTILINE)
+    assert re.search(r'^__version__ = "0\.45\.34"$', package, re.MULTILINE)
+    assert '"package_version": "0.45.34"' in phase1
+    assert re.search(r'(?ms)^name = "sports-skills"\nversion = "0\.45\.34"$', lock)
+    assert changelog.startswith("## [0.45.34]\n")
+    current, changelog = changelog.split("\n## [0.45.33]\n", 1)
+    assert "0.45.10 to 0.45.33 were tagged but not published" in current and "`season_leaders`" in current
     current, changelog = changelog.split("\n## [0.45.32]\n", 1)
     assert "0.45.10 to 0.45.32 were tagged but not published" in current and "`top_scorers`" in current and "`player_tops_withheld`" in current
     current, changelog = changelog.split("\n## [0.45.31]\n", 1)
@@ -760,7 +762,7 @@ def test_installed_wheel_imports_resources_wrappers_and_owner_inventory(release_
 def test_installed_probe_checks_polymarket_surface_without_importing_it():
     probe = (ROOT / "packaging/probe_installed.py").read_text(encoding="utf-8")
     tree = ast.parse(probe)
-    assert 'VERSION = "0.45.33"' in probe
+    assert 'VERSION = "0.45.34"' in probe
     assert 'POLYMARKET_TODAYS_PARAMS = ("offset", "date", "timezone", "sports_market_types", "compact")' in probe
     assert '"sports_skills/polymarket/__init__.py"' in probe
     imported = {
@@ -1136,6 +1138,13 @@ def test_artifacts_ship_the_hot_players(release_builds):
     assert "hot players window drift" in (ROOT / "packaging/probe_installed.py").read_text(encoding="utf-8")
 
 
+def test_artifacts_ship_the_season_leaders_of_a_team(release_builds):
+    """0.45.34 (#535, #536)."""
+    connector = _shipped_source(release_builds, NBA_CONNECTOR)
+    assert "def _season_leaders(" in connector and '"season_leaders": leaders' in connector
+    assert "wins, losses, games and players are not the season's." in connector and '"points_per_game"' in connector
+
+
 def test_artifacts_ship_top_scorers_shared_names_and_the_schedule_limit(release_builds):
     """0.45.33 (#530, #532)."""
     nflverse = _shipped_source(release_builds, "sports_skills/nfl/_nflverse.py")
@@ -1146,7 +1155,7 @@ def test_artifacts_ship_top_scorers_shared_names_and_the_schedule_limit(release_
     for league in ("nba", "wnba", "nfl", "cfb", "mlb", "nhl", "cbb"):
         assert "@within_schedule_time" in _shipped_source(release_builds, f"sports_skills/{league}/_connector.py")
     for league in ("nba", "nhl", "nfl", "mlb"):
-        assert "**other_team_games(" in _shipped_source(release_builds, f"sports_skills/{league}/_connector.py")
+        assert "**({} if past else other_team_games(" in _shipped_source(release_builds, f"sports_skills/{league}/_connector.py")
     assert "player_tops_withheld" in base
     assert "_BOARD_FEW = 10" in _shipped_source(release_builds, MARKETS_CONNECTOR)
 
@@ -1157,9 +1166,9 @@ def test_artifacts_ship_the_season_and_the_other_team_of_a_schedule(release_buil
     for name in ("other_team_games", "past_season_note", "season_bookends", "_last_game_now"):
         assert f"def {name}(" in base
     for league in ("nba", "wnba", "nfl", "cfb", "mlb", "nhl", "cbb"):
-        assert "**past_season_note(" in _shipped_source(release_builds, f"sports_skills/{league}/_connector.py")
+        assert "past_season_note(season, SPORT_PATH, data)" in _shipped_source(release_builds, f"sports_skills/{league}/_connector.py")
     for league in ("cfb", "cbb"):
-        assert "**other_team_games(" in _shipped_source(release_builds, f"sports_skills/{league}/_connector.py")
+        assert "**({} if past else other_team_games(" in _shipped_source(release_builds, f"sports_skills/{league}/_connector.py")
     assert '"home_team_on_paper"' in _shipped_source(release_builds, MARKETS_CONNECTOR)
 
 

@@ -1,4 +1,4 @@
-"""Fail-closed verification for the exact sports-skills 0.45.33 artifacts."""
+"""Fail-closed verification for the exact sports-skills 0.45.34 artifacts."""
 
 import email
 import hashlib
@@ -8,8 +8,8 @@ import tarfile
 import zipfile
 from pathlib import Path
 
-VERSION = "0.45.33"
-SOURCE_COMMIT = "3901f56f63e95767c16df9fbc76e18e7eedf1bd0"
+VERSION = "0.45.34"
+SOURCE_COMMIT = "8c3fe9a586ef5c63cb7328e99fa63069166c5fa7"
 EXPECTED = [
     f"sports_skills-{VERSION}-py3-none-any.whl",
     f"sports_skills-{VERSION}.tar.gz",
