@@ -2157,6 +2157,11 @@ def standings_fields(data, requested, defaulted_from):
             info["season"] = int(requested)
         except (TypeError, ValueError):
             info["season"] = requested
+        shown = _standings_table(data).get("season")
+        if isinstance(shown, int) and isinstance(info["season"], int) and shown < info["season"]:
+            # Asked for a season to come, ESPN answers with the current table.
+            info["note"] = f"ESPN has no {info['season']} standings yet: these are the {shown} season's."
+            info["season"] = shown
     if defaulted_from:
         info["defaulted_from"] = defaulted_from
         info["note"] = (
