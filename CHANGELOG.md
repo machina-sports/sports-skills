@@ -1,3 +1,22 @@
+## [0.45.31]
+
+0.45.10 to 0.45.30 were tagged but not published. Their changes, listed below, are first published in 0.45.31.
+
+### Added
+- **nba, wnba, nhl, cbb: `get_game_summary` has `player_tops`:** who has the most points, rebounds and assists (goals, assists and points in hockey) in the game and on each team, everyone level named. ESPN's own `leaders` name one player a team.
+- **nfl, cfb: `player_points` has `most_by_team`,** the top scorer of each team or everyone tied for it.
+- **A game that neither team hosts has `neutral_site`:** `true` in the `game_info` of `get_game_summary`, and the place's name in `get_sport_schedule(view="board")`.
+- **markets: `get_game_lines` for `cfb` finds a bowl by its name,** such as "New Orleans Bowl". A name that is not one bowl on ESPN's page says to ask with the two schools, not that the line is not open.
+
+### Changed
+- **A game that ESPN marks as on neutral ground is titled "A vs B", not "A at B" or "A @ B".** Every other game keeps its title. Home and away, tickers and prices stay the same.
+- **nba, nhl, cbb, nfl, cfb: the season fields of the team schedule, standings, futures and season statistics say which year names the season:** the year it ends for the NBA, NHL and college basketball (2027 is 2026-27), the year it starts for the NFL and college football.
+- **nba, nhl, cbb: `get_team_schedule` has a `season_note`** when last season is asked for: which season it is, and that no game of the current one is in it.
+- **`get_game_lines` for a bowl asked by its name says first which two schools play in it.** Arizona, Texas, Liberty and New Mexico are bowls and also schools that play in another one.
+
+### Fixed
+- **cfb: `last_game` and `next_game` of `get_team_schedule` are the whole season's, bowls included.** The regular season alone said that a team had no next game on the day of its bowl, and named its last regular game after the bowl. `events` is still the part asked for.
+
 ## [0.45.30]
 
 0.45.10 to 0.45.29 were tagged but not published. Their changes, listed below, are first published in 0.45.30.

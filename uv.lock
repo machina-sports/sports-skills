@@ -4590,7 +4590,7 @@ wheels = [
 
 [[package]]
 name = "sports-skills"
-version = "0.45.30"
+version = "0.45.31"
 source = { editable = "." }
 dependencies = [
     { name = "feedparser" },
