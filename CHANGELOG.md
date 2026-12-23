@@ -1,3 +1,20 @@
+## [0.45.30]
+
+0.45.10 to 0.45.29 were tagged but not published. Their changes, listed below, are first published in 0.45.30.
+
+### Added
+- **markets: a league on `get_sport_schedule(view="board")` that leaves games out has `not_listed_status`:** how many of them are finished, being played or still to come.
+- **nfl, cfb: `get_game_summary` has `player_points`:** every player's points, worked out from the scoring plays, and the top scorer or everyone tied for it. The box score has a points column for kickers only. When the plays do not add up to the score, it names nobody and says so.
+
+### Changed
+- **markets: `get_game_lines` names a spread's favorite only when its line says so:** both prices from 40 to 60 cents, and not within a cent of the other team's line at the same number. Many NHL main lines are neither, and the winner price tells who is favored.
+- **polymarket: `spread` comes from the same order book read as the prices beside it.**
+- **Recorded replies to requests with a body are kept apart by the body.** Order-book reads recorded with 0.45.29 or earlier have to be recorded again.
+
+### Fixed
+- **nfl, cfb: `get_scoreboard` ignores `week` when a `date` is given.** Asked for both, ESPN sent an empty list for a day with games, or a whole bowl season for week 1.
+- **`best_of_day` says in `note` only what its answer has.** A hockey day before its first goal got a note about points and rebounds. While a game is being played, the note says that saves count finished games only.
+
 ## [0.45.29]
 
 0.45.10 to 0.45.28 were tagged but not published. Their changes, listed below, are first published in 0.45.29.
