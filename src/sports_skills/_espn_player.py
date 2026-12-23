@@ -29,6 +29,8 @@ _SEARCH = "https://site.api.espn.com/apis/common/v3/search"
 _PLAYER = "https://site.web.api.espn.com/apis/common/v3/sports"
 #: Seconds the box score may add to an answer that is complete without it.
 _BOX_SCORE_SECONDS = 5
+#: A running game's status, "6:25 - 2nd": the time left.
+_CLOCK = re.compile(r"^(\d{1,2}:\d{2}|\d{1,2}\.\d) - (\w+)$")
 #: Seconds to keep a search result: a trade shows within minutes.
 _SEARCH_TTL = 600
 _INJURY_TTL = 300
@@ -276,6 +278,11 @@ def _official(report, name, team, game, zone):
     }
 
 
+def _time_left(match):
+    clock, period = match.groups()
+    return f"{clock} left in {'the ' if period[0].isdigit() else ''}{period}"
+
+
 def _summary(out, zone):
     name, team, last, nxt = out["player"]["name"], out["team"], out["last_game"], out["next_game"]
     said = [f"{name} plays for the {team['name']}." if team else f"ESPN lists no current team for {name}."]
@@ -299,9 +306,13 @@ def _summary(out, zone):
     if nxt and nxt["status"] == "not_started":
         said.append(f"Next game: {_when(nxt)}, {nxt['home_away']} against the {nxt['opponent']}.")
     elif nxt:
-        score = f", {nxt['score']}" if nxt.get("score") else ""
         over = nxt["status"] == "closed"
-        text = f"{'Just finished' if over else 'Playing now'}: {nxt['home_away']} against the {nxt['opponent']}{score} ({nxt['status_detail']})."
+        text = f"{'Just finished' if over else 'Playing now'}, {nxt['home_away']} against the {nxt['opponent']}"
+        if nxt.get("score"):
+            # Named: "22-21" next to a player and an opponent was read the other way round.
+            ours, theirs = nxt["score"].split("-")
+            text += f": {team['name']} {ours}, {nxt['opponent']} {theirs}"
+        text += f" ({_CLOCK.sub(_time_left, nxt['status_detail'] or '')})."
         if nxt.get("played"):
             text += f" {name} has played in it; the {'line' if over else 'line so far'} is in next_game.stats."
         elif "played" in nxt:

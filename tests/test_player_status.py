@@ -63,7 +63,9 @@ SEASON = {
     }
 }
 LINE = {
-    "game_id": "401", "game_date": "2026-12-22T01:15:00.000+00:00", "season_type": "regular",
+    "game_id": "401",
+    "game_date": "2026-12-22T01:15:00.000+00:00",
+    "season_type": "regular",
     "stats": {"passingYards": "109"},
 }
 
@@ -208,7 +210,9 @@ def test_preseason_cannot_date_carried_stats_but_postseason_can_date_a_playoff_s
     stats = {"displayName": "Stats", "names": ["GP"], "splits": [{"displayName": "Regular Season", "stats": ["68"]}]}
     out = ask([MAHOMES], season={"statistics": stats}, log={**LINE, "season_type": "preseason"})
     assert out["season_stats"]["season"] is None
-    assert ask([MAHOMES], season={"statistics": stats}, log={**LINE, "season_type": ""})["season_stats"]["season"] is None
+    assert (
+        ask([MAHOMES], season={"statistics": stats}, log={**LINE, "season_type": ""})["season_stats"]["season"] is None
+    )
     stats["splits"][0]["displayName"] = "Postseason"
     out = ask([MAHOMES], season={"statistics": stats}, log={**LINE, "season_type": "postseason"})
     assert out["season_stats"]["season"] == "2026-27"
@@ -293,14 +297,18 @@ def test_a_game_in_progress_is_named_as_live(ask):
     live = _event("402", SF, KC, "2026-12-22T04:25Z", "live", "3:10 - 2nd", ("7", "10"))
     out = ask([MAHOMES], nxt=live)
     assert out["next_game"]["status"] == "live" and out["next_game"]["score"] == "10-7"
-    assert "Playing now: home against the San Francisco 49ers, 10-7 (3:10 - 2nd)" in out["summary"]
+    # "22-21" for a Warriors player was read as "DAL 22-21 GS", and "6:25 - 2nd" as 6:25 into it.
+    assert (
+        "Playing now, home against the San Francisco 49ers:"
+        " Kansas City Chiefs 10, San Francisco 49ers 7 (3:10 left in the 2nd)." in out["summary"]
+    )
     assert "get_game_summary" in out["summary"]
 
 
 def test_a_game_in_progress_without_a_score_does_not_fail(ask):
     out = ask([MAHOMES], nxt=UNSCORED)
     assert "score" not in out["next_game"]
-    assert "Playing now: home against the San Francisco 49ers (3:10 - 2nd)." in out["summary"]
+    assert "Playing now, home against the San Francisco 49ers (3:10 left in the 2nd)." in out["summary"]
     assert 'get_game_summary(event_id="402")' in out["summary"]
 
 
@@ -311,7 +319,8 @@ def test_a_game_in_progress_has_the_players_line_so_far(ask):
     assert game["played"] is True
     assert game["stats"] == {"completions/passingAttempts": "9/14", "passingYards": "101"}
     assert (
-        "Playing now: home against the San Francisco 49ers, 10-14 (1:02 - 2nd)."
+        "Playing now, home against the San Francisco 49ers:"
+        " Kansas City Chiefs 10, San Francisco 49ers 14 (1:02 left in the 2nd)."
         " Patrick Mahomes has played in it; the line so far is in next_game.stats." in out["summary"]
     )
     assert "get_game_summary" not in out["summary"]
@@ -323,7 +332,7 @@ def test_a_break_in_the_game_still_has_the_players_line(ask, status):
     late = {**UNSCORED, "status": status, "start_time": "2026-12-21T07:30Z"}
     out = ask([MAHOMES], last=yesterday, nxt=late, box={"402": _box("Half", {"12": "10", "25": "14"}, PASSING)})
     assert out["next_game"]["stats"]["passingYards"] == "101"
-    assert "10-14 (Half)" in out["summary"] and "No game today" not in out["summary"]
+    assert "49ers 14 (Half)" in out["summary"] and "No game today" not in out["summary"]
 
 
 def test_a_line_in_several_tables_keeps_them_apart(ask):
@@ -367,7 +376,7 @@ def test_a_game_that_just_ended_is_not_called_live(ask):
     out = ask([MAHOMES], nxt=UNSCORED, box=over)
     assert (out["next_game"]["status"], out["next_game"]["score"]) == ("closed", "31-27")
     assert (
-        "Just finished: home against the San Francisco 49ers, 31-27 (Final)."
+        "Just finished, home against the San Francisco 49ers: Kansas City Chiefs 31, San Francisco 49ers 27 (Final)."
         " Patrick Mahomes has played in it; the line is in next_game.stats." in out["summary"]
     )
     over = {"402": _box("Final", {"12": "31", "25": "27"}, state="post")}
@@ -585,11 +594,19 @@ SON = _found("1", "Gary Payton II", KC)
         ("Gary Payton II", [_found("1", "Gary Payton", KC), _found("2", "Gary Payton II", None, active=False)], "2"),
         ("Gary Payton III", [SON, _found("3", "Gary Payton", SF)], None),
         ("Tim Hardaway", [_found("1", "Tim Hardaway", None, active=False), _found("2", "Tim Hardaway Jr.", KC)], "2"),
-        ("Jaren Jackson", [_found("1", "Jaren Jackson Sr.", None, active=False), _found("2", "Jaren Jackson Jr.", KC)], "2"),
+        (
+            "Jaren Jackson",
+            [_found("1", "Jaren Jackson Sr.", None, active=False), _found("2", "Jaren Jackson Jr.", KC)],
+            "2",
+        ),
         ("Kevin Porter", [_found("1", "Kevin Porter", None, active=False), _found("2", "Kevin Porter Jr.", None)], "2"),
         ("Gary Trent", [_found("1", "Gary Trent", None, active=False), _found("2", "Gary Trent Jr.", None)], "2"),
         ("Ben Simmons", [_found("1", "Ben Simmons II", KC), _found("2", "Ben Simmons", None)], "2"),
-        ("Jimmy Butler III", [_found("3", "Jimmy Butler Jr.", None, active=False), _found("1", "Jimmy Butler", KC)], None),
+        (
+            "Jimmy Butler III",
+            [_found("3", "Jimmy Butler Jr.", None, active=False), _found("1", "Jimmy Butler", KC)],
+            None,
+        ),
         ("Jimmy Butler III", [_found("1", "Jimmy Butler", KC), _found("2", "Jimmy Butler", SF)], None),
         ("Jimmy Butler III", [_found("3", "Jimmy Butler Jr.", SF)], None),
         ("Nikola J.", [_found("1", "Nikola Jokić", KC)], "1"),
