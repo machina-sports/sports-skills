@@ -92,6 +92,31 @@ def test_one_game_gives_every_line_that_is_still_in_doubt(venue):
     assert "below 10 or above 90 cents" in result["message"]
 
 
+def test_a_ladder_says_which_line_is_the_main_one(venue):
+    """"Over or under in the Lakers game?" was answered from the most traded rung, 236.5, with the line at 232.5."""
+    result = markets.get_game_lines(sport="nba", query="Lakers")
+    total, spread = result["data"]["kalshi"]
+    assert total["main_line"] == {"title": "Full Game: Over 228.5 points scored", "yes_price": 51, "no_price": 51}
+    assert spread["main_line"]["title"] == "Los Angeles L wins by over 2.5 points"
+    # Read first: the ladder is long.
+    assert list(total).index("main_line") < list(total).index("markets")
+    assert "main_line" in result["message"]
+
+
+def test_a_game_nearly_decided_has_no_main_line(venue):
+    """Late in a 6-3 game the only line left was "Over 10.5 goals" at 1 cent, and it was called the line people mean."""
+    venue["KXNBATOTAL"] = [_event("KXNBATOTAL", "26DEC23", "DENLAL", "Denver vs Los Angeles L: Total Points", [OVERS[0], OVERS[-1]])]
+    result = markets.get_game_lines(sport="nba", query="Lakers", line="total")
+    assert "main_line" not in result["data"]["kalshi"][0] and "main_line" not in result["message"]
+    # Its spread is still open, and only that one is named.
+    both = markets.get_game_lines(sport="nba", query="Lakers")
+    assert ["main_line" in event for event in both["data"]["kalshi"]] == [False, True] and "main_line" in both["message"]
+
+
+def test_a_slate_has_nothing_but_main_lines(venue):
+    assert all("main_line" not in event for event in markets.get_game_lines(sport="nba")["data"]["kalshi"])
+
+
 def test_no_line_yet_says_which_dates_have_one(venue):
     result = markets.get_game_lines(sport="nba", query="Lakers", date="2026-12-25")
     assert result["status"] is True and result["data"]["kalshi"] == []
