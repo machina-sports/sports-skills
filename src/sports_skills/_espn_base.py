@@ -1136,10 +1136,21 @@ def _start_year_season_note(requested, sport_path):
     )
 
 
-def season_before_note(requested, sport_path):
-    """``{"season_note": ...}`` for a team schedule of the season before this one, or ``{}``: see ``_start_year_season_note``."""
+def past_season_note(requested, sport_path, page):
+    """``{"season_note": ...}`` for a team schedule of a past season, or ``{}``. ``page`` is ESPN's reply.
+
+    For the season before this one see ``_start_year_season_note``. An older one is often a guess of the caller's:
+    "Who scored for the Packers against the Dolphins?" was answered with their game of two years before.
+    """
     if not _start_year_season_note(requested, sport_path):
-        return {}
+        now = _as_dict(page.get("season")).get("year")  # the season being played, whichever one was asked for
+        if not isinstance(now, int) or not str(requested).isdigit() or int(requested) >= now:
+            return {}
+        past, current = (_season_span_label(year, sport_path) or year for year in (requested, now))
+        return {
+            "season_note": f"Only games of the {past} season are here. The season now is {current}: unless the question is "
+            f"about the {past} season, ask again with season={now}."
+        }
     current = _end_year_season()
     return {
         "season_note": f"season={requested} is the {season_span(requested)} season: ESPN counts seasons by the year they end. "

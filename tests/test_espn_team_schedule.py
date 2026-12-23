@@ -4,7 +4,7 @@ import importlib
 
 import pytest
 
-from sports_skills import _espn_base, cbb, cfb, mlb, nba, nhl, wnba
+from sports_skills import _espn_base, cbb, cfb, mlb, nba, nfl, nhl, wnba
 
 
 def _event(event_id, date, season_type):
@@ -82,6 +82,26 @@ def test_the_season_before_says_that_it_is_not_the_current_one(fake_espn, module
 @pytest.mark.parametrize("module", [wnba, cfb])
 def test_a_season_named_by_one_year_needs_no_such_note(fake_espn, module):
     assert "season_note" not in module.get_team_schedule(team_id="9", season=_espn_base._end_year_season() - 1)["data"]
+
+
+@pytest.mark.parametrize("module", [nfl, cfb, nba, cbb, nhl, mlb, wnba])
+def test_a_past_season_says_which_season_is_played_now(monkeypatch, module):
+    """Asked who scored for the Packers against the Dolphins, a caller read the schedule of 2024 and named that game."""
+    now = _espn_base._end_year_season()
+
+    def request(*_, params=None, **__):
+        return {"season": {"year": now}, "team": {"id": "9"}, "events": list(_BY_TYPE["2"])}
+
+    monkeypatch.setattr(_espn_base, "espn_request", request)
+    monkeypatch.setattr(importlib.import_module(f"{module.__name__}._connector"), "espn_request", request)
+    spans = module in (nba, cbb, nhl)
+    past, current = (_espn_base.season_span(year) if spans else str(year) for year in (now - 2, now))
+    for season in (now - 2, str(now - 2)):
+        note = module.get_team_schedule(team_id="9", season=season)["data"]["season_note"]
+        assert note.startswith(f"Only games of the {past} season are here. The season now is {current}")
+        assert note.endswith(f"ask again with season={now}.")
+    for season in (None, now, now + 1):
+        assert "season_note" not in module.get_team_schedule(team_id="9", season=season)["data"]
 
 
 def test_unknown_season_type_is_an_error(fake_espn):
