@@ -33,9 +33,9 @@ Returns `athletes[]` with name, position, jersey number, height, weight.
 Get schedule for a specific college football team.
 - `team_id` (str, required): ESPN team ID, abbreviation or name
 - `season` (int, optional): Season year. Defaults to current.
-- `season_type` (str, optional): `regular`, `postseason` (alias `playoffs`), `preseason`, or `all` (regular + postseason). Omitted, ESPN returns the regular season only, so bowl and CFP games need `postseason` or `all`.
+- `season_type` (str, optional): `regular`, `postseason` (alias `playoffs`), `preseason`, or `all` (regular + postseason). Omitted, ESPN returns the regular season, or during the bowls the bowl and CFP games alone; `all` has both.
 
-Returns `events[]` with opponent, date, score (if played), and venue.
+Returns `events[]` with opponent, date, score (if played), and venue. `last_game` and `next_game` are the season's, bowls included, also when `events` has the regular season only.
 
 ### get_game_summary
 Get detailed game summary with box score, scoring plays, and leaders.

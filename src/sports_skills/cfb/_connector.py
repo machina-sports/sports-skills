@@ -6,6 +6,7 @@ rankings (AP/Coaches polls), and news for NCAA Division I FBS football.
 
 import json
 import logging
+import time
 import urllib.parse
 
 from sports_skills._espn_base import (
@@ -532,6 +533,38 @@ def _echo_season(requested, data):
     return data.get("season", {}).get("year", "")
 
 
+#: A regular season that ended this many days ago or fewer may still have its bowls and playoff ahead.
+_BOWLS_WITHIN_DAYS = 120
+
+
+def _season_bookends(events, team_id, season, season_type):
+    """``schedule_bookends`` of the whole season, from the part of it asked for.
+
+    The regular season alone said that a team had no next game on the day of its bowl, and during the bowls ESPN's
+    page without a season type has the bowl only, or nothing. Another part named is taken at its word.
+    """
+    ends = schedule_bookends(events)
+    asked = str(season_type or "").strip().lower()
+    last = ends["last_game"]
+    if asked not in ("", "regular", "2") or (last and ends["next_game"]):
+        return ends
+    if last and time.time() - epoch_seconds(last["start_time"]) > _BOWLS_WITHIN_DAYS * 86400:
+        return ends  # A past season.
+    if not last and (asked or any(event["season_type"] == "regular" for event in events)):
+        return ends  # The season has not started.
+    whole = normalize_team_schedule(
+        espn_team_schedule(SPORT_PATH, team_id, season, "all"), team_id, SPORT_PATH, _normalize_event
+    )
+    if whole.get("error"):
+        return {
+            **schedule_bookends([]),
+            "warnings": [
+                f"The rest of the season could not be read, so the last and next game are not known: {whole.get('message')}"
+            ],
+        }
+    return schedule_bookends(whole["events"])
+
+
 def get_team_schedule(request_data):
     """Get schedule for a specific college football team."""
     params = request_data.get("params", {})
@@ -557,7 +590,7 @@ def get_team_schedule(request_data):
             "abbreviation": team_info.get("abbreviation", ""),
         },
         "events": events,
-        **schedule_bookends(events),
+        **_season_bookends(events, team_id, season, params.get("season_type")),
         # Prefer the requested season: ESPN's envelope reports the *current*
         # season regardless of the season filter applied to the events.
         "season": _echo_season(season, data),

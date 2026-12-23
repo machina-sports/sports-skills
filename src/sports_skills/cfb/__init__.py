@@ -133,7 +133,11 @@ def get_team_schedule(*, team_id: str, season: int | None = None, season_type: s
         team_id: ESPN team ID, abbreviation or name (e.g. "Alabama").
         season: Season year. Defaults to current.
         season_type: "regular", "postseason" (alias "playoffs"), "preseason", or "all"
-            (regular + postseason). Omitted, ESPN's default (regular season) is returned.
+            (regular + postseason). Omitted, ESPN's own choice is returned: the regular season,
+            or the bowl and playoff games alone during the bowls.
+
+    ``last_game`` and ``next_game`` are the season's, bowls included, also when ``events`` has
+    the regular season only.
     """
     return wrap(_get_team_schedule(_params(team_id=team_id, season=season, season_type=season_type)))
 
