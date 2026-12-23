@@ -3194,10 +3194,21 @@ def get_game_lines(request_data: dict) -> dict:
         )
     elif ladder:
         message = f"{counted}; those priced below 10 or above 90 cents are left out."
-        if any("main_line" in event for event in events):
+        named = {event["line"] for event in events if "main_line" in event}
+        if named:
             message += (
                 " main_line is the over/under or the spread people mean, the line shown nearest an even price;"
                 " the rest are the same game at other numbers."
+            )
+        if "total" in named:
+            message += (
+                " When both prices of an over/under are near 50 cents, they alone favor neither side: say it is close"
+                " to even, and pick a side only for a reason you name."
+            )
+        if "spread" in named:
+            message += (
+                " The team named in a spread's main_line is the favorite, by about that many points: prices near 50"
+                " cents mean that the number is right, not that the teams are even."
             )
         if unnamed:
             message += (
@@ -7044,11 +7055,30 @@ def scan_ev(request_data: dict) -> dict:
     return _with_quote_ages(_scan_ev({"params": params}))
 
 
-def _scan_message(found: int, min_edge: float, games: int) -> str:
+#: A game being played, or in a break of its play.
+_STARTED = frozenset({"live", "halftime", "period_break", "1st_half", "2nd_half"})
+
+
+def _scan_message(found: int, min_edge: float, games: int, started: int, over: int, left: int) -> str:
+    """What the scan found, and which games it could not price because they are on or over.
+
+    ``left`` counts the games of the date that are neither.
+    """
+    counts = [f"{n} {'has' if n == 1 else 'have'} started" for n in (started,) if n]
+    counts += [f"{n} {'is' if n == 1 else 'are'} over" for n in (over,) if n]
+    gone = " and ".join(counts)
+    if not left:
+        if not gone:
+            return "No game on this date."
+        live = " The games that have started can still have prices: see get_game_lines." if started else ""
+        return (
+            f"No game on this date is left to scan: {gone}, and this scan prices a game only before it starts.{live}"
+            " Scan the next date for value."
+        )
     order = " Listed by edge, largest first." if found > 1 else ""
     return (
         f"{found} side(s) priced at least {round(min_edge * 100, 2):g} point(s) below ESPN's fair probability"
-        f" after fees, across {games} pregame game(s).{order}"
+        f" after fees, across {games} pregame game(s).{order}" + (f" Not scanned: {gone}." if gone else "")
     )
 
 
@@ -7073,7 +7103,9 @@ def _scan_ev_all(params: dict) -> dict:
     closest = sorted((row for data in done for row in data["closest"]), key=lambda row: -row["ev_per_dollar"])
     if not params.get("query"):
         closest = [] if opportunities else closest[:3]
-    games = sum(data["games_priced"] for data in done)
+    games, started, over, left = (
+        sum(data[key] for data in done) for key in ("games_priced", "games_started", "games_over", "games_left")
+    )
     return _success_partial(
         {
             **done[0],
@@ -7083,10 +7115,13 @@ def _scan_ev_all(params: dict) -> dict:
             "count": len(opportunities),
             "longshots_left_out": sum(data["longshots_left_out"] for data in done),
             "games_priced": games,
+            "games_started": started,
+            "games_over": over,
+            "games_left": left,
             "skipped": [row for data in done for row in data["skipped"]],
         },
         warnings,
-        _scan_message(len(opportunities), done[0]["min_edge"], games)
+        _scan_message(len(opportunities), done[0]["min_edge"], games, started, over, left)
         + (f" Not scanned, their schedule or scan failed: {', '.join(missing)}." if missing else ""),
     )
 
@@ -7111,7 +7146,7 @@ def _line_behind(game: dict, quotes: list[dict]) -> str | None:
     return None
 
 
-@_odds_cached("scan_ev", ("sport", "date", "query"))
+@_odds_cached("scan_ev", ("sport", "date", "query"), version=5)
 @_kalshi_gap_scope
 def _scan_ev(request_data: dict) -> dict:
     """Executable asks on the slate's game-winner contracts vs ESPN's de-vigged line.
@@ -7219,8 +7254,15 @@ def _scan_ev(request_data: dict) -> dict:
         for _edge, _ev, row in sorted(sides, key=lambda side: -side[1]):
             closest.setdefault((row["event_id"], row["side"]) if query else row["event_id"], row)
     closest = list(closest.values())
-    message = _scan_message(len(opportunities), min_edge, len(priced))
-    if query and not games and finished:
+    started = sum(game.get("status") in _STARTED for game in games)
+    left = len(games) - started + len(skipped)
+    message = _scan_message(len(opportunities), min_edge, len(priced), started, len(finished), left)
+    if query and started and not left:
+        message = (
+            f"The game of {query} on this date has started; this scan prices a game only before it starts."
+            " It can still have prices: see get_game_lines."
+        )
+    elif query and not games and finished:
         message = f"The game of {query} on this date is already over; this scan prices pregame games only."
     elif query and not games:
         message = f"No game of {query} on this date. Look up the date of its next game and scan that date."
@@ -7233,6 +7275,9 @@ def _scan_ev(request_data: dict) -> dict:
             "count": len(opportunities),
             "longshots_left_out": longshots,
             "games_priced": len(priced),
+            "games_started": started,
+            "games_over": len(finished),
+            "games_left": left,
             "min_edge": min_edge,
             "fair_prob_method": (
                 "the moneyline ESPN shows from the sportsbook named in espn_line.provider, "
