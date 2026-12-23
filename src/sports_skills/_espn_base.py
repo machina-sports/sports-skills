@@ -768,6 +768,49 @@ def _only_at(pick, pairs):
     return found[0] if len(found) == 1 else None
 
 
+#: ESPN gives a school one team id for both sports: each one's other sport, its path, and ESPN's group for all of Division I.
+_OTHER_COLLEGE_SPORT = {
+    "basketball/mens-college-basketball": ("football", "football/college-football", 90),
+    "football/college-football": ("basketball", "basketball/mens-college-basketball", 50),
+}
+
+
+def other_team_today(sport_path, team_id, events):
+    """``{"other_team_today": {...}}``: the game that the same school's football or basketball team has today, or ``{}``.
+
+    A question that names a school and no sport is answered from one schedule. "Does Air Force play today?" got a "no"
+    from the basketball schedule on the day of its bowl.
+    """
+    now = time.time()
+    if not any(event["start_ts"] and abs(event["start_ts"] - now) < 200 * 86400 for event in events):
+        return {}  # A past season.
+    sport, path, division = _OTHER_COLLEGE_SPORT[sport_path]
+    # ESPN's day is Eastern, and its last games end long after midnight there.
+    day = datetime.datetime.fromtimestamp(now - 5 * 3600, ZoneInfo("America/New_York")).strftime("%Y%m%d")
+    try:
+        params = {"dates": day, "groups": division, "limit": 500}
+        page = espn_with_deadline(time.monotonic() + 3, espn_request, path, "scoreboard", params, max_retries=0)
+    except TimeoutError:
+        return {}
+    for event in page.get("events") or []:
+        competition = event["competitions"][0]
+        if any(side["team"]["id"] == str(team_id) for side in competition["competitors"]):
+            status = competition.get("status", {}).get("type", {}).get("name", "")
+            note = event_note(competition)
+            return {
+                "other_team_today": {
+                    "note": f"The school's {sport} team has this game today. This schedule is not about it: when the "
+                    "question names no sport, name this game too.",
+                    "sport": sport,
+                    "name": game_name(event, competition),
+                    "start_time": event["date"],
+                    "status": ESPN_STATUS_MAP.get(status, status),
+                    **({"event_note": note} if note else {}),
+                }
+            }
+    return {}
+
+
 def _days_off(last, nxt):
     """The days without a game between two games ("No game on Mon, Dec 21. ..."), or None."""
     if not last or not nxt or nxt.get("status") != "not_started":

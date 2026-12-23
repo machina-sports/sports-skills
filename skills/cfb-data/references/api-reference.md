@@ -35,7 +35,7 @@ Get schedule for a specific college football team.
 - `season` (int, optional): Season year. Defaults to current.
 - `season_type` (str, optional): `regular`, `postseason` (alias `playoffs`), `preseason`, or `all` (regular + postseason). Omitted, ESPN returns the regular season, or during the bowls the bowl and CFP games alone; `all` has both.
 
-Returns `events[]` with opponent, date, score (if played), and venue. `last_game` and `next_game` are the season's, bowls included, also when `events` has the regular season only.
+Returns `events[]` with opponent, date, score (if played), and venue. `last_game` and `next_game` are the season's, bowls included, also when `events` has the regular season only. `other_team_today` is the game that the school's basketball team has today, when it has one.
 
 ### get_game_summary
 Get detailed game summary with box score, scoring plays, and leaders.

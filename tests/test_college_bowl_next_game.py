@@ -49,6 +49,8 @@ def espn(monkeypatch):
     pages.asked = []
 
     def request(sport_path, resource="scoreboard", params=None, max_retries=3, **_):
+        if resource == "scoreboard":
+            return {"events": []}  # The school's basketball team today: not one of this schedule's pages.
         code = (params or {}).get("seasontype")
         pages.asked.append(code)
         page = pages[code]
