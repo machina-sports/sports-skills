@@ -96,6 +96,30 @@ def test_a_teams_stats_name_who_scored_the_most_himself_for_it(games, espn, team
     assert data["categories"]
 
 
+class _Polars:
+    """nflreadpy's own frame, as far as the top scorers need it."""
+
+    def __init__(self, rows):
+        self.rows = rows
+
+    def filter(self, **want):
+        return _Polars([row for row in self.rows if all(row[name] == value for name, value in want.items())])
+
+    def to_dicts(self):
+        return self.rows
+
+    def to_pandas(self):
+        raise AssertionError("the whole league was converted for one team")
+
+
+def test_only_the_teams_rows_are_converted(espn, monkeypatch):
+    """Four questions at once on one processor took the four seconds, half of them for the conversion to pandas."""
+    provider = type("nflreadpy", (), {"load_player_stats": staticmethod(lambda seasons, summary_level: _Polars(GAMES))})
+    monkeypatch.setattr(_nflverse, "_load_provider", lambda: ("nflreadpy", provider))
+    scorers = nfl.get_team_stats(team_id="GB", season_year=2024)["data"]["top_scorers"]
+    assert scorers.startswith("Josh Jacobs 96, Brandon McManus 90, Brayden Narveson 52 (") and "through week 2:" in scorers
+
+
 def test_the_playoffs_have_their_own_top_scorers(games, espn):
     scorers = nfl.get_team_stats(team_id="GB", season_year=2024, season_type=3)["data"]["top_scorers"]
     assert scorers.startswith("Jordan Love 12 (") and "2024 playoffs through week 20:" in scorers
@@ -112,7 +136,13 @@ def _fails(*_):
     raise ConnectionError("down")
 
 
-@pytest.mark.parametrize("load", [_fails, lambda *_: time.sleep(5), lambda *_: pd.DataFrame([_game("SF", "A", rushing_tds=1)])], ids=["down", "hangs", "no rows"])
+def _renamed(*_):
+    return pd.DataFrame([_game("GB", "A", rushing_tds=1)]).rename(columns={"player_display_name": "name"})
+
+
+@pytest.mark.parametrize(
+    "load", [_fails, lambda *_: time.sleep(5), lambda *_: pd.DataFrame([_game("SF", "A", rushing_tds=1)]), _renamed], ids=["down", "hangs", "no rows", "other columns"]
+)
 def test_the_stats_come_without_top_scorers_that_cannot_be_read(espn, monkeypatch, load):
     monkeypatch.setattr(_nflverse, "_load_provider", lambda: ("test", None))
     monkeypatch.setattr(_nflverse, "_load_player_stats", load)
@@ -121,6 +151,24 @@ def test_the_stats_come_without_top_scorers_that_cannot_be_read(espn, monkeypatc
     data = nfl.get_team_stats(team_id="GB", season_year=2024)["data"]
     assert data["categories"] and "top_scorers" not in data
     assert time.monotonic() - start < 2
+
+
+def test_a_download_that_stalls_once_is_asked_again(espn, monkeypatch):
+    """One download in 60 took eight seconds, the others 0.15."""
+    asked = []
+
+    def load(*_):
+        asked.append(1)
+        if len(asked) == 1:
+            time.sleep(3)
+        return pd.DataFrame(GAMES)
+
+    monkeypatch.setattr(_nflverse, "_load_provider", lambda: ("test", None))
+    monkeypatch.setattr(_nflverse, "_load_player_stats", load)
+    monkeypatch.setattr(_nflverse, "_TOP_SCORERS_SECONDS", 1)
+    start = time.monotonic()
+    assert nfl.get_team_stats(team_id="GB", season_year=2024)["data"]["top_scorers"].startswith("Josh Jacobs 96, ")
+    assert time.monotonic() - start < 2 and len(asked) == 2
 
 
 def test_a_team_list_that_hangs_does_not_hold_the_stats(games, espn, monkeypatch):

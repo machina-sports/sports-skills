@@ -8,10 +8,12 @@ compatibility. Returns plain normalized dicts that are wrapped by
 from __future__ import annotations
 
 import collections
+import contextlib
 import contextvars
 import functools
 import inspect
 import logging
+import queue
 import shlex
 import subprocess
 import sys
@@ -680,7 +682,18 @@ def get_nflverse_player_stats(request_data: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
-_TOP_SCORERS_SECONDS = 4
+#: For both tries together. One download in 60 stalled for eight seconds; the others took 0.15.
+_TOP_SCORERS_SECONDS = 6
+
+
+def _game_rows(season: int, team: str | None, season_type: str) -> list[dict]:
+    """One team's game rows of a season. nflreadpy's own frame is cut down to them before it is converted: turning the
+    whole league into pandas takes longer than the download."""
+    name, provider = _load_provider()
+    if name == "nflreadpy" and _replay.mode() == _replay.OFF:
+        return provider.load_player_stats([season], summary_level="week").filter(team=team, season_type=season_type).to_dicts()
+    df = _load_player_stats(name, provider, season, "week")
+    return _records(df[(df["team"] == team) & (df["season_type"] == season_type)])
 
 
 def top_scorers(team: Any, season: Any, postseason: bool = False) -> dict[str, str]:
@@ -690,23 +703,27 @@ def top_scorers(team: Any, season: Any, postseason: bool = False) -> dict[str, s
     leaders have them under the team he plays for today. ``{}`` when nflverse does not answer in time or has no
     points for the team: the team's other numbers don't wait for it.
     """
-    points: collections.Counter[tuple[str, str]] = collections.Counter()
-    weeks: list[int] = []  # the last week counted: nflverse does not have a game the moment it ends
+    found: queue.Queue[tuple[collections.Counter, int]] = queue.Queue()
 
     def read():
+        points: collections.Counter[tuple[str, str]] = collections.Counter()
         try:
-            df = _load_player_stats(*_load_provider(), int(season), "week")
-            df = df[(df["team"] == _normalize_team(team)) & (df["season_type"] == ("POST" if postseason else "REG"))]
-            for row in _records(df):
+            rows = _game_rows(int(season), _normalize_team(team), "POST" if postseason else "REG")
+            for row in rows:
                 points[(row["player_id"], row["player_display_name"])] += _points_scored(row)
-            weeks.append(int(df["week"].max()))
+            # nflverse does not have a game the moment it ends: the line says how far it counts.
+            found.put((points, int(max(row["week"] for row in rows))))
         except Exception:  # noqa: BLE001 — an extra, never the reason the team's stats fail
             logger.debug("no top scorers", exc_info=True)
+            found.put((collections.Counter(), 0))
 
-    thread = threading.Thread(target=contextvars.copy_context().run, args=(read,), daemon=True)
-    thread.start()
-    thread.join(_TOP_SCORERS_SECONDS)
-    scorers = [(name, scored) for (_, name), scored in points.most_common() if scored] if weeks else []
+    points, week = collections.Counter(), 0
+    for _ in range(2):
+        threading.Thread(target=contextvars.copy_context().run, args=(read,), daemon=True).start()
+        with contextlib.suppress(queue.Empty):
+            points, week = found.get(timeout=_TOP_SCORERS_SECONDS / 2)
+            break
+    scorers = [(name, scored) for (_, name), scored in points.most_common() if scored]
     if not scorers:
         return {}
     least = scorers[:3][-1][1]
@@ -714,7 +731,7 @@ def top_scorers(team: Any, season: Any, postseason: bool = False) -> dict[str, s
     part = "playoffs" if postseason else "regular season"
     return {
         "top_scorers": f"{names} (points each player scored himself for this team in the {season} {part} through"
-        f" week {weeks[0]}: a touchdown pass is the catcher's, not the quarterback's)"
+        f" week {week}: a touchdown pass is the catcher's, not the quarterback's)"
     }
 
 
