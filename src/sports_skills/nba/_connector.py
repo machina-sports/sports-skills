@@ -627,6 +627,7 @@ def _team_points(summary, team_id, scores):
 # at least 5.5s on rate limiting. Leave time for the answer after this call.
 _SCORING_SECONDS = 10.0
 _SCORING_WORKERS = 3
+_LEADERS_SECONDS = 3.0
 
 
 def _scoring_read(future, deadline):
@@ -634,6 +635,43 @@ def _scoring_read(future, deadline):
     if time.monotonic() >= deadline:
         raise TimeoutError
     return value
+
+
+def _season_leaders(team_id, season, season_type):
+    """Who leads a team over a whole season in points, rebounds and assists; None when that cannot be read.
+
+    "Who leads the Lakers in points this season?" was answered with the sum of their last ten games, led by
+    Reaves: he has 25.4 a game to Doncic's 36.5.
+    """
+    try:
+        page = espn_with_deadline(
+            time.monotonic() + _LEADERS_SECONDS, espn_request, SPORT_PATH, f"teams/{team_id}/athletes/statistics",
+            {"season": season, "seasontype": season_type}, max_retries=0,
+        )
+        # A postseason that has not begun comes back as the regular season.
+        if (page["requestedSeason"]["year"], page["requestedSeason"]["type"]) != (int(season), int(season_type)):
+            return None
+        leaders, others = {}, []
+        for name in ("points", "rebounds", "assists"):
+            average = f"avg{name.capitalize()}"
+            rows = []
+            for row in page["results"][0]["leaders"]:
+                stats = {stat["name"]: stat for group in row["statistics"] for stat in group["stats"]}
+                rows.append((stats[average]["value"], {
+                    "player": row["athlete"]["displayName"], "per_game": float(stats[average]["displayValue"]),
+                    "total": int(stats[name]["value"]), "games": int(stats["gamesPlayed"]["value"]),
+                }))
+            ranked = [row for _, row in sorted(rows, key=lambda pair: pair[0], reverse=True)]
+            leaders[name] = ranked[:3]
+            # A star with four games leads per game, and somebody with thirty has the most points.
+            most = max(ranked, key=lambda row: row["total"])
+            if most["total"] > ranked[0]["total"]:
+                others.append(f" Someone else has the most {name} in total, so name both: {most['player']}, {most['total']} in {most['games']} games.")
+        note = "By average per game, the usual measure: say that it is per game." + "".join(others)
+        part = "postseason" if int(season_type) == 3 else "regular season"
+        return {"season": f"{season_span(season)} {part}", "note": note, **leaders}
+    except Exception:  # noqa: BLE001 — an addition to an answer that stands without it
+        return None
 
 
 def get_team_scoring(request_data):
@@ -672,6 +710,9 @@ def _recent_scoring(pool, deadline, team_id, limit, season, season_type):
             "message": f"Only {len(window)} completed games in this season selection; requested {limit}.",
         }
     ids = [event["id"] for event in window]
+    part = {"all": 2, "regular": 2, "postseason": 3, "playoffs": 3}.get(season_type)
+    leaders_by = min(deadline, time.monotonic() + _LEADERS_SECONDS)
+    leaders = part and pool.submit(_season_leaders, team_id, schedule["season"], part)
 
     # Only fetch the chosen finals. Reconcile in schedule order even when a
     # later row finishes first, so a failed read never promotes an older game.
@@ -713,7 +754,18 @@ def _recent_scoring(pool, deadline, team_id, limit, season, season_type):
             total["points"] += player["points"]
             total["games_played"] += 1
             total["by_event"][event_id] = player["points"]
+    for total in totals.values():
+        total["points_per_game"] = round(total["points"] / total["games_played"], 1)
+    # The sum of ten games was given as the season's: "268 points in 10 games this season".
+    try:
+        leaders = leaders and leaders.result(timeout=max(0, leaders_by - time.monotonic()))
+    except (FutureTimeout, TimeoutError):
+        leaders = None  # the last games stand without them
+    note = f"Only the team's last {'game' if limit == 1 else f'{limit} games'}: wins, losses, games and players are not the season's."
     return {
+        "note": f"{note} Who leads the team over the season is in season_leaders." if leaders
+        else f"{note} The season's leaders could not be read: don't give these totals as the season's.",
+        **({"season_leaders": leaders} if leaders else {}),
         "team": schedule["team"],
         "season": schedule["season"],
         "season_type": season_type,
@@ -1081,6 +1133,9 @@ def get_team_stats(request_data):
     if data.get("error"):
         return data
     result = normalize_team_stats(data, SPORT_PATH)
+    leaders = _season_leaders(team_id, season_year, season_type)
+    if leaders:
+        result = {"season_leaders": leaders, **result}
     if season_note:
         result["warnings"] = [season_note]
     result["team_id"] = str(team_id)
