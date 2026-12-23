@@ -11,27 +11,32 @@ from pathlib import Path
 
 from sports_skills import _shared_cache, markets
 
-LADDER = json.loads((Path(__file__).parent / "fixtures" / "kalshi_nhl_spread_20261222.json").read_text())
+FIXTURES = Path(__file__).parent / "fixtures"
+LADDER = json.loads((FIXTURES / "kalshi_nhl_spread_20261222.json").read_text())
+# Dec 23, 2026: "New Orleans wins by over 1.5 points" and "Oklahoma City wins by over 1.5 points", both 48/53.
+LEVEL = json.loads((FIXTURES / "kalshi_nba_spread_20261223.json").read_text())
 
 FAVORITE = (
-    "The team named in a spread's main_line with both prices from 40 to 60 cents is the one Kalshi's market favors,"
-    " by about that margin, though another book can differ on a close game; prices near 50 cents do not mean that"
-    " the teams are even."
+    "The team named in a spread's main_line with both prices from 40 to 60 cents, and not priced the same as the"
+    " other team's line at that number, is the one Kalshi's market favors, by about that margin, though another"
+    " book can differ on a close game; prices near 50 cents do not mean that the teams are even."
 )
 CONTRACT = (
-    "A spread's main_line with a price below 40 or above 60 cents says only that its team must win by more than"
-    " that number: it does not say which team is the favorite."
+    "A spread's main_line with a price below 40 or above 60 cents, or priced the same as the other team's line at"
+    " that number, says only that its team must win by more than that number: it does not say which team is the"
+    " favorite."
 )
 
 
-def _lines(monkeypatch, query, cache=None, line="spread"):
+def _lines(monkeypatch, query, cache=None, line="spread", sport="nhl", date="2026-12-22"):
     """The public call, with Kalshi answered at urllib.request.urlopen from the saved ladder."""
     sent = []
 
     def urlopen(request, *args, **kwargs):
         sent.append(request.full_url)
-        series = "KXNHLSPREAD" if "series_ticker=KXNHLSPREAD" in request.full_url else None
-        return io.BytesIO(json.dumps(LADDER if series else {"events": [], "cursor": ""}).encode())
+        ladder = {"KXNHLSPREAD": LADDER, "KXNBASPREAD": LEVEL}
+        sent_for = [book for series, book in ladder.items() if f"series_ticker={series}&" in request.full_url + "&"]
+        return io.BytesIO(json.dumps(sent_for[0] if sent_for else {"events": [], "cursor": ""}).encode())
 
     if cache:
         monkeypatch.delenv("SPORTS_SKILLS_SHARED_CACHE", raising=False)
@@ -40,7 +45,7 @@ def _lines(monkeypatch, query, cache=None, line="spread"):
     else:
         monkeypatch.setenv("SPORTS_SKILLS_SHARED_CACHE", "off")
     monkeypatch.setattr(urllib.request, "urlopen", urlopen)
-    result = markets.get_game_lines(sport="nhl", line=line, date="2026-12-22", query=query)
+    result = markets.get_game_lines(sport=sport, line=line, date=date, query=query)
     assert result["status"] is True, result
     return result, sent
 
@@ -67,6 +72,16 @@ def test_an_answer_with_both_kinds_says_both(monkeypatch):
     prices = [(game["main_line"]["yes_price"], game["main_line"]["no_price"]) for game in result["data"]["kalshi"]]
     assert sorted(prices) == [(30, 71), (38, 63), (45, 56)]
     assert FAVORITE in result["message"] and CONTRACT in result["message"]
+
+
+def test_a_main_line_priced_the_same_as_the_other_teams_names_no_favorite(monkeypatch):
+    """Both teams' lines at 1.5 are 48/53: the one picked as main_line leans neither way."""
+    result, _ = _lines(monkeypatch, "Oklahoma City vs New Orleans", sport="nba", date="2026-12-23")
+    (game,) = result["data"]["kalshi"]
+    assert game["main_line"] == {"title": "New Orleans wins by over 1.5 points", "yes_price": 48, "no_price": 53}
+    other = next(m for m in game["markets"] if m["title"] == "Oklahoma City wins by over 1.5 points")
+    assert (other["yes_price"], other["no_price"]) == (48, 53)
+    assert CONTRACT in result["message"] and "Kalshi's market favors" not in result["message"]
 
 
 def test_a_spread_priced_near_even_names_the_team_kalshi_favors(monkeypatch):
