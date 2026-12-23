@@ -142,7 +142,7 @@ def _params(**kwargs):
 
 
 def get_scoreboard(*, date: str | None = None) -> dict:
-    """Get NBA games and team scores for one date. Team scores only: it has no player statistics. For a player's points or other stats, call get_game_summary with the game's event id from this result.
+    """Get NBA games and team scores for one date. Its best_of_day has the most points, rebounds and assists of the whole day, the biggest win and the closest game. There are no player statistics beyond those: for a player's own points or other stats, call get_game_summary with the game's event id from this result.
 
     Args:
         date: Date in YYYY-MM-DD format. Defaults to today.

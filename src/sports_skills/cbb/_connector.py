@@ -7,10 +7,13 @@ rankings (AP/Coaches polls), and news for NCAA Division I men's basketball.
 from __future__ import annotations
 
 import logging
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from sports_skills._espn_base import (
     ESPN_STATUS_MAP,
     _end_year_season,
+    best_of_day,
     broadcast_names,
     competitor_record,
     default_standings_season,
@@ -404,6 +407,14 @@ def _normalize_news(espn_data):
 # ============================================================
 
 
+def _page_day(page):
+    """The day of an undated page. ESPN gives the end of it in New York, which is the next day in UTC."""
+    end = (page.get("eventsDate") or {}).get("date")
+    if not end:
+        return ""
+    return datetime.fromisoformat(end.replace("Z", "+00:00")).astimezone(ZoneInfo("America/New_York")).date().isoformat()
+
+
 def get_scoreboard(request_data):
     """Get live/recent college basketball scores."""
     params = request_data.get("params", {})
@@ -428,8 +439,11 @@ def get_scoreboard(request_data):
     events = [_normalize_event(e) for e in data.get("events", [])]
 
     return {
+        # A list as long as its limit may be cut short.
+        **(best_of_day(data) if not limit or len(events) < int(limit) else {}),
         "events": events,
         **scoreboard_coverage(data),
+        "day": date or _page_day(data),
         "season": scoreboard_season(data),
         "count": len(events),
     }

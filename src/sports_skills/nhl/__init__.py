@@ -94,7 +94,7 @@ def _params(**kwargs):
 
 
 def get_scoreboard(*, date: str | None = None) -> dict:
-    """Get live/recent NHL scores.
+    """Get live/recent NHL scores. Its best_of_day has the most goals, assists, points and saves of the whole day, the biggest win and the closest game.
 
     Args:
         date: Date in YYYY-MM-DD format. Defaults to today.

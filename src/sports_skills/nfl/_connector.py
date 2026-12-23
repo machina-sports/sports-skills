@@ -479,6 +479,7 @@ def get_scoreboard(request_data):
             "number": week_info.get("number", ""),
             "text": week_info.get("text", ""),
         },
+        **({"day": date} if date else {}),
         "count": len(events),
     }
 

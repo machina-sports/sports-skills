@@ -2862,6 +2862,10 @@ GAME_LINE_SERIES = {
         "mls": "MLS",
     }.items()
 }
+#: Leagues whose Kalshi titles name the visitor first, checked against the schedule: "Portland vs Boston" is
+#: played in Boston, and was read as a game in Portland. College games on neutral ground come either way round,
+#: and soccer lists the home team first.
+_VISITOR_FIRST = ("nba", "nfl", "nhl")
 #: A night's list stays short enough to read whole; a player's own list is never cut.
 _PROP_LINES_SHOWN = 60
 _PROP_PLAYERS_PER_GAME = 3
@@ -3176,6 +3180,9 @@ def get_game_lines(request_data: dict) -> dict:
     fell_back = unnamed = False
     for event in events:
         lines = event.pop("markets")
+        # The Super Bowl, the one NFL game of February, is at neither team's stadium.
+        if sport in _VISITOR_FIRST and not (sport == "nfl" and (event["game_date"] or "")[5:7] == "02"):
+            event["title"] = event["title"].replace(" vs ", " at ", 1)
         in_doubt = [m for m in lines if 10 <= m["yes_price"] <= 90] if ladder else []
         fell_back = fell_back or (ladder and not in_doubt)
         # Only a line the answer shows: one left out was named as the line at 94 and 89 cents.

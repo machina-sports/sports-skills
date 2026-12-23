@@ -15,6 +15,7 @@ from sports_skills._espn_base import (
     _end_year_season,
     _http_fetch,
     _resolve_leaders,
+    best_of_day,
     broadcast_names,
     competitor_record,
     default_standings_season,
@@ -366,6 +367,7 @@ def get_scoreboard(request_data):
     day_info = data.get("day", {})
 
     return {
+        **best_of_day(data),
         "events": events,
         **scoreboard_coverage(data),
         "day": day_info.get("date", "") or (date or ""),

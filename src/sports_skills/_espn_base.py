@@ -1461,6 +1461,80 @@ def scoreboard_coverage(page):
     return {}
 
 
+_BEST_SHOWN = 6
+
+
+def _whole(value):
+    """``40`` from "40" or 40.0; None for a number that cannot be read."""
+    try:
+        return int(float(value))
+    except (TypeError, ValueError):
+        return None
+
+
+def best_of_day(page):
+    """``{"best_of_day": {...}}``: who led the day in each category, and its widest and closest finals.
+
+    Each game lists its teams' best players, so the best of those is the best of the day; a reader
+    who opened some of the box scores named 12 assists as the most of a night with a 14. ``{}``
+    before the first game starts, or when the page is incomplete.
+    """
+    if scoreboard_coverage(page):
+        return {}
+    marks, finals, states = {}, [], []
+    for event in page["events"]:
+        comp = event["competitions"][0]
+        status = comp.get("status") or event.get("status") or {}
+        kind = status.get("type") or {}
+        state = kind.get("state")
+        if state == "post" and not kind.get("completed"):
+            continue  # postponed or cancelled
+        states.append(state)
+        if state not in ("in", "post"):
+            continue  # a game to come lists its teams' season leaders
+        sides = comp.get("competitors") or []
+        # Whole names: "SDST" was read as San Diego State. It is South Dakota State.
+        names = {str(side["team"].get("id", "")): side["team"].get("displayName", "") for side in sides if side.get("team")}
+        for side in sides:
+            team = (side.get("team") or {}).get("displayName", "")
+            for group in side.get("leaders") or []:
+                if group.get("name") in ("points", "rebounds", "assists", "goals"):
+                    for row in group.get("leaders") or []:
+                        marks.setdefault(group["name"], []).append((row.get("value"), row.get("athlete"), team))
+        for star in status.get("featuredAthletes") or []:
+            if star.get("name") in ("winningGoalie", "losingGoalie"):
+                saves = next((x.get("displayValue") for x in star.get("statistics") or [] if x.get("name") == "saves"), None)
+                marks.setdefault("saves", []).append((saves, star.get("athlete"), names.get(str((star.get("team") or {}).get("id")), "")))
+        scores = [(_whole(side.get("score")), (side.get("team") or {}).get("displayName", "")) for side in sides]
+        if state == "post" and len(scores) == 2 and None not in (scores[0][0], scores[1][0]):
+            (high, winner), (low, loser) = sorted(scores, reverse=True)
+            finals.append((high - low, f"{winner} {high}, {loser} {low}"))
+    best = {}
+    for name, rows in marks.items():
+        rows = [(_whole(value), (who or {}).get("displayName", ""), team) for value, who, team in rows]
+        top = max((value for value, _, _ in rows if value is not None), default=0)
+        if top:
+            best[name] = [{"player": who, "team": team, "value": value} for value, who, team in rows if value == top]
+    for name, pick in (("biggest_win", max), ("closest_game", min)):
+        if finals:
+            by = pick(margin for margin, _ in finals)
+            best[name] = [{"game": game, "by": margin} for margin, game in finals if margin == by]
+    if not best:
+        return {}
+    for name, rows in best.items():
+        if len(rows) > _BEST_SHOWN:
+            best[name] = [*rows[:_BEST_SHOWN], {"others_level": len(rows) - _BEST_SHOWN}]
+    final, live = states.count("post"), states.count("in")
+    games = (
+        f"all {final} games listed, all final"
+        if final == len(states)
+        else f"so far: {final} of {len(states)} games listed are final, {live} being played, {len(states) - final - live} not started"
+    )
+    # Hockey lists every scorer, but one player a team for assists and points.
+    note = {"note": "Assists and points: a teammate level with the player named is not listed."} if "goals" in best else {}
+    return {"best_of_day": {"games": games, **note, **best}}
+
+
 def scoreboard_season(data):
     """Scoreboard season as ``{"year", "type"}``.
 
