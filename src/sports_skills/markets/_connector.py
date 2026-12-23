@@ -6694,6 +6694,11 @@ def _games_of(query: str, games: list[dict], sport: str = "") -> list[dict]:
                 for city, ns in table.items()
             )
 
+        def saint(team, n):
+            # "St. Mary's" is Saint Mary's too, where the short name of another school is "St Mary's".
+            asked, name = (re.sub(r"\bst\b", "saint", t) for t in (" ".join(spelled[n]), _normalize_name(team.get("location") or "")))
+            return not table and asked.startswith("saint ") and asked == name
+
         def names_a_club(n):
             return any(exact(club_names(city, ns), n) for city, ns in table.items())
 
@@ -6709,7 +6714,7 @@ def _games_of(query: str, games: list[dict], sport: str = "") -> list[dict]:
             ends = [game.get(key) or {} for key in ("home", "away")]
             for n in range(2):
                 # A half that names a team not in this game rules the game out ("Boston vs Lakers").
-                if naming[n] and not any(says(n, t) or strict(t, plain[n]) for t in ends):
+                if naming[n] and not any(says(n, t) or strict(t, plain[n]) or saint(t, n) for t in ends):
                     return False
             hit = [{k for k, t in enumerate(ends) if naming[n] and sure(t, plain[n])} for n in range(2)]
             # Two halves naming teams must name both sides ("Boston vs Celtics" is no game).
