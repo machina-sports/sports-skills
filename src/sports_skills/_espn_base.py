@@ -1697,12 +1697,13 @@ def _whole(value):
         return None
 
 
-def best_of_day(page):
+def best_of_day(page, fill=None):
     """``{"best_of_day": {...}}``: who led the day in each category, and its widest and closest finals.
 
     Each game lists its teams' best players, so the best of those is the best of the day; a reader
     who opened some of the box scores named 12 assists as the most of a night with a 14. ``{}``
-    before the first game starts, or when the page is incomplete.
+    before the first game starts, or when the page is incomplete. ``fill`` adds the players ESPN leaves
+    out and returns the categories that are complete then.
     """
     if scoreboard_coverage(page):
         return {}
@@ -1740,6 +1741,7 @@ def best_of_day(page):
         top = max((value for value, _, _ in rows if value is not None), default=0)
         if top:
             best[name] = [{"player": who, "team": team, "value": value} for value, who, team in rows if value == top]
+    complete = fill(best) if fill and best else ()
     for name, pick in (("biggest_win", max), ("closest_game", min)):
         if finals:
             by = pick(margin for margin, _ in finals)
@@ -1759,7 +1761,7 @@ def best_of_day(page):
     # ESPN lists one player a team in each game for these, and every scorer for goals. Two teammates had 14
     # rebounds, and one was named. A hockey night before its first goal has no goals key, so the
     # categories are named from the answer, never from the sport.
-    single = [name for name in ("points", "rebounds", "assists") if name in best]
+    single = [name for name in ("points", "rebounds", "assists") if name in best and name not in complete]
     if single:
         listed = single[0] if len(single) == 1 else ", ".join(single[:-1]) + " and " + single[-1]
         notes.append(f"Each game lists one player a team for {listed}; a teammate level with that player in that game is not listed.")

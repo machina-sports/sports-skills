@@ -55,6 +55,9 @@ NIGHT = [
 
 @pytest.fixture
 def board(monkeypatch):
+    # Who is level with a hockey leader is read from the NHL: tests/test_nhl_level_teammates.py.
+    monkeypatch.setattr("sports_skills.nhl._stats._http_fetch", lambda *a, **k: (None, {"error": True}))
+
     def show(module, events):
         for path in (f"sports_skills.{module.__name__.rsplit('.', 1)[1]}._connector.espn_request",):
             monkeypatch.setattr(path, lambda *a, **k: {"events": events, "leagues": [], "day": {"date": "2026-12-21"}})
