@@ -49,8 +49,10 @@ For a team's recent top scorers, use this instead of collecting and adding indiv
 - `season_type` (str, optional): `all` (regular + play-in + playoffs, default), `regular`, `playin`, `postseason`, or `preseason`.
 
 Returns `wins`, `losses` and `games[]` newest first with event ID, date, opponent, score and all tied team scoring leaders.
-`players[]` ranks everyone who played for the team by total points, with ESPN athlete ID, games played and points
-by event ID in `by_event` (games not played are absent).
+`players[]` ranks everyone who played for the team by total points, with ESPN athlete ID, games played, points per game
+and points by event ID in `by_event` (games not played are absent).
+All of these cover only the chosen games, as `note` says. Who leads the team over the season is in `season_leaders`, as
+in `get_team_stats`; it is absent when it cannot be read, and for the preseason and the play-in.
 The default season selection reads three ESPN schedules. Up to three box scores are read concurrently
 under the shared ESPN rate limit. All schedule and box score reads share a 10-second budget.
 The call returns an error if the deadline expires, too few games are final or player points do not
@@ -148,6 +150,8 @@ Get full team statistical profile for a season.
 - `season_type` (int, optional): 1=preseason, 2=regular (default), 3=postseason.
 
 Returns `key_stats` (the main numbers, with a league rank where ESPN's ranks the league) and `categories[]` with detailed stats including value and per-game averages.
+`season_leaders` has the top three in points, rebounds and assists by average per game, each with the season's total and
+games. Its `note` names whoever has the most in total when that is somebody else.
 
 ### get_player_status
 Find one player's current team, latest game, next game and injury listing in one call. Use it first for "is he playing tonight?", "how did he do?" or "what team is he on?": players change teams, so never assume the team.

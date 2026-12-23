@@ -204,7 +204,7 @@ def get_team_schedule(*, team_id: str, season: int | None = None, season_type: s
 
 
 def get_team_scoring(*, team_id: str, limit: int = 5, season: int | None = None, season_type: str = "all") -> dict:
-    """Get a team's top scorers over its last N completed NBA games: player point totals and each game's leaders.
+    """Get a team's scoring over its last N completed NBA games only: player points, each game's leaders, and who leads the team over the season beside them.
 
     Args:
         team_id: ESPN team ID from get_teams.
@@ -348,7 +348,7 @@ def get_depth_chart(*, team_id: str) -> dict:
 
 
 def get_team_stats(*, team_id: str, season_year: int | None = None, season_type: int | None = None) -> dict:
-    """Get NBA team season statistics, main numbers first, by team name, abbreviation or ESPN id.
+    """Get NBA team season statistics, main numbers first, and who leads the team in points, rebounds and assists this season, by team name, abbreviation or ESPN id.
 
     Args:
         team_id: ESPN team ID, abbreviation or name (e.g. "Lakers").
