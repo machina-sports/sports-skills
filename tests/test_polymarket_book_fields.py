@@ -3,6 +3,7 @@
 The listings and books are Polymarket's for Dallas at Golden State on Dec 22, 2026, as read that night.
 """
 
+import hashlib
 import io
 import json
 import urllib.error
@@ -26,7 +27,7 @@ def _listed(ident, question, outcomes, prices, tokens, bid, ask, spread):
         "enableOrderBook": True,
         "outcomes": json.dumps(outcomes),
         "outcomePrices": json.dumps(prices),
-        "clobTokenIds": json.dumps([f"{tokens}{n}" for n in (2, 3)]),
+        "clobTokenIds": json.dumps(tokens),
         "bestBid": bid,
         "bestAsk": ask,
         "spread": spread,
@@ -34,17 +35,21 @@ def _listed(ident, question, outcomes, prices, tokens, bid, ask, spread):
     }
 
 
-TOKEN = "85140385156544189239594907868396288779976256069503754023032715846463206195"
+TOKEN = "851403851565441892395949078683962887799762560695037540230327158464632061952"
+WIDE_TOKEN = "704921788836230172151636759015030181204891727876949909962794721180699852800"
 LISTED = {
     # Listed at 0.70 and 0.71 while its book was at 0.67 and 0.69.
-    "7978040": _listed("7978040", "Spread: Mavericks (-8.5)", ["Mavericks", "Warriors"], ["0.705", "0.295"], TOKEN, 0.7, 0.71, 0.01),
+    "7978040": _listed("7978040", "Spread: Mavericks (-8.5)", ["Mavericks", "Warriors"], ["0.705", "0.295"], [TOKEN, TOKEN[:-1] + "3"], 0.7, 0.71, 0.01),
     # Listed at 0.61 and 0.63 while its book was at 0.58 and 0.59.
     "7978052": _listed(
         "7978052",
         "Spread: Mavericks (-10.5)",
         ["Mavericks", "Warriors"],
         ["0.62", "0.38"],
-        "47487088096317927819708077337569061972700092440112250783237915687368471347",
+        [
+            "474870880963179278197080773375690619727000924401122507832379156873684713472",
+            "474870880963179278197080773375690619727000924401122507832379156873684713473",
+        ],
         0.61,
         0.63,
         0.02,
@@ -55,16 +60,16 @@ LISTED = {
         "Zaccharie Risacher: Assists O/U 1.5",
         ["Yes", "No"],
         ["0.245", "0.755"],
-        "70492178883623017215163675901503018120489172787694990996279472118069985280",
+        [WIDE_TOKEN, WIDE_TOKEN[:-1] + "1"],
         0.09,
         0.4,
         0.31,
     ),
 }
 BOOKS = {
-    f"{TOKEN}2": {"BUY": "0.67", "SELL": "0.69"},
+    TOKEN: {"BUY": "0.67", "SELL": "0.69"},
     "474870880963179278197080773375690619727000924401122507832379156873684713472": {"BUY": "0.58", "SELL": "0.59"},
-    "704921788836230172151636759015030181204891727876949909962794721180699852800": {"BUY": "0.09", "SELL": "0.44"},
+    WIDE_TOKEN: {"BUY": "0.09", "SELL": "0.44"},
 }
 
 
@@ -118,9 +123,11 @@ def test_a_market_priced_from_its_book_has_that_books_spread(wire):
 
 
 def test_a_book_too_wide_keeps_the_listings_price_spread_and_time_together(wire):
+    """The book read was 0.09 and 0.44, 0.35 wide: the listing's price stays, with its spread of 0.31 and its time."""
     spread, prices, price_at = _details("7977977")
     assert (spread, prices, price_at) == (0.31, [(0.245, None), (0.755, None)], LISTED_AT)
-    assert len(wire["sent"]) == 2
+    (_, listing), (_, book) = wire["sent"]
+    assert listing is None and book == [{"token_id": WIDE_TOKEN, "side": "BUY"}, {"token_id": WIDE_TOKEN, "side": "SELL"}]
 
 
 def test_a_failed_book_read_keeps_the_listings_price_spread_and_time_together(wire):
@@ -163,6 +170,6 @@ def test_a_recorded_book_read_is_named_by_its_body(wire, monkeypatch, tmp_path):
     for ident in ("7978040", "7978052"):
         _details(ident)
     entries = [json.loads(path.read_text()) for path in tmp_path.rglob("*.json")]
-    books = sorted((e["method"], e["url"], e["request_body_sha256"][:8]) for e in entries if e["url"].endswith("/prices"))
-    assert [(method, url) for method, url, _ in books] == [("POST", f"{connector.CLOB_BASE_URL}/prices")] * 2
-    assert books[0][2] != books[1][2]
+    books = sorted(e["url"] for e in entries if "/prices" in e["url"])
+    sent = sorted(hashlib.sha256(json.dumps(body).encode()).hexdigest() for url, body in wire["sent"] if body)
+    assert books == [f"{connector.CLOB_BASE_URL}/prices#{digest}" for digest in sent] and len(set(sent)) == 2
