@@ -5981,6 +5981,8 @@ def get_sport_markets(request_data: dict) -> dict:
 
 #: The order of a day's board. Soccer competitions go between the two groups; college basketball fills most days.
 _BOARD_LEAGUES = (("nfl", "nba", "nhl", "mlb", "wnba", "cfb"), ("cbb",))
+#: Across all sports, a college day with more games than this without a ranked team only counts them.
+_BOARD_FEW = 10
 #: A game in these states has a score worth showing. "delayed" and "suspended" only once play has begun:
 #: ESPN uses them both for a game stopped mid-play and for one that never began.
 _BOARD_IN_PLAY = {"live", "in_progress", "halftime", "period_break", "1st_half", "2nd_half"}
@@ -6062,6 +6064,22 @@ def _soccer_games(date: str) -> tuple[list[dict], list[str]]:
     return games, list(data.get("warnings") or [])
 
 
+def _board_time(start: datetime, zone: ZoneInfo) -> str:
+    start = start.astimezone(zone)
+    return f"{start:%a %b} {start.day}, {start.strftime('%I:%M %p').lstrip('0')}"
+
+
+def _not_listed_are(games: list[dict], league: str, zone: ZoneInfo) -> str:
+    """What a day's college games that are only counted are, and when they start."""
+    starts = sorted(start for start in map(_board_start, games) if start is not None)
+    text = "games without a ranked team"
+    if starts:
+        text += f", starting {' to '.join(dict.fromkeys(_board_time(start, zone) for start in (starts[0], starts[-1])))}"
+    if len(starts) < len(games):
+        text += f", {len(games) - len(starts)} at a time not set yet"
+    return f'{text}. Their names and times: sport="{league}"'
+
+
 def _board_row(game: dict, soccer: bool, zone: ZoneInfo, warnings: list[str]) -> dict:
     """One line of a day's board: who plays, when, and only what else is known. Gaps go in ``warnings``."""
 
@@ -6073,8 +6091,7 @@ def _board_row(game: dict, soccer: bool, zone: ZoneInfo, warnings: list[str]) ->
     first, second = ("home", "away") if soccer else ("away", "home")
     start = _board_start(game)
     if start is not None:
-        start = start.astimezone(zone)
-        starts = f"{start:%a %b} {start.day}, {start.strftime('%I:%M %p').lstrip('0')}"
+        starts = _board_time(start, zone)
     elif isinstance(game.get("start_time"), str) and _DATE_ONLY.fullmatch(game["start_time"].strip()):
         # A date with no kickoff time is a calendar day, not midnight UTC.
         try:
@@ -6171,7 +6188,7 @@ def _board_read(league: str, date: str | None) -> tuple[list[dict], list[str], s
 def _schedule_board(
     sport: str | None, date: str, after: str | None, zone: ZoneInfo, after_day: str
 ) -> tuple[dict, list[str], list[str], bool]:
-    """ESPN's games of ``date`` by league, one short line each. Across all sports, colleges list ranked teams and count the rest.
+    """ESPN's games of ``date`` by league, one short line each. Across all sports, a big college day lists its ranked teams and counts the rest.
 
     ``after`` is a time on ``after_day`` in ``zone``. Returns the board, its warnings, the sources not
     read in full, and whether every source failed.
@@ -6220,18 +6237,18 @@ def _schedule_board(
             games, key=lambda game: (_board_start(game) is None, _board_start(game) or datetime.min.replace(tzinfo=timezone.utc))
         )
         if not sport and league in ("cfb", "cbb"):
-            listed = [
-                g for g in games if g["home"].get("rank") or g["away"].get("rank") or g.get("event_note")
-            ]
+            ranked = [g for g in games if g["home"].get("rank") or g["away"].get("rank") or g.get("event_note")]
+            if len(games) - len(ranked) > _BOARD_FEW:
+                listed = ranked
         if games:
             rows = [_board_row(game, league not in SCOREBOARD_SPORTS, zone, warnings) for game in listed]
             entry = {"league": league, "games": len(games), "listed": rows, "not_listed": len(games) - len(rows)}
             if entry["not_listed"]:
                 # Whether the night is over depends on the games not listed too.
                 shown = {id(game) for game in listed}
-                entry["not_listed_status"] = dict(
-                    collections.Counter(game.get("status") or "unknown" for game in games if id(game) not in shown)
-                )
+                hidden = [game for game in games if id(game) not in shown]
+                entry["not_listed_status"] = dict(collections.Counter(game.get("status") or "unknown" for game in hidden))
+                entry["not_listed_are"] = _not_listed_are(hidden, league, zone)
             leagues.append(entry)
 
     scope = f"ESPN's schedule for {date}, which follows the US Eastern date"

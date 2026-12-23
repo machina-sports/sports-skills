@@ -49,12 +49,14 @@ from sports_skills._espn_base import (
     normalize_team_schedule,
     normalize_team_stats,
     other_team_games,
+    past_league_season_note,
     past_season_note,
     scoreboard_coverage,
     scoreboard_season,
     season_bookends,
     standings_fields,
     team_logo,
+    within_schedule_time,
 )
 
 logger = logging.getLogger("sports_skills.cfb")
@@ -536,6 +538,7 @@ def _echo_season(requested, data):
     return (data.get("requestedSeason") or data.get("season", {})).get("year", "")
 
 
+@within_schedule_time
 def get_team_schedule(request_data):
     """Get schedule for a specific college football team."""
     params = request_data.get("params", {})
@@ -680,6 +683,7 @@ def get_schedule(request_data):
         }
 
     return {
+        **(past_league_season_note(season, SPORT_PATH) if season else {}),
         "events": events,
         "season": scoreboard_season(data),
         "week": {

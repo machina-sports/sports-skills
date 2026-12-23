@@ -51,6 +51,7 @@ from sports_skills._espn_base import (
     season_bookends,
     standings_fields,
     team_logo,
+    within_schedule_time,
 )
 
 logger = logging.getLogger("sports_skills.cbb")
@@ -537,6 +538,7 @@ def _echo_season(requested, data):
     return (data.get("requestedSeason") or data.get("season", {})).get("year", "")
 
 
+@within_schedule_time
 def get_team_schedule(request_data):
     """Get schedule for a specific college basketball team."""
     params = request_data.get("params", {})

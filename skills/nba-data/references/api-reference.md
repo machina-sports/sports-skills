@@ -39,7 +39,7 @@ Get schedule for a specific team.
 - `season` (int, optional): The year the season ends (`2027` = 2026-27). Defaults to current.
 - `season_type` (str, optional): `regular`, `postseason` (alias `playoffs`), `playin`, `preseason`, or `all` (regular + play-in + playoffs). Omitted, ESPN returns the regular season only, so playoff and play-in games need `postseason`/`playin` or `all`.
 
-Returns `events[]` with opponent, date, score (if played), and venue. `last_game` and `next_game` are the season's, playoffs included, also when `events` has the regular season only. A playoff game has its name in `event_note`, and `playoff_series[]` has the games each side won in every series.
+Returns `events[]` with opponent, date, score (if played), and venue. `last_game` and `next_game` are the season's, playoffs included, also when `events` has the regular season only. A playoff game has its name in `event_note`, and `playoff_series[]` has the games each side won in every series. `other_team_games` has what a team of the same name in another league plays today or played yesterday, if anything: the Kings (NHL).
 
 ### get_team_scoring
 For a team's recent top scorers, use this instead of collecting and adding individual box scores.

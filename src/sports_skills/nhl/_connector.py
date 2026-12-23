@@ -44,6 +44,7 @@ from sports_skills._espn_base import (
     normalize_team_schedule,
     normalize_team_stats,
     normalize_transactions,
+    other_team_games,
     past_season_note,
     player_tops,
     playoff_race,
@@ -52,6 +53,7 @@ from sports_skills._espn_base import (
     season_span,
     standings_fields,
     team_logo,
+    within_schedule_time,
 )
 
 logger = logging.getLogger("sports_skills.nhl")
@@ -468,6 +470,7 @@ def _echo_season(requested, data):
     return (data.get("requestedSeason") or data.get("season", {})).get("year", "")
 
 
+@within_schedule_time
 def get_team_schedule(request_data):
     """Get schedule for a specific NHL team."""
     params = request_data.get("params", {})
@@ -494,6 +497,7 @@ def get_team_schedule(request_data):
         },
         "events": events,
         **season_bookends(SPORT_PATH, _normalize_event, events, team_id, season, params.get("season_type")),
+        **other_team_games(SPORT_PATH, team_id, events),
         # Prefer the requested season: ESPN's envelope reports the *current*
         # season regardless of the season filter applied to the events.
         "season": _echo_season(season, data),

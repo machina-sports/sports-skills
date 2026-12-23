@@ -6,6 +6,7 @@ statistical leaders, and news for the NFL.
 
 import json
 import logging
+import time
 
 from sports_skills._espn_base import (
     _USER_AGENT,
@@ -16,6 +17,7 @@ from sports_skills._espn_base import (
     _current_year,
     _http_fetch,
     _resolve_leaders,
+    _team_list,
     broadcast_names,
     competitor_record,
     default_standings_season,
@@ -26,6 +28,7 @@ from sports_skills._espn_base import (
     espn_summary,
     espn_team_id,
     espn_web_request,
+    espn_with_deadline,
     event_season_type,
     fetch_season,
     fill_team_divisions,
@@ -47,6 +50,8 @@ from sports_skills._espn_base import (
     normalize_team_schedule,
     normalize_team_stats,
     normalize_transactions,
+    other_team_games,
+    past_league_season_note,
     past_season_note,
     playoff_race,
     schedule_bookends,
@@ -54,7 +59,9 @@ from sports_skills._espn_base import (
     scoreboard_season,
     standings_fields,
     team_logo,
+    within_schedule_time,
 )
+from sports_skills.nfl._nflverse import top_scorers
 
 logger = logging.getLogger("sports_skills.nfl")
 
@@ -594,6 +601,7 @@ def _echo_season(requested, data):
     return (data.get("requestedSeason") or data.get("season", {})).get("year", "")
 
 
+@within_schedule_time
 def get_team_schedule(request_data):
     """Get schedule for a specific NFL team (regular season + postseason)."""
     params = request_data.get("params", {})
@@ -645,6 +653,7 @@ def get_team_schedule(request_data):
         },
         "events": events,
         **schedule_bookends([] if partial else events),
+        **other_team_games(SPORT_PATH, team_id, events),
         # Prefer the requested season: ESPN's envelope reports the *current*
         # season regardless of the season filter applied to the events.
         "season": _echo_season(season, data),
@@ -809,6 +818,7 @@ def get_schedule(request_data):
         reason = "ESPN's current scoreboard window, not a full season."
 
     return {
+        **(past_league_season_note(season, SPORT_PATH) if season else {}),
         "events": events,
         "season": scoreboard_season(data),
         "week": {
@@ -960,6 +970,14 @@ def get_team_stats(request_data):
     result["team_id"] = str(team_id)
     result["season_year"] = season_year
     result["season_type"] = season_type
+    if str(season_type) in ("2", "3"):
+        try:
+            teams = _team_list(espn_with_deadline(time.monotonic() + 3, espn_request, SPORT_PATH, "teams", {"limit": 1000}))
+        except TimeoutError:
+            teams = []  # The top scorers are an extra: the team's stats don't wait for them.
+        code = next((t.get("abbreviation") for t in teams if t["id"] == str(team_id)), None)
+        if code:
+            result = {**top_scorers(code, season_year, str(season_type) == "3"), **result}
     return name_subject(result, "team", SPORT_PATH, team_id)
 
 

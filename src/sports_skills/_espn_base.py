@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import collections
 import datetime
+import functools
 import gzip
 import html
 import json
@@ -91,6 +92,29 @@ def _cache_set(key, value, ttl=300):
 # ============================================================
 
 _request_deadline = ContextVar("espn_request_deadline", default=None)
+
+#: When a team schedule in progress has to be done, however many pages it reads. See ``within_schedule_time``.
+_schedule_deadline = ContextVar("espn_schedule_deadline", default=None)
+_SCHEDULE_SECONDS = 12
+
+
+def within_schedule_time(read):
+    """Give a connector's ``get_team_schedule`` twelve seconds in all.
+
+    Each read has its own limits, three seconds and then twice thirty: with ESPN hanging, one schedule took 66 seconds.
+    A read is still asked again, with what is left of the time.
+    """
+
+    @functools.wraps(read)
+    def limited(request_data):
+        token = _schedule_deadline.set(time.monotonic() + _SCHEDULE_SECONDS)
+        try:
+            return read(request_data)
+        finally:
+            _schedule_deadline.reset(token)
+
+    return limited
+
 
 
 def espn_with_deadline(deadline, read, *args, **kwargs):
@@ -307,6 +331,8 @@ def _live_http_fetch(
     deadline = _request_deadline.get()
     if deadline is not None:
         max_retries = 0
+    schedule_deadline = _schedule_deadline.get()
+    out_of_time = {"error": True, "message": f"ESPN did not answer within {_SCHEDULE_SECONDS} seconds"}
     quick_first_try = rate_limiter is _espn_rate_limiter and timeout is _UNSET and max_retries > 0
     if timeout is _UNSET:
         timeout = _DEFAULT_TIMEOUT
@@ -318,9 +344,13 @@ def _live_http_fetch(
             timeout = min(timeout, deadline - time.monotonic())
             if timeout <= 0:
                 raise TimeoutError("ESPN read budget exhausted")
+        if schedule_deadline is not None:
+            timeout = min(timeout, schedule_deadline - time.monotonic())
+            if timeout <= 0:
+                return None, out_of_time
         # Only the wait for the reply to start is short; see _allow_full_read.
         short = quick_first_try and attempt == 0
-        limit = _FIRST_TRY_TIMEOUT if short else timeout
+        limit = min(_FIRST_TRY_TIMEOUT, timeout) if short else timeout
         req = urllib.request.Request(url)
         for key, value in (headers or {}).items():
             req.add_header(key, value)
@@ -374,6 +404,8 @@ def _live_http_fetch(
             delay = min(_RETRY_BASE_DELAY * (2**attempt), _RETRY_MAX_DELAY)
             if isinstance(last_error, dict) and last_error.get("status_code") == 429:
                 delay = min(delay * 2, _RETRY_MAX_DELAY * 2)
+            if schedule_deadline is not None and time.monotonic() + delay >= schedule_deadline:
+                return None, out_of_time if _is_timeout(error) else last_error
             time.sleep(delay)
 
     if max_retries > 0:
@@ -774,6 +806,16 @@ _OTHER_COLLEGE_SPORT = {
     "football/college-football": ("basketball", "basketball/mens-college-basketball"),
 }
 
+#: The names that two leagues have, each with ESPN's path and team id.
+_NAMESAKES = [
+    (("Sacramento Kings", "basketball/nba", "23"), ("Los Angeles Kings", "hockey/nhl", "8")),
+    (("Carolina Panthers", "football/nfl", "29"), ("Florida Panthers", "hockey/nhl", "26")),
+    (("New York Jets", "football/nfl", "20"), ("Winnipeg Jets", "hockey/nhl", "28")),
+    (("New York Rangers", "hockey/nhl", "13"), ("Texas Rangers", "baseball/mlb", "13")),
+    (("Arizona Cardinals", "football/nfl", "22"), ("St. Louis Cardinals", "baseball/mlb", "24")),
+    (("New York Giants", "football/nfl", "19"), ("San Francisco Giants", "baseball/mlb", "26")),
+]
+
 
 def _espn_day(seconds):
     """The Eastern day of a game or of now: ESPN's last games end long after midnight there."""
@@ -792,28 +834,39 @@ def _result_in_words(competition):
 
 
 def other_team_games(sport_path, team_id, events):
-    """``{"other_team_games": {...}}``: what the same school's football or basketball team plays today and played
-    yesterday, or ``{}``.
+    """``{"other_team_games": {...}}``: what the same school's football or basketball team, or the team of the same name
+    in another league, plays today and played yesterday, or ``{}``.
 
     A question that names a school and no sport is answered from one schedule. "Does Air Force play today?" got a "no"
     from the basketball schedule on the day of its bowl, and "Did Ole Miss win last night?" one from the football
-    schedule after a basketball win. A read that fails is named, so that it is not taken for a day without a game.
+    schedule after a basketball win. "Did the Kings win last night?" got Sacramento's day off, and Los Angeles had won.
+    A read that fails is named, so that it is not taken for a day without a game.
     """
+    if sport_path in _OTHER_COLLEGE_SPORT:
+        sport, path = _OTHER_COLLEGE_SPORT[sport_path]
+        other_id, who = team_id, {"sport": sport}
+        about = f"What the school's {sport} team plays today or played yesterday. This schedule is not about it: when the "
+        about += "question names no sport, answer with this too."
+        failed = f"The {sport} games the school plays today or played yesterday could not be read: when the question "
+        failed += "names no sport, say so, and not that the school has or had no game."
+    else:
+        pair = next((pair for pair in _NAMESAKES if (sport_path, str(team_id)) in (side[1:] for side in pair)), None)
+        if not pair:
+            return {}
+        name, path, other_id = next(side for side in pair if side[1] != sport_path)
+        league, shared = path.split("/")[1].upper(), name.split()[-1]
+        who = {"sport": league, "team": f"the {name} ({league})"}
+        about = f"What {who['team']} play today or played yesterday. This schedule is not about them: when the question "
+        about += f'says only "{shared}", answer with this too.'
+        failed = f"The games of {who['team']} today or yesterday could not be read: when the question says only "
+        failed += f'"{shared}", say so, and not that the {shared} have or had no game.'
     now = time.time()
     if events and not any(event["start_ts"] and abs(event["start_ts"] - now) < 200 * 86400 for event in events):
         return {}  # A past season. A football team without a bowl has an empty page in December.
-    sport, path = _OTHER_COLLEGE_SPORT[sport_path]
-    unread = {
-        "other_team_games": {
-            "note": f"The {sport} games the school plays today or played yesterday could not be read: when the question "
-            f"names no sport, say so, and not that the school has or had no game.",
-            "sport": sport,
-            "games": [],
-        }
-    }
+    unread = {"other_team_games": {"note": failed, **who, "games": []}}
     try:
         # Without a season ESPN sends the part of the year being played, bowls and tournaments included.
-        page = espn_with_deadline(time.monotonic() + 3, espn_request, path, f"teams/{team_id}/schedule", max_retries=0)
+        page = espn_with_deadline(time.monotonic() + 3, espn_request, path, f"teams/{other_id}/schedule", max_retries=0)
     except TimeoutError:
         return unread
     if page.get("error"):
@@ -838,11 +891,7 @@ def other_team_games(sport_path, team_id, events):
         return unread  # An odd row of the other sport must not cost this schedule.
     if not games:
         return {}
-    note = (
-        f"What the school's {sport} team plays today or played yesterday. This schedule is not about it: when the "
-        "question names no sport, answer with this too."
-    )
-    return {"other_team_games": {"note": note, "sport": sport, "games": games}}
+    return {"other_team_games": {"note": about, **who, "games": games}}
 
 
 def _days_off(last, nxt):
@@ -1188,6 +1237,8 @@ def _last_game_now(sport_path, team_id):
 
     ESPN's page can have another part: the regular season alone would hide a playoff game that came after it.
     """
+    if not team_id:
+        return ""
     try:
         page = espn_with_deadline(time.monotonic() + 3, espn_request, sport_path, f"teams/{team_id}/schedule", max_retries=0)
         now, shown = ([_as_dict(page.get(key)).get(field) for field in ("year", "type")] for key in ("season", "requestedSeason"))
@@ -1234,6 +1285,19 @@ def past_season_note(requested, sport_path, page):
         "season_note": f"season={requested} is the {season_span(requested)} season: ESPN counts seasons by the year they end. "
         f"No game of the {season_span(current)} season is here. For today, a team's last or next game, ask again with no season."
     }
+
+
+def past_league_season_note(requested, sport_path):
+    """``past_season_note`` for the games of a whole league, whose page names only the season asked for.
+
+    "Who led Washington in points in their bowl win?" was answered with Washington State's bowl of the year before,
+    from a list of the bowls of 2025 that did not say they were last season's.
+    """
+    try:
+        page = espn_with_deadline(time.monotonic() + 3, espn_request, sport_path, "scoreboard", max_retries=0)
+    except TimeoutError:
+        return {}
+    return past_season_note(requested, sport_path, {"season": page.get("season")})
 
 
 def _fetch_game_log(sport_path, player_id, season):
