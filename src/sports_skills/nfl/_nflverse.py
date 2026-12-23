@@ -160,13 +160,16 @@ def _guard(fn):
 
     These functions are called by autonomous agents, so a missing optional
     dependency or an upstream failure has to arrive as a readable message rather
-    than an unhandled traceback.
+    than an unhandled traceback. Such a caller may also fill in every parameter:
+    an empty text and week 0, which the NFL doesn't have, are "not given".
     """
 
     @functools.wraps(fn)
     def wrapper(request_data: dict[str, Any]) -> dict[str, Any]:
+        given = request_data.get("params") or {}
+        params = {k: v for k, v in given.items() if v != "" and not (k == "week" and str(v) == "0")}
         try:
-            return fn(request_data)
+            return fn({**request_data, "params": params})
         except _replay.ReplayFailure as exc:
             return dict(exc.error)
         except (_NflverseUnavailable, ShapingError) as exc:

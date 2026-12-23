@@ -37,3 +37,11 @@ def test_a_touchdown_pass_is_the_scorers_and_not_the_passers(season):
 
 def test_rows_without_scoring_columns_have_no_points():
     assert "points_scored" not in _nflverse._normalize_player_stats_row({"player_id": "1", "targets": 3})["stats"]
+
+
+@pytest.mark.parametrize("week", [0, "0", "", None])
+def test_no_week_is_the_whole_season(season, week):
+    """A caller that fills in every parameter sends week 0 for "no week". The NFL has none."""
+    result = _nflverse.get_nflverse_player_stats({"params": {"season": 2024, "week": week, "player_id": "", "position": "", "summary_level": "reg"}})
+    assert [row["player_name"] for row in result.get("players", [])] == ["J.Love", "Every other way", "B.McManus", "J.Jacobs"], result
+    assert result["week"] is None
