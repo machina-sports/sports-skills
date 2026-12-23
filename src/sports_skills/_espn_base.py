@@ -1530,9 +1530,10 @@ def best_of_day(page):
         if final == len(states)
         else f"so far: {final} of {len(states)} games listed are final, {live} being played, {len(states) - final - live} not started"
     )
-    # Hockey lists every scorer, but one player a team for assists and points.
-    note = {"note": "Assists and points: a teammate level with the player named is not listed."} if "goals" in best else {}
-    return {"best_of_day": {"games": games, **note, **best}}
+    # One player a team in each category, except goals. Two teammates had 14 rebounds, and one was named.
+    listed = "Assists and points" if "goals" in best else "Points, rebounds and assists"
+    note = f"{listed}: a teammate level with the player named is not listed."
+    return {"best_of_day": {"games": games, "note": note, **best}}
 
 
 def scoreboard_season(data):

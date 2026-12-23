@@ -113,11 +113,11 @@ def test_hockey_adds_goals_and_the_goalies_saves(board):
     assert best["saves"] == [{"player": "Binnington", "team": "Team STL", "value": 34}, {"player": "Hill", "team": "Team VGK", "value": 34}]
 
 
-def test_hockey_says_that_level_teammates_can_be_missing(board):
-    """Each team lists one player for assists and points, and two teammates with 2 assists are common."""
+def test_level_teammates_can_be_missing_and_the_result_says_so(board):
+    """Each team lists one player a category: two teammates had the most rebounds of a day, and one was named."""
     night = [_game(_side("away", "CAR", 1, {"goals": [("Jarvis", 1)]}), _side("home", "VGK", 4, {"goals": [("Marner", 2)]}))]
-    assert "teammate" in board(nhl, night)["best_of_day"]["note"]
-    assert "note" not in board(nba, NIGHT)["best_of_day"]
+    assert board(nhl, night)["best_of_day"]["note"].startswith("Assists and points: a teammate")
+    assert board(nba, NIGHT)["best_of_day"]["note"].startswith("Points, rebounds and assists: a teammate")
 
 
 def test_a_college_day_says_which_day_it_is(board, monkeypatch):
