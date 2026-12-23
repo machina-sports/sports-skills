@@ -1272,7 +1272,8 @@ def past_season_note(requested, sport_path, page):
             return {}
         past, current = (_season_span_label(year, sport_path) or year for year in (requested, now))
         # ESPN turns to the new year months before its first game. 2 is the regular season and 3 the postseason.
-        finished = any(game.get("status") == "closed" for game in page.get("events") or [])
+        # After a preseason game came the season's: the last one of a preseason page is not the team's last.
+        finished = any(game.get("status") == "closed" and game.get("season_type") != "preseason" for game in page.get("events") or [])
         latest = "" if not finished or int(requested) < now - 1 or season_now.get("type") in (2, 3) else (
             " If that season has no finished game yet, the team's last game is the one here."
         )

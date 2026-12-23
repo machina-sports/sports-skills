@@ -117,11 +117,12 @@ def test_last_season_has_the_last_game_only_outside_the_season(monkeypatch, modu
     finished = {**_BY_TYPE["2"][0], "competitions": [{"competitors": sides, "status": {"type": {"name": "STATUS_FINAL", "completed": True}}}]}
 
     def request(*_, params=None, **__):
-        return {"season": {"year": now, "type": part["now"]}, "team": {"id": "9"}, "events": [finished]}
+        return {"season": {"year": now, "type": part["now"]}, "team": {"id": "9"}, "events": [{**finished, "seasonType": {"id": part["games"]}}]}
 
     monkeypatch.setattr(_espn_base, "espn_request", request)
     monkeypatch.setattr(importlib.import_module(f"{module.__name__}._connector"), "espn_request", request)
-    for part["now"], hint in ((1, True), (2, False), (3, False), (4, True)):  # preseason, season, postseason, off season
+    # Preseason, season, postseason and off season now; then a page with last season's preseason games only.
+    for part["now"], part["games"], hint in ((1, "2", True), (2, "2", False), (3, "2", False), (4, "2", True), (4, "1", False)):
         note = module.get_team_schedule(team_id="9", season=now - 1)["data"]["season_note"]
         assert f"A question that names no season is about {now}: ask again with season={now}." in note
         assert note.endswith("the team's last game is the one here.") is hint
