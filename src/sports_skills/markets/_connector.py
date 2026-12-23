@@ -3193,11 +3193,21 @@ def get_game_lines(request_data: dict) -> dict:
         )
     elif ladder:
         message = f"{counted}; those priced below 10 or above 90 cents are left out."
-        if any("main_line" in event for event in events):
+        named = {event["line"] for event in events if "main_line" in event}
+        if named:
             message += (
                 " main_line is the over/under or the spread people mean, the line shown nearest an even price;"
-                " the rest are the same game at other numbers. When both its prices are near 50 cents, they alone favor"
-                " neither side: say it is close to even, and pick a side only for a reason you name."
+                " the rest are the same game at other numbers."
+            )
+        if "total" in named:
+            message += (
+                " When both prices of an over/under are near 50 cents, they alone favor neither side: say it is close"
+                " to even, and pick a side only for a reason you name."
+            )
+        if "spread" in named:
+            message += (
+                " The team named in a spread's main_line is the favorite, by about that many points: prices near 50"
+                " cents mean that the number is right, not that the teams are even."
             )
         if unnamed:
             message += (

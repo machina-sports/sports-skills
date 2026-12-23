@@ -103,11 +103,22 @@ def test_a_ladder_says_which_line_is_the_main_one(venue):
     assert "main_line" in result["message"]
 
 
-def test_a_main_line_is_said_to_favor_neither_side(venue):
-    """The same prices, over 53 and under 49, were "Slight Under Lean" once and "Lean Over" a minute later."""
-    message = markets.get_game_lines(sport="nba", query="Lakers")["message"]
-    assert "When both its prices are near 50 cents, they alone favor neither side: say it is close to even, and pick a side only for a reason you name" in message
-    assert "favor neither side" not in markets.get_game_lines(sport="nba")["message"]
+def test_an_over_under_near_even_favors_neither_side_and_a_spread_names_the_favorite(venue):
+    """The same prices, over 53 and under 49, were "Slight Under Lean" once and "Lean Over" a minute later.
+
+    Said of a spread too, it turned "Houston by about 6.5" into "doesn't clearly favor either team".
+    """
+    total = "When both prices of an over/under are near 50 cents, they alone favor neither side: say it is close to even, and pick a side only for a reason you name."
+    spread = "The team named in a spread's main_line is the favorite, by about that many points: prices near 50 cents mean that the number is right, not that the teams are even."
+
+    def message(**kwargs):
+        return markets.get_game_lines(sport="nba", **kwargs)["message"]
+
+    both, one, other = message(query="Lakers"), message(query="Lakers", line="total"), message(query="Lakers", line="spread")
+    assert total in both and spread in both
+    assert total in one and spread not in one
+    assert spread in other and total not in other
+    assert total not in message() and spread not in message()
 
 
 def test_a_game_nearly_decided_has_no_main_line(venue):
