@@ -1,4 +1,5 @@
 import gzip
+import hashlib
 import json
 import math
 import re
@@ -490,7 +491,10 @@ def _http_fetch(url, rate_limiter, body=None, **options):
     call or rate-limit wait happens. Authenticated trading calls go through
     ``_cli`` / py_clob_client_v2 and are never recorded or replayed.
     """
-    return _replay.fetch(url, lambda: _live_http_fetch(url, rate_limiter, body, **options), body=body)
+    if body is None:
+        return _replay.fetch(url, lambda: _live_http_fetch(url, rate_limiter))
+    recorded = f"{url}#{hashlib.sha256(body).hexdigest()}"
+    return _replay.fetch(recorded, lambda: _live_http_fetch(url, rate_limiter, body, **options))
 
 
 def _live_http_fetch(url, rate_limiter, body=None, timeout=30):

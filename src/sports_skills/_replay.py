@@ -86,21 +86,19 @@ def replay_dir():
 
 
 def normalize_url(url):
-    """Canonical form of a URL for keying: query parameters sorted, rest intact."""
+    """Canonical form of a URL for keying: query parameters sorted, rest intact.
+
+    The fragment is kept: no server sees it, and a caller names a request with a body by the body's hash
+    there, so requests to one URL with different bodies have their own entries and replies.
+    """
     parts = urllib.parse.urlsplit(url)
     query = urllib.parse.parse_qsl(parts.query, keep_blank_values=True)
     normalized_query = urllib.parse.urlencode(sorted(query))
-    return urllib.parse.urlunsplit((parts.scheme.lower(), parts.netloc.lower(), parts.path, normalized_query, ""))
+    return urllib.parse.urlunsplit((parts.scheme.lower(), parts.netloc.lower(), parts.path, normalized_query, parts.fragment))
 
 
-def request_key(url, method="GET", body=None):
-    """The entry's name: the method and URL, and for a request with a body, that body's hash too.
-
-    Requests to one URL that differ only in their body are different requests with their own replies.
-    """
+def request_key(url, method="GET"):
     canonical = f"{method.upper()} {normalize_url(url)}"
-    if body is not None:
-        canonical += f" {hashlib.sha256(body).hexdigest()}"
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
@@ -163,24 +161,22 @@ def _atomic_write(path, write):
         raise
 
 
-def _record(directory, url, raw, err, body=None):
+def _record(directory, url, raw, err):
     if err is not None and not _is_recordable_error(err):
         return
     entry = {
         "schema_version": ENTRY_SCHEMA_VERSION,
-        "method": "GET" if body is None else "POST",
+        "method": "GET",
         "url": normalize_url(url),
         "recorded_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "sports_skills_version": _package_version(),
     }
-    if body is not None:
-        entry["request_body_sha256"] = hashlib.sha256(body).hexdigest()
     if err is None:
-        encoding, text = _encode_body(raw)
+        encoding, body = _encode_body(raw)
         entry.update(
             outcome="ok",
             body_encoding=encoding,
-            body=text,
+            body=body,
             body_sha256=hashlib.sha256(raw).hexdigest(),
         )
     else:
@@ -190,13 +186,14 @@ def _record(directory, url, raw, err, body=None):
             message=err.get("message", ""),
         )
     try:
-        _write_entry(directory, request_key(url, entry["method"], body), entry)
+        _write_entry(directory, request_key(url), entry)
     except OSError as exc:
         # Recording is best-effort for the caller: the live result still returns.
         logger.warning("Could not record %s to %s: %s", url, directory, exc)
 
 
-def _replay(directory, url, key):
+def _replay(directory, url):
+    key = request_key(url)
     path = entry_path(directory, key)
     try:
         with open(path, encoding="utf-8") as handle:
@@ -242,11 +239,8 @@ def _replay(directory, url, key):
     return raw, None
 
 
-def fetch(url, live_fetch, recordable=None, body=None):
+def fetch(url, live_fetch, recordable=None):
     """Serve ``url`` according to the active replay mode.
-
-    ``body`` is a POST request's body (bytes): its entry is keyed by the URL and the body's hash, so each
-    request replays its own reply, and one not recorded is a miss.
 
     ``live_fetch`` is a zero-argument callable performing the real request and
     returning ``(data_bytes, None)`` or ``(None, error_dict)`` — the contract of
@@ -264,13 +258,12 @@ def fetch(url, live_fetch, recordable=None, body=None):
     if not directory:
         return _config_error(f"{MODE_ENV}={active} requires {DIR_ENV} to be set.")
 
-    key = request_key(url, "GET" if body is None else "POST", body)
-    if active == REPLAY or (active == FILL and os.path.exists(entry_path(directory, key))):
-        return _replay(directory, url, key)
+    if active == REPLAY or (active == FILL and os.path.exists(entry_path(directory, request_key(url)))):
+        return _replay(directory, url)
 
     raw, err = live_fetch()
     if err is not None or recordable is None or recordable(raw):
-        _record(directory, url, raw, err, body)
+        _record(directory, url, raw, err)
     return raw, err
 
 
