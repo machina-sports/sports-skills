@@ -115,9 +115,65 @@ def test_hockey_adds_goals_and_the_goalies_saves(board):
 
 def test_level_teammates_can_be_missing_and_the_result_says_so(board):
     """Each team lists one player a category: two teammates had the most rebounds of a day, and one was named."""
-    night = [_game(_side("away", "CAR", 1, {"goals": [("Jarvis", 1)]}), _side("home", "VGK", 4, {"goals": [("Marner", 2)]}))]
-    assert board(nhl, night)["best_of_day"]["note"].startswith("Assists and points: a teammate")
-    assert board(nba, NIGHT)["best_of_day"]["note"].startswith("Points, rebounds and assists: a teammate")
+    night = [
+        _game(
+            _side("away", "CAR", 1, {"goals": [("Jarvis", 1)], "assists": [("Aho", 1)], "points": [("Jarvis", 1)]}),
+            _side("home", "VGK", 4, {"goals": [("Marner", 2), ("Stone", 1)], "assists": [("Dowd", 1)], "points": [("Marner", 2)]}),
+        )
+    ]
+    assert board(nhl, night)["best_of_day"]["note"] == (
+        "One player a team is listed for points and assists; a teammate level with that player is not."
+    )
+    assert board(nba, NIGHT)["best_of_day"]["note"] == (
+        "One player a team is listed for points, rebounds and assists; a teammate level with that player is not."
+    )
+
+
+def test_the_note_names_only_the_categories_the_answer_has(board):
+    """A 1-0 shootout has no goal scorer: its day was told "Points, rebounds and assists" were cut short."""
+    shootout = [
+        _game(
+            _side("away", "SEA", 0, {}),
+            _side("home", "NYI", 1, {}),
+            featured=[("winningGoalie", "Sorokin", "NYI", 29), ("losingGoalie", "Daccord", "SEA", 34)],
+        )
+    ]
+    best = board(nhl, shootout)["best_of_day"]
+    assert best["saves"] == [{"player": "Daccord", "team": "Team SEA", "value": 34}]
+    assert "note" not in best
+    goals_only = [_game(_side("away", "CAR", 1, {"goals": [("Jarvis", 1)]}), _side("home", "VGK", 4, {"goals": [("Marner", 2)]}))]
+    assert "note" not in board(nhl, goals_only)["best_of_day"]
+
+
+def _hockey_night(state):
+    return [
+        _game(
+            _side("away", "LAK", 2, {"goals": [("Kopitar", 1)], "assists": [("Kempe", 1)], "points": [("Kopitar", 1)]}),
+            _side("home", "CAR", 3, {"goals": [("Aho", 1)], "assists": [("Jarvis", 2)], "points": [("Jarvis", 2)]}),
+            featured=[("winningGoalie", "Andersen", "CAR", 25), ("losingGoalie", "Forsberg", "LAK", 31)],
+        ),
+        _game(
+            _side("away", "BOS", 5, {"goals": [("Geekie", 2)], "assists": [("Pastrnak", 2)], "points": [("Geekie", 3)]}),
+            _side("home", "TBL", 6, {"goals": [("Point", 1)], "assists": [("Kucherov", 3)], "points": [("Kucherov", 4)]}),
+            state=state,
+            featured=[("winningGoalie", "Vasilevskiy", "TBL", 20), ("losingGoalie", "Swayman", "BOS", 41)] if state == "post" else (),
+        ),
+    ]
+
+
+def test_saves_while_a_game_is_played_say_they_count_finished_games(board):
+    """Goalies are named only once a game ends: 31 saves were called the day's most while one being played had 41."""
+    best = board(nhl, _hockey_night("in"))["best_of_day"]
+    assert best["games"] == "so far: 1 of 2 games listed are final, 1 being played, 0 not started"
+    assert best["saves"] == [{"player": "Forsberg", "team": "Team LAK", "value": 31}]
+    assert best["points"] == [{"player": "Kucherov", "team": "Team TBL", "value": 4}]
+    assert best["note"] == (
+        "One player a team is listed for points and assists; a teammate level with that player is not. "
+        "Saves count finished games only."
+    )
+    final = board(nhl, _hockey_night("post"))["best_of_day"]
+    assert final["saves"] == [{"player": "Swayman", "team": "Team BOS", "value": 41}]
+    assert "Saves" not in final["note"]
 
 
 def test_a_college_day_says_which_day_it_is(board, monkeypatch):
