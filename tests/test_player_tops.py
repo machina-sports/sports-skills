@@ -10,8 +10,11 @@ import pytest
 HOME, AWAY = ("27", "Washington Wizards", "WSH"), ("28", "Toronto Raptors", "TOR")
 
 
-def _tops(league, tables, completed=True):
-    """The ``player_tops`` of a summary. ``tables`` is ``{team id: [(labels, {player: stats}), ...]}``."""
+def _tops(league, tables, completed=True, plays=None, scores=None):
+    """The ``player_tops`` of a summary. ``tables`` is ``{team id: [(labels, {player: stats}), ...]}``.
+
+    ``scores`` is ``{team id: score}``, each team's 1 if not given.
+    """
     sides = [(HOME, "home"), (AWAY, "away")]
     summary = {
         "header": {
@@ -19,7 +22,7 @@ def _tops(league, tables, completed=True):
                 {
                     "status": {"type": {"completed": completed}},
                     "competitors": [
-                        {"team": {"id": i, "displayName": name, "abbreviation": code}, "homeAway": side, "score": "1"}
+                        {"team": {"id": i, "displayName": name, "abbreviation": code}, "homeAway": side, "score": (scores or {}).get(i, "1")}
                         for (i, name, code), side in sides
                     ],
                 }
@@ -45,6 +48,8 @@ def _tops(league, tables, completed=True):
             ],
         },
     }
+    if plays is not None:
+        summary["plays"] = plays
     return importlib.import_module(f"sports_skills.{league}._connector")._normalize_game_summary(summary).get("player_tops")
 
 
@@ -78,7 +83,13 @@ def test_hockey_points_are_goals_and_assists_of_every_table():
     tops = _tops("nhl", {
         "27": [(skaters, {"Jake Guentzel": ["1", "0", "4"]}), (skaters, {"John Carlson": ["0", "1", "2"]}), (["SA", "SV"], {"A Goalie": ["30", "29"]})],
         "28": [(skaters, {"Pius Suter": ["0", "0", "1"]})],
-    })  # fmt: skip
+    }, plays=[{
+        "scoringPlay": True, "type": {"text": "Goal"}, "period": {"number": 1, "displayValue": "1st"},
+        "participants": [
+            {"athlete": {"displayName": "Jake Guentzel"}, "type": "scorer"},
+            {"athlete": {"displayName": "John Carlson"}, "type": "assister"},
+        ],
+    }], scores={"27": "1", "28": "0"})  # fmt: skip
     # A team without a goal has no top scorer: nobody "leads" it with 0.
     assert tops == {
         "goals": {"game": "Jake Guentzel (WSH), 1", "by_team": {"Washington Wizards": "Jake Guentzel, 1"}},
