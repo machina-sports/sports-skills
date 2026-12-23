@@ -6,6 +6,8 @@ no game last night, although the basketball team had won.
 """
 
 import datetime
+import io
+import json
 
 import pytest
 
@@ -42,10 +44,11 @@ def espn(monkeypatch):
         asked = []
 
     pages = Pages(schedule=[game("1", -3), game("2", 6)], other=[game("3", 0, neutral=True, note="Armed Forces Bowl")])
-    pages.asked = []
+    pages.asked, own = [], []
 
     def request(sport_path, resource="scoreboard", params=None, max_retries=3, **_):
-        if resource == "teams/9/schedule" and params is None:
+        own[:] = own or [sport_path]  # the team's own schedule is read first
+        if resource == "teams/9/schedule" and sport_path != own[0]:
             pages.asked.append(sport_path)
             if isinstance(pages["other"], Exception):
                 raise pages["other"]
@@ -57,7 +60,7 @@ def espn(monkeypatch):
 
 
 def schedule(module):
-    result = module.get_team_schedule(team_id="9", season=NOW.year)
+    result = module.get_team_schedule(team_id="9")
     assert result["status"] is True, result
     return result["data"]
 
@@ -126,3 +129,27 @@ def test_a_past_season_asks_nothing_about_today(espn, module):
     espn["schedule"] = [game("5", -400), game("6", -390)]
     schedule(module)
     assert espn.asked == []
+
+
+class _Page(io.BytesIO):
+    headers = {}
+    status = 200
+
+
+@pytest.mark.parametrize("module", [cbb, cfb])
+def test_a_named_season_reads_nothing_of_the_other_sport(monkeypatch, module):
+    """Air Force's empty 2025 basketball postseason was answered with today's bowl."""
+    sent = []
+
+    def urlopen(request, timeout=None, context=None):
+        sent.append(request if isinstance(request, str) else request.full_url)
+        return _Page(json.dumps({"season": {"year": 2026, "type": 3}, "team": {"id": "9"}, "events": []}).encode())
+
+    monkeypatch.setattr("urllib.request.urlopen", urlopen)
+    monkeypatch.setenv("SPORTS_SKILLS_SHARED_CACHE", "off")
+    monkeypatch.setattr(_espn_base, "_cache", {})
+    data = module.get_team_schedule(team_id="9", season=2025, season_type="postseason")["data"]
+    assert data["count"] == 0 and "other_team_games" not in data
+    assert [url for url in sent if OTHER[module] in url] == []
+    own = f"/sports/{OTHER[cbb if module is cfb else cfb]}/teams/9/schedule"
+    assert len(sent) == 2 and all(own in url for url in sent), sent  # the season asked, and the team's last game now

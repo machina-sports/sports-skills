@@ -1220,14 +1220,10 @@ def past_season_note(requested, sport_path, page):
         if not isinstance(now, int) or not str(requested).isdigit() or int(requested) >= now:
             return {}
         past, current = (_season_span_label(year, sport_path) or year for year in (requested, now))
-        # ESPN turns to the new year months before its first game. 2 is the regular season and 3 the postseason.
-        latest = "" if int(requested) < now - 1 or season_now.get("type") in (2, 3) else (
-            " If that season has no finished game yet, the team's last game is the one here."
-        )
         return {
             "season_note": f"Only games of the {past} season are here. The season now is {current}."
             f"{_last_game_now(sport_path, _as_dict(page.get('team')).get('id'))}"
-            f" A question that names no season is about {current}: ask again with season={now}.{latest}"
+            f" A question that names no season is about {current}: ask again with season={now}."
         }
     current = _end_year_season()
     return {

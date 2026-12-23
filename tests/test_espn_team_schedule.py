@@ -106,8 +106,8 @@ def test_a_past_season_says_which_season_is_played_now(monkeypatch, module):
 
 
 @pytest.mark.parametrize("module", [nfl, cfb, mlb, wnba])
-def test_last_season_has_the_last_game_only_outside_the_season(monkeypatch, module):
-    """"Who led Washington in points in their bowl win?", asked the day after a bowl, was answered from last season's."""
+def test_last_season_names_no_last_game_of_its_own_in_any_part_of_the_season(monkeypatch, module):
+    """A page of one part of a season, or none, was said to hold the team's last game: Colorado's empty postseason."""
     now = _espn_base._end_year_season()
     part = {}
 
@@ -116,10 +116,10 @@ def test_last_season_has_the_last_game_only_outside_the_season(monkeypatch, modu
 
     monkeypatch.setattr(_espn_base, "espn_request", request)
     monkeypatch.setattr(importlib.import_module(f"{module.__name__}._connector"), "espn_request", request)
-    for part["now"], hint in ((1, True), (2, False), (3, False), (4, True)):  # preseason, season, postseason, off season
+    for part["now"] in (1, 2, 3, 4):  # preseason, season, postseason, off season
         note = module.get_team_schedule(team_id="9", season=now - 1)["data"]["season_note"]
         assert f"A question that names no season is about {now}: ask again with season={now}." in note
-        assert note.endswith("the team's last game is the one here.") is hint
+        assert note.endswith(f"ask again with season={now}.") and "last game is the one here" not in note
 
 
 @pytest.mark.parametrize("module", [mlb, wnba, nba, nhl, cbb, cfb])

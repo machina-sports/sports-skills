@@ -563,7 +563,8 @@ def get_team_schedule(request_data):
         },
         "events": events,
         **season_bookends(SPORT_PATH, _normalize_event, events, team_id, season, params.get("season_type")),
-        **other_team_games(SPORT_PATH, team_id, events),
+        # A named season is that season's schedule only: the other team's games are of today.
+        **(other_team_games(SPORT_PATH, team_id, events) if season in (None, "") else {}),
         # Prefer the requested season: ESPN's envelope reports the *current*
         # season regardless of the season filter applied to the events.
         "season": _echo_season(season, data),
