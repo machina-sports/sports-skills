@@ -67,6 +67,28 @@ def test_says_how_many_games_each_side_won_in_a_series(monkeypatch, module):
     assert data["events"][-1]["event_note"] == "NBA Finals - Game 5"
 
 
+def test_a_doubleheader_is_no_playoff_series(monkeypatch):
+    """The Dodgers had a series "Doubleheader", 1-1 with the Yankees, and the Yankees' own division series went missing."""
+    pages = {
+        "2": [
+            {**_game(10 * month + number, f"2026-0{month}-19T{number + 15}:00Z", f"Doubleheader - Game {number}", KNICKS, team, 5, 3), "seasonType": {"id": "2"}}
+            for month, team, number in ((3, SPURS, 1), (4, CAVS, 1), (4, CAVS, 2))
+        ],
+        "3": FINALS,
+    }
+    pages[None] = pages["2"]
+
+    def request(sport_path, resource="scoreboard", params=None, max_retries=3, **_):
+        return {"team": {"id": "18", "displayName": "New York Knicks"}, "events": pages[(params or {}).get("seasontype")]}
+
+    monkeypatch.setattr(_espn_base, "espn_request", request)
+    result = mlb.get_team_schedule(team_id="18", season=2026)
+    assert result["status"] is True, result
+    assert result["data"]["playoff_series"] == [
+        {"round": "NBA Finals", "games_won": {"New York Knicks": 4, "San Antonio Spurs": 1}}
+    ]
+
+
 def test_counts_only_the_games_already_played(monkeypatch):
     nxt = _game(6, "2026-06-09T00:30Z", "NBA Finals - Game 3", KNICKS, SPURS, 0, 0, "STATUS_SCHEDULED")
     (series,) = _schedule(monkeypatch, [*FINALS[:2], nxt])["playoff_series"]

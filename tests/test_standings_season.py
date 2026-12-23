@@ -90,6 +90,15 @@ def test_explicit_season_is_never_replaced(monkeypatch, league):
     assert calls[0] == {"season": 2027}
 
 
+@pytest.mark.parametrize("league", _LEAGUES)
+def test_a_season_espn_does_not_have_is_not_given_the_current_table_under_its_name(monkeypatch, league):
+    # Dec 23, 2026: ESPN answers season=2028 with today's table, which came back as "season": 2028.
+    connector, _ = _serve(monkeypatch, league, {2028: FINISHED})
+    result = connector.get_standings({"params": {"season": 2028}})
+    assert result["season"] == 2026
+    assert result["note"] == "ESPN has no 2028 standings yet: these are the 2026 season's."
+
+
 def test_preseason_table_falls_back(monkeypatch):
     """NHL on 2026-09-25: preseason records under a started-looking season."""
     preseason = _payload(2027, 1, 3, 0, [_season(2027, "2026-09-28T07:00Z", "2027-04-11T06:59Z")])

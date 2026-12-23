@@ -768,6 +768,83 @@ def _only_at(pick, pairs):
     return found[0] if len(found) == 1 else None
 
 
+#: ESPN gives a school one team id for both sports: each one's other sport and its path.
+_OTHER_COLLEGE_SPORT = {
+    "basketball/mens-college-basketball": ("football", "football/college-football"),
+    "football/college-football": ("basketball", "basketball/mens-college-basketball"),
+}
+
+
+def _espn_day(seconds):
+    """The Eastern day of a game or of now: ESPN's last games end long after midnight there."""
+    return datetime.datetime.fromtimestamp(seconds - 5 * 3600, ZoneInfo("America/New_York")).date()
+
+
+def _result_in_words(competition):
+    """"A beat B 85-56" or "A and B tied 20-20" for a finished game, else ""."""
+    if ESPN_STATUS_MAP.get(competition.get("status", {}).get("type", {}).get("name")) != "closed":
+        return ""
+    first, second = sorted(competition["competitors"], key=lambda side: side.get("winner") is not True)
+    names, scores = ([side[key][text] for side in (first, second)] for key, text in (("team", "displayName"), ("score", "displayValue")))
+    if first.get("winner") is True:
+        return f"{names[0]} beat {names[1]} {scores[0]}-{scores[1]}"
+    return f"{names[0]} and {names[1]} tied {scores[0]}-{scores[1]}" if scores[0] == scores[1] else ""
+
+
+def other_team_games(sport_path, team_id, events):
+    """``{"other_team_games": {...}}``: what the same school's football or basketball team plays today and played
+    yesterday, or ``{}``.
+
+    A question that names a school and no sport is answered from one schedule. "Does Air Force play today?" got a "no"
+    from the basketball schedule on the day of its bowl, and "Did Ole Miss win last night?" one from the football
+    schedule after a basketball win. A read that fails is named, so that it is not taken for a day without a game.
+    """
+    now = time.time()
+    if events and not any(event["start_ts"] and abs(event["start_ts"] - now) < 200 * 86400 for event in events):
+        return {}  # A past season. A football team without a bowl has an empty page in December.
+    sport, path = _OTHER_COLLEGE_SPORT[sport_path]
+    unread = {
+        "other_team_games": {
+            "note": f"The {sport} games the school plays today or played yesterday could not be read: when the question "
+            f"names no sport, say so, and not that the school has or had no game.",
+            "sport": sport,
+            "games": [],
+        }
+    }
+    try:
+        # Without a season ESPN sends the part of the year being played, bowls and tournaments included.
+        page = espn_with_deadline(time.monotonic() + 3, espn_request, path, f"teams/{team_id}/schedule", max_retries=0)
+    except TimeoutError:
+        return unread
+    if page.get("error"):
+        # ESPN answers 400 or 404 for a school without a team in the other sport.
+        return {} if page.get("status_code") in (400, 404) else unread
+
+    games = []
+    try:
+        for event in page.get("events") or []:
+            start = epoch_seconds(event.get("date"))
+            if start is None or not 0 <= (_espn_day(now) - _espn_day(start)).days <= 1:
+                continue
+            competition = event["competitions"][0]
+            name = competition.get("status", {}).get("type", {}).get("name", "")
+            row = {"name": game_name(event, competition), "start_time": event["date"], "status": ESPN_STATUS_MAP.get(name, name)}
+            if _result_in_words(competition):
+                row["result"] = _result_in_words(competition)
+            if event_note(competition):
+                row["event_note"] = event_note(competition)
+            games.append(row)
+    except (AttributeError, IndexError, KeyError, TypeError):
+        return unread  # An odd row of the other sport must not cost this schedule.
+    if not games:
+        return {}
+    note = (
+        f"What the school's {sport} team plays today or played yesterday. This schedule is not about it: when the "
+        "question names no sport, answer with this too."
+    )
+    return {"other_team_games": {"note": note, "sport": sport, "games": games}}
+
+
 def _days_off(last, nxt):
     """The days without a game between two games ("No game on Mon, Dec 21. ..."), or None."""
     if not last or not nxt or nxt.get("status") != "not_started":
@@ -794,11 +871,13 @@ def _playoff_series(events):
     A series is the games of the same two teams, as ESPN can label one series two ways
     ("AL Wild Card - Game 1", "ALWC - Game 2"). It is left out unless every game the two
     have finished since its first game is numbered, 1 to n, with one winner each, and no
-    other pairing uses one of its labels. Postponed and canceled games are not read.
+    other pairing uses one of its labels. Regular-season, postponed and canceled games are not read.
     """
     pairs, labels = {}, {}
     for event in events:
         if event.get("status") in ("postponed", "cancelled"):  # not played, and may have no date
+            continue
+        if event.get("season_type") == "regular":  # "Doubleheader - Game 1"
             continue
         pair = frozenset(str(_as_dict(_as_dict(side).get("team")).get("id")) for side in event.get("competitors") or [])
         named = re.fullmatch(r"(.+?) - game (\d+)(?: - makeup from .+)?", event.get("event_note") or "", re.IGNORECASE)
@@ -865,6 +944,31 @@ def schedule_bookends(events):
         "days_off": _days_off(last, nxt),
         **({"playoff_series": series} if series else {}),
     }
+
+
+def season_bookends(sport_path, normalize, events, team_id, season, season_type, all_types=("2", "3")):
+    """``schedule_bookends`` of the whole season, from the part of it asked for.
+
+    The regular season alone said that a team had no next game on the day of its bowl, and that a champion's last game
+    was in September. During the bowls ESPN's page without a season type has the bowl only, or nothing. Another part
+    named is taken at its word.
+    """
+    ends = schedule_bookends(events)
+    asked = str(season_type or "").strip().lower()
+    in_season = ends["next_game"] and any(event["season_type"] != "postseason" for event in events)
+    if asked not in ("", "regular", "2") or in_season:
+        return ends
+    whole = normalize_team_schedule(
+        espn_team_schedule(sport_path, team_id, season, "all", all_types), team_id, sport_path, normalize
+    )
+    if whole.get("error"):
+        return {
+            **schedule_bookends([]),
+            "warnings": [
+                f"The rest of the season could not be read, so the last and next game are not known: {whole.get('message')}"
+            ],
+        }
+    return schedule_bookends(whole["events"])
 
 
 def article_team_ids(article, sport_id):
@@ -1079,10 +1183,52 @@ def _start_year_season_note(requested, sport_path):
     )
 
 
-def season_before_note(requested, sport_path):
-    """``{"season_note": ...}`` for a team schedule of the season before this one, or ``{}``: see ``_start_year_season_note``."""
+def _last_game_now(sport_path, team_id):
+    """The last finished game of the part of the year being played, as one sentence, or "".
+
+    ESPN's page can have another part: the regular season alone would hide a playoff game that came after it.
+    """
+    try:
+        page = espn_with_deadline(time.monotonic() + 3, espn_request, sport_path, f"teams/{team_id}/schedule", max_retries=0)
+        now, shown = ([_as_dict(page.get(key)).get(field) for field in ("year", "type")] for key in ("season", "requestedSeason"))
+        if now != shown or now[1] not in (2, 3):
+            return ""
+        games = [(epoch_seconds(event["date"]), event["competitions"][0]) for event in page.get("events") or []]
+        played = [row for row in games if ESPN_STATUS_MAP.get(row[1]["status"]["type"]["name"]) == "closed"]
+        if not played:
+            return ""
+        start, game = max(played, key=lambda row: row[0])
+        result = _result_in_words(game)
+        if not result:
+            return ""  # The latest game has no winner: do not name the one before it.
+    except (AttributeError, IndexError, KeyError, TimeoutError, TypeError, ValueError):
+        return ""  # It is one more fact beside the schedule, and must not cost it.
+    day, name = _espn_day(start), event_note(game)
+    return f" The team's last game is not here: {result} on {day:%B} {day.day}, {day.year}{f' ({name})' if name else ''}."
+
+
+def past_season_note(requested, sport_path, page):
+    """``{"season_note": ...}`` for a team schedule of a past season, or ``{}``. ``page`` is ESPN's reply.
+
+    For the season before this one see ``_start_year_season_note``. An older one is often a guess of the caller's:
+    "Who scored for the Packers against the Dolphins?" was answered with their game of two years before. The team's last
+    game is named, because "their bowl win" was answered with last season's beside a note that only said which season it is.
+    """
     if not _start_year_season_note(requested, sport_path):
-        return {}
+        season_now = _as_dict(page.get("season"))  # the season being played, whichever one was asked for
+        now = season_now.get("year")
+        if not isinstance(now, int) or not str(requested).isdigit() or int(requested) >= now:
+            return {}
+        past, current = (_season_span_label(year, sport_path) or year for year in (requested, now))
+        # ESPN turns to the new year months before its first game. 2 is the regular season and 3 the postseason.
+        latest = "" if int(requested) < now - 1 or season_now.get("type") in (2, 3) else (
+            " If that season has no finished game yet, the team's last game is the one here."
+        )
+        return {
+            "season_note": f"Only games of the {past} season are here. The season now is {current}."
+            f"{_last_game_now(sport_path, _as_dict(page.get('team')).get('id'))}"
+            f" A question that names no season is about {current}: ask again with season={now}.{latest}"
+        }
     current = _end_year_season()
     return {
         "season_note": f"season={requested} is the {season_span(requested)} season: ESPN counts seasons by the year they end. "
@@ -2100,6 +2246,11 @@ def standings_fields(data, requested, defaulted_from):
             info["season"] = int(requested)
         except (TypeError, ValueError):
             info["season"] = requested
+        shown = _standings_table(data).get("season")
+        if isinstance(shown, int) and isinstance(info["season"], int) and shown < info["season"]:
+            # Asked for a season to come, ESPN answers with the current table.
+            info["note"] = f"ESPN has no {info['season']} standings yet: these are the {shown} season's."
+            info["season"] = shown
     if defaulted_from:
         info["defaulted_from"] = defaulted_from
         info["note"] = (

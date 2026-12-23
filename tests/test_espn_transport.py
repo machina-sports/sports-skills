@@ -293,6 +293,12 @@ class TestEchoSeason:
         assert mod._echo_season(None, {"season": {"year": 2026}}) == 2026
         assert mod._echo_season("", {"season": {"year": 2026}}) == 2026
 
+    @pytest.mark.parametrize("sport", SPORTS)
+    def test_between_seasons_the_schedule_is_the_one_espn_returned(self, sport):
+        # Dec 2026: ESPN's undated MLB and WNBA schedules have the games of 2027, beside "season": 2026, "Off Season".
+        envelope = {"season": {"year": 2026, "type": 4}, "requestedSeason": {"year": 2027, "type": 2}}
+        assert self._mod(sport)._echo_season(None, envelope) == 2027
+
     def test_non_numeric_requested_survives(self):
         assert self._mod("nfl")._echo_season("2024-25", {}) == "2024-25"
 

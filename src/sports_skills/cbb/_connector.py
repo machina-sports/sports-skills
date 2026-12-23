@@ -43,11 +43,12 @@ from sports_skills._espn_base import (
     normalize_summary_odds,
     normalize_team_schedule,
     normalize_team_stats,
+    other_team_games,
+    past_season_note,
     player_tops,
-    schedule_bookends,
     scoreboard_coverage,
     scoreboard_season,
-    season_before_note,
+    season_bookends,
     standings_fields,
     team_logo,
 )
@@ -533,7 +534,7 @@ def _echo_season(requested, data):
             return int(requested)
         except (TypeError, ValueError):
             return requested
-    return data.get("season", {}).get("year", "")
+    return (data.get("requestedSeason") or data.get("season", {})).get("year", "")
 
 
 def get_team_schedule(request_data):
@@ -561,11 +562,12 @@ def get_team_schedule(request_data):
             "abbreviation": team_info.get("abbreviation", ""),
         },
         "events": events,
-        **schedule_bookends(events),
+        **season_bookends(SPORT_PATH, _normalize_event, events, team_id, season, params.get("season_type")),
+        **other_team_games(SPORT_PATH, team_id, events),
         # Prefer the requested season: ESPN's envelope reports the *current*
         # season regardless of the season filter applied to the events.
         "season": _echo_season(season, data),
-        **season_before_note(season, SPORT_PATH),
+        **past_season_note(season, SPORT_PATH, data),
         "count": len(events),
     }
 

@@ -139,7 +139,8 @@ def get_team_schedule(*, team_id: str, season: int | None = None, season_type: s
             or the bowl and playoff games alone during the bowls.
 
     ``last_game`` and ``next_game`` are the season's, bowls included, also when ``events`` has
-    the regular season only.
+    the regular season only. ``other_team_games`` has what the school's basketball
+    team plays today or played yesterday, if anything.
     """
     return wrap(_get_team_schedule(_params(team_id=team_id, season=season, season_type=season_type)))
 
