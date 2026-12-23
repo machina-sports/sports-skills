@@ -1550,7 +1550,7 @@ def _folded(text) -> tuple[str, ...]:
     """A name's words without case, accents or punctuation ("Hawai'i" is "Hawaii"). No word is dropped."""
     from sports_skills.kalshi._connector import _plain
 
-    text = re.sub(r"['\u2018\u2019]", "", _plain(str(text or "")))
+    text = re.sub(r"['\u2018\u2019\u02bb]", "", _plain(str(text or "")))
     return tuple(re.sub(r"[^a-z0-9]+", " ", text).split())
 
 
@@ -3003,6 +3003,22 @@ def _schools_by_full_name(sport: str, query: str) -> list[set[str]]:
     return [names or {_school_key(_kalshi_school_spelling(name)[0])} for names, name in zip(found, asked)]
 
 
+def _bowl_schools(query: str) -> str:
+    """"Louisiana Ragin' Cajuns vs Jacksonville State Gamecocks" for "New Orleans Bowl", ESPN's "AWM New Orleans Bowl".
+
+    Empty when that name is not one bowl on ESPN's page, or the page could not be read.
+    """
+    words = " ".join(_folded(query)).partition("bowl")[0]
+    asked = f" {re.sub(r'^(?:(?:the|20[0-9][0-9]) )+', '', words)}bowl "
+    # ESPN's undated page has every bowl of the season during the bowls.
+    read = functools.partial(
+        _espn_base.espn_with_deadline, time.monotonic() + _NEUTRAL_READ_SECONDS, _fetch_schedule, "cfb", None
+    )
+    [(games, _)] = _run_parallel([read])
+    found = [game for game in games or [] if asked in f" {' '.join(_folded(game['event_note']))} "]
+    return " vs ".join(found[0][side]["name"] for side in ("away", "home")) if len(found) == 1 else ""
+
+
 def _is_the_game_of(event: dict, schools: list[set[str]]) -> bool:
     """One school is one side of the game, and two are its two sides, either way round. A side is the whole name."""
     sides = _school_sides(event)
@@ -3157,7 +3173,7 @@ def get_game_lines(request_data: dict) -> dict:
 
     Params:
         sport (str): One key of GAME_LINE_SERIES, or a league name.
-        query (str): Optional team name.
+        query (str): Optional team name, or a college football bowl's name.
         line (str): Optional, "total" or "spread".
         date (str): Optional US Eastern game date, YYYY-MM-DD.
     """
@@ -3177,6 +3193,10 @@ def get_game_lines(request_data: dict) -> dict:
         return _error(f"Invalid date {params.get('date')!r}. Use YYYY-MM-DD.")
     if line:
         series = {line: series[line]}
+    unknown_bowl = False
+    if sport == "cfb" and "bowl" in _folded(query):
+        schools = _bowl_schools(query)
+        query, unknown_bowl = schools or query, not schools
     if sport in _COLLEGE_LINE_SPORTS and query:
         spelled, schools = _kalshi_school_spelling(query)
         every, dates, warnings = _kalshi_lines(sport, spelled, "", series, "line")
@@ -3227,6 +3247,11 @@ def get_game_lines(request_data: dict) -> dict:
     counted, incomplete = _lines_counted(shown, listed, "", warnings)
     if not listed and warnings:
         message = _UNREAD_LINES
+    elif unknown_bowl and not listed:
+        message = (
+            "Kalshi names the two schools of a bowl, not the bowl, and this name did not match one bowl on ESPN's page:"
+            " ask again with the two schools. This does not say that its line is not open."
+        )
     elif not listed:
         message = (
             "Kalshi's line for this request is not open yet, and no other lookup has it: say so."

@@ -39,7 +39,49 @@ ESPN_TEAMS = [
     # ESPN gives two schools the place name "Troy", and two "Charlotte".
     ("Troy Trojans", "Troy", "Troy"),
     ("Troy Vikings", "Troy", "Troy Vkgs"),
+    ("Louisiana Ragin' Cajuns", "Louisiana", "Louisiana"),
+    ("Jacksonville State Gamecocks", "Jacksonville State", "Jax State"),
+    ("Duke Blue Devils", "Duke", "Duke"),
+    ("Marshall Thundering Herd", "Marshall", "Marshall"),
 ]
+
+#: ESPN's name for each bowl, its start, and the two teams, as its page of bowls gave them on Dec 23, 2026.
+BOWLS = [
+    ("AWM New Orleans Bowl", "2026-12-23T19:00Z", "Louisiana Ragin' Cajuns", "Jacksonville State Gamecocks"),
+    ("68 Ventures Bowl", "2026-12-26T20:30Z", "Marshall Thundering Herd", "Central Michigan Chippewas"),
+    ("The Onion Holiday Bowl", "2026-12-29T01:00Z", "Duke Blue Devils", "Arizona Wildcats"),
+    ("Sheraton Hawai\u02bbi Bowl", "2026-12-25T01:00Z", "Arizona State Sun Devils", "Washington Huskies"),
+    ("Liberty Mutual Music City Bowl", "2026-12-30T22:30Z", "Penn State Nittany Lions", "Kentucky Wildcats"),
+    ("AutoZone Liberty Bowl", "2027-01-03T01:00Z", "Iowa State Cyclones", "LSU Tigers"),
+]
+
+
+def espn_bowls():
+    def side(name, home_away):
+        school, _, mascot = name.rpartition(" ")
+        return {"homeAway": home_away, "team": {"displayName": name, "location": school, "name": mascot}}
+
+    return {
+        "season": {"year": 2026, "type": 3},
+        "week": {"number": 1},
+        "events": [
+            {
+                "id": str(i),
+                "name": f"{away} at {home}",
+                "date": start,
+                "competitions": [
+                    {
+                        "date": start,
+                        "neutralSite": True,
+                        "notes": [{"type": "event", "headline": bowl}],
+                        "status": {"type": {"name": "STATUS_SCHEDULED"}},
+                        "competitors": [side(home, "home"), side(away, "away")],
+                    }
+                ],
+            }
+            for i, (bowl, start, away, home) in enumerate(BOWLS)
+        ],
+    }
 
 
 class Page(io.BytesIO):
@@ -69,6 +111,10 @@ def board(monkeypatch):
         assert request.get_method() == "GET"
         if urlparse(request.full_url).hostname in _espn_base._SITE_API_HOSTS:
             espn_reads.append(request.full_url)
+            if "/scoreboard" in request.full_url:
+                if isinstance(replies.get("bowls"), Exception):
+                    raise replies["bowls"]
+                return Page(json.dumps(espn_bowls()).encode())
             if isinstance(replies.get("espn"), Exception):
                 raise replies["espn"]
             return Page(json.dumps(replies["espn"] if "espn" in replies else espn_teams()).encode())
@@ -416,3 +462,54 @@ def test_espns_nickname_finds_a_game_its_place_name_does_not(board):
     event = board[0]["KXNCAAFTOTAL"]["events"][0]
     event["title"] = "Penn vs Brown: Total Points"
     assert games("cfb", "Pennsylvania Quakers")[0] == [event["event_ticker"].partition("-")[2]]
+
+
+@pytest.mark.parametrize(
+    "query, expected",
+    [
+        # Kalshi names the two schools, never the bowl: "New Orleans Bowl" was told its line was not open yet.
+        ("New Orleans Bowl", ["26DEC23ULLJVST"]),
+        ("the new orleans bowl", ["26DEC23ULLJVST"]),
+        ("2026 New Orleans Bowl", ["26DEC23ULLJVST"]),
+        ("AWM New Orleans Bowl game", ["26DEC23ULLJVST"]),
+        ("68 Ventures Bowl", ["26DEC26MRSHCMU"]),
+        ("Holiday Bowl", ["26DEC28DUKEARIZ"]),
+        ("Hawaii Bowl", ["26DEC22ASUWASH"]),
+        ("Hawai'i Bowl", ["26DEC22ASUWASH"]),
+        # Two bowls whose lines are not open: one's sponsor is the other's name.
+        ("Music City Bowl", []),
+        ("Liberty Bowl", []),
+    ],
+)
+def test_a_bowl_asked_by_its_name_is_its_two_schools(board, query, expected):
+    found, result = games("cfb", query)
+    assert found == expected
+    assert result["message"].startswith(NOT_OPEN) is (expected == [])
+
+
+def test_a_bowl_keeps_the_date_asked(board):
+    assert games("cfb", "New Orleans Bowl", date="2026-12-23")[0] == ["26DEC23ULLJVST"]
+    found, result = games("cfb", "New Orleans Bowl", date="2026-12-24")
+    assert found == [] and result["data"]["dates_listed"] == ["2026-12-23"]
+
+
+@pytest.mark.parametrize("query", ["Lemon Bowl", "Bowl", "bowl games"])
+def test_a_name_that_is_not_one_bowl_is_never_told_its_line_is_not_open(board, query):
+    found, result = games("cfb", query)
+    assert found == [] and result["status"] is True
+    assert result["message"].startswith("Kalshi names the two schools of a bowl, not the bowl")
+    assert NOT_OPEN not in result["message"]
+
+
+def test_a_page_of_bowls_that_cannot_be_read_says_to_ask_by_school(board):
+    replies, _ = board
+    replies["bowls"] = TimeoutError("timed out")
+    found, result = games("cfb", "New Orleans Bowl")
+    assert found == [] and result["status"] is True
+    assert result["message"].startswith("Kalshi names the two schools of a bowl, not the bowl")
+
+
+def test_the_page_of_bowls_is_read_only_for_a_bowl(board):
+    games("cfb", "Arizona")
+    games("cbb", "New Orleans Bowl")
+    assert not [url for url in espn_reads if "/scoreboard" in url]
