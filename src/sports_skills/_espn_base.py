@@ -1531,13 +1531,13 @@ def best_of_day(page):
         else f"so far: {final} of {len(states)} games listed are final, {live} being played, {len(states) - final - live} not started"
     )
     notes = []
-    # ESPN lists one player a team for these, and every scorer for goals. Two teammates had 14
+    # ESPN lists one player a team in each game for these, and every scorer for goals. Two teammates had 14
     # rebounds, and one was named. A hockey night before its first goal has no goals key, so the
     # categories are named from the answer, never from the sport.
     single = [name for name in ("points", "rebounds", "assists") if name in best]
     if single:
         listed = single[0] if len(single) == 1 else ", ".join(single[:-1]) + " and " + single[-1]
-        notes.append(f"One player a team is listed for {listed}; a teammate level with that player is not.")
+        notes.append(f"Each game lists one player a team for {listed}; a teammate level with that player in that game is not listed.")
     # Only a finished game names its goalies: 31 saves were the day's most while a goalie being
     # played had 41.
     if "saves" in best and final < len(states):
