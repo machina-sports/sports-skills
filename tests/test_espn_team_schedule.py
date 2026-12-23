@@ -5,6 +5,7 @@ import importlib
 import pytest
 
 from sports_skills import _espn_base, cbb, cfb, mlb, nba, nfl, nhl, wnba
+from tests.test_college_bowl_next_game import game
 
 
 def _event(event_id, date, season_type):
@@ -102,6 +103,23 @@ def test_a_past_season_says_which_season_is_played_now(monkeypatch, module):
         assert note.endswith(f"ask again with season={now}.")
     for season in (None, now, now + 1):
         assert "season_note" not in module.get_team_schedule(team_id="9", season=season)["data"]
+
+
+@pytest.mark.parametrize("module", [mlb, wnba, nba, nhl, cbb, cfb])
+@pytest.mark.parametrize("season_type", [None, "regular"])
+def test_the_last_game_of_a_season_is_its_last_playoff_game(monkeypatch, module, season_type):
+    """"Who won the Brewers' last game?" got the last day of the regular season, two months after they won the title."""
+    pages = {"2": [game("1", -60, "2", final=True)], "3": [game("3", -30, "3", final=True)], "5": []}
+    pages[None] = pages["2"]
+
+    def request(sport_path, resource="scoreboard", params=None, max_retries=3, **_):
+        return {"team": {"id": "9"}, "events": list(pages[(params or {}).get("seasontype")])}
+
+    monkeypatch.setattr(_espn_base, "espn_request", request)
+    asked = {"season_type": season_type} if season_type else {}
+    result = module.get_team_schedule(team_id="9", season=2026, **asked)
+    assert _ids(result) == ["1"], "the list is still the part asked for"
+    assert result["data"]["last_game"]["id"] == "3"
 
 
 def test_unknown_season_type_is_an_error(fake_espn):

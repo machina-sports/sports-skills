@@ -924,6 +924,31 @@ def schedule_bookends(events):
     }
 
 
+def season_bookends(sport_path, normalize, events, team_id, season, season_type, all_types=("2", "3")):
+    """``schedule_bookends`` of the whole season, from the part of it asked for.
+
+    The regular season alone said that a team had no next game on the day of its bowl, and that a champion's last game
+    was in September. During the bowls ESPN's page without a season type has the bowl only, or nothing. Another part
+    named is taken at its word.
+    """
+    ends = schedule_bookends(events)
+    asked = str(season_type or "").strip().lower()
+    in_season = ends["next_game"] and any(event["season_type"] != "postseason" for event in events)
+    if asked not in ("", "regular", "2") or in_season:
+        return ends
+    whole = normalize_team_schedule(
+        espn_team_schedule(sport_path, team_id, season, "all", all_types), team_id, sport_path, normalize
+    )
+    if whole.get("error"):
+        return {
+            **schedule_bookends([]),
+            "warnings": [
+                f"The rest of the season could not be read, so the last and next game are not known: {whole.get('message')}"
+            ],
+        }
+    return schedule_bookends(whole["events"])
+
+
 def article_team_ids(article, sport_id):
     """ESPN team IDs tagged on a news article for one league.
 
