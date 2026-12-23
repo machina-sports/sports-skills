@@ -170,7 +170,7 @@ def _guard(fn):
     @functools.wraps(fn)
     def wrapper(request_data: dict[str, Any]) -> dict[str, Any]:
         given = request_data.get("params") or {}
-        params = {k: v for k, v in given.items() if v != "" and not (k == "week" and str(v) == "0")}
+        params = {k: v for k, v in given.items() if v != "" and not (k in ("week", "through_week") and str(v) == "0")}
         try:
             return fn({**request_data, "params": params})
         except _replay.ReplayFailure as exc:

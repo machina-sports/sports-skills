@@ -121,3 +121,20 @@ def test_the_stats_come_without_top_scorers_that_cannot_be_read(espn, monkeypatc
     data = nfl.get_team_stats(team_id="GB", season_year=2024)["data"]
     assert data["categories"] and "top_scorers" not in data
     assert time.monotonic() - start < 2
+
+
+def test_a_team_list_that_hangs_does_not_hold_the_stats(games, espn, monkeypatch):
+    """With the id given, only the top scorers need ESPN's team list. It was read with no limit: 17 seconds and more."""
+    whole, limits = _espn_base._http_fetch, []
+
+    def fetch(url, **kwargs):
+        if url.split("?")[0].endswith("/nfl/teams"):
+            limits.append(_espn_base._request_deadline.get())
+            raise TimeoutError("ESPN read budget exhausted")
+        return whole(url, **kwargs)
+
+    monkeypatch.setattr(_espn_base, "_http_fetch", fetch)
+    data = nfl.get_team_stats(team_id="9", season_year=2024)["data"]
+    assert data["categories"] and "top_scorers" not in data
+    assert limits and limits[0] - time.monotonic() <= 3
+    assert games == []

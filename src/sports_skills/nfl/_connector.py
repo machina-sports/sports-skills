@@ -6,6 +6,7 @@ statistical leaders, and news for the NFL.
 
 import json
 import logging
+import time
 
 from sports_skills._espn_base import (
     _USER_AGENT,
@@ -27,6 +28,7 @@ from sports_skills._espn_base import (
     espn_summary,
     espn_team_id,
     espn_web_request,
+    espn_with_deadline,
     event_season_type,
     fetch_season,
     fill_team_divisions,
@@ -969,9 +971,13 @@ def get_team_stats(request_data):
     result["season_year"] = season_year
     result["season_type"] = season_type
     if str(season_type) in ("2", "3"):
-        teams = _team_list(espn_request(SPORT_PATH, "teams", {"limit": 1000}))
-        code = next((t.get("abbreviation") for t in teams if t["id"] == str(team_id)), team_id)
-        result = {**top_scorers(code, season_year, str(season_type) == "3"), **result}
+        try:
+            teams = _team_list(espn_with_deadline(time.monotonic() + 3, espn_request, SPORT_PATH, "teams", {"limit": 1000}))
+        except TimeoutError:
+            teams = []  # The top scorers are an extra: the team's stats don't wait for them.
+        code = next((t.get("abbreviation") for t in teams if t["id"] == str(team_id)), None)
+        if code:
+            result = {**top_scorers(code, season_year, str(season_type) == "3"), **result}
     return name_subject(result, "team", SPORT_PATH, team_id)
 
 
