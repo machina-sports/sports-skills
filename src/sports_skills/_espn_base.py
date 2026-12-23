@@ -788,22 +788,43 @@ def _days_off(last, nxt):
 
 
 def _playoff_series(events):
-    """Games won by each side in each playoff series, from names like "NBA Finals - Game 5"."""
-    rounds = {}
+    """Games won by each side in each playoff series, from names like "NBA Finals - Game 5".
+
+    A series is the games of the same two teams, as ESPN can label one series two ways
+    ("AL Wild Card - Game 1", "ALWC - Game 2"). It is left out unless every game the two
+    have finished since its first game is numbered, 1 to n, with one winner each, and no
+    other pairing uses one of its labels.
+    """
+    pairs, labels = {}, {}
     for event in events:
-        named = re.fullmatch(r"(.+) - Game (\d+)", event.get("event_note") or "")
-        if named and event["status"] == "closed":
-            rounds.setdefault(named[1], {})[int(named[2])] = event
+        pair = frozenset(str(_as_dict(_as_dict(side).get("team")).get("id")) for side in event.get("competitors") or [])
+        named = re.fullmatch(r"(.+?) - game (\d+)(?: - makeup from .+)?", event.get("event_note") or "", re.IGNORECASE)
+        pairs.setdefault(pair, []).append((int(named[2]) if named else 0, named and named[1], event))
+        if named:
+            labels.setdefault(named[1].casefold(), set()).add(pair)
     found = []
-    for name, games in rounds.items():
+    for pair, games in pairs.items():
+        numbered = sorted((number, epoch_seconds(event["start_time"]), name) for number, name, event in games if number)
+        if not numbered:
+            continue
+        _, opened, name = numbered[0]
+        played = [(number, event) for number, _, event in games
+                  if event["status"] == "closed" and epoch_seconds(event["start_time"]) >= opened]
         won = {}
-        for event in games.values():
+        for _, event in played:
             for side in event["competitors"]:
                 won[side["team"]["name"]] = won.get(side["team"]["name"], 0) + (side.get("winner") is True)
-        # A missing game, a third team or a game without a winner: the count would be wrong.
-        if len(games) == max(games) == sum(won.values()) and len(won) == 2:
-            found.append({"round": name, "games_won": dict(sorted(won.items(), key=lambda row: -row[1]))})
-    return found
+        # An unnumbered or missing game, a third team or a game without one winner: the count would be wrong.
+        if (
+            played
+            and sorted(number for number, _ in played) == list(range(1, len(played) + 1))
+            and all(sum(side.get("winner") is True for side in event["competitors"]) == 1 for _, event in played)
+            and len(pair) == len(won) == 2
+            and all(len(labels[label.casefold()]) == 1 for number, label, _ in games if number)
+        ):
+            games_won = dict(sorted(won.items(), key=lambda row: -row[1]))
+            found.append((opened, {"round": name, "games_won": games_won}))
+    return [series for _, series in sorted(found, key=lambda row: row[0])]
 
 
 def schedule_bookends(events):

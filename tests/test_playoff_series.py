@@ -81,3 +81,139 @@ def test_a_schedule_without_a_series_is_unchanged(monkeypatch):
     data = _schedule(monkeypatch, [_game(1, "2025-11-01T00:00Z", None, SPURS, KNICKS, 95, 105)])
     assert "playoff_series" not in data
     assert "event_note" not in data["events"][0]
+
+
+# MLB 2023: ESPN labels the two games of one wild card series two ways.
+TEX, TB, ARI, MIL, HOU = (("13", "Texas Rangers"), ("30", "Tampa Bay Rays"), ("29", "Arizona Diamondbacks"),
+                          ("8", "Milwaukee Brewers"), ("18", "Houston Astros"))
+AL_WILD_CARD = [
+    _game(401581110, "2023-10-03T19:08Z", "AL Wild Card - Game 1", TB, TEX, 0, 4),
+    _game(401581111, "2023-10-04T19:08Z", "ALWC - Game 2", TB, TEX, 1, 7),
+]
+NL_WILD_CARD = [
+    _game(401581119, "2023-10-03T23:08Z", "NL Wild Card - Game 1", MIL, ARI, 3, 6),
+    _game(401581120, "2023-10-04T23:08Z", "NLWC - Game 2", MIL, ARI, 2, 5),
+]
+ALCS = [
+    _game(401581130 + n, f"2023-10-{15 + n}T00:00Z", f"ALCS - Game {n}", *((HOU, TEX) if n in (1, 2, 6, 7) else (TEX, HOU)),
+          *{1: (0, 2), 2: (4, 5), 3: (5, 8), 4: (5, 10), 5: (4, 5), 6: (2, 9), 7: (2, 11)}[n])
+    for n in range(1, 8)
+]
+
+
+def _mlb(monkeypatch, games, team=TEX, whole=False):
+    """The public schedule, with ESPN answered at urllib.request.urlopen."""
+    import io
+    import json
+    import urllib.request
+
+    sent = []
+
+    def urlopen(req, timeout=None, **kwargs):
+        sent.append(req.full_url)
+        reply = io.BytesIO(json.dumps({"team": {"id": team[0], "displayName": team[1]}, "events": games}).encode())
+        reply.status, reply.headers = 200, {}
+        reply.__enter__, reply.__exit__ = (lambda: reply), (lambda *exc: False)
+        return reply
+
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(_espn_base.RateLimiter, "acquire", lambda self: None)
+    monkeypatch.setattr(_espn_base, "_cache", {})
+    result = mlb.get_team_schedule(team_id=team[0], season=2023, season_type="postseason")
+    assert result["status"] is True, result
+    assert len(sent) == 1 and "seasontype=3" in sent[0]
+    return result["data"] if whole else result["data"].get("playoff_series")
+
+
+def test_one_series_labeled_two_ways_is_counted_whole(monkeypatch):
+    """ESPN: AL Wild Card - Game 1, ALWC - Game 2. The Rangers won 2-0, not 1-0."""
+    series = _mlb(monkeypatch, AL_WILD_CARD + ALCS)
+    assert series == [
+        {"round": "AL Wild Card", "games_won": {"Texas Rangers": 2, "Tampa Bay Rays": 0}},
+        {"round": "ALCS", "games_won": {"Texas Rangers": 4, "Houston Astros": 3}},
+    ]
+    assert [list(s["games_won"]) for s in series] == [["Texas Rangers", "Tampa Bay Rays"],
+                                                      ["Texas Rangers", "Houston Astros"]]
+
+
+def test_the_round_is_named_by_its_first_game(monkeypatch):
+    series = _mlb(monkeypatch, NL_WILD_CARD[::-1], ARI)
+    assert series == [{"round": "NL Wild Card", "games_won": {"Arizona Diamondbacks": 2, "Milwaukee Brewers": 0}}]
+
+
+def test_regular_season_meetings_before_the_series_are_not_counted(monkeypatch):
+    earlier = [_game(401469990, "2023-09-04T23:05Z", None, TEX, HOU, 2, 3)]  # the Astros first, in September
+    earlier += [_game(401470000 + n, f"2023-09-{10 + n}T23:05Z", None, TEX, TB, 5, 3 + n) for n in range(3)]
+    series = _mlb(monkeypatch, earlier + AL_WILD_CARD + ALCS)
+    assert series == [
+        {"round": "AL Wild Card", "games_won": {"Texas Rangers": 2, "Tampa Bay Rays": 0}},
+        {"round": "ALCS", "games_won": {"Texas Rangers": 4, "Houston Astros": 3}},
+    ]
+
+
+@pytest.mark.parametrize("note", [None, "NBA Finals - Game 5 - Suspended"])
+def test_a_series_whose_last_game_is_unnumbered_is_left_out(monkeypatch, note):
+    """The Knicks won 4-1; without Game 5's number it read 3-1."""
+    last = _game(8, "2026-06-14T00:30Z", note, SPURS, KNICKS, 90, 94)
+    assert "playoff_series" not in _schedule(monkeypatch, FINALS[:4] + [last])
+
+
+def test_a_postponed_game_played_later_counts_once(monkeypatch):
+    """2022 ALDS, Yankees and Guardians: Game 2 was rained out and made up."""
+    nyy, cle = ("10", "New York Yankees"), ("5", "Cleveland Guardians")
+    games = [
+        _game(401467550, "2022-10-11T23:37Z", "ALDS - Game 1", nyy, cle, 4, 1),
+        _game(401467551, "2022-10-13T23:37Z", "ALDS - Game 2 - Inclement Weather - Makeup date Oct 14", nyy, cle,
+              0, 0, "STATUS_POSTPONED"),
+        _game(401498830, "2022-10-14T17:07Z", "ALDS - Game 2 - Makeup from Oct 13", nyy, cle, 2, 4),
+        _game(401467552, "2022-10-15T23:07Z", "ALDS - Game 3", cle, nyy, 6, 5),
+        _game(401467553, "2022-10-16T23:07Z", "ALDS - Game 4", cle, nyy, 2, 4),
+        _game(401499418, "2022-10-18T21:07Z", "ALDS - GAME 5 - Makeup from Oct 17", nyy, cle, 5, 1),
+    ]
+    assert _mlb(monkeypatch, games, nyy) == [
+        {"round": "ALDS", "games_won": {"New York Yankees": 3, "Cleveland Guardians": 2}},
+    ]
+
+
+def test_a_round_label_shared_with_a_third_team_leaves_both_out(monkeypatch):
+    """A "Game 5" against another club (or the same name under another id): which series is it in?"""
+    stray = _game(9, "2026-06-16T00:30Z", "NBA Finals - Game 6", ("1", "Atlanta Hawks"), KNICKS, 90, 94)
+    assert _schedule(monkeypatch, EAST + FINALS + [stray])["playoff_series"] == [
+        {"round": "East Finals", "games_won": {"New York Knicks": 1, "Cleveland Cavaliers": 0}},
+    ]
+    other = _game(8, "2026-06-14T00:30Z", "NBA Finals - Game 5", ("99", SPURS[1]), KNICKS, 90, 94)
+    assert "playoff_series" not in _schedule(monkeypatch, FINALS[:4] + [other])
+
+
+def _normalized(monkeypatch, games):
+    """The schedule's rows as the series count reads them."""
+    return _mlb(monkeypatch, games, whole=True)["events"]
+
+
+def test_a_game_with_three_sides_is_left_out(monkeypatch):
+    rows = _normalized(monkeypatch, AL_WILD_CARD)
+    first = rows[0]["competitors"][0]
+    rows[0]["competitors"].append({**first, "team": {**first["team"], "id": "99", "name": "Third Team"}})
+    assert _espn_base._playoff_series(rows[:1]) == []
+    rows = _normalized(monkeypatch, AL_WILD_CARD)
+    rows[0]["competitors"][0]["team"] = {**rows[0]["competitors"][0]["team"], "id": TEX[0]}  # one team twice
+    assert _espn_base._playoff_series(rows[:1]) == []
+
+
+def test_a_series_with_a_game_without_one_winner_is_left_out(monkeypatch):
+    rows = _normalized(monkeypatch, AL_WILD_CARD)
+    assert _espn_base._playoff_series(rows)[0]["games_won"] == {"Texas Rangers": 2, "Tampa Bay Rays": 0}
+    for winners in ((False, False), (True, True)):
+        for side, winner in zip(rows[1]["competitors"], winners):
+            side["winner"] = winner
+        assert _espn_base._playoff_series(rows) == []
+
+
+def test_a_series_under_way_counts_its_finished_games(monkeypatch):
+    """2019 ALDS labels: "ALDS - GAME 1"."""
+    nyy, mnn = ("10", "New York Yankees"), ("9", "Minnesota Twins")
+    games = [
+        _game(401169076, "2019-10-04T23:07Z", "ALDS - GAME 1", nyy, mnn, 10, 4),
+        _game(401169080, "2019-10-05T21:07Z", "ALDS - GAME 2", nyy, mnn, 0, 0, "STATUS_SCHEDULED"),
+    ]
+    assert _mlb(monkeypatch, games, nyy) == [{"round": "ALDS", "games_won": {"New York Yankees": 1, "Minnesota Twins": 0}}]
