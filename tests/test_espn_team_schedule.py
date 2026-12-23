@@ -105,6 +105,23 @@ def test_a_past_season_says_which_season_is_played_now(monkeypatch, module):
         assert "season_note" not in module.get_team_schedule(team_id="9", season=season)["data"]
 
 
+@pytest.mark.parametrize("module", [nfl, cfb, mlb, wnba])
+def test_last_season_has_the_last_game_only_outside_the_season(monkeypatch, module):
+    """"Who led Washington in points in their bowl win?", asked the day after a bowl, was answered from last season's."""
+    now = _espn_base._end_year_season()
+    part = {}
+
+    def request(*_, params=None, **__):
+        return {"season": {"year": now, "type": part["now"]}, "team": {"id": "9"}, "events": list(_BY_TYPE["2"])}
+
+    monkeypatch.setattr(_espn_base, "espn_request", request)
+    monkeypatch.setattr(importlib.import_module(f"{module.__name__}._connector"), "espn_request", request)
+    for part["now"], hint in ((1, True), (2, False), (3, False), (4, True)):  # preseason, season, postseason, off season
+        note = module.get_team_schedule(team_id="9", season=now - 1)["data"]["season_note"]
+        assert f"A question that names no season is about {now}: ask again with season={now}." in note
+        assert note.endswith("the team's last game is the one here.") is hint
+
+
 @pytest.mark.parametrize("module", [mlb, wnba, nba, nhl, cbb, cfb])
 @pytest.mark.parametrize("season_type", [None, "regular"])
 def test_the_last_game_of_a_season_is_its_last_playoff_game(monkeypatch, module, season_type):
@@ -283,3 +300,51 @@ def test_a_game_that_is_over_and_not_over_is_still_refused(monkeypatch, name):
     ]
     monkeypatch.setattr(_espn_base, "espn_request", lambda *a, **k: {"team": {"id": "8"}, "events": [row]})
     assert mlb.get_team_schedule(team_id="8", season=2026)["status"] is False
+
+
+def _final(date, winner, loser, note=None):
+    sides = [{"team": {"displayName": name}, "winner": won, "score": {"displayValue": score}} for name, score, won in (winner, loser)]
+    return {
+        "id": date, "date": date, "name": "", "season": {"year": 2026},
+        "competitions": [{"status": {"type": {"name": "STATUS_FINAL"}}, "competitors": sides, "notes": [{"headline": note}] if note else []}],
+    }
+
+
+_WASHINGTON = [
+    _final("2026-11-28T20:00Z", ("Oregon Ducks", "31", True), ("Washington Huskies", "20", False)),
+    # Ends on the 22nd in the East and on the 23rd in UTC.
+    _final("2026-12-23T01:00Z", ("Washington Huskies", "41", True), ("Arizona State Sun Devils", "23", False), "Independence Bowl"),
+    {**_final("2027-01-01T20:00Z", ("A", "0", False), ("B", "0", False)), "competitions": [{"status": {"type": {"name": "STATUS_SCHEDULED"}}, "competitors": []}]},
+]
+
+
+@pytest.mark.parametrize("module", [nfl, cfb, mlb, wnba])
+@pytest.mark.parametrize("now_page, said", [
+    ({"events": _WASHINGTON}, " The team's last game is not here: Washington Huskies beat Arizona State Sun Devils 41-23 on December 22, 2026 (Independence Bowl)."),
+    ({"events": [*_WASHINGTON, _final("2026-12-27T18:00Z", ("Green Bay Packers", "20", False), ("Dallas Cowboys", "20", False))]},
+     " The team's last game is not here: Green Bay Packers and Dallas Cowboys tied 20-20 on December 27, 2026."),
+    ({"events": []}, ""),
+    ({"events": [{"date": "2026-12-23T01:00Z", "competitions": []}]}, ""),
+    ({"error": True, "status_code": 500, "message": "down"}, ""),
+    (TimeoutError(), ""),
+])
+def test_a_past_season_names_the_teams_last_game_now(monkeypatch, module, now_page, said):
+    """Told twice which season it is, a caller still answered "their bowl win" with the bowl of the season before."""
+    reads = []
+
+    def request(path, resource="", params=None, max_retries=3, **__):
+        if params:
+            return {"season": {"year": 2026, "type": 3}, "team": {"id": "9"}, "events": list(_BY_TYPE["2"])}
+        reads.append((resource, max_retries))
+        if isinstance(now_page, Exception):
+            raise now_page
+        return now_page
+
+    monkeypatch.setattr(_espn_base, "espn_request", request)
+    monkeypatch.setattr(importlib.import_module(f"{module.__name__}._connector"), "espn_request", request)
+    note = module.get_team_schedule(team_id="9", season=2025)["data"]["season_note"]
+    assert note == (
+        f"Only games of the 2025 season are here. The season now is 2026.{said}"
+        " A question that names no season is about 2026: ask again with season=2026."
+    )
+    assert ("teams/9/schedule", 0) in reads

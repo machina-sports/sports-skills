@@ -775,6 +775,22 @@ _OTHER_COLLEGE_SPORT = {
 }
 
 
+def _espn_day(seconds):
+    """The Eastern day of a game or of now: ESPN's last games end long after midnight there."""
+    return datetime.datetime.fromtimestamp(seconds - 5 * 3600, ZoneInfo("America/New_York")).date()
+
+
+def _result_in_words(competition):
+    """"A beat B 85-56" or "A and B tied 20-20" for a finished game, else ""."""
+    if ESPN_STATUS_MAP.get(competition.get("status", {}).get("type", {}).get("name")) != "closed":
+        return ""
+    first, second = sorted(competition["competitors"], key=lambda side: side.get("winner") is not True)
+    names, scores = ([side[key][text] for side in (first, second)] for key, text in (("team", "displayName"), ("score", "displayValue")))
+    if first.get("winner") is True:
+        return f"{names[0]} beat {names[1]} {scores[0]}-{scores[1]}"
+    return f"{names[0]} and {names[1]} tied {scores[0]}-{scores[1]}" if scores[0] == scores[1] else ""
+
+
 def other_team_games(sport_path, team_id, events):
     """``{"other_team_games": {...}}``: what the same school's football or basketball team plays today and played
     yesterday, or ``{}``.
@@ -804,28 +820,17 @@ def other_team_games(sport_path, team_id, events):
         # ESPN answers 400 or 404 for a school without a team in the other sport.
         return {} if page.get("status_code") in (400, 404) else unread
 
-    def day(seconds):
-        # ESPN's day is Eastern, and its last games end long after midnight there.
-        return datetime.datetime.fromtimestamp(seconds - 5 * 3600, ZoneInfo("America/New_York")).date()
-
     games = []
     try:
         for event in page.get("events") or []:
             start = epoch_seconds(event.get("date"))
-            if start is None or not 0 <= (day(now) - day(start)).days <= 1:
+            if start is None or not 0 <= (_espn_day(now) - _espn_day(start)).days <= 1:
                 continue
             competition = event["competitions"][0]
             name = competition.get("status", {}).get("type", {}).get("name", "")
             row = {"name": game_name(event, competition), "start_time": event["date"], "status": ESPN_STATUS_MAP.get(name, name)}
-            winner, loser = (
-                next((side for side in competition["competitors"] if side.get("winner") is won), None)
-                for won in (True, False)
-            )
-            if row["status"] == "closed" and winner and loser:
-                row["result"] = (
-                    f"{winner['team']['displayName']} beat {loser['team']['displayName']} "
-                    f"{winner['score']['displayValue']}-{loser['score']['displayValue']}"
-                )
+            if _result_in_words(competition):
+                row["result"] = _result_in_words(competition)
             if event_note(competition):
                 row["event_note"] = event_note(competition)
             games.append(row)
@@ -1178,22 +1183,42 @@ def _start_year_season_note(requested, sport_path):
     )
 
 
+def _last_game_now(sport_path, team_id):
+    """The last finished game of the part of the year being played, as one sentence, or ""."""
+    try:
+        page = espn_with_deadline(time.monotonic() + 3, espn_request, sport_path, f"teams/{team_id}/schedule", max_retries=0)
+        games = [(epoch_seconds(event["date"]), event["competitions"][0]) for event in page.get("events") or []]
+        played = [(start, game, _result_in_words(game)) for start, game in games if _result_in_words(game)]
+        if not played:
+            return ""
+        start, game, result = max(played, key=lambda row: row[0])
+    except (AttributeError, IndexError, KeyError, TimeoutError, TypeError, ValueError):
+        return ""  # It is one more fact beside the schedule, and must not cost it.
+    day, name = _espn_day(start), event_note(game)
+    return f" The team's last game is not here: {result} on {day:%B} {day.day}, {day.year}{f' ({name})' if name else ''}."
+
+
 def past_season_note(requested, sport_path, page):
     """``{"season_note": ...}`` for a team schedule of a past season, or ``{}``. ``page`` is ESPN's reply.
 
     For the season before this one see ``_start_year_season_note``. An older one is often a guess of the caller's:
-    "Who scored for the Packers against the Dolphins?" was answered with their game of two years before.
+    "Who scored for the Packers against the Dolphins?" was answered with their game of two years before. The team's last
+    game is named, because "their bowl win" was answered with last season's beside a note that only said which season it is.
     """
     if not _start_year_season_note(requested, sport_path):
-        now = _as_dict(page.get("season")).get("year")  # the season being played, whichever one was asked for
+        season_now = _as_dict(page.get("season"))  # the season being played, whichever one was asked for
+        now = season_now.get("year")
         if not isinstance(now, int) or not str(requested).isdigit() or int(requested) >= now:
             return {}
         past, current = (_season_span_label(year, sport_path) or year for year in (requested, now))
-        # ESPN turns to the new year months before its first game.
-        latest = " If that season has no finished game yet, the team's last game is the one here."
+        # ESPN turns to the new year months before its first game. 2 is the regular season and 3 the postseason.
+        latest = "" if int(requested) < now - 1 or season_now.get("type") in (2, 3) else (
+            " If that season has no finished game yet, the team's last game is the one here."
+        )
         return {
-            "season_note": f"Only games of the {past} season are here. The season now is {current}: unless the question is "
-            f"about the {past} season, ask again with season={now}.{latest if int(requested) == now - 1 else ''}"
+            "season_note": f"Only games of the {past} season are here. The season now is {current}."
+            f"{_last_game_now(sport_path, _as_dict(page.get('team')).get('id'))}"
+            f" A question that names no season is about {current}: ask again with season={now}.{latest}"
         }
     current = _end_year_season()
     return {
