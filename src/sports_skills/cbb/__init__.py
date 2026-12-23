@@ -99,7 +99,7 @@ def _params(**kwargs):
 
 
 def get_scoreboard(*, date: str | None = None, group: int | None = None, limit: int | None = None) -> dict:
-    """Get live/recent college basketball scores.
+    """Get live/recent college basketball scores. Its best_of_day has the most points, rebounds and assists of the whole day, the biggest win and the closest game.
 
     Args:
         date: Date in YYYY-MM-DD format. Defaults to today.

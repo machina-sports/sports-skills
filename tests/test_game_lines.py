@@ -121,6 +121,33 @@ def test_an_over_under_near_even_favors_neither_side_and_a_spread_names_the_favo
     assert total not in message() and spread not in message()
 
 
+def _games(result):
+    return [event["title"] for event in result["data"]["kalshi"]]
+
+
+def test_a_pro_line_says_which_team_is_at_home(venue):
+    """"The Celtics are favored tomorrow at Portland" was read off "Portland vs Boston", beside a field that named Boston the home team."""
+    assert _games(markets.get_game_lines(sport="nba", query="Denver")) == [
+        "Denver at Los Angeles L: Total Points",
+        "Denver at Los Angeles L: Spread",
+    ]
+    assert _games(markets.get_game_lines(sport="nba", date="2026-12-25")) == ["Miami at Boston: Total Points"]
+
+
+def test_a_game_on_neutral_ground_keeps_kalshis_title(venue):
+    """College games on neutral ground are listed either way round, soccer lists the home team first, and the
+    Super Bowl, the one NFL game of February, is at neither team's stadium."""
+    venue["KXNCAAMBSPREAD"] = [_event("KXNCAAMBSPREAD", "26DEC23", "ORSTSCU", "Oregon St. vs Santa Clara: Spread", MARGINS)]
+    venue["KXEPLTOTAL"] = [_event("KXEPLTOTAL", "26DEC26", "ARSMUN", "Arsenal vs Manchester United: Totals", OVERS)]
+    venue["KXNFLTOTAL"] = [
+        _event("KXNFLTOTAL", "27JAN31", "BUFDEN", "Buffalo vs Denver: Total Points", OVERS),
+        _event("KXNFLTOTAL", "27FEB14", "SEADEN", "Seattle vs Denver: Total Points", OVERS),
+    ]
+    assert _games(markets.get_game_lines(sport="cbb")) == ["Oregon St. vs Santa Clara: Spread"]
+    assert _games(markets.get_game_lines(sport="epl")) == ["Arsenal vs Manchester United: Totals"]
+    assert _games(markets.get_game_lines(sport="nfl")) == ["Buffalo at Denver: Total Points", "Seattle vs Denver: Total Points"]
+
+
 def test_a_game_nearly_decided_has_no_main_line(venue):
     """Late in a 6-3 game the only line left was "Over 10.5 goals" at 1 cent, and it was called the line people mean."""
     venue["KXNBATOTAL"] = [_event("KXNBATOTAL", "26DEC23", "DENLAL", "Denver vs Los Angeles L: Total Points", [OVERS[0], OVERS[-1]])]

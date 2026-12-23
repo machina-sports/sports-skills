@@ -71,7 +71,7 @@ def _params(**kwargs):
 
 
 def get_scoreboard(*, date: str | None = None) -> dict:
-    """Get live/recent WNBA scores.
+    """Get live/recent WNBA scores. Its best_of_day has the most points, rebounds and assists of the whole day, the biggest win and the closest game.
 
     Args:
         date: Date in YYYY-MM-DD format. Defaults to today.
