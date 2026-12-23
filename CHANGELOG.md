@@ -1,3 +1,16 @@
+## [0.45.25]
+
+0.45.10 to 0.45.24 were tagged but not published. Their changes, listed below, are first published in 0.45.25.
+
+### Added
+- **polymarket: a two-way market's outcomes also carry `buy_price`,** what a buyer pays. `price` is still the middle of the book. `buy_price` is missing when the book is one-sided or more than 10 cents wide.
+
+### Changed
+- **markets: `search_entity` gives Polymarket at what a buyer pays** when its book gives a price to buy at. `price_kind` on its Polymarket rows says which price it is: `book_ask`, or `outcome_price` for the listing's own.
+
+### Fixed
+- **markets: `get_game_lines` finds a college team asked with its mascot** ("Washington Huskies").
+
 ## [0.45.24]
 
 0.45.10 to 0.45.23 were tagged but not published. Their changes, listed below, are first published in 0.45.24.
