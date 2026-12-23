@@ -149,6 +149,16 @@ def test_scoring_plays_say_when_they_happened():
     assert [p["wallclock"] for p in normalize_scoring_plays(football)] == ["2026-12-20T18:20:00Z", ""]
 
 
+def test_scoring_plays_say_what_they_were_worth():
+    """A shot under review leaves ESPN's running score a point off for a few plays; each play's own points stay right."""
+    derived = {"plays": [
+        {"scoringPlay": True, "scoreValue": 2, "awayScore": 2, "homeScore": 6},
+        {"scoringPlay": True, "scoreValue": 2, "awayScore": 3, "homeScore": 8},
+        {"scoringPlay": True, "awayScore": 6, "homeScore": 8},
+    ]}
+    assert [p["score_value"] for p in normalize_scoring_plays(derived)] == [2, 2, ""]
+
+
 def test_scoring_plays_derives_with_competitors_backfill():
     """When scoringPlays is absent, derive from plays[] and backfill team identity
     from the connector's competitors list (plays carry only team.id)."""
