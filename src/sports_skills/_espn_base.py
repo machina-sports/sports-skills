@@ -1184,14 +1184,23 @@ def _start_year_season_note(requested, sport_path):
 
 
 def _last_game_now(sport_path, team_id):
-    """The last finished game of the part of the year being played, as one sentence, or ""."""
+    """The last finished game of the part of the year being played, as one sentence, or "".
+
+    ESPN's page can have another part: the regular season alone would hide a playoff game that came after it.
+    """
     try:
         page = espn_with_deadline(time.monotonic() + 3, espn_request, sport_path, f"teams/{team_id}/schedule", max_retries=0)
+        now, shown = ([_as_dict(page.get(key)).get(field) for field in ("year", "type")] for key in ("season", "requestedSeason"))
+        if now != shown or now[1] not in (2, 3):
+            return ""
         games = [(epoch_seconds(event["date"]), event["competitions"][0]) for event in page.get("events") or []]
-        played = [(start, game, _result_in_words(game)) for start, game in games if _result_in_words(game)]
+        played = [row for row in games if ESPN_STATUS_MAP.get(row[1]["status"]["type"]["name"]) == "closed"]
         if not played:
             return ""
-        start, game, result = max(played, key=lambda row: row[0])
+        start, game = max(played, key=lambda row: row[0])
+        result = _result_in_words(game)
+        if not result:
+            return ""  # The latest game has no winner: do not name the one before it.
     except (AttributeError, IndexError, KeyError, TimeoutError, TypeError, ValueError):
         return ""  # It is one more fact beside the schedule, and must not cost it.
     day, name = _espn_day(start), event_note(game)

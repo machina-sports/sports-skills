@@ -324,6 +324,12 @@ _WASHINGTON = [
     ({"events": [*_WASHINGTON, _final("2026-12-27T18:00Z", ("Green Bay Packers", "20", False), ("Dallas Cowboys", "20", False))]},
      " The team's last game is not here: Green Bay Packers and Dallas Cowboys tied 20-20 on December 27, 2026."),
     ({"events": []}, ""),
+    # The regular season's page during the playoffs, after them, and in the new year.
+    ({"events": _WASHINGTON, "requestedSeason": {"year": 2026, "type": 2}}, ""),
+    ({"events": _WASHINGTON, "season": {"year": 2026, "type": 4}, "requestedSeason": {"year": 2026, "type": 2}}, ""),
+    ({"events": _WASHINGTON, "season": {"year": 2027, "type": 2}, "requestedSeason": {"year": 2026, "type": 2}}, ""),
+    # A final without a winner does not make the game before it the last one.
+    ({"events": [*_WASHINGTON, _final("2026-12-27T18:00Z", ("A", "7", None), ("B", "3", None))]}, ""),
     ({"events": [{"date": "2026-12-23T01:00Z", "competitions": []}]}, ""),
     ({"error": True, "status_code": 500, "message": "down"}, ""),
     (TimeoutError(), ""),
@@ -338,7 +344,7 @@ def test_a_past_season_names_the_teams_last_game_now(monkeypatch, module, now_pa
         reads.append((resource, max_retries))
         if isinstance(now_page, Exception):
             raise now_page
-        return now_page
+        return {"season": {"year": 2026, "type": 3}, "requestedSeason": {"year": 2026, "type": 3}, **now_page}
 
     monkeypatch.setattr(_espn_base, "espn_request", request)
     monkeypatch.setattr(importlib.import_module(f"{module.__name__}._connector"), "espn_request", request)
