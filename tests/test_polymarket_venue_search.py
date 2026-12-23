@@ -60,7 +60,7 @@ GATORADE = _event(
     "Big Game: Gatorade Shower Color", [SPORTS, NFL, SUPER_BOWL], 54_000, _market("Will the Gatorade shower be blue?")
 )
 COIN = _event("Big Game: Coin toss winner", [SPORTS, NFL, SUPER_BOWL], 300, _market("Will the coin toss winner win?"))
-GAME = _event("Seahawks vs. Rams", [SPORTS, NFL], 900, _market("Seahawks vs. Rams", 0.6), description="A regular season game.")
+GAME = _event("Seahawks vs. Rams", [SPORTS, NFL], 900, _market("Seahawks vs. Rams", 0.6, sportsMarketType="moneyline"), description="A regular season game.")
 
 
 @pytest.fixture
@@ -116,6 +116,21 @@ def test_a_future_is_found_under_the_name_polymarket_gives_it(venue, sport):
 def test_enough_names_on_the_lists_do_not_ask_the_search(venue):
     assert _questions(polymarket.search_markets(query="Seahawks", sport="nfl", limit=1)) == ["Seahawks vs. Rams"]
     assert venue["asked"] == []
+
+
+def test_a_full_list_of_futures_asks_the_search_for_the_favorite(venue):
+    """The first 20 "NBA champion" markets, in no order, left out the Spurs, the favorite at 26 cents."""
+    venue["listed"] = [_event("Pro Football: 2027 Champion", [SPORTS, NFL], 1, _market("Will the Buffalo Bills win the title?", 0.09))]
+    venue["found"] = {"champion": [CHAMPION]}
+    result = polymarket.search_markets(query="champion", limit=1)
+    assert _teams(result) == ["Seahawks"]
+
+
+def test_a_games_winner_comes_before_its_other_lines(venue):
+    lines = [_market(f"Seahawks vs. Rams: O/U {n}.5", 0.9 - n / 100, sportsMarketType="totals") for n in range(12)]
+    game = _event("Seahawks vs. Rams", [SPORTS, NFL], 900, *lines, _market("Seahawks vs. Rams", 0.6, sportsMarketType="moneyline"))
+    venue["listed"], venue["found"] = [], {"seahawks rams": [game]}
+    assert _questions(polymarket.search_markets(query="Seahawks Rams", limit=5))[0] == "Seahawks vs. Rams"
 
 
 def test_one_name_on_the_lists_does_not_hide_the_rest(venue):

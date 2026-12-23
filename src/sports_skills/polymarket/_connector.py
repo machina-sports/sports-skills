@@ -1226,6 +1226,8 @@ def _venue_search(query, sport):
         bids = {id(m): _unit(m.get("bestBid")) or 0 for m in found}
         quoted = [m for m in found if round((_unit(m.get("bestAsk")) or 1) - bids[id(m)], 6) <= MAX_BOOK_SPREAD]
         quoted.sort(key=lambda m: -(_unit((_parse_json_field(m.get("outcomePrices")) or [0])[0]) or 0))
+        # A game's winner before its other lines: there can be dozens, the most lopsided first.
+        quoted.sort(key=lambda m: m.get("sportsMarketType") != "moneyline")
         rows += [(n // _MARKETS_PER_EVENT, m) for n, m in enumerate(quoted)]
         title = str(event.get("title") or "").strip()
         if quoted:
@@ -1393,7 +1395,9 @@ def search_markets(request_data):
             return _error("Polymarket search failed: " + "; ".join(f"{f['stage']}: {f['message']}" for f in failed_reads))
         venue_line = ""
         every_sport = not params.get("series_id") and str(params.get("tag_id") or SPORTS_TAG_ID) == str(SPORTS_TAG_ID)
-        if query and len(named) < limit and not smt and every_sport and not params.get("lists_only"):
+        # A full list of futures is only some of them, in no order: the favorite can be missing.
+        futures = not any(m.get("sportsMarketType") for m in named)
+        if query and (len(named) < limit or futures) and not smt and every_sport and not params.get("lists_only"):
             attempted += 1
             found, venue_line, failure = _venue_search(query, sport)
             if failure:
