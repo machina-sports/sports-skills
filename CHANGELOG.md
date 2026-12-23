@@ -1,3 +1,14 @@
+## [0.45.29]
+
+0.45.10 to 0.45.28 were tagged but not published. Their changes, listed below, are first published in 0.45.29.
+
+### Added
+- **`get_scoreboard` of nba, wnba, nhl and cbb has `best_of_day`:** the most points, rebounds and assists of the day (goals, assists, points and saves in hockey), its biggest win and its closest game, worked out from every game. Players of different teams who are level are all listed; a teammate level with the leader is not, except for goals, and `note` says so. `games` says how many games are final.
+- **cbb: scoreboards have `day`.** nfl and cfb scoreboards have it when a date is asked for, also when the day has no game.
+
+### Changed
+- **markets: `get_game_lines` titles NBA, NFL and NHL games "Portland at Boston".** Kalshi writes "Portland vs Boston", which does not say who is at home. The Super Bowl, college games and soccer keep Kalshi's title.
+
 ## [0.45.28]
 
 0.45.10 to 0.45.27 were tagged but not published. Their changes, listed below, are first published in 0.45.28.
