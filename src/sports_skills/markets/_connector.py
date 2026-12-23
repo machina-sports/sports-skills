@@ -3037,6 +3037,11 @@ def _nearest_even(lines: list[dict]) -> dict:
 _MAIN_LINE_WIDEST = 20
 
 
+def _near_even(line: dict) -> bool:
+    """Both of a line's prices are from 40 to 60 cents."""
+    return all(40 <= line[side] <= 60 for side in ("yes_price", "no_price"))
+
+
 def _main_line(shown: list[dict]) -> dict | None:
     """The line people mean among those shown: nearest an even price, with both sides quoted and close.
 
@@ -3123,7 +3128,7 @@ def get_player_props(request_data: dict) -> dict:
     )
 
 
-@_odds_cached("get_game_lines", ("sport", "query", "line", "date"))
+@_odds_cached("get_game_lines", ("sport", "query", "line", "date"), version=5)
 @_one_kalshi_budget
 @_kalshi_gap_scope
 def get_game_lines(request_data: dict) -> dict:
@@ -3213,10 +3218,18 @@ def get_game_lines(request_data: dict) -> dict:
                 " When both prices of an over/under are near 50 cents, they alone favor neither side: say it is close"
                 " to even, and pick a side only for a reason you name."
             )
-        if "spread" in named:
+        # A spread's line names the favorite only when it is priced near even: the Islanders were the team of a
+        # 30/71 line "New York I wins by over 1.5 goals" while the books had Boston favored.
+        spreads = [event["main_line"] for event in events if event["line"] == "spread" and "main_line" in event]
+        if any(_near_even(line) for line in spreads):
             message += (
-                " The team named in a spread's main_line is the favorite, by about that many points: prices near 50"
-                " cents mean that the number is right, not that the teams are even."
+                " The team named in a spread's main_line with both prices from 40 to 60 cents is the favorite, by"
+                " about that margin: prices near 50 cents mean that the number is right, not that the teams are even."
+            )
+        if not all(_near_even(line) for line in spreads):
+            message += (
+                " A spread's main_line with a price below 40 or above 60 cents says only that its team must win by"
+                " more than that number: it does not say which team is the favorite."
             )
         if unnamed:
             message += (
