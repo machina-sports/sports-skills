@@ -1079,7 +1079,7 @@ def _start_year_season_note(requested, sport_path):
     )
 
 
-def last_season_note(requested, sport_path):
+def season_before_note(requested, sport_path):
     """``{"season_note": ...}`` for a team schedule of the season before this one, or ``{}``: see ``_start_year_season_note``."""
     if not _start_year_season_note(requested, sport_path):
         return {}

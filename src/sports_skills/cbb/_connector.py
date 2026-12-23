@@ -32,7 +32,6 @@ from sports_skills._espn_base import (
     espn_week_rankings,
     event_season_type,
     fetch_season,
-    last_season_note,
     name_subject,
     normalize_boxscore,
     normalize_core_stats,
@@ -46,6 +45,7 @@ from sports_skills._espn_base import (
     schedule_bookends,
     scoreboard_coverage,
     scoreboard_season,
+    season_before_note,
     standings_fields,
     team_logo,
 )
@@ -561,7 +561,7 @@ def get_team_schedule(request_data):
         # Prefer the requested season: ESPN's envelope reports the *current*
         # season regardless of the season filter applied to the events.
         "season": _echo_season(season, data),
-        **last_season_note(season, SPORT_PATH),
+        **season_before_note(season, SPORT_PATH),
         "count": len(events),
     }
 
