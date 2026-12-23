@@ -676,6 +676,10 @@ def _verified_schedule_event(raw, team_id, sport_path, normalize):
             for row in sides
         ]
         raw = {**raw, "competitions": [{**competition, "competitors": sides}]}
+    elif phase in ("postponed", "cancelled"):
+        # ESPN sends 0-0 for a game that was not played. It is not a score.
+        sides = [{key: value for key, value in row.items() if key != "score"} for row in sides]
+        raw = {**raw, "competitions": [{**competition, "competitors": sides}]}
     event = normalize(raw)
     if not name:
         # ESPN can send empty, unclassified schedule slots. They cannot

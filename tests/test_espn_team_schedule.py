@@ -5,7 +5,6 @@ import importlib
 import pytest
 
 from sports_skills import _espn_base, cbb, cfb, mlb, nba, wnba
-from sports_skills.mlb import _connector as mlb_connector
 
 
 def _event(event_id, date, season_type):
@@ -211,10 +210,13 @@ def test_a_postponed_or_canceled_game_keeps_the_schedule(monkeypatch, name, stat
         game("1", "2026-04-02T23:40Z", "STATUS_FINAL", True, (5, 2)),
         game("2", "2026-04-03T23:40Z", name, False, (0, 0)),
     ]
-    monkeypatch.setattr(mlb_connector, "espn_request", lambda *a, **k: {"team": {"id": "8"}, "events": games})
+    monkeypatch.setattr(_espn_base, "espn_request", lambda *a, **k: {"team": {"id": "8"}, "events": games})
     data = mlb.get_team_schedule(team_id="8", season=2026)["data"]
     assert [e["status"] for e in data["events"]] == ["closed", status]
     assert data["last_game"]["id"] == "1"
+    # ESPN sends 0-0 for it, which would read as a result.
+    assert [c["score"] for c in data["events"][1]["competitors"]] == [None, None]
+    assert [c["score"] for c in data["events"][0]["competitors"]] == ["5", "2"]
 
 
 @pytest.mark.parametrize("name", ["STATUS_SCHEDULED", "STATUS_IN_PROGRESS"])
@@ -225,5 +227,5 @@ def test_a_game_that_is_over_and_not_over_is_still_refused(monkeypatch, name):
         {"homeAway": "home", "team": {"id": "8"}},
         {"homeAway": "away", "team": {"id": "7"}},
     ]
-    monkeypatch.setattr(mlb_connector, "espn_request", lambda *a, **k: {"team": {"id": "8"}, "events": [row]})
+    monkeypatch.setattr(_espn_base, "espn_request", lambda *a, **k: {"team": {"id": "8"}, "events": [row]})
     assert mlb.get_team_schedule(team_id="8", season=2026)["status"] is False
