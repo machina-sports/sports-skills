@@ -1530,10 +1530,19 @@ def best_of_day(page):
         if final == len(states)
         else f"so far: {final} of {len(states)} games listed are final, {live} being played, {len(states) - final - live} not started"
     )
-    # One player a team in each category, except goals. Two teammates had 14 rebounds, and one was named.
-    listed = "Assists and points" if "goals" in best else "Points, rebounds and assists"
-    note = f"{listed}: a teammate level with the player named is not listed."
-    return {"best_of_day": {"games": games, "note": note, **best}}
+    notes = []
+    # ESPN lists one player a team in each game for these, and every scorer for goals. Two teammates had 14
+    # rebounds, and one was named. A hockey night before its first goal has no goals key, so the
+    # categories are named from the answer, never from the sport.
+    single = [name for name in ("points", "rebounds", "assists") if name in best]
+    if single:
+        listed = single[0] if len(single) == 1 else ", ".join(single[:-1]) + " and " + single[-1]
+        notes.append(f"Each game lists one player a team for {listed}; a teammate level with that player in that game is not listed.")
+    # Only a finished game names its goalies: 31 saves were the day's most while a goalie being
+    # played had 41.
+    if "saves" in best and final < len(states):
+        notes.append("Saves count finished games only.")
+    return {"best_of_day": {"games": games, **({"note": " ".join(notes)} if notes else {}), **best}}
 
 
 def scoreboard_season(data):
