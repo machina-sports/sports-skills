@@ -1,3 +1,15 @@
+## [0.45.34]
+
+0.45.10 to 0.45.33 were tagged but not published. Their changes, listed below, are first published in 0.45.34.
+
+### Added
+- **nba: `get_team_scoring` and `get_team_stats` have `season_leaders`:** the top three of the team in points, rebounds and assists by average per game, each with the season's total and games. When somebody else has the most in total, the note names that player.
+- **nba: `get_team_scoring` gives `points_per_game` for each player,** so a player who missed games is not behind on points alone.
+
+### Fixed
+- **nba: `get_team_scoring` says that its wins, losses, games and players cover only the team's last games.** Their sum was read as the season's: "268 points in 10 games this season". When the season's leaders cannot be read, the note says so.
+- **nba, nhl, nfl, mlb, cfb, cbb: a past season without games no longer has today's games of the other team,** and its note says that the last game is there only when there is one.
+
 ## [0.45.33]
 
 0.45.10 to 0.45.32 were tagged but not published. Their changes, listed below, are first published in 0.45.33.
