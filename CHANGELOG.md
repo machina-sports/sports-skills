@@ -1,3 +1,20 @@
+## [0.45.28]
+
+0.45.10 to 0.45.27 were tagged but not published. Their changes, listed below, are first published in 0.45.28.
+
+### Added
+- **polymarket: `search_markets` finds futures by their usual names.** "Super Bowl" finds "Pro Football: 2027 Champion". When the lists have fewer than `limit` markets with the keyword in their name, or only futures, it also asks Polymarket's own search. `lists_only` skips that. A game's winner comes before its other lines.
+- **polymarket: each listed market has `price_at`,** when its prices were true.
+- **markets: `scan_ev` says how many games have started, are over or are left,** in `games_started`, `games_over` and `games_left`.
+
+### Changed
+- **polymarket: every listing takes its prices from the order books at the time of the call.** The listing service's own prices can be five minutes old. They stay, with their own time, when the books cannot be read within 3 seconds.
+- **An empty Polymarket search says that none was found,** not that there is none. `search_entity` says the same.
+- **markets: `get_game_lines` says what its main lines mean:** an over/under with both prices near 50 cents favors neither side, and the team named in a spread is the favorite.
+
+### Fixed
+- **markets: `scan_ev` no longer reads as if no game had a price** when every game of the date has started.
+
 ## [0.45.27]
 
 0.45.10 to 0.45.26 were tagged but not published. Their changes, listed below, are first published in 0.45.27.
