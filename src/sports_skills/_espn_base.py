@@ -3061,25 +3061,131 @@ _TOPS = {
 }
 
 
-def player_tops(sport, boxscore, live=False):
+#: The box score column of each credit of a scoring play, where a box score has its own count of them.
+_PLAY_CREDITS = {"hockey": {"scorer": "G", "assister": "A"}}
+
+
+def _box_ids(summary):
+    """``{(team id, table, row): athlete id}`` of ESPN's box score, in the order ``normalize_boxscore`` keeps."""
+    ids = {}
+    for side in _as_dict(_as_dict(summary).get("boxscore")).get("players") or []:
+        side = _as_dict(side)
+        team = str(_as_dict(side.get("team")).get("id", ""))
+        for t, table in enumerate(side.get("statistics") or []):
+            for r, row in enumerate(_as_dict(table).get("athletes") or []):
+                if athlete := str(_as_dict(_as_dict(row).get("athlete")).get("id") or ""):
+                    ids[(team, t, r)] = athlete
+    return ids
+
+
+def _play_credits(sport, summary, boxscore):
+    """``(credits, unmatched, short)`` of a game's scoring plays, shootout goals aside.
+
+    ``credits`` is ``Counter({(row key, column): number})``, a row's key its athlete id or, without one, its name;
+    ``unmatched`` counts the credits of each column that name no one row of the box score: a credit is a row's by
+    the athlete id the play carries, else by a name only one row has. ``short`` says how the goals of the plays fall
+    short of, or exceed, the score of the same summary; a shootout winner's score has one goal no play credits.
+    ``None`` without a list of plays.
+    """
+    summary = _as_dict(summary)
+    plays = summary.get("plays")
+    if not isinstance(plays, list):
+        return None
+    ids = _box_ids(summary)
+    names, by_name, teams = collections.Counter(), {}, {}
+    for side in boxscore:
+        for t, table in enumerate(side["statistics"]):
+            for r, row in enumerate(table["athletes"]):
+                key = ids.get((side["team"]["id"], t, r)) or ("name", row["name"])
+                names[row["name"]] += 1
+                by_name[row["name"]] = key
+                teams[key] = side["team"]["id"]
+    credits, unmatched, goals, shootout = collections.Counter(), collections.Counter(), collections.Counter(), False
+    for play in plays:
+        play = _as_dict(play)
+        # ESPN's shootout attempts are plays of the period it shows as "SO"; each goal of one is a "Goal".
+        if _as_dict(play.get("period")).get("displayValue") == "SO":
+            shootout = True
+            continue
+        if play.get("scoringPlay") is not True:
+            continue
+        for person in play.get("participants") or []:
+            person = _as_dict(person)
+            column = _PLAY_CREDITS[sport].get(person.get("type"))
+            if not column:
+                continue
+            athlete = _as_dict(person.get("athlete"))
+            name = athlete.get("displayName", "")
+            key = str(athlete["id"]) if athlete.get("id") else by_name.get(name) if names[name] == 1 else None
+            if key not in teams:
+                unmatched[column] += 1
+                continue
+            credits[(key, column)] += 1
+            if column == "G":
+                goals[teams[key]] += 1
+    comp = _as_dict((_as_dict(summary.get("header")).get("competitions") or [{}])[0])
+    sides, even = [], True
+    for competitor in comp.get("competitors") or []:
+        competitor = _as_dict(competitor)
+        team = _as_dict(competitor.get("team"))
+        number, scored = _whole(competitor.get("score")), goals[str(team.get("id", ""))]
+        own = None if number is None else number - (shootout and competitor.get("winner") is True)
+        even = even and own == scored
+        sides.append(f"{team.get('abbreviation') or team.get('displayName') or '?'} {scored} of {'?' if own is None else own}")
+    return credits, unmatched, "" if sides and even else ", ".join(sides) or "no score"
+
+
+def player_tops(sport, boxscore, live=False, summary=None):
     """``{"player_tops": {...}}``: who has the most in a basketball or hockey game and on each team, everyone level named.
 
     ESPN's own leaders name one player a team, whoever is level. ``{}`` before anyone has any.
+    A hockey row without a goals or assists column (a goalie's) counts the credits of the scoring plays of
+    ``summary``, ESPN's summary of the game. A category is left out, and named in ``player_tops_withheld``, when its
+    box score and plays disagree, a credit is no one row's, or the plays' goals do not come to the score.
     """
     teams = {side["team"]["abbreviation"] or side["team"]["name"]: side["team"]["name"] for side in boxscore}
-    tops = {}
+    read = _play_credits(sport, summary, boxscore) if sport in _PLAY_CREDITS else None
+    credits, unmatched, short = read or (None, collections.Counter(), "")
+    ids = _box_ids(summary) if read else {}
+    tops, withheld = {}, []
     for name, columns in _TOPS[sport].items():
-        rows = []
+        rows, disagree = [], bool(short) or any(unmatched[column] for column in columns)
         for side in boxscore:
             code = side["team"]["abbreviation"] or side["team"]["name"]
-            for table in side["statistics"]:
-                for row in table["athletes"]:
-                    number = sum(_whole(row["stats"].get(column)) or 0 for column in columns)
+            for t, table in enumerate(side["statistics"]):
+                for r, row in enumerate(table["athletes"]):
+                    number = 0
+                    for column in columns:
+                        if sport not in _PLAY_CREDITS:
+                            number += _whole(row["stats"].get(column)) or 0
+                        elif credits is None:
+                            disagree = disagree or column not in row["stats"]
+                            number += _whole(row["stats"].get(column)) or 0
+                        else:
+                            credited = credits[(ids.get((side["team"]["id"], t, r)) or ("name", row["name"]), column)]
+                            if column in row["stats"]:
+                                disagree = disagree or (_whole(row["stats"][column]) or 0) != credited
+                            number += credited
                     if number:
                         rows.append((row["name"], code, number))
-        if rows:
+        if disagree:
+            withheld.append(name)
+        elif rows:
             tops[name] = _most_lines(rows, teams, " so far" if live else "")
-    return {"player_tops": tops} if tops else {}
+    out = {"player_tops": tops} if tops else {}
+    if withheld and short:
+        out["player_tops_withheld"] = (
+            f"No top players for {', '.join(withheld)}: the goals of ESPN's scoring plays in this summary ({short})"
+            " do not come to its score, so a goal and who was credited for it could be left out. Do not name a leader"
+            " for them from this summary."
+        )
+    elif withheld:
+        out["player_tops_withheld"] = (
+            f"No top players for {', '.join(withheld)}: a player's row of ESPN's box score has no column for them, and"
+            " its scoring plays do not give a count that agrees with the rest of the box score, so a player could be"
+            " left out. Do not name a leader for them from this summary."
+        )
+    return out
 
 
 def _int_or_none(value):

@@ -319,7 +319,12 @@ def _normalize_game_summary(summary_data):
     return {
         "game_info": game_info,
         "competitors": competitors,
-        **player_tops("hockey", box_teams, live=comp.get("status", {}).get("type", {}).get("completed") is False),
+        **player_tops(
+            "hockey",
+            box_teams,
+            live=comp.get("status", {}).get("type", {}).get("completed") is False,
+            summary=summary_data,
+        ),
         "boxscore": box_teams,
         "scoring_plays": scoring_plays,
         "leaders": leaders,

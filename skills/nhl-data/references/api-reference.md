@@ -47,7 +47,7 @@ Get detailed box score and scoring plays.
 
 Returns `game_info`, `competitors`, `player_tops`, `boxscore` (stats per player), `scoring_plays`, and `leaders`.
 
-`player_tops` names who has the most goals, assists and points in the game (`game`) and on each team (`by_team`), with every player who is level. `leaders` is ESPN's own list and names one player a team.
+`player_tops` names who has the most goals, assists and points in the game (`game`) and on each team (`by_team`), with every player who is level. A player whose row has no goals or assists column, such as a goalie, is counted from the scoring plays, each credit a row's by the athlete id the play carries, or by its name when only one row has it; shootout attempts (period "SO") count for no one. A category whose box score and scoring plays do not agree, or with a credit no one row has, is left out and named in `player_tops_withheld`; so are all three when the plays' goals do not come to each team's score (a shootout winner's score has one more), as when a goal is not yet in the plays. `leaders` is ESPN's own list and names one player a team.
 
 ### get_leaders
 Get NHL statistical leaders (goals, assists, points, etc.).
