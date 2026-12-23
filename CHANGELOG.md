@@ -1,3 +1,20 @@
+## [0.45.26]
+
+0.45.10 to 0.45.25 were tagged but not published. Their changes, listed below, are first published in 0.45.26.
+
+### Added
+- **nba, nhl, mlb, wnba: `get_team_schedule` says who won a playoff series and by how much,** in `playoff_series` of `schedule_bookends`. A playoff game carries its name in `event_note` ("NBA Finals - Game 5"). NHL and MLB schedules also take `season_type`.
+- **markets: `get_game_lines` names a game's `main_line`,** the line nearest an even price, when one game is asked for.
+- **A scoring play has `score_value`,** the points it was worth, in game summaries.
+
+### Changed
+- **`get_schedule_strength` names who comes next** in most and fewest back-to-backs left.
+- **markets: `scan_ev` asked about two teams rules out a game that one of them is not in** ("Boston vs Lakers" on a day they play others).
+
+### Fixed
+- **`get_team_schedule` no longer refuses a season with a postponed or canceled game.** Such a game has no score, where ESPN sends 0-0.
+- **football: a team's sooner game in `get_team_schedule` is called suspended when it is,** and is no longer said to be in another competition when it is not.
+
 ## [0.45.25]
 
 0.45.10 to 0.45.24 were tagged but not published. Their changes, listed below, are first published in 0.45.25.
