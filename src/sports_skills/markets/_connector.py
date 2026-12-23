@@ -6643,9 +6643,14 @@ def _games_of(query: str, games: list[dict], sport: str = "") -> list[dict]:
                 if naming[n] and not any(says(n, t) or strict(t, plain[n]) for t in ends):
                     return False
             hit = [{k for k, t in enumerate(ends) if naming[n] and sure(t, spelled[n])} for n in range(2)]
-            # Two halves naming teams must name both sides ("Boston vs Celtics" is no game).
+            # Two halves naming teams must name both sides ("Boston vs Celtics" is no game),
+            # unless a half is also words of the other side ("SC" of SC State vs South Carolina).
             # A side of every game left is named by the last word asked.
-            return not (hit[0] and hit[1] and len(hit[0] | hit[1]) == 1)
+            if hit[0] and hit[1] and len(hit[0] | hit[1]) == 1:
+                other = ends[1 - min(hit[0])]
+                words = {w for key in ("name", "location", "short_name") for w in _normalize_name(other.get(key) or "").split()}
+                return any(half and set(half) <= words for half in plain)
+            return True
 
         found = [game for game in found if keep(game)]
     # The clubs asked by nickname ("CHW White Sox", "Thunder vs Lakers"); else the one

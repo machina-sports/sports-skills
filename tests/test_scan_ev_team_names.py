@@ -568,6 +568,9 @@ _DEC25 = [
     _espn("401909098", ("Miami Heat", "MIA", "Miami", "Heat", "Heat"), ("Boston Celtics", "BOS", "Boston", "Celtics", "Celtics")),
     _espn("401909101", ("Denver Nuggets", "DEN", "Denver", "Nuggets", "Nuggets"), ("Golden State Warriors", "GS", "Golden State", "Warriors", "Warriors")),
 ]
+_DEC29 = [
+    _espn("401921824", ("South Carolina State Bulldogs", "SCST", "South Carolina State", "Bulldogs", "SC State"), ("South Carolina Gamecocks", "SC", "South Carolina", "Gamecocks", "South Carolina")),
+]
 _CHARGERS = [
     _espn("401873150", ("Los Angeles Chargers", "LAC"), ("Miami Dolphins", "MIA")),
     _espn("401873152", ("Tennessee Titans", "TEN"), ("Las Vegas Raiders", "LV")),
@@ -607,6 +610,10 @@ _CHARGERS = [
         # ESPN's "LA" of the Clippers is no one club, and a side that is no whole name is not a second name.
         ("nba", _DEC26, "LA vs Wizards", ["401910187"]),
         ("nba", _DEC25, "Golden vs Warriors", ["401909101"]),
+        # A code of one side that is also a word of the other side's name is not the same team twice.
+        ("cbb", _DEC29, "SC vs South Carolina Gamecocks", ["401921824"]),
+        ("cbb", _DEC29, "South Carolina Gamecocks @ SC", ["401921824"]),
+        ("cbb", _DEC29, "SC vs South Carolina", ["401921824"]),
     ],
 )
 def test_a_side_rules_games_out_only_by_a_whole_name(sport, slate, query, named):
