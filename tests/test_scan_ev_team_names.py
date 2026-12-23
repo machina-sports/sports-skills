@@ -476,7 +476,8 @@ GSW = (("Golden State Warriors", "GS"), ("Denver Nuggets", "DEN"))
         # A club's ESPN name is not a word of a city: "LA" is not the Clippers.
         ("nba", "LA vs 76ers", [CELTICS, LAKERS, (("Denver Nuggets", "DEN"), ("LA Clippers", "LAC"))], ["2"]),
         # A school is named by some of its words; "A&T" is not "at".
-        ("cfb", "Ohio vs Toledo", [(("Ohio Bobcats", "OHIO"), ("Kent State Golden Flashes", "KENT")), (("Miami (OH) RedHawks", "M-OH"), ("Toledo Rockets", "TOL"))], []),
+        # A school's code names no one school: "Ohio" leaves Miami (OH) at Toledo, as before.
+        ("cfb", "Ohio vs Toledo", [(("Ohio Bobcats", "OHIO"), ("Kent State Golden Flashes", "KENT")), (("Miami (OH) RedHawks", "M-OH"), ("Toledo Rockets", "TOL"))], ["2"]),
         (
             "cbb",
             "North Carolina A&T vs Howard",
@@ -486,12 +487,13 @@ GSW = (("Golden State Warriors", "GS"), ("Denver Nuggets", "DEN"))
             ],
             [],
         ),
-        ("cfb", "WSU vs Washington State Cougars", [(("Washington Huskies", "WASH"), ("Washington State Cougars", "WSU"))], []),
+        ("cfb", "WSU vs Washington State Cougars", [(("Washington Huskies", "WASH"), ("Washington State Cougars", "WSU"))], ["1"]),
         ("cbb", "Murray St vs Mountaineers", [(("Murray State Racers", "MUR"), ("Mount St. Mary's Mountaineers", "MSM"))], ["1"]),
         ("cfb", "Washington St vs Bears", [(("Washington St. Louis Bears", "WUSL"), ("Washington State Cougars", "WSU"))], ["1"]),
         # Two sides naming teams name both teams of the game.
         ("nba", "Los Angeles vs Lakers", [CLIPPERS], ["1"]),
         ("nba", "Boston vs Celtics", [CELTICS], []),
+        ("nba", "GSW vs Warriors", [GSW], []),
         ("nba", "BOS Celtics vs Boston", [CELTICS], []),
         # Two separators: the rules before stand.
         ("nba", "Boston at Philadelphia vs Lakers", [CELTICS, LAKERS], ["2"]),
@@ -603,7 +605,11 @@ _CHARGERS = [
         ("cbb", _MAR6, "Duquesne vs North Carolina", []),
         ("cbb", _MAR6, "Dukes vs North Carolina", []),
         ("nfl", _CHARGERS, "Las Vegas vs Miami Dolphins", []),
-        ("cbb", _MAR6, "Duke's vs Davidson", []),
+        ("cbb", _MAR6, "Duke's vs Davidson", ["401927328"]),
+        ("nba", _DEC25, "Boston's vs Celtics", []),
+        # "Tar Heel's" is no name with an "'s", so it does not rule out games as "Tar Heels" would.
+        ("cbb", _MAR6, "Tar Heel's vs Davidson", ["401927328"]),
+        ("cbb", _MIAMIS, "Miami's vs Kent State", ["401911096"]),
         ("nba", _DEC25, "LA Lakers vs Celtics", []),
         # A whole name of one school leaves a school it is a word of ("Miami" of Miami (OH)).
         ("cbb", _MIAMIS, "Miami vs Kent State", ["401911096"]),
@@ -618,3 +624,45 @@ _CHARGERS = [
 )
 def test_a_side_rules_games_out_only_by_a_whole_name(sport, slate, query, named):
     assert [game["event_id"] for game in _games_of(query, slate, sport)] == named
+
+
+def _pair(*rows):
+    return [_espn(event_id, away, home) for event_id, (away, home) in rows]
+
+
+_SC = ("South Carolina Gamecocks", "SC", "South Carolina", "Gamecocks", "South Carolina")
+_USC = ("USC Trojans", "USC", "USC", "Trojans", "USC")
+_OHIO_STATE = ("Ohio State Buckeyes", "OSU", "Ohio State", "Buckeyes", "Ohio State")
+_OKLAHOMA_STATE = ("Oklahoma State Cowboys", "OKST", "Oklahoma State", "Cowboys", "Oklahoma St")
+_MICHIGAN = ("Michigan Wolverines", "MICH", "Michigan", "Wolverines", "Michigan")
+_MICHIGAN_STATE = ("Michigan State Spartans", "MSU", "Michigan State", "Spartans", "Michigan St")
+_BOSTON_U = ("Boston University Terriers", "BU", "Boston University", "Terriers", "Boston U")
+_ARMY = ("Army Black Knights", "ARMY", "Army", "Black Knights", "Army")
+
+
+# A code or short word several schools are written by ("USC", "OSU", "MSU", "BU", "NU",
+# "OU", "CSU", "Jax") rules out no game, though one school on the slate has it as its code.
+@pytest.mark.parametrize(
+    "sport, query, rows, named",
+    [
+        ("cfb", "USC vs Clemson", [("401856764", (_SC, ("Clemson Tigers", "CLEM", "Clemson", "Tigers", "Clemson"))), ("401858543", (_USC, ("UCLA Bruins", "UCLA", "UCLA", "Bruins", "UCLA")))], ["401856764"]),
+        ("cfb", "SC vs Washington", [("401858478", (("Washington Huskies", "WASH", "Washington", "Huskies", "Washington"), _USC)), ("401856709", (("Kentucky Wildcats", "UK", "Kentucky", "Wildcats", "Kentucky"), _SC))], ["401858478"]),
+        ("cbb", "USC vs Missouri", [("401902337", (_SC, ("Missouri Tigers", "MIZ", "Missouri", "Tigers", "Missouri"))), ("401921860", (("Wisconsin Badgers", "WIS", "Wisconsin", "Badgers", "Wisconsin"), _USC))], ["401902337"]),
+        ("cfb", "OSU vs Kansas", [("401856877", (("Kansas Jayhawks", "KU", "Kansas", "Jayhawks", "Kansas"), _OKLAHOMA_STATE)), ("401858540", (_MICHIGAN, _OHIO_STATE))], ["401856877"]),
+        ("cfb", "OSU vs Fresno State", [("401860927", (("Oregon State Beavers", "ORST", "Oregon State", "Beavers", "Oregon St"), ("Fresno State Bulldogs", "FRES", "Fresno State", "Bulldogs", "Fresno St"))), ("401858540", (_MICHIGAN, _OHIO_STATE))], ["401860927"]),
+        ("cfb", "MSU vs Liberty", [("401871063", (("Liberty Flames", "LIB", "Liberty", "Flames", "Liberty"), ("Missouri State Bears", "MOST", "Missouri State", "Bears", "Missouri St"))), ("401858542", (_MICHIGAN_STATE, ("Rutgers Scarlet Knights", "RUTG", "Rutgers", "Scarlet Knights", "Rutgers")))], ["401871063"]),
+        ("cbb", "MSU vs Georgia", [("401902339", (("Mississippi State Bulldogs", "MSST", "Mississippi State", "Bulldogs", "Mississippi St"), ("Georgia Bulldogs", "UGA", "Georgia", "Bulldogs", "Georgia"))), ("401921921", (("Oregon Ducks", "ORE", "Oregon", "Ducks", "Oregon"), _MICHIGAN_STATE))], ["401902339"]),
+        ("cbb", "BU vs UCF", [("401922707", (("UCF Knights", "UCF", "UCF", "Knights", "UCF"), ("Baylor Bears", "BAY", "Baylor", "Bears", "Baylor"))), ("401923412", (_BOSTON_U, _ARMY))], ["401922707"]),
+        ("cbb", "BU vs Xavier", [("401920636", (("Xavier Musketeers", "XAV", "Xavier", "Musketeers", "Xavier"), ("Butler Bulldogs", "BTLR", "Butler", "Bulldogs", "Butler"))), ("401923412", (_BOSTON_U, _ARMY))], ["401920636"]),
+        ("cbb", "NU vs Iowa", [("401921922", (("Iowa Hawkeyes", "IOWA", "Iowa", "Hawkeyes", "Iowa"), ("Nebraska Cornhuskers", "NEB", "Nebraska", "Cornhuskers", "Nebraska"))), ("401921923", (("Rutgers Scarlet Knights", "RUTG", "Rutgers", "Scarlet Knights", "Rutgers"), ("Northwestern Wildcats", "NU", "Northwestern", "Wildcats", "Northwestern")))], ["401921922"]),
+        ("cbb", "OU vs EMU", [("401911098", (("Eastern Michigan Eagles", "EMU", "Eastern Michigan", "Eagles", "E Michigan"), ("Ohio Bobcats", "OHIO", "Ohio", "Bobcats", "Ohio"))), ("401902342", (("Oklahoma Sooners", "OU", "Oklahoma", "Sooners", "Oklahoma"), ("Texas Longhorns", "TEX", "Texas", "Longhorns", "Texas")))], ["401911098"]),
+        ("cbb", "CSU vs UC Irvine", [("401917457", (("Cal State Northridge Matadors", "CSUN", "Cal State Northridge", "Matadors", "CSU Northridge"), ("UC Irvine Anteaters", "UCI", "UC Irvine", "Anteaters", "UC Irvine"))), ("401927791", (("Oregon State Beavers", "ORST", "Oregon State", "Beavers", "Oregon St"), ("Colorado State Rams", "CSU", "Colorado State", "Rams", "Colorado St")))], ["401917457"]),
+        ("cbb", "Jax vs Sam Houston", [("401905627", (("Jacksonville State Gamecocks", "JXST", "Jacksonville State", "Gamecocks", "Jax State"), ("Sam Houston Bearkats", "SHSU", "Sam Houston", "Bearkats", "Sam Houston"))), ("401905414", (("Jacksonville Dolphins", "JAX", "Jacksonville", "Dolphins", "Jacksonville"), ("West Florida Argonauts", "UWF", "West Florida", "Argonauts", "West Florida")))], ["401905627"]),
+        # A school's whole name still rules out the games it is not in.
+        ("cfb", "South Carolina vs Washington", [("401858478", (("Washington Huskies", "WASH", "Washington", "Huskies", "Washington"), _USC)), ("401856709", (("Kentucky Wildcats", "UK", "Kentucky", "Wildcats", "Kentucky"), _SC))], []),
+        ("cfb", "Ohio State vs Kansas", [("401856877", (("Kansas Jayhawks", "KU", "Kansas", "Jayhawks", "Kansas"), _OKLAHOMA_STATE)), ("401858540", (_MICHIGAN, _OHIO_STATE))], []),
+        ("cbb", "Boston University vs Xavier", [("401920636", (("Xavier Musketeers", "XAV", "Xavier", "Musketeers", "Xavier"), ("Butler Bulldogs", "BTLR", "Butler", "Bulldogs", "Butler"))), ("401923412", (_BOSTON_U, _ARMY))], []),
+    ],
+)
+def test_a_code_schools_share_rules_out_no_game(sport, query, rows, named):
+    assert [game["event_id"] for game in _games_of(query, _pair(*rows), sport)] == named

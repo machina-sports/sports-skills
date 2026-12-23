@@ -6633,8 +6633,13 @@ def _games_of(query: str, games: list[dict], sport: str = "") -> list[dict]:
         def names_a_club(n):
             return any(exact(club_names(city, ns), n) for city, ns in table.items())
 
-        # Only a half that is a team's name rules games out; else the games are main's.
-        naming = [bool(plain[n]) and (names_a_club(n) or any(says(n, team) for team in teams)) for n in range(2)]
+        def a_code(n):
+            # Schools share codes and short words ("USC", "OSU", "MSU", "Jax"); a school's
+            # code is a word of four letters at most. In college such a half names no one school.
+            return sport in _COLLEGE and len(plain[n]) == 1 and len(plain[n][0]) <= 4
+
+        # Only a half that is a team's name rules games out; any other half leaves the games found.
+        naming = [bool(plain[n]) and not a_code(n) and (names_a_club(n) or any(says(n, team) for team in teams)) for n in range(2)]
 
         def keep(game):
             ends = [game.get(key) or {} for key in ("home", "away")]
@@ -6642,15 +6647,10 @@ def _games_of(query: str, games: list[dict], sport: str = "") -> list[dict]:
                 # A half that names a team not in this game rules the game out ("Boston vs Lakers").
                 if naming[n] and not any(says(n, t) or strict(t, plain[n]) for t in ends):
                     return False
-            hit = [{k for k, t in enumerate(ends) if naming[n] and sure(t, spelled[n])} for n in range(2)]
-            # Two halves naming teams must name both sides ("Boston vs Celtics" is no game),
-            # unless a half is also words of the other side ("SC" of SC State vs South Carolina).
+            hit = [{k for k, t in enumerate(ends) if naming[n] and sure(t, plain[n])} for n in range(2)]
+            # Two halves naming teams must name both sides ("Boston vs Celtics" is no game).
             # A side of every game left is named by the last word asked.
-            if hit[0] and hit[1] and len(hit[0] | hit[1]) == 1:
-                other = ends[1 - min(hit[0])]
-                words = {w for key in ("name", "location", "short_name") for w in _normalize_name(other.get(key) or "").split()}
-                return any(half and set(half) <= words for half in plain)
-            return True
+            return not (hit[0] and hit[1] and len(hit[0] | hit[1]) == 1)
 
         found = [game for game in found if keep(game)]
     # The clubs asked by nickname ("CHW White Sox", "Thunder vs Lakers"); else the one
