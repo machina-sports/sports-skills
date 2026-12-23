@@ -394,6 +394,7 @@ def _add_level_teammates(best, page, day):
     return complete
 
 
+@within_schedule_time
 def get_scoreboard(request_data):
     """Get live/recent NHL scores."""
     params = request_data.get("params", {})
@@ -603,6 +604,7 @@ def get_news(request_data):
     return espn_news(SPORT_PATH, 90, team_id, _normalize_news)
 
 
+@within_schedule_time
 def get_schedule(request_data):
     """Get NHL schedule for a date."""
     params = request_data.get("params", {})

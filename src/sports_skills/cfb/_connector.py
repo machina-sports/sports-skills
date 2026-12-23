@@ -418,6 +418,7 @@ def _normalize_news(espn_data):
 # ============================================================
 
 
+@within_schedule_time
 def get_scoreboard(request_data):
     """Get live/recent college football scores."""
     params = request_data.get("params", {})
@@ -634,6 +635,7 @@ def get_news(request_data):
 _POSTSEASON_WEEKS = {"postseason": 1, "playoff": 999}
 
 
+@within_schedule_time
 def get_schedule(request_data):
     """Get college football schedule."""
     params = request_data.get("params", {})

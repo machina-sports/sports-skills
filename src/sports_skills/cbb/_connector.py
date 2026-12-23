@@ -423,6 +423,7 @@ def _page_day(page):
     return datetime.fromisoformat(end.replace("Z", "+00:00")).astimezone(ZoneInfo("America/New_York")).date().isoformat()
 
 
+@within_schedule_time
 def get_scoreboard(request_data):
     """Get live/recent college basketball scores."""
     params = request_data.get("params", {})
@@ -629,6 +630,7 @@ def get_news(request_data):
     return espn_news(SPORT_PATH, 41, team_id, _normalize_news)
 
 
+@within_schedule_time
 def get_schedule(request_data):
     """Get college basketball schedule."""
     params = request_data.get("params", {})
