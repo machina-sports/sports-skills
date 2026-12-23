@@ -98,6 +98,30 @@ def test_across_all_sports_colleges_list_ranked_teams_and_count_the_rest(night):
     assert (college["games"], college["not_listed"]) == (3, 2)
 
 
+def test_the_games_it_does_not_list_are_counted_by_status(monkeypatch, night):
+    """Counted without a status, 39 finished games left "every game tonight is over" impossible to say."""
+    college = _league(_board(sport="all", date="2026-12-22"), "cbb")
+    assert college["not_listed_status"] == {"not_started": 2}
+    away, home = ("away", "Bryant Bulldogs", "BRY", "4-9"), ("home", "Penn Quakers", "PENN", "7-4")
+    over = [_event(str(n), away, home, "2026-12-22T17:00Z", status="closed") for n in range(10, 13)]
+    playing = _event("20", away, home, "2026-12-23T00:00Z", status="live")
+    monkeypatch.setattr(connector, "_load_sport_module", lambda sport: _Module([*over, playing] if sport == "cbb" else []))
+    college = _league(_board(sport="all", date="2026-12-22"), "cbb")
+    assert (college["not_listed"], college["not_listed_status"]) == (4, {"closed": 3, "live": 1})
+
+
+def test_a_league_listed_in_full_has_no_status_count(night):
+    board = _board(sport="all", date="2026-12-22")
+    assert "not_listed_status" not in _league(board, "nba")
+    assert "not_listed_status" not in _league(_board(sport="cbb", date="2026-12-22"), "cbb")
+
+
+def test_a_game_without_a_status_is_counted_as_unknown(monkeypatch, night):
+    row = _event("30", ("away", "Bryant Bulldogs", "BRY", "4-9"), ("home", "Penn Quakers", "PENN", "7-4"), "2026-12-23T00:00Z", status=None)
+    monkeypatch.setattr(connector, "_load_sport_module", lambda sport: _Module([row] if sport == "cbb" else []))
+    assert _league(_board(sport="all", date="2026-12-22"), "cbb")["not_listed_status"] == {"unknown": 1}
+
+
 def test_one_sport_lists_every_game(night):
     college = _league(_board(sport="cbb", date="2026-12-22"), "cbb")
     assert (len(college["listed"]), college["not_listed"]) == (3, 0)
