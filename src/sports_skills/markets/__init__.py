@@ -135,7 +135,8 @@ def get_game_lines(
 
     Without ``query`` each game gives its total and its spread nearest an even price. With a
     team's name it gives that game's other lines too, except the ones priced below 10 or above 90 cents,
-    and ``main_line`` says which one is nearest an even price.
+    and ``main_line`` says which one shown is nearest an even price, with no line named when none has both
+    prices quoted and adding up to 120 cents or less.
 
     Args:
         sport: "nba", "wnba", "nfl", "nhl", "mlb", "cbb", "cfb", "epl", "ucl", "laliga",
