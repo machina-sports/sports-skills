@@ -101,6 +101,9 @@ Get full team statistical profile for a season.
 - `season_type` (int, optional): 2=regular (default), 3=postseason.
 
 Returns `key_stats` (the main numbers, with a league rank where ESPN's ranks the league) and `categories[]` with detailed stats including value, rank, and per-game averages.
+`season_leaders` has the top three in points, rebounds and assists by average per game, each with the season's total and
+games. When somebody else has the most in total, its `note` names both and the games of each.
+A college season is always the whole one, tournaments included.
 
 ### get_player_stats
 Get full player statistical profile for a season.

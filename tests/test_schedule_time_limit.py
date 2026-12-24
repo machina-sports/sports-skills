@@ -1,4 +1,4 @@
-"""A team schedule gives up after twelve seconds in all, however many ESPN pages it reads.
+"""A schedule or a day's scoreboard gives up after twelve seconds in all, however many ESPN pages it reads.
 
 Each read had its own limits: three seconds, thirty, and thirty again. With ESPN hanging, one schedule took 66 seconds.
 """
@@ -58,6 +58,23 @@ def test_a_schedule_gives_up_after_twelve_seconds(espn, module):
     assert result["message"] == "ESPN did not answer within 12 seconds"
     assert espn["now"] == pytest.approx(1012.0)
     assert len(espn["reads"]) == 2, "three seconds, then what is left"
+
+
+@pytest.mark.parametrize("name", ["get_schedule", "get_scoreboard"])
+@pytest.mark.parametrize("module", ALL)
+def test_a_leagues_day_gives_up_after_twelve_seconds_too(espn, module, name):
+    result = getattr(module, name)()
+    assert result["status"] is False
+    assert result["message"] == "ESPN did not answer within 12 seconds"
+    assert espn["now"] == pytest.approx(1012.0)
+
+
+@pytest.mark.parametrize("name", ["get_schedule", "get_scoreboard"])
+@pytest.mark.parametrize("module", ALL)
+def test_a_leagues_day_that_starts_slowly_is_asked_again(espn, module, name):
+    espn["answers"] = lambda path, query: {"events": []} if len(espn["reads"]) > 1 else None
+    assert getattr(module, name)()["status"] is True
+    assert espn["now"] < 1005
 
 
 @pytest.mark.parametrize("module", ALL)

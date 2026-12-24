@@ -54,6 +54,7 @@ from sports_skills._espn_base import (
     scoreboard_coverage,
     scoreboard_season,
     season_bookends,
+    season_leaders,
     standings_fields,
     team_logo,
     within_schedule_time,
@@ -417,6 +418,7 @@ def _normalize_news(espn_data):
 # ============================================================
 
 
+@within_schedule_time
 def get_scoreboard(request_data):
     """Get live/recent college football scores."""
     params = request_data.get("params", {})
@@ -430,7 +432,8 @@ def get_scoreboard(request_data):
         # Asked for a week too, ESPN sends an empty list, or a whole bowl season for week 1.
         espn_params["dates"] = date.replace("-", "")
     elif week:
-        espn_params["week"] = week
+        # Explicit seasontype: during the bowls ESPN reads week 1 as every bowl, and finds no other week.
+        espn_params.update({"seasontype": 2, "week": week})
     if group:
         espn_params["groups"] = group
     if limit:
@@ -632,6 +635,7 @@ def get_news(request_data):
 _POSTSEASON_WEEKS = {"postseason": 1, "playoff": 999}
 
 
+@within_schedule_time
 def get_schedule(request_data):
     """Get college football schedule."""
     params = request_data.get("params", {})
@@ -664,6 +668,9 @@ def get_schedule(request_data):
     if season_type:
         espn_params["seasontype"] = 3
         week = _POSTSEASON_WEEKS[season_type]
+    elif week:
+        # Explicit seasontype: during the bowls ESPN reads week 1 as every bowl, and finds no other week.
+        espn_params["seasontype"] = 2
     if week:
         espn_params["week"] = week
     if group:
@@ -812,6 +819,9 @@ def get_team_stats(request_data):
     if data.get("error"):
         return data
     result = normalize_team_stats(data, SPORT_PATH)
+    leaders = season_leaders(SPORT_PATH, team_id, season_year, season_type)
+    if leaders:
+        result = {"season_leaders": leaders, **result}
     if season_note:
         result["warnings"] = [season_note]
     result["team_id"] = str(team_id)

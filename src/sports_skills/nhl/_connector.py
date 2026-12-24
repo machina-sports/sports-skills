@@ -15,6 +15,7 @@ from sports_skills._espn_base import (
     _end_year_season,
     _http_fetch,
     _resolve_leaders,
+    _whole,
     best_of_day,
     broadcast_names,
     competitor_record,
@@ -50,11 +51,13 @@ from sports_skills._espn_base import (
     playoff_race,
     scoreboard_coverage,
     season_bookends,
+    season_leaders,
     season_span,
     standings_fields,
     team_logo,
     within_schedule_time,
 )
+from sports_skills.nhl import _stats
 
 logger = logging.getLogger("sports_skills.nhl")
 
@@ -362,6 +365,36 @@ def _normalize_news(espn_data):
 # ============================================================
 
 
+def _add_level_teammates(best, page, day):
+    """Name the players level with the day's best in points or assists whom ESPN leaves out.
+
+    ESPN has one player a team for these: on 12 of 27 nights somebody level with the best in points
+    was missing. The NHL's own page has every goal with its assists. It is used only when it has as
+    many goals as ESPN and ESPN's leaders lead there too. Returns the categories that are complete.
+    """
+    try:
+        goals, marks = _stats.day_marks(day)
+    except Exception:  # noqa: BLE001 — the scores are the answer, these names an addition
+        return ()
+    sides = [side for event in page["events"] for side in event["competitions"][0].get("competitors") or []]
+    if goals != sum(_whole(side.get("score")) or 0 for side in sides):
+        return ()
+    teams = [(side.get("team") or {}).get("displayName", "") for side in sides]
+    complete = []
+    for name, players in marks.items():
+        rows = best.get(name) or []
+        top = max((value for *_, value in players), default=0)
+        level = [{"player": player, "team": next((team for team in teams if team.endswith(f" {club}")), ""), "value": value}
+                 for player, club, value in players if value == top]
+        listed = [(_stats.short_name(row["player"]), row["team"]) for row in rows]
+        missing = [row for row in level if (_stats.short_name(row["player"]), row["team"]) not in listed]
+        if rows and rows[0]["value"] == top and len(level) - len(missing) == len(rows) and all(row["team"] for row in missing):
+            rows += missing
+            complete.append(name)
+    return complete
+
+
+@within_schedule_time
 def get_scoreboard(request_data):
     """Get live/recent NHL scores."""
     params = request_data.get("params", {})
@@ -378,8 +411,10 @@ def get_scoreboard(request_data):
     events = [_normalize_event(e) for e in data.get("events", [])]
     day_info = data.get("day", {})
 
+    day = str(date or day_info.get("date") or "")
+
     return {
-        **best_of_day(data),
+        **best_of_day(data, lambda best: _add_level_teammates(best, data, day)),
         "events": events,
         **scoreboard_coverage(data),
         "day": day_info.get("date", "") or (date or ""),
@@ -569,6 +604,7 @@ def get_news(request_data):
     return espn_news(SPORT_PATH, 90, team_id, _normalize_news)
 
 
+@within_schedule_time
 def get_schedule(request_data):
     """Get NHL schedule for a date."""
     params = request_data.get("params", {})
@@ -717,6 +753,9 @@ def get_team_stats(request_data):
     if data.get("error"):
         return data
     result = normalize_team_stats(data, SPORT_PATH)
+    leaders = season_leaders(SPORT_PATH, team_id, season_year, season_type)
+    if leaders:
+        result = {"season_leaders": leaders, **result}
     if season_note:
         result["warnings"] = [season_note]
     result["team_id"] = str(team_id)

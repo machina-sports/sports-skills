@@ -57,6 +57,7 @@ from sports_skills._espn_base import (
     schedule_bookends,
     scoreboard_coverage,
     scoreboard_season,
+    season_leaders,
     standings_fields,
     team_logo,
     within_schedule_time,
@@ -463,6 +464,7 @@ def _normalize_news(espn_data):
 # ============================================================
 
 
+@within_schedule_time
 def get_scoreboard(request_data):
     """Get live/recent NFL scores."""
     params = request_data.get("params", {})
@@ -478,7 +480,9 @@ def get_scoreboard(request_data):
         if season:
             # With a week, ESPN reads a year in ``dates`` as the season.
             espn_params["dates"] = str(season)
-        espn_params.update(_resolve_week_params(week))
+        if week:
+            # Explicit seasontype: without it ESPN may pick the current postseason.
+            espn_params.update({"seasontype": 2, **_resolve_week_params(week)})
 
     data = espn_request(SPORT_PATH, "scoreboard", espn_params or None)
     if data.get("error"):
@@ -764,6 +768,7 @@ def get_news(request_data):
     return result
 
 
+@within_schedule_time
 def get_schedule(request_data):
     """Get one NFL week (season + week, or week of the current season) or the current window.
 
@@ -967,6 +972,10 @@ def get_team_stats(request_data):
     if data.get("error"):
         return data
     result = normalize_team_stats(data, SPORT_PATH)
+    leaders = season_leaders(SPORT_PATH, team_id, season_year, season_type)
+    if leaders:
+        leaders.pop("points", None)  # top_scorers has them, by the points each player scored himself
+        result = {"season_leaders": leaders, **result}
     if season_note:
         result["warnings"] = [season_note]
     result["team_id"] = str(team_id)

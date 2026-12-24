@@ -4215,9 +4215,10 @@ def _fduk_meetings_for_labels(text, label1, label2, slug=""):
 def _fduk_head_to_head(div, name1, name2, max_seasons, slug=""):
     """Collect meetings between two teams across recent seasons, newest-first.
 
-    Returns (meetings, resolution) where `resolution` is one status dict per
+    Returns (meetings, resolution, seasons) where `resolution` is one status dict per
     team, so callers can tell "this club never matched a football-data.co.uk
-    label" apart from "these two clubs genuinely never met".
+    label" apart from "these two clubs genuinely never met". `seasons` says for each
+    season code, newest first, whether it could be read.
 
     Names are anchored against the union of every fetched season's labels. Only
     explicit, observed provider renames are retained as historical aliases; fuzzy
@@ -4225,8 +4226,10 @@ def _fduk_head_to_head(div, name1, name2, max_seasons, slug=""):
     "Dundee" and "Dundee United" or "Paris SG" and "Paris FC".
     """
     seasons = []
+    read = {}
     for code, is_current in _fduk_season_codes(max_seasons, **_fduk_season_kwargs(div)):
         text = _fduk_fetch_season(div, code, is_current)
+        read[code] = bool(text)
         if text:
             seasons.append(text)
     season_labels = [_fduk_labels_from_csv(text) for text in seasons]
@@ -4256,7 +4259,25 @@ def _fduk_head_to_head(div, name1, name2, max_seasons, slug=""):
                 continue
             meetings.extend(_fduk_meetings_for_labels(text, label1, label2, slug))
         meetings.sort(key=lambda m: m["date"], reverse=True)
-    return meetings, resolved
+    return meetings, resolved, read
+
+
+def _fduk_scope_note(league_name, seasons):
+    """Which matches a head-to-head counts. Nineteen league meetings in ten seasons were called the total."""
+    def name(code):
+        start = int(code[:2])
+        return f"{(1900 if start >= 93 else 2000) + start}-{code[2:]}"
+
+    read = [name(code) for code, ok in seasons.items() if ok]
+    if not read:
+        return None
+    span = f"the season {read[0]}" if len(read) == 1 else f"the {len(read)} seasons read from {read[-1]} to {read[0]}"
+    missing = [name(code) for code, ok in seasons.items() if not ok]
+    return (
+        f"{league_name} matches only, in {span}. "
+        "Cups, continental matches and other seasons are not counted: this is not the all-time record."
+        + (f" No results could be read for {', '.join(missing)}, so any meetings then are missing." if missing else "")
+    )
 
 
 # ============================================================
@@ -4588,7 +4609,7 @@ def get_head_to_head(request_data):
         }
     max_seasons = _fduk_int(params.get("max_seasons") or ca.get("max_seasons")) or 10
     max_seasons = max(1, min(max_seasons, 34))
-    meetings, resolution = _fduk_head_to_head(div, name1, name2, max_seasons, slug)
+    meetings, resolution, seasons = _fduk_head_to_head(div, name1, name2, max_seasons, slug)
     for team, res in zip(teams, resolution):
         team["resolved"] = res["resolved"]
         if res["resolved"]:
@@ -4617,6 +4638,7 @@ def get_head_to_head(request_data):
         "competition": {"id": slug, "name": league.get("name", "")},
         "events": meetings,
         "summary": {
+            "note": _fduk_scope_note(league.get("name", slug), seasons),
             "total_meetings": len(meetings),
             "team1": {"id": tid1, "name": name1, "wins": t1_wins, "goals": t1_goals},
             "team2": {"id": tid2, "name": name2, "wins": t2_wins, "goals": t2_goals},

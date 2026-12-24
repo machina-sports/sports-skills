@@ -15,6 +15,7 @@ import json
 import logging
 import math
 import os
+import queue
 import re
 import socket
 import sys
@@ -23,7 +24,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from contextvars import ContextVar
+from contextvars import ContextVar, copy_context
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as _pkg_version
 from zoneinfo import ZoneInfo
@@ -93,13 +94,13 @@ def _cache_set(key, value, ttl=300):
 
 _request_deadline = ContextVar("espn_request_deadline", default=None)
 
-#: When a team schedule in progress has to be done, however many pages it reads. See ``within_schedule_time``.
+#: When a schedule or scoreboard in progress has to be done, however many pages it reads. See ``within_schedule_time``.
 _schedule_deadline = ContextVar("espn_schedule_deadline", default=None)
 _SCHEDULE_SECONDS = 12
 
 
 def within_schedule_time(read):
-    """Give a connector's ``get_team_schedule`` twelve seconds in all.
+    """Give a connector's team schedule, or its schedule or scoreboard of a day, twelve seconds in all.
 
     Each read has its own limits, three seconds and then twice thirty: with ESPN hanging, one schedule took 66 seconds.
     A read is still asked again, with what is left of the time.
@@ -1696,12 +1697,13 @@ def _whole(value):
         return None
 
 
-def best_of_day(page):
+def best_of_day(page, fill=None):
     """``{"best_of_day": {...}}``: who led the day in each category, and its widest and closest finals.
 
     Each game lists its teams' best players, so the best of those is the best of the day; a reader
     who opened some of the box scores named 12 assists as the most of a night with a 14. ``{}``
-    before the first game starts, or when the page is incomplete.
+    before the first game starts, or when the page is incomplete. ``fill`` adds the players ESPN leaves
+    out and returns the categories that are complete then.
     """
     if scoreboard_coverage(page):
         return {}
@@ -1739,6 +1741,7 @@ def best_of_day(page):
         top = max((value for value, _, _ in rows if value is not None), default=0)
         if top:
             best[name] = [{"player": who, "team": team, "value": value} for value, who, team in rows if value == top]
+    complete = fill(best) if fill and best else ()
     for name, pick in (("biggest_win", max), ("closest_game", min)):
         if finals:
             by = pick(margin for margin, _ in finals)
@@ -1758,7 +1761,7 @@ def best_of_day(page):
     # ESPN lists one player a team in each game for these, and every scorer for goals. Two teammates had 14
     # rebounds, and one was named. A hockey night before its first goal has no goals key, so the
     # categories are named from the answer, never from the sport.
-    single = [name for name in ("points", "rebounds", "assists") if name in best]
+    single = [name for name in ("points", "rebounds", "assists") if name in best and name not in complete]
     if single:
         listed = single[0] if len(single) == 1 else ", ".join(single[:-1]) + " and " + single[-1]
         notes.append(f"Each game lists one player a team for {listed}; a teammate level with that player in that game is not listed.")
@@ -2800,6 +2803,89 @@ _TEAM_KEY_STATS = {
 _RANKED_LEAGUES = {"football/nfl", "hockey/nhl", "baseball/mlb", "basketball/wnba"}
 # First in giveaways is the worst team, and strikeouts per nine had ranks past 600 in a league of 30.
 _MISLEADING_RANKS = {"totalGiveaways", "strikeoutsPerNineInnings"}
+
+
+_LEADERS_SECONDS = 3.0
+# What a team's season leaders are named for: (name, ESPN's group of players, its stat).
+_LEADER_STATS = {
+    "basketball": [(name, "game", name) for name in ("points", "rebounds", "assists")],
+    "hockey": [(name, "team", name) for name in ("points", "goals", "assists")],
+    "football": [
+        ("points", "scoring", "totalPoints"), ("passing_yards", "passing", "passingYards"),
+        ("rushing_yards", "rushing", "rushingYards"), ("receiving_yards", "receiving", "receivingYards"),
+    ],
+    "baseball": [
+        ("home_runs", "batting", "homeRuns"), ("runs_batted_in", "batting", "RBIs"), ("hits", "batting", "hits"),
+        ("pitching_wins", "pitching", "wins"), ("pitching_strikeouts", "pitching", "strikeouts"), ("saves", "pitching", "saves"),
+    ],
+}
+
+
+def season_leaders(sport_path, team_id, season, season_type=2, seconds=_LEADERS_SECONDS):
+    """Who leads a team over a whole season; None when that cannot be read.
+
+    "Who leads the Lakers in points this season?" was answered with the sum of their last ten games, led by
+    Reaves: he has 25.4 a game to Doncic's 36.5. Basketball goes by the average per game, the others by totals.
+    """
+    if str(season_type) not in ("2", "3"):
+        return None
+    found = queue.Queue()
+    # A page that trickles in never times out, and Python waits at exit for a pool's threads, not for a daemon.
+    read = functools.partial(copy_context().run, _read_season_leaders, sport_path, team_id, season, season_type, seconds)
+    threading.Thread(target=lambda: found.put(read()), daemon=True).start()
+    try:
+        return found.get(timeout=seconds)
+    except queue.Empty:
+        return None
+
+
+def _read_season_leaders(sport_path, team_id, season, season_type, seconds):
+    sport, college = sport_path.split("/")[0], "college" in sport_path
+    try:
+        page = espn_with_deadline(
+            time.monotonic() + seconds, espn_request, sport_path, f"teams/{team_id}/athletes/statistics",
+            {"season": season, "seasontype": season_type}, max_retries=0,
+        )
+        # A postseason that has not begun comes back as the regular season. A college team's page is its whole
+        # season, whichever part is asked for.
+        shown = page["requestedSeason"]
+        if shown["year"] != int(season) or not (college or shown["type"] == int(season_type)):
+            return None
+        groups = {group["name"]: group["leaders"] for group in page["results"]}
+        leaders, others = {}, []
+        for name, group, stat in _LEADER_STATS[sport]:
+            ranked = []
+            for row in groups.get(group, []):
+                stats = {s["name"]: s for part in row["statistics"] for s in part["stats"]}
+                total = int(stats[stat]["value"])
+                games = int((stats.get("gamesPlayed") or stats["games"])["value"])
+                average = stats[f"avg{stat.capitalize()}"] if sport == "basketball" else None
+                per_game = {"per_game": float(average["displayValue"])} if average else {}
+                ranked.append((average["value"] if average else total,
+                               {"player": row["athlete"]["displayName"], **per_game, "total": total, "games": games}))
+            ranked = sorted((pair for pair in ranked if pair[0] > 0), key=lambda pair: pair[0], reverse=True)
+            if not ranked:
+                continue
+            third = ranked[:3][-1][0]
+            leaders[name] = [row for value, row in ranked if value >= third][:6]
+            # A star with four games leads per game, and somebody with thirty has the most points.
+            first, most = ranked[0][1], max(row["total"] for _, row in ranked)
+            if most > first["total"]:
+                tops = "; ".join(f"{row['player']}, {most} in {row['games']}" for _, row in ranked if row["total"] == most)
+                others.append(f" In {name} {first['player']} leads per game, in {first['games']} game{'s' * (first['games'] != 1)}, "
+                              f"but the most in total: {tops}.")
+        if not leaders:
+            return None
+        if college:
+            part = "season, bowls included" if sport == "football" else "season, tournaments included"
+        else:
+            part = "postseason" if int(season_type) == 3 else "regular season"
+        ends = sport_path.startswith(_END_YEAR_SEASON_SPORTS) and sport_path != "basketball/wnba"
+        note = "By average per game, the usual measure: say that it is per game." if sport == "basketball" else "Season totals."
+        note += " Only games for this team count, and a player may have left it since."
+        return {"season": f"{season_span(season) if ends else season} {part}", "note": note + "".join(others) + " Then name both, with their games." * bool(others), **leaders}
+    except Exception:  # noqa: BLE001 — an addition to an answer that stands without it
+        return None
 
 
 def normalize_team_stats(data, sport_path):

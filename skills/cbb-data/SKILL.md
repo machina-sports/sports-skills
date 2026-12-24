@@ -77,7 +77,7 @@ Derive the current year from the system prompt's date (e.g., `currentDate: 2026-
 | `get_win_probability` | Win probability chart data |
 | `get_schedule` | Schedule for a date (use `get_team_schedule` for a full season) |
 | `get_futures` | Futures/odds markets (National Championship, etc.) |
-| `get_team_stats` | Team statistical profile |
+| `get_team_stats` | Team statistical profile, and who leads the team in points, rebounds and assists over the season |
 | `get_player_stats` | Player statistical profile |
 | `get_player_game_log` | One player's games in a season (opponent, home/away, result, stat line) |
 | `get_ncaa_scoreboard` | Official NCAA scoreboard — D1, D2, and D3 |

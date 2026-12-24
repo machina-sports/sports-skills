@@ -34,7 +34,7 @@ def _espn(monkeypatch, events):
         ({"season_type": "playoff"}, {"seasontype": 3, "week": 999}),
         ({"season_type": "postseason"}, {"seasontype": 3, "week": 1}),
         ({"season_type": "playoff", "season": 2025}, {"dates": "2025", "seasontype": 3, "week": 999}),
-        ({"season": 2026, "week": 3}, {"dates": "2026", "week": 3}),
+        ({"season": 2026, "week": 3}, {"dates": "2026", "seasontype": 2, "week": 3}),
     ],
 )
 def test_the_schedule_reads_the_bowls_and_the_playoff(monkeypatch, args, params):

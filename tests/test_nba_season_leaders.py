@@ -4,7 +4,7 @@ import threading
 
 import pytest
 
-from sports_skills import nba
+from sports_skills import _espn_base, nba
 from sports_skills.nba import _connector
 
 
@@ -34,9 +34,9 @@ def page(monkeypatch):
             reads.append((resource, params))
             if error:
                 raise error
-            return {"requestedSeason": {"year": year, "type": kind}, "results": [{"leaders": list(players)}]}
+            return {"requestedSeason": {"year": year, "type": kind}, "results": [{"name": "game", "leaders": list(players)}]}
 
-        monkeypatch.setattr(_connector, "espn_request", request)
+        monkeypatch.setattr(_espn_base, "espn_request", request)
 
     show.reads = reads
     return show
@@ -77,7 +77,8 @@ def test_the_last_games_say_so_and_have_the_seasons_leaders_beside_them(page, la
         {"player": "Walker Kessler", "per_game": 12.7, "total": 356, "games": 28},
     ]
     assert [row["player"] for row in leaders["assists"]] == ["Luka Doncic", "Austin Reaves", "Collin Sexton"]
-    assert leaders["note"] == "By average per game, the usual measure: say that it is per game."
+    assert leaders["note"] == ("By average per game, the usual measure: say that it is per game. "
+                               "Only games for this team count, and a player may have left it since.")
     assert page.reads == [("teams/13/athletes/statistics", {"season": 2027, "seasontype": 2})]
     assert data["players"] == [{"player_id": "13", "name": "Austin Reaves", "points": 30, "games_played": 1,
                                 "points_per_game": 30.0, "by_event": {"1": 30}}]
@@ -87,7 +88,16 @@ def test_the_leader_in_total_is_named_when_it_is_another_player(page, team_stats
     page(PISTONS)
     leaders = nba.get_team_stats(team_id="Pistons", season_year=2027)["data"]["season_leaders"]
     assert leaders["points"][0] == {"player": "Cade Cunningham", "per_game": 24.2, "total": 363, "games": 15}
-    assert leaders["note"].endswith("Someone else has the most points in total, so name both: Daniss Jenkins, 449 in 29 games.")
+    assert leaders["note"].endswith(" In points Cade Cunningham leads per game, in 15 games, but the most in total: "
+                                   "Daniss Jenkins, 449 in 29. Then name both, with their games.")
+
+
+def test_everyone_level_on_the_total_is_named_beside_a_leader_with_one_game(page, team_stats):
+    """Aaron Gordon led the Clippers in rebounds with 7.0 a game, in his only game; two others had 137."""
+    page([_player("Brook Lopez", 28, 280, 137), _player("Aaron Gordon", 1, 10, 7), _player("Rui Hachimura", 22, 220, 137)])
+    note = nba.get_team_stats(team_id="Clippers", season_year=2027)["data"]["season_leaders"]["note"]
+    assert note.endswith(" In rebounds Aaron Gordon leads per game, in 1 game, but the most in total: "
+                         "Rui Hachimura, 137 in 22; Brook Lopez, 137 in 28. Then name both, with their games.")
 
 
 @pytest.mark.parametrize("broken", [
@@ -122,7 +132,7 @@ def test_a_part_of_the_season_espn_has_no_leaders_for_asks_nothing(page, last_ga
 
 def test_a_leaders_page_that_hangs_does_not_cost_the_last_games(last_games, monkeypatch):
     release = threading.Event()
-    monkeypatch.setattr(_connector, "espn_request", lambda *a, **k: release.wait(5))
+    monkeypatch.setattr(_espn_base, "espn_request", lambda *a, **k: release.wait(5))
     monkeypatch.setattr(_connector, "_SCORING_SECONDS", 0.6)
     monkeypatch.setattr(_connector, "_LEADERS_SECONDS", 0.2)
     try:

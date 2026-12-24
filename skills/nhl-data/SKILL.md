@@ -73,7 +73,7 @@ ESPN names an NHL season by the year it ends: 2026-27 is `2027`, so in February 
 | `get_injuries` | Injury reports across all teams |
 | `get_transactions` | Recent transactions |
 | `get_futures` | Futures/odds markets |
-| `get_team_stats` | Team statistical profile |
+| `get_team_stats` | Team statistical profile, and who leads the team in points, goals and assists over the season |
 | `get_team_rankings` | Every team ranked by one stat, such as points allowed |
 | `get_player_stats` | Player statistical profile |
 | `find_nhl_player` | Search the NHL's player registry by name |

@@ -62,7 +62,7 @@ def reads(monkeypatch):
     monkeypatch.setattr(_connector, "get_team_schedule", read)
     monkeypatch.setattr(_connector, "espn_summary", box)
     # The season's leaders have their own tests: test_nba_season_leaders.py.
-    monkeypatch.setattr(_connector, "espn_request", lambda *a, **k: {"error": True})
+    monkeypatch.setattr(_connector, "season_leaders", lambda *a, **k: None)
     return schedule, boxes, calls
 
 

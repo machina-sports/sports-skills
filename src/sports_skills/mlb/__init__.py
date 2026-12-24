@@ -230,7 +230,7 @@ def get_depth_chart(*, team_id: str) -> dict:
 def get_team_stats(
     *, team_id: str, season_year: int | None = None, season_type: int | None = None
 ) -> dict:
-    """Get MLB team season statistics, main numbers first, by team name, abbreviation or ESPN id.
+    """Get MLB team season statistics, main numbers first, and who leads the team in home runs, RBI, hits, pitching wins, strikeouts and saves this season, by team name, abbreviation or ESPN id.
 
     Args:
         team_id: ESPN team ID, abbreviation or name (e.g. "Yankees").

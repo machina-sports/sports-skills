@@ -284,7 +284,7 @@ def get_depth_chart(*, team_id: str) -> dict:
 def get_team_stats(
     *, team_id: str, season_year: int | None = None, season_type: int | None = None
 ) -> dict:
-    """Get NFL team season statistics, top scorers and main numbers first, by team name, abbreviation or ESPN id.
+    """Get NFL team season statistics, top scorers and main numbers first, and who leads the team in passing, rushing and receiving yards this season, by team name, abbreviation or ESPN id.
 
     Args:
         team_id: ESPN team ID, abbreviation or name (e.g. "49ers").

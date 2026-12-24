@@ -78,7 +78,7 @@ def test_a_football_date_counts_over_a_week(monkeypatch, connector):
     for week in (1, 15, 20):
         assert connector.get_scoreboard({"params": {"date": "2026-12-21", "week": week}})["day"] == "2026-12-21"
     connector.get_scoreboard({"params": {"week": 15}})
-    assert calls == [{"dates": "20261221"}] * 3 + [{"week": 15}]
+    assert calls == [{"dates": "20261221"}] * 3 + [{"seasontype": 2, "week": 15}]
 
 
 @pytest.mark.parametrize("connector", [nhl, wnba, nba, mlb])
