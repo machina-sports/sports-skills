@@ -1,3 +1,19 @@
+## [0.45.35]
+
+0.45.10 to 0.45.34 were tagged but not published. Their changes, listed below, are first published in 0.45.35.
+
+### Added
+- **wnba, nhl, mlb, nfl, cfb, cbb: `get_team_stats` has `season_leaders`,** as it does for the NBA since 0.45.34: the players who lead the team over the season, each with total and games.
+- **football: `get_head_to_head` has a `note`** that names the league and the seasons it counts, and those that could not be read. It is not the all-time record.
+
+### Changed
+- **nba, wnba, nhl, mlb, nfl, cfb, cbb: a league's schedule or scoreboard of a day gives up after twelve seconds** when ESPN hangs. It could take 65.
+
+### Fixed
+- **f1: a driver comparison counts each driver's whole season.** Points, wins and podiums covered only the races both drove: 340 points for a driver who had 356.
+- **nhl: `get_scoreboard` names every player level with the day's best** in points and assists. ESPN has one player a team.
+- **cfb, nfl: a numbered week is the regular season's,** also during the bowls and the playoffs. Week 1 returned the bowls, other weeks nothing.
+
 ## [0.45.34]
 
 0.45.10 to 0.45.33 were tagged but not published. Their changes, listed below, are first published in 0.45.34.
