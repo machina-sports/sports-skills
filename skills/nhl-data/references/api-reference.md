@@ -10,7 +10,7 @@ Returns `events[]` with game info, scores, status, and competitors.
 
 ### get_standings
 Get NHL standings by conference and division.
-- `season` (int, optional): Season year
+- `season` (int, optional): The year the season ends (`2027` = 2026-27). Defaults to current.
 
 Returns `groups[]` with Eastern/Western conferences and division standings including W-L-OTL, points, regulation wins, goals for/against, and streak.
 
@@ -36,19 +36,22 @@ Returns `athletes[]` with name, position, jersey number, height, weight, experie
 ### get_team_schedule
 Get schedule for a specific team.
 - `team_id` (str, required): ESPN team ID, abbreviation or name
-- `season` (int, optional): Season year
+- `season` (int, optional): The year the season ends (`2027` = 2026-27). Defaults to current.
+- `season_type` (str, optional): `regular`, `postseason` (alias `playoffs`), `preseason`, or `all` (regular + playoffs). Omitted, ESPN returns the regular season only, so playoff games need `postseason` or `all`.
 
-Returns `events[]` with opponent, date, score (if played), and venue.
+Returns `events[]` with opponent, date, score (if played), and venue. `last_game` and `next_game` are the season's, playoffs included, also when `events` has the regular season only. A playoff game has its name in `event_note`, and `playoff_series[]` has the games each side won in every series. `other_team_games` has what a team of the same name in another league plays today or played yesterday, if anything: the Kings (NBA), the Panthers and Jets (NFL) and the Rangers (MLB).
 
 ### get_game_summary
 Get detailed box score and scoring plays.
 - `event_id` (str, required): ESPN event ID
 
-Returns `game_info`, `competitors`, `boxscore` (stats per player), `scoring_plays`, and `leaders`.
+Returns `game_info`, `competitors`, `player_tops`, `boxscore` (stats per player), `scoring_plays`, and `leaders`.
+
+`player_tops` names who has the most goals, assists and points in the game (`game`) and on each team (`by_team`), with every player who is level. A player whose row has no goals or assists column, such as a goalie, is counted from the scoring plays, each credit a row's by the athlete id the play carries, or by its name when only one row has it; shootout attempts (period "SO") count for no one. A category whose box score and scoring plays do not agree, or with a credit no one row has, is left out and named in `player_tops_withheld`; so are all three when the plays' goals do not come to each team's score (a shootout winner's score has one more), as when a goal is not yet in the plays. `leaders` is ESPN's own list and names one player a team.
 
 ### get_leaders
 Get NHL statistical leaders (goals, assists, points, etc.).
-- `season` (int, optional): Season year
+- `season` (int, optional): The year the season ends (`2027` = 2026-27). Defaults to current.
 
 Returns `categories[]` with leader rankings per stat category.
 
@@ -85,7 +88,7 @@ Returns `transactions[]` with date, team, and description.
 ### get_futures
 Get NHL futures/odds markets (Stanley Cup winner, Hart Trophy, etc.).
 - `limit` (int, optional): Max entries per market. Defaults to 10.
-- `season_year` (int, optional): Season year. Defaults to current.
+- `season_year` (int, optional): The year the season ends (`2027` = 2026-27). Defaults to current.
 
 Returns `futures[]` with market name and entries (team/player name + odds value). Each market reports one provider: the group with usable entries and the lowest finite numeric priority. Numeric strings are accepted; missing/invalid priorities rank after numeric priorities, and ties use ESPN response order. `provider` is included only when the selected group has a name.
 
@@ -98,22 +101,24 @@ Returns `stat`, `order` (`highest first` or `lowest first`), `season` (such as `
 ### get_team_stats
 Get full team statistical profile for a season.
 - `team_id` (str, required): ESPN team ID, abbreviation or name
-- `season_year` (int, optional): Season year. Defaults to current.
+- `season_year` (int, optional): The year the season ends (`2027` = 2026-27). Defaults to current.
 - `season_type` (int, optional): 2=regular (default), 3=postseason.
 
 Returns `key_stats` (the main numbers, with a league rank where ESPN's ranks the league) and `categories[]` with detailed stats including value, rank, and per-game averages.
+`season_leaders` has the top three in points, goals and assists, each with
+their season total and games. Players level with the third are listed too.
 
 ### get_player_status
 Find one player's current team, latest game, next game and injury listing in one call. Use it first for "is he playing tonight?", "how did he do?" or "what team is he on?": players change teams, so never assume the team.
 - `player_name` (str, required): Full or partial name.
 - `timezone` (str, optional): IANA zone for `day` and `local_start`. Defaults to `America/New_York`.
 
-Returns `player` (`player_id` is ESPN's athlete id), `team`, `last_game` (the team's latest finished game; `played` says whether the player has a stat line from it, and `stats` is that line), `last_played` (the player's own latest game, when it is another one), `next_game` (`status` `live` when it is being played now), `injury` (from the player's own page, or null), `season_stats` (ESPN's short line for `season`: `regular_season`, `career` and, when it has them, `postseason` and `last_5_games`; or null), `other_players` (other matches for the name) and `summary` in words. A source that could not be read is named in `unavailable`. No listed injury does not confirm that a player will play.
+Returns `player` (`player_id` is ESPN's athlete id), `team`, `last_game` (the team's latest finished game; `played` says whether the player has a stat line from it, and `stats` is that line), `last_played` (the player's own latest game, when it is another one), `next_game` (once it has started it has `played` and `stats` too, with the numbers so far), `injury` (from the player's own page, or null), `season_stats` (ESPN's short line for `season`: `regular_season`, `career` and, when it has them, `postseason` and `last_5_games`; or null), `other_players` (other matches for the name) and `summary` in words. A source that could not be read is named in `unavailable`. No listed injury does not confirm that a player will play.
 
 ### get_player_stats
 Get full player statistical profile for a season.
 - `player_id` (str, required): ESPN athlete ID
-- `season_year` (int, optional): Season year. Defaults to current.
+- `season_year` (int, optional): The year the season ends (`2027` = 2026-27). Defaults to current.
 - `season_type` (int, optional): 2=regular (default), 3=postseason.
 
 Returns `categories[]` with detailed stats including value, rank, and per-game averages.

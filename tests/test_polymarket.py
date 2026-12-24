@@ -699,7 +699,11 @@ def test_unscoped_search_with_every_read_down_is_an_error(gamma):
 @pytest.mark.parametrize("down", ["/markets", "/events"])
 def test_unscoped_search_with_one_read_down_keeps_the_other_and_says_so(gamma, down):
     event = {"id": "e1", "title": "Nuggets vs. Lakers", "markets": [_gm("from-events")]}
-    answers = {"/markets": [dict(_gm("from-markets"), question="Denver Nuggets vs Lakers")], "/events": [event]}
+    answers = {
+        "/markets": [dict(_gm("from-markets"), question="Denver Nuggets vs Lakers")],
+        "/events": [event],
+        "/public-search": {"pagination": {}},
+    }
     del answers[down]
     gamma(answers)
     result = polymarket.search_markets(query="Nuggets")
@@ -1251,3 +1255,49 @@ def test_a_book_price_of_minus_zero_is_shown_as_zero(fetched):
     fetched(_bytes({"bids": [{"price": "-0", "size": "5"}], "asks": []}))
     price = polymarket.get_order_book(token_id="a")["data"]["bids"][0]["price"]
     assert price == 0 and math.copysign(1, price) == 1
+
+
+def _listed(**fields):
+    """The outcomes of a market as listed, by name: (price, buy_price or "absent")."""
+    row = {"active": True, "closed": False, **_MARKET, **fields}
+    outcomes = poly_connector._normalize_market(row)["outcomes"]
+    return {o["name"]: (o["price"], o.get("buy_price", "absent")) for o in outcomes}
+
+
+def test_a_listing_gives_what_a_buyer_pays_for_each_outcome():
+    """Dallas at Golden State on Dec 22, 2026: listed 57.5 and 42.5, but the offers were 58 and 43."""
+    assert _listed(outcomes=["Mavericks", "Warriors"], outcomePrices=["0.575", "0.425"], bestBid=0.57, bestAsk=0.58) == {
+        "Mavericks": (0.575, 0.58),
+        "Warriors": (0.425, 0.43),
+    }
+
+
+@pytest.mark.parametrize(
+    "quotes, buy_prices",
+    [
+        ({"bestBid": 0.41, "bestAsk": 0.43}, (0.43, 0.59)),
+        # Ten cents apart is the widest book whose offers are given.
+        ({"bestBid": 0.3, "bestAsk": 0.4}, (0.4, 0.7)),
+        ({"bestBid": 0.3, "bestAsk": 0.401}, ("absent", "absent")),
+        # Ausar Thompson over 4.5 points, Dec 22, 2026: the two sides would read 97 and 99.
+        ({"bestBid": 0.01, "bestAsk": 0.97}, ("absent", "absent")),
+        # Nobody sells one of the outcomes.
+        ({"bestBid": None, "bestAsk": 0.001}, ("absent", "absent")),
+        ({"bestBid": 0, "bestAsk": 0.001}, ("absent", "absent")),
+        ({"bestBid": 0.999, "bestAsk": 1}, ("absent", "absent")),
+        # Not a quote: the listing says nothing about a buyer's price.
+        ({}, ("absent", "absent")),
+        ({"bestBid": 0, "bestAsk": 1}, ("absent", "absent")),
+        ({"bestBid": "x", "bestAsk": "1.3"}, ("absent", "absent")),
+        # A crossed pair is no book.
+        ({"bestBid": 0.6, "bestAsk": 0.5}, ("absent", "absent")),
+        # A market that no longer trades keeps its last prices only.
+        ({"bestBid": 0.41, "bestAsk": 0.43, "closed": True}, ("absent", "absent")),
+        ({"bestBid": 0.41, "bestAsk": 0.43, "active": False}, ("absent", "absent")),
+        # The quotes are the first outcome's; a third outcome has none of its own.
+        ({"bestBid": 0.41, "bestAsk": 0.43, "outcomes": ["A", "B", "C"]}, ("absent", "absent")),
+    ],
+)
+def test_only_a_two_sided_book_with_near_quotes_has_buy_prices(quotes, buy_prices):
+    listed = [o.get("buy_price", "absent") for o in poly_connector._normalize_market({"active": True, "closed": False, **_MARKET, **quotes})["outcomes"]]
+    assert tuple(listed[:2]) == buy_prices

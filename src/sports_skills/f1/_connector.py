@@ -1667,16 +1667,6 @@ def get_driver_comparison(request_data):
                         h2h_race[drv] = 0
 
                     ds = driver_stats[drv]
-                    ds["points"] += pts
-                    ds["races"] += 1
-                    if pos == 1:
-                        ds["wins"] += 1
-                    if pos <= 3:
-                        ds["podiums"] += 1
-                    if _is_dnf(row.get("Status", "")):
-                        ds["dnfs"] += 1
-                    ds["quali_positions"].append(grid)
-                    ds["race_positions"].append(pos)
 
                     # Pace from laps
                     drv_laps = laps[
@@ -1768,6 +1758,19 @@ def get_driver_comparison(request_data):
                 f"Available drivers: {', '.join(abbrevs)}",
             }
 
+        # Points and wins are a driver's own season. Only the races both drove were added up here, so
+        # Leclerc had 340 points for 2024 beside Sainz, who missed one race, and 356 in the standings.
+        for _, row in races[races["Abbreviation"].isin(list(driver_stats))].iterrows():
+            ds = driver_stats[row["Abbreviation"]]
+            pos = int(row["Position"]) if pd.notna(row["Position"]) else 99
+            ds["points"] += float(row["Points"]) if pd.notna(row["Points"]) else 0
+            ds["races"] += 1
+            ds["wins"] += pos == 1
+            ds["podiums"] += pos <= 3
+            ds["dnfs"] += bool(_is_dnf(row.get("Status", "")))
+            ds["quali_positions"].append(int(row["GridPosition"]) if pd.notna(row["GridPosition"]) else 99)
+            ds["race_positions"].append(pos)
+
         for _, row in _result_rows("sprint_results", year, rounds).iterrows():
             if row["Abbreviation"] in driver_stats:
                 pts = float(row["Points"]) if pd.notna(row["Points"]) else 0
@@ -1822,6 +1825,10 @@ def get_driver_comparison(request_data):
                 "drivers": driver_summaries,
                 "per_race": per_race,
                 "races_compared": len(per_race),
+                **({} if event else {"note": (
+                    "points, wins, podiums, races, dnfs and average positions are each driver's own season. "
+                    f"The head-to-heads and the pace cover only the races both drove: {len(per_race)}."
+                )}),
             },
             "message": f"Driver comparison: {driver1} vs {driver2} in {year}"
             + (f" {event}" if event else " (full season)"),

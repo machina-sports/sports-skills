@@ -24,12 +24,13 @@ from sports_skills._espn_base import (
     espn_request,
     espn_summary,
     espn_team_id,
+    espn_team_schedule,
     espn_web_request,
     event_season_type,
     fetch_season,
     fill_team_divisions,
+    game_name,
     leaders_limit,
-    merge_schedule_pages,
     name_subject,
     normalize_boxscore,
     normalize_core_stats,
@@ -43,11 +44,15 @@ from sports_skills._espn_base import (
     normalize_team_schedule,
     normalize_team_stats,
     normalize_transactions,
+    other_team_games,
+    past_season_note,
     playoff_race,
-    schedule_bookends,
     scoreboard_coverage,
+    season_bookends,
+    season_leaders,
     standings_fields,
     team_logo,
+    within_schedule_time,
 )
 
 logger = logging.getLogger("sports_skills.mlb")
@@ -91,7 +96,7 @@ def _normalize_event(espn_event):
 
     return {
         "id": str(espn_event.get("id", "")),
-        "name": espn_event.get("name", ""),
+        "name": game_name(espn_event, comp),
         "short_name": espn_event.get("shortName", ""),
         "status": ESPN_STATUS_MAP.get(status_type, status_type),
         "status_detail": status_detail,
@@ -265,6 +270,7 @@ def _normalize_game_summary(summary_data):
             "name": summary_data.get("gameInfo", {}).get("venue", {}).get("fullName", ""),
             "city": summary_data.get("gameInfo", {}).get("venue", {}).get("address", {}).get("city", ""),
         },
+        **({"neutral_site": True} if comp.get("neutralSite") is True else {}),
     }
 
     # Competitors from header
@@ -357,6 +363,7 @@ def _normalize_news(espn_data):
 # ============================================================
 
 
+@within_schedule_time
 def get_scoreboard(request_data):
     """Get live/recent MLB scores."""
     params = request_data.get("params", {})
@@ -466,9 +473,10 @@ def _echo_season(requested, data):
             return int(requested)
         except (TypeError, ValueError):
             return requested
-    return data.get("season", {}).get("year", "")
+    return (data.get("requestedSeason") or data.get("season", {})).get("year", "")
 
 
+@within_schedule_time
 def get_team_schedule(request_data):
     """Get schedule for a specific MLB team."""
     params = request_data.get("params", {})
@@ -480,18 +488,14 @@ def get_team_schedule(request_data):
     if unknown:
         return unknown
 
-    espn_params = {}
-    if season:
-        espn_params["season"] = season
-
-    data = espn_request(SPORT_PATH, f"teams/{team_id}/schedule", espn_params or None)
-    data = merge_schedule_pages([data], team_id, season)
+    data = espn_team_schedule(SPORT_PATH, team_id, season, params.get("season_type"))
     data = normalize_team_schedule(data, team_id, SPORT_PATH, _normalize_event)
     if data.get("error"):
         return data
     events = data["events"]
 
     team_info = data.get("team", {})
+    past = past_season_note(season, SPORT_PATH, data)
     return {
         "team": {
             "id": str(team_info.get("id", team_id)),
@@ -499,10 +503,13 @@ def get_team_schedule(request_data):
             "abbreviation": team_info.get("abbreviation", ""),
         },
         "events": events,
-        **schedule_bookends(events),
+        **season_bookends(SPORT_PATH, _normalize_event, events, team_id, season, params.get("season_type")),
+        # What the other team plays today has no place beside a past season, also when its page has no games.
+        **({} if past else other_team_games(SPORT_PATH, team_id, events)),
         # Prefer the requested season: ESPN's envelope reports the *current*
         # season regardless of the season filter applied to the events.
         "season": _echo_season(season, data),
+        **past,
         "count": len(events),
     }
 
@@ -569,6 +576,7 @@ def get_news(request_data):
     return espn_news(SPORT_PATH, 10, team_id, _normalize_news)
 
 
+@within_schedule_time
 def get_schedule(request_data):
     """Get MLB schedule for a date."""
     params = request_data.get("params", {})
@@ -762,6 +770,9 @@ def get_team_stats(request_data):
     if data.get("error"):
         return data
     result = normalize_team_stats(data, SPORT_PATH)
+    leaders = season_leaders(SPORT_PATH, team_id, season_year, season_type)
+    if leaders:
+        result = {"season_leaders": leaders, **result}
     if season_note:
         result["warnings"] = [season_note]
     result["team_id"] = str(team_id)

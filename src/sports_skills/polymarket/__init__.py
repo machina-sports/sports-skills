@@ -278,16 +278,18 @@ def search_markets(
     sports_market_types: str | None = None,
     tag_id: int | None = None,
     limit: int = 20,
+    lists_only: bool = False,
 ) -> dict:
-    """Find sports markets by keyword, sport, or market type.
+    """Find sports markets, games and futures, by keyword, sport, or market type.
 
     Args:
-        query: Keyword to match (e.g. 'Lakers', 'Leeds', 'Bayern').
+        query: Keyword to match (e.g. 'Lakers', 'Leeds', 'Super Bowl').
         sport: Sport code to filter by league (e.g. 'nba', 'epl', 'nfl').
             Use get_sports_config() to see all available codes.
         sports_market_types: Filter by type ('moneyline', 'spreads', 'totals').
         tag_id: Tag ID (default: 1 = Sports).
         limit: Max results (default: 20, max: 100).
+        lists_only: Never ask Polymarket's own search, which finds a future the lists do not name.
     """
     return _search_markets(
         _req(
@@ -296,6 +298,7 @@ def search_markets(
             sports_market_types=sports_market_types,
             tag_id=tag_id,
             limit=limit,
+            lists_only=lists_only,
         )
     )
 

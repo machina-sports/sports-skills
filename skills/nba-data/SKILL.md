@@ -63,8 +63,8 @@ ESPN names an NBA season by the year it ends: 2026-27 is `2027`, so in February 
 | `get_team_roster` | Full roster for a team |
 | `get_team_schedule` | Schedule for a specific team |
 | `get_schedule_strength` | Every team's remaining schedule ranked by its opponents' records: hardest, easiest, ties, and back-to-backs left. One call; `conference` narrows it to a conference or division |
-| `get_team_scoring` | Team scoring over the last 1 to 10 completed games: ranked player totals and each game's leaders |
-| `get_game_summary` | Detailed box score and scoring plays |
+| `get_team_scoring` | Team scoring over the last 1 to 10 completed games only: ranked player totals and each game's leaders. Not the season's totals or record |
+| `get_game_summary` | Top players of the game and each team, detailed box score and scoring plays |
 | `get_leaders` | NBA statistical leaders |
 | `get_news` | NBA news articles |
 | `get_play_by_play` | Full play-by-play for a game |
@@ -76,7 +76,7 @@ ESPN names an NBA season by the year it ends: 2026-27 is `2027`, so in February 
 | `get_transactions` | Recent transactions |
 | `get_futures` | Futures/odds markets |
 | `get_depth_chart` | Depth chart for a team |
-| `get_team_stats` | Team statistical profile |
+| `get_team_stats` | Team statistical profile, and who leads the team in points, rebounds and assists over the season |
 | `get_team_rankings` | Every team ranked by one stat, such as points allowed |
 | `get_player_status` | One player now: current team, season and career stats, injury listing, latest game with stat line, next game. Use it first for any question about one player |
 | `get_hot_players` | Who is hot: players ranked by their averages over the last 7, 15 or 30 days, next to their season averages, and the biggest rises. `max_rostered=50` finds fantasy waiver pickups |

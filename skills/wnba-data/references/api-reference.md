@@ -31,13 +31,15 @@ Get schedule for a specific team.
 - `season` (int, optional): Season year
 - `season_type` (str, optional): `regular`, `postseason` (alias `playoffs`), `preseason`, or `all` (regular + postseason). Omitted, ESPN returns every game (preseason and exhibitions included); each row's `season_type` says which.
 
-Returns `events[]` with opponent, date, score (if played), and venue.
+Returns `events[]` with opponent, date, score (if played), and venue. `last_game` and `next_game` are the season's, playoffs included, also when `events` has the regular season only.
 
 ### get_game_summary
 Get detailed box score and scoring plays.
 - `event_id` (str, required): ESPN event ID
 
-Returns `game_info`, `competitors`, `boxscore` (stats per player), `scoring_plays`, and `leaders`.
+Returns `game_info`, `competitors`, `player_tops`, `boxscore` (stats per player), `scoring_plays`, and `leaders`.
+
+`player_tops` names who has the most points, rebounds and assists in the game (`game`) and on each team (`by_team`), with every player who is level. `leaders` is ESPN's own list and names one player a team.
 
 ### get_leaders
 Get WNBA statistical leaders (points, rebounds, assists, etc.).
@@ -111,13 +113,15 @@ Get full team statistical profile for a season.
 - `season_type` (int, optional): 2=regular (default), 3=postseason.
 
 Returns `key_stats` (the main numbers, with a league rank where ESPN's ranks the league) and `categories[]` with detailed stats including value, rank, and per-game averages.
+`season_leaders` has the top three in points, rebounds and assists by average per game, each with the season's total and
+games. When somebody else has the most in total, its `note` names both and the games of each.
 
 ### get_player_status
 Find one player's current team, latest game, next game and injury listing in one call. Use it first for "is he playing tonight?", "how did he do?" or "what team is he on?": players change teams, so never assume the team.
 - `player_name` (str, required): Full or partial name.
 - `timezone` (str, optional): IANA zone for `day` and `local_start`. Defaults to `America/New_York`.
 
-Returns `player` (`player_id` is ESPN's athlete id), `team`, `last_game` (the team's latest finished game; `played` says whether the player has a stat line from it, and `stats` is that line), `last_played` (the player's own latest game, when it is another one), `next_game` (`status` `live` when it is being played now), `injury` (from the player's own page, or null), `season_stats` (ESPN's short line for `season`: `regular_season`, `career` and, when it has them, `postseason` and `last_5_games`; or null), `other_players` (other matches for the name) and `summary` in words. A source that could not be read is named in `unavailable`. No listed injury does not confirm that a player will play.
+Returns `player` (`player_id` is ESPN's athlete id), `team`, `last_game` (the team's latest finished game; `played` says whether the player has a stat line from it, and `stats` is that line), `last_played` (the player's own latest game, when it is another one), `next_game` (once it has started it has `played` and `stats` too, with the numbers so far), `injury` (from the player's own page, or null), `season_stats` (ESPN's short line for `season`: `regular_season`, `career` and, when it has them, `postseason` and `last_5_games`; or null), `other_players` (other matches for the name) and `summary` in words. A source that could not be read is named in `unavailable`. No listed injury does not confirm that a player will play.
 
 ### get_player_stats
 Get full player statistical profile for a season.

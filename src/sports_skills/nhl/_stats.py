@@ -126,6 +126,35 @@ def _request(url: str, ttl: int = 600) -> dict[str, Any] | list:
     return data
 
 
+def day_marks(day: str) -> tuple[int, dict[str, list[tuple[str, str, int]]]]:
+    """A day's goals counted, and every player's points and assists: ``{"points": [(player, club, value)]}``.
+
+    One quick try: a scoreboard waits for it. The shootout's deciding goal is in the count, as it is in
+    the score, and is nobody's point.
+    """
+    digits = day.replace("-", "")
+    url = f"{_API_BASE}/score/{digits[:4]}-{digits[4:6]}-{digits[6:]}"
+    raw, err = _http_fetch(url, headers=_NHL_HEADERS, rate_limiter=_nhl_rate_limiter, timeout=2, max_retries=0)
+    if err:
+        raise _NhlStatsError(err.get("message", "request failed"))
+    count, names, clubs = 0, {}, {}
+    marks: dict[str, dict[Any, int]] = {"points": {}, "assists": {}}
+    for game in json.loads(raw.decode())["games"]:
+        club = {game[side]["abbrev"]: _default(game[side]["name"]) for side in ("awayTeam", "homeTeam")}
+        for goal in game.get("goals") or []:
+            count += 1
+            if goal["periodDescriptor"]["periodType"] == "SO":
+                continue
+            names[goal["playerId"]] = f"{_default(goal['firstName'])} {_default(goal['lastName'])}"
+            for player, earned in [(goal, ("points",)), *((helper, ("points", "assists")) for helper in goal.get("assists") or [])]:
+                key = player["playerId"]
+                names.setdefault(key, _default(player["name"]))
+                clubs[key] = club[goal["teamAbbrev"]]
+                for name in earned:
+                    marks[name][key] = marks[name].get(key, 0) + 1
+    return count, {name: [(names[key], clubs[key], value) for key, value in players.items()] for name, players in marks.items()}
+
+
 def _current_season_start_year() -> int:
     """The season identified by its starting year (Oct-June)."""
     now = datetime.now()
@@ -203,6 +232,12 @@ def _fold(text: Any) -> str:
     """Lowercase and strip diacritics for name matching."""
     normalized = unicodedata.normalize("NFKD", str(text))
     return normalized.encode("ascii", "ignore").decode().lower()
+
+
+def short_name(name: str) -> str:
+    """``"a laferriere"`` for "Alex Laferriere" and for "A. Laferriere": the NHL's goals name who assisted by the initial."""
+    first, _, last = _fold(name).partition(" ")
+    return f"{first[:1]} {last}"
 
 
 def _default(value: Any) -> Any:

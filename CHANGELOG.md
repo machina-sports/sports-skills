@@ -1,3 +1,177 @@
+## [0.45.35]
+
+0.45.10 to 0.45.34 were tagged but not published. Their changes, listed below, are first published in 0.45.35.
+
+### Added
+- **wnba, nhl, mlb, nfl, cfb, cbb: `get_team_stats` has `season_leaders`,** as it does for the NBA since 0.45.34: the players who lead the team over the season, each with total and games.
+- **football: `get_head_to_head` has a `note`** that names the league and the seasons it counts, and those that could not be read. It is not the all-time record.
+
+### Changed
+- **nba, wnba, nhl, mlb, nfl, cfb, cbb: a league's schedule or scoreboard of a day gives up after twelve seconds** when ESPN hangs. It could take 65.
+
+### Fixed
+- **f1: a driver comparison counts each driver's whole season.** Points, wins and podiums covered only the races both drove: 340 points for a driver who had 356.
+- **nhl: `get_scoreboard` names every player level with the day's best** in points and assists. ESPN has one player a team.
+- **cfb, nfl: a numbered week is the regular season's,** also during the bowls and the playoffs. Week 1 returned the bowls, other weeks nothing.
+
+## [0.45.34]
+
+0.45.10 to 0.45.33 were tagged but not published. Their changes, listed below, are first published in 0.45.34.
+
+### Added
+- **nba: `get_team_scoring` and `get_team_stats` have `season_leaders`:** the top three of the team in points, rebounds and assists by average per game, each with the season's total and games. When somebody else has the most in total, the note names that player.
+- **nba: `get_team_scoring` gives `points_per_game` for each player,** so a player who missed games is not behind on points alone.
+
+### Fixed
+- **nba: `get_team_scoring` says that its wins, losses, games and players cover only the team's last games.** Their sum was read as the season's: "268 points in 10 games this season". When the season's leaders cannot be read, the note says so.
+- **nba, nhl, nfl, mlb, cfb, cbb: a past season without games no longer has today's games of the other team,** and its note says that the last game is there only when there is one.
+
+## [0.45.33]
+
+0.45.10 to 0.45.32 were tagged but not published. Their changes, listed below, are first published in 0.45.33.
+
+### Added
+- **nfl: `get_team_stats` has `top_scorers`:** the points each player scored himself for this team in the season, and through which week. They are added up from nflverse's game rows, so a traded player's points stay with the team he scored them for. When nflverse does not answer in six seconds, the field is left out.
+- **nfl: `get_nflverse_player_stats` rows have `points_scored`.** A touchdown pass is the catcher's.
+- **nfl, cfb: `get_schedule` has a `season_note` for a past season,** as `get_team_schedule` has.
+- **nba, nhl, nfl, mlb: `get_team_schedule` has `other_team_games` for the Kings, Panthers, Jets, Rangers, Cardinals and Giants:** what the team of the same name in another league plays today or played yesterday.
+- **markets: `not_listed_are` on the board of all sports:** what the college games are that are only counted, and when the first and last of them start.
+
+### Changed
+- **markets: the board of all sports lists up to ten college games without a ranked team in full.** Bigger days still count them.
+- **`get_team_schedule` has twelve seconds in all.** With ESPN hanging, it took 66 seconds.
+
+### Fixed
+- **nfl: the nflverse functions take an empty text and week 0 as "not given".** A season's stats were refused with "has no week column".
+- **nhl: a goalie's goals and assists count in `player_tops`.** They come from the scoring plays, by athlete id. When the plays and the box score disagree, the category is left out and `player_tops_withheld` says why.
+
+## [0.45.32]
+
+0.45.10 to 0.45.31 were tagged but not published. Their changes, listed below, are first published in 0.45.32.
+
+### Added
+- **cfb, cbb: `get_team_schedule` has `other_team_games`:** what the school's other team, basketball or football, plays today or played yesterday, with the result. ESPN gives a school one team id for both sports. When that page cannot be read, its `note` says so.
+- **nfl, cfb, mlb, wnba, and earlier seasons of nba, nhl and cbb: `get_team_schedule` has a `season_note` for a past season:** which season is being played now and the `season` to ask for. While a season is being played, it also names the team's last game, with its result and day.
+- **markets: a game on neutral ground has `home_team_on_paper`** in `get_sport_schedule(view="board")`.
+
+### Changed
+- **mlb, wnba, nba, nhl, cbb: `last_game`, `next_game` and `playoff_series` of `get_team_schedule` are the whole season's, playoffs included,** as they are for college football since 0.45.31. `events` is still the part asked for.
+
+### Fixed
+- **`season` of a team schedule is the season of its games.** A past season's schedule carried the current one.
+- **Standings asked for a season that has not started keep the season they are from,** with a note. They carried the season asked for.
+- **A regular-season doubleheader is not a playoff series.** ESPN names its games "Doubleheader - Game 1".
+
+## [0.45.31]
+
+0.45.10 to 0.45.30 were tagged but not published. Their changes, listed below, are first published in 0.45.31.
+
+### Added
+- **nba, wnba, nhl, cbb: `get_game_summary` has `player_tops`:** who has the most points, rebounds and assists (goals, assists and points in hockey) in the game and on each team, everyone level named. ESPN's own `leaders` name one player a team.
+- **nfl, cfb: `player_points` has `most_by_team`,** the top scorer of each team or everyone tied for it.
+- **A game that neither team hosts has `neutral_site`:** `true` in the `game_info` of `get_game_summary`, and the place's name in `get_sport_schedule(view="board")`.
+- **markets: `get_game_lines` for `cfb` finds a bowl by its name,** such as "New Orleans Bowl". A name that is not one bowl on ESPN's page says to ask with the two schools, not that the line is not open.
+
+### Changed
+- **A game that ESPN marks as on neutral ground is titled "A vs B", not "A at B" or "A @ B".** Every other game keeps its title. Home and away, tickers and prices stay the same.
+- **nba, nhl, cbb, nfl, cfb: the season fields of the team schedule, standings, futures and season statistics say which year names the season:** the year it ends for the NBA, NHL and college basketball (2027 is 2026-27), the year it starts for the NFL and college football.
+- **nba, nhl, cbb: `get_team_schedule` has a `season_note`** when last season is asked for: which season it is, and that no game of the current one is in it.
+- **`get_game_lines` for a bowl asked by its name says first which two schools play in it.** Arizona, Texas, Liberty and New Mexico are bowls and also schools that play in another one.
+
+### Fixed
+- **cfb: `last_game` and `next_game` of `get_team_schedule` are the whole season's, bowls included.** The regular season alone said that a team had no next game on the day of its bowl, and named its last regular game after the bowl. `events` is still the part asked for.
+
+## [0.45.30]
+
+0.45.10 to 0.45.29 were tagged but not published. Their changes, listed below, are first published in 0.45.30.
+
+### Added
+- **markets: a league on `get_sport_schedule(view="board")` that leaves games out has `not_listed_status`:** how many of them are finished, being played or still to come.
+- **nfl, cfb: `get_game_summary` has `player_points`:** every player's points, worked out from the scoring plays, and the top scorer or everyone tied for it. The box score has a points column for kickers only. When the plays do not add up to the score, it names nobody and says so.
+
+### Changed
+- **markets: `get_game_lines` names a spread's favorite only when its line says so:** both prices from 40 to 60 cents, and not within a cent of the other team's line at the same number. Many NHL main lines are neither, and the winner price tells who is favored.
+- **polymarket: `spread` comes from the same order book read as the prices beside it.**
+- **Recorded replies to requests with a body are kept apart by the body.** Order-book reads recorded with 0.45.29 or earlier have to be recorded again.
+
+### Fixed
+- **nfl, cfb: `get_scoreboard` ignores `week` when a `date` is given.** Asked for both, ESPN sent an empty list for a day with games, or a whole bowl season for week 1.
+- **`best_of_day` says in `note` only what its answer has.** A hockey day before its first goal got a note about points and rebounds. While a game is being played, the note says that saves count finished games only.
+
+## [0.45.29]
+
+0.45.10 to 0.45.28 were tagged but not published. Their changes, listed below, are first published in 0.45.29.
+
+### Added
+- **`get_scoreboard` of nba, wnba, nhl and cbb has `best_of_day`:** the most points, rebounds and assists of the day (goals, assists, points and saves in hockey), its biggest win and its closest game, worked out from every game. Players of different teams who are level are all listed; a teammate level with the leader is not, except for goals, and `note` says so. `games` says how many games are final.
+- **cbb: scoreboards have `day`.** nfl and cfb scoreboards have it when a date is asked for, also when the day has no game.
+
+### Changed
+- **markets: `get_game_lines` titles NBA, NFL and NHL games "Portland at Boston".** Kalshi writes "Portland vs Boston", which does not say who is at home. The Super Bowl, college games and soccer keep Kalshi's title.
+
+## [0.45.28]
+
+0.45.10 to 0.45.27 were tagged but not published. Their changes, listed below, are first published in 0.45.28.
+
+### Added
+- **polymarket: `search_markets` finds futures by their usual names.** "Super Bowl" finds "Pro Football: 2027 Champion". When the lists have fewer than `limit` markets with the keyword in their name, or only futures, it also asks Polymarket's own search. `lists_only` skips that. A game's winner comes before its other lines.
+- **polymarket: each listed market has `price_at`,** when its prices were true.
+- **markets: `scan_ev` says how many games have started, are over or are left,** in `games_started`, `games_over` and `games_left`.
+
+### Changed
+- **polymarket: every listing takes its prices from the order books at the time of the call.** The listing service's own prices can be five minutes old. They stay, with their own time, when the books cannot be read within 3 seconds.
+- **An empty Polymarket search says that none was found,** not that there is none. `search_entity` says the same.
+- **markets: `get_game_lines` says what its main lines mean:** an over/under with both prices near 50 cents favors neither side, and the team named in a spread is the favorite.
+
+### Fixed
+- **markets: `scan_ev` no longer reads as if no game had a price** when every game of the date has started.
+
+## [0.45.27]
+
+0.45.10 to 0.45.26 were tagged but not published. Their changes, listed below, are first published in 0.45.27.
+
+### Added
+- **`get_player_status` has a player's numbers while the game is on and right after it.** A game in progress has `score`, `played` and `stats` in `next_game`, from ESPN's box score. A game that has just ended has the player's line in `last_game` before ESPN's game log gets it.
+
+### Changed
+- **The summary of `get_player_status` names both teams with a live score,** says the clock is the time left, and says "Just finished" when the game is over.
+- **markets: `main_line` of `get_game_lines` is always one of the lines shown,** with both prices quoted and adding up to 120 cents or less. A game without such a line has no `main_line`.
+
+### Fixed
+- **nba: `get_player_live_stats` answers when NBA.com cannot be read,** with `get_player_status`.
+- **nba: the official injury report also counts during the game,** not only before it.
+- **`playoff_series` counts a series by its two teams,** as ESPN can label one series two ways ("AL Wild Card - Game 1", "ALWC - Game 2"). A series is left out when its count is not certain.
+
+## [0.45.26]
+
+0.45.10 to 0.45.25 were tagged but not published. Their changes, listed below, are first published in 0.45.26.
+
+### Added
+- **nba, nhl, mlb, wnba: `get_team_schedule` says who won a playoff series and by how much,** in `playoff_series` of `schedule_bookends`. A playoff game carries its name in `event_note` ("NBA Finals - Game 5"). NHL and MLB schedules also take `season_type`.
+- **markets: `get_game_lines` names a game's `main_line`,** the line nearest an even price, when one game is asked for.
+- **A scoring play has `score_value`,** the points it was worth, in game summaries.
+
+### Changed
+- **`get_schedule_strength` names who comes next** in most and fewest back-to-backs left.
+- **markets: `scan_ev` asked about two teams rules out a game that one of them is not in** ("Boston vs Lakers" on a day they play others).
+
+### Fixed
+- **`get_team_schedule` no longer refuses a season with a postponed or canceled game.** Such a game has no score, where ESPN sends 0-0.
+- **football: a team's sooner game in `get_team_schedule` is called suspended when it is,** and is no longer said to be in another competition when it is not.
+
+## [0.45.25]
+
+0.45.10 to 0.45.24 were tagged but not published. Their changes, listed below, are first published in 0.45.25.
+
+### Added
+- **polymarket: a two-way market's outcomes also carry `buy_price`,** what a buyer pays. `price` is still the middle of the book. `buy_price` is missing when the book is one-sided or more than 10 cents wide.
+
+### Changed
+- **markets: `search_entity` gives Polymarket at what a buyer pays** when its book gives a price to buy at. `price_kind` on its Polymarket rows says which price it is: `book_ask`, or `outcome_price` for the listing's own.
+
+### Fixed
+- **markets: `get_game_lines` finds a college team asked with its mascot** ("Washington Huskies").
+
 ## [0.45.24]
 
 0.45.10 to 0.45.23 were tagged but not published. Their changes, listed below, are first published in 0.45.24.

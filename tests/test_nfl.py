@@ -414,7 +414,11 @@ def test_scoreboard_week_of_a_past_season(monkeypatch):
     _connector.get_scoreboard({"params": {"season": 2024, "week": 5}})
     _connector.get_scoreboard({"params": {"season": 2024, "week": 22}})
     _connector.get_scoreboard({"params": {"week": 5}})
-    assert calls == [{"dates": "2024", "week": 5}, {"dates": "2024", "seasontype": 3, "week": 4}, {"week": 5}]
+    assert calls == [
+        {"dates": "2024", "seasontype": 2, "week": 5},
+        {"dates": "2024", "seasontype": 3, "week": 4},
+        {"seasontype": 2, "week": 5},
+    ]
 
 
 _TEAMS = {"sports": [{"leagues": [{"teams": [{"team": {"id": "2", "displayName": "Buffalo Bills"}}]}]}]}

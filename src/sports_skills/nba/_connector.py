@@ -13,6 +13,7 @@ from concurrent.futures import TimeoutError as FutureTimeout
 from zoneinfo import ZoneInfo
 
 from sports_skills._espn_base import (
+    _LEADERS_SECONDS,
     _USER_AGENT,
     ESPN_STATUS_MAP,
     _cache_get,
@@ -20,6 +21,7 @@ from sports_skills._espn_base import (
     _end_year_season,
     _http_fetch,
     _resolve_leaders,
+    best_of_day,
     broadcast_names,
     competitor_record,
     default_standings_season,
@@ -36,6 +38,7 @@ from sports_skills._espn_base import (
     event_season_type,
     fetch_season,
     fill_team_divisions,
+    game_name,
     latest_completed_games,
     leaders_limit,
     name_subject,
@@ -51,13 +54,18 @@ from sports_skills._espn_base import (
     normalize_team_schedule,
     normalize_team_stats,
     normalize_transactions,
+    other_team_games,
+    past_season_note,
+    player_tops,
     playoff_race,
-    schedule_bookends,
     scoreboard_coverage,
+    season_bookends,
+    season_leaders,
     season_span,
     standings_fields,
     team_logo,
     verify_final_summary,
+    within_schedule_time,
 )
 from sports_skills.nba import _cdn as nba_cdn
 from sports_skills.nba._injury_report import official_injury_report
@@ -130,7 +138,7 @@ def _normalize_event(espn_event):
 
     return {
         "id": str(espn_event.get("id", "")),
-        "name": espn_event.get("name", ""),
+        "name": game_name(espn_event, comp),
         "short_name": espn_event.get("shortName", ""),
         "status": ESPN_STATUS_MAP.get(status_type, status_type),
         "status_detail": status_detail,
@@ -327,6 +335,7 @@ def _normalize_game_summary(summary_data):
             "name": summary_data.get("gameInfo", {}).get("venue", {}).get("fullName", ""),
             "city": summary_data.get("gameInfo", {}).get("venue", {}).get("address", {}).get("city", ""),
         },
+        **({"neutral_site": True} if comp.get("neutralSite") is True else {}),
     }
 
     # Competitors from header
@@ -390,6 +399,7 @@ def _normalize_game_summary(summary_data):
     return {
         "game_info": game_info,
         "competitors": competitors,
+        **player_tops("basketball", box_teams, live=comp.get("status", {}).get("type", {}).get("completed") is False),
         "boxscore": box_teams,
         "scoring_plays": scoring_plays,
         "leaders": leaders,
@@ -427,6 +437,7 @@ def _normalize_news(espn_data):
 # ============================================================
 
 
+@within_schedule_time
 def get_scoreboard(request_data):
     """Get live/recent NBA scores."""
     params = request_data.get("params", {})
@@ -454,6 +465,7 @@ def get_scoreboard(request_data):
     day_info = data.get("day", {})
 
     return {
+        **best_of_day(data),
         "events": events,
         **scoreboard_coverage(data),
         # ESPN leaves "day" empty for an explicit date; the slate is that date.
@@ -547,9 +559,10 @@ def _echo_season(requested, data):
             return int(requested)
         except (TypeError, ValueError):
             return requested
-    return data.get("season", {}).get("year", "")
+    return (data.get("requestedSeason") or data.get("season", {})).get("year", "")
 
 
+@within_schedule_time
 def get_team_schedule(request_data):
     """Get schedule for a specific NBA team."""
     params = request_data.get("params", {})
@@ -570,6 +583,7 @@ def get_team_schedule(request_data):
     events = data["events"]
 
     team_info = data.get("team", {})
+    past = past_season_note(season, SPORT_PATH, data)
     return {
         "team": {
             "id": str(team_info.get("id", team_id)),
@@ -577,10 +591,13 @@ def get_team_schedule(request_data):
             "abbreviation": team_info.get("abbreviation", ""),
         },
         "events": events,
-        **schedule_bookends(events),
+        **season_bookends(SPORT_PATH, _normalize_event, events, team_id, season, params.get("season_type"), ("2", "5", "3")),
+        # What the other team plays today has no place beside a past season, also when its page has no games.
+        **({} if past else other_team_games(SPORT_PATH, team_id, events)),
         # Prefer the requested season: ESPN's envelope reports the *current*
         # season regardless of the season filter applied to the events.
         "season": _echo_season(season, data),
+        **past,
         "count": len(events),
     }
 
@@ -658,6 +675,10 @@ def _recent_scoring(pool, deadline, team_id, limit, season, season_type):
             "message": f"Only {len(window)} completed games in this season selection; requested {limit}.",
         }
     ids = [event["id"] for event in window]
+    part = {"all": 2, "regular": 2, "postseason": 3, "playoffs": 3}.get(season_type)
+    # The box scores take turns with this page at ESPN: it may take as long as they do, but not hold them up.
+    leaders_by = min(deadline, time.monotonic() + _LEADERS_SECONDS)
+    leaders = part and pool.submit(season_leaders, SPORT_PATH, team_id, schedule["season"], part, seconds=2 * _LEADERS_SECONDS)
 
     # Only fetch the chosen finals. Reconcile in schedule order even when a
     # later row finishes first, so a failed read never promotes an older game.
@@ -699,7 +720,18 @@ def _recent_scoring(pool, deadline, team_id, limit, season, season_type):
             total["points"] += player["points"]
             total["games_played"] += 1
             total["by_event"][event_id] = player["points"]
+    for total in totals.values():
+        total["points_per_game"] = round(total["points"] / total["games_played"], 1)
+    # The sum of ten games was given as the season's: "268 points in 10 games this season".
+    try:
+        leaders = leaders and leaders.result(timeout=max(0, leaders_by - time.monotonic()))
+    except (FutureTimeout, TimeoutError):
+        leaders = None  # the last games stand without them
+    note = f"Only the team's last {'game' if limit == 1 else f'{limit} games'}: wins, losses, games and players are not the season's."
     return {
+        "note": f"{note} Who leads the team over the season is in season_leaders." if leaders
+        else f"{note} The season's leaders could not be read: don't give these totals as the season's.",
+        **({"season_leaders": leaders} if leaders else {}),
         "team": schedule["team"],
         "season": schedule["season"],
         "season_type": season_type,
@@ -781,6 +813,7 @@ def get_news(request_data):
     return espn_news(SPORT_PATH, 46, team_id, _normalize_news)
 
 
+@within_schedule_time
 def get_schedule(request_data):
     """Get NBA schedule for a date."""
     params = request_data.get("params", {})
@@ -964,7 +997,8 @@ def _summary_event(summary):
     away, home = teams.get("away"), teams.get("home")
     if away and home:
         header.setdefault("name", f"{away.get('displayName', '')} at {home.get('displayName', '')}")
-        header.setdefault("shortName", f"{away.get('abbreviation', '')} @ {home.get('abbreviation', '')}")
+        word = "VS" if comp.get("neutralSite") is True else "@"  # as ESPN's scoreboard has it
+        header.setdefault("shortName", f"{away.get('abbreviation', '')} {word} {home.get('abbreviation', '')}")
     return header
 
 
@@ -1066,6 +1100,9 @@ def get_team_stats(request_data):
     if data.get("error"):
         return data
     result = normalize_team_stats(data, SPORT_PATH)
+    leaders = season_leaders(SPORT_PATH, team_id, season_year, season_type)
+    if leaders:
+        result = {"season_leaders": leaders, **result}
     if season_note:
         result["warnings"] = [season_note]
     result["team_id"] = str(team_id)

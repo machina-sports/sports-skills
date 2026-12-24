@@ -29,8 +29,9 @@ Returns `athletes[]` with name, position, jersey number, height, weight, experie
 Get schedule for a specific team.
 - `team_id` (str, required): ESPN team ID, abbreviation or name
 - `season` (int, optional): Season year
+- `season_type` (str, optional): `regular`, `postseason` (alias `playoffs`), `preseason`, or `all` (regular + playoffs). Omitted, ESPN returns the regular season only, so playoff games need `postseason` or `all`.
 
-Returns `events[]` with opponent, date, score (if played), and venue.
+Returns `events[]` with opponent, date, score (if played), and venue. `last_game` and `next_game` are the season's, playoffs included, also when `events` has the regular season only. A playoff game has its name in `event_note`, and `playoff_series[]` has the games each side won in every series. `other_team_games` has what a team of the same name in another league plays today or played yesterday, if anything: the Rangers (NHL) and the Cardinals and Giants (NFL).
 
 ### get_game_summary
 Get detailed box score and scoring plays.
@@ -106,13 +107,15 @@ Get full team statistical profile for a season.
 - `season_type` (int, optional): 2=regular (default), 3=postseason.
 
 Returns `key_stats` (the main numbers, with a league rank where ESPN's ranks the league) and `categories[]` (Batting, Pitching, Fielding) with detailed stats including value, rank, and per-game averages.
+`season_leaders` has the top three in home runs, RBI, hits, pitching wins, strikeouts and saves, each with
+their season total and games. Players level with the third are listed too.
 
 ### get_player_status
 Find one player's current team, latest game, next game and injury listing in one call. Use it first for "is he playing tonight?", "how did he do?" or "what team is he on?": players change teams, so never assume the team.
 - `player_name` (str, required): Full or partial name.
 - `timezone` (str, optional): IANA zone for `day` and `local_start`. Defaults to `America/New_York`.
 
-Returns `player` (`player_id` is ESPN's athlete id), `team`, `last_game` (the team's latest finished game; `played` says whether the player has a stat line from it, and `stats` is that line), `last_played` (the player's own latest game, when it is another one), `next_game` (`status` `live` when it is being played now), `injury` (from the player's own page, or null), `season_stats` (ESPN's short line for `season`: `regular_season`, `career` and, when it has them, `postseason` and `last_5_games`; or null), `other_players` (other matches for the name) and `summary` in words. A source that could not be read is named in `unavailable`. No listed injury does not confirm that a player will play.
+Returns `player` (`player_id` is ESPN's athlete id), `team`, `last_game` (the team's latest finished game; `played` says whether the player has a stat line from it, and `stats` is that line), `last_played` (the player's own latest game, when it is another one), `next_game` (once it has started it has `played` and `stats` too, with the numbers so far), `injury` (from the player's own page, or null), `season_stats` (ESPN's short line for `season`: `regular_season`, `career` and, when it has them, `postseason` and `last_5_games`; or null), `other_players` (other matches for the name) and `summary` in words. A source that could not be read is named in `unavailable`. No listed injury does not confirm that a player will play.
 
 ### get_player_stats
 Get full player statistical profile for a season.

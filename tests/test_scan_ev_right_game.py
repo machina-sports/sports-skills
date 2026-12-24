@@ -462,3 +462,131 @@ def test_a_priced_game_is_not_said_to_have_no_confirmed_market(venues):
     data = _scan(sport="nba", date="2026-12-13")["data"]
     assert [row["identifier"] for row in data["opportunities"]] == ["KXNBAGAME-26DEC13DETIND-IND"]
     assert not any("no confirmed market" in row["reason"] for row in data["skipped"])
+
+
+CELTICS = (("Boston Celtics", "BOS"), ("Miami Heat", "MIA"))
+
+
+@pytest.mark.parametrize("query", ["Boston vs Lakers", "Lakers @ Boston", "Philadelphia vs Celtics"])
+def test_a_city_and_a_nickname_that_do_not_meet_are_no_game(venues, query):
+    """'Boston vs Lakers' priced the Lakers' game against Philadelphia: Boston was never checked."""
+    venues.update(
+        games=[_espn_game(*CELTICS, "2026-12-25T19:30Z"), dict(_espn_game(*LAKERS, "2026-12-25T22:00Z"), id="2")],
+        more=[_listing("26DEC25MIABOS", ("BOS", "MIA"), "NBA"), _listing("26DEC25PHILAL", ("LAL", "PHI"), "NBA")],
+        bids={"BOS": ".55", "MIA": ".42", "LAL": ".55", "PHI": ".42"},
+    )
+    result = _scan(sport="nba", date="2026-12-25", query=query)
+    assert result["data"]["opportunities"] == [] and result["data"]["closest"] == []
+    assert result["message"].startswith(f"No game of {query}")
+
+
+@pytest.mark.parametrize("query", ["Philadelphia vs Lakers", "Philly vs Lakers", "LA vs 76ers", "Lakers @ Philadelphia"])
+def test_a_side_that_names_no_other_team_still_prices_the_game(venues, query):
+    venues.update(
+        games=[_espn_game(*CELTICS, "2026-12-25T19:30Z"), dict(_espn_game(*LAKERS, "2026-12-25T22:00Z"), id="2")],
+        more=[_listing("26DEC25MIABOS", ("BOS", "MIA"), "NBA"), _listing("26DEC25PHILAL", ("LAL", "PHI"), "NBA")],
+        bids={"BOS": ".55", "MIA": ".42", "LAL": ".55", "PHI": ".42"},
+    )
+    rows = _scan(sport="nba", date="2026-12-25", query=query)["data"]["opportunities"]
+    assert [row["identifier"] for row in rows] == ["KXNBAGAME-26DEC25PHILAL-LAL"]
+
+
+def _school(game, names):
+    """ESPN's location and short name of each school, home first."""
+    for row, (location, short) in zip(game["competitions"][0]["competitors"], names):
+        row["team"].update(location=location, shortDisplayName=short)
+    return game
+
+
+# A short name naming the school a second time rules nothing out, as before.
+@pytest.mark.parametrize("query", ["UMass vs Akron", "UMass @ Akron", "MASS vs Akron", "Massachusetts vs Akron", "UMass vs Massachusetts Minutemen"])
+def test_espns_short_name_of_a_school_names_it_beside_a_school_it_is_a_word_of(venues, query):
+    """'UMass' is Massachusetts by ESPN's short name, though it is also a word of UMass Lowell."""
+    massachusetts = (("Massachusetts Minutemen", "MASS"), ("Akron Zips", "AKR"))
+    lowell = (("UMass Lowell River Hawks", "UML"), ("Emerson Lions", "EMER"))
+    venues.update(
+        games=[
+            _school(_espn_game(*massachusetts, "2026-12-30T00:00Z"), (("Massachusetts", "UMass"), ("Akron", "Akron"))),
+            dict(_school(_espn_game(*lowell, "2026-12-30T00:00Z"), (("UMass Lowell", "UMass Lowell"), ("Emerson", "Emerson"))), id="2"),
+        ],
+        listing=dict(_listing("26DEC29AKRMASS", ("MASS", "AKR"), "NCAAMB"), title="Akron vs Massachusetts"),
+        bids={"ASS": ".55", "AKR": ".42"},
+    )
+    rows = _scan(sport="cbb", date="2026-12-29", query=query)["data"]["opportunities"]
+    assert [row["identifier"] for row in rows] == ["KXNCAAMBGAME-26DEC29AKRMASS-MASS"]
+
+
+def test_a_word_of_a_short_name_alone_names_no_school(venues):
+    """'Wash' is only part of ESPN's 'Wash St', so it rules nothing out, as before."""
+    washington_state = (("Washington State Cougars", "WSU"), ("Oregon State Beavers", "ORST"))
+    akron = (("Akron Zips", "AKR"), ("Kent State Golden Flashes", "KENT"))
+    venues.update(
+        games=[
+            _school(_espn_game(*washington_state, "2026-12-30T03:00Z"), (("Washington State", "Wash St"), ("Oregon State", "Oregon St"))),
+            dict(_school(_espn_game(*akron, "2026-12-30T00:00Z"), (("Akron", "Akron"), ("Kent State", "Kent St"))), id="2"),
+        ],
+        listing=dict(_listing("26DEC29KENTAKR", ("AKR", "KENT"), "NCAAMB"), title="Kent State vs Akron"),
+        bids={"AKR": ".55", "ENT": ".42"},
+    )
+    rows = _scan(sport="cbb", date="2026-12-29", query="Wash vs Akron")["data"]["opportunities"]
+    assert [row["identifier"] for row in rows] == ["KXNCAAMBGAME-26DEC29KENTAKR-AKR"]
+
+
+NIGHT = "2026-12-22"
+SHARKS = (("Seattle Kraken", "SEA"), ("San Jose Sharks", "SJ"))
+DUCKS = (("Anaheim Ducks", "ANA"), ("Vegas Golden Knights", "VGK"))
+STARS = (("Dallas Stars", "DAL"), ("Calgary Flames", "CGY"))
+
+
+def _night(*games):
+    """Games of one evening: (teams, ESPN status)."""
+    return [{**_espn_game(*teams, f"{NIGHT}T{20 + n}:00Z", status=status), "id": str(n)} for n, (teams, status) in enumerate(games)]
+
+
+def test_a_scan_when_every_game_has_started_says_so(venues):
+    """Dec 22, 2026, 8:43 PM Pacific: "no hockey game had prices", with two of them being played."""
+    venues["games"] = _night((SHARKS, "STATUS_IN_PROGRESS"), (DUCKS, "STATUS_END_PERIOD"), (STARS, "STATUS_FINAL"))
+    result = _scan(sport="nhl", date=NIGHT)
+    assert (result["data"]["games_priced"], result["data"]["games_started"], result["data"]["games_over"]) == (0, 2, 1)
+    assert result["message"] == (
+        "No game on this date is left to scan: 2 have started and 1 is over, and this scan prices a game only before"
+        " it starts. The games that have started can still have prices: see get_game_lines. Scan the next date for value."
+    )
+
+
+def test_a_scan_with_a_game_left_counts_those_that_have_started(venues):
+    venues["games"] = _night((SHARKS, "STATUS_IN_PROGRESS"), (DUCKS, "STATUS_SCHEDULED"), (STARS, "STATUS_FINAL"))
+    result = _scan(sport="nhl", date=NIGHT)
+    assert "across 1 pregame game(s)." in result["message"]
+    assert result["message"].endswith(" Not scanned: 1 has started and 1 is over.")
+
+
+def test_a_date_without_games_says_so(venues):
+    assert _scan(sport="nhl", date=NIGHT)["message"] == "No game on this date."
+
+
+def test_a_postponed_game_is_not_called_started(venues):
+    venues["games"] = _night((SHARKS, "STATUS_POSTPONED"))
+    result = _scan(sport="nhl", date=NIGHT)
+    assert (result["data"]["games_started"], result["data"]["games_over"]) == (0, 0)
+    assert "across 0 pregame game(s)." in result["message"]
+
+
+def test_a_team_whose_game_has_started_is_told_so(venues):
+    venues["games"] = _night((SHARKS, "STATUS_IN_PROGRESS"), (DUCKS, "STATUS_SCHEDULED"))
+    result = _scan(sport="nhl", date=NIGHT, query="Kraken")
+    assert result["message"] == (
+        "The game of Kraken on this date has started; this scan prices a game only before it starts."
+        " It can still have prices: see get_game_lines."
+    )
+    assert _scan(sport="nhl", date=NIGHT, query="Ducks")["message"].startswith("0 side(s)")
+
+
+def test_a_scan_of_every_sport_adds_up_what_has_started(venues):
+    venues["by_sport"] = {
+        "nhl": _night((SHARKS, "STATUS_IN_PROGRESS"), (STARS, "STATUS_FINAL")),
+        "nba": _night((PACERS, "STATUS_HALFTIME")),
+    }
+    result = _scan(sport="all", date=NIGHT)
+    assert (result["data"]["games_started"], result["data"]["games_over"]) == (2, 1)
+    assert result["message"].startswith("No game on this date is left to scan: 2 have started and 1 is over,")

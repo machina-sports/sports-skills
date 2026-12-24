@@ -5,14 +5,14 @@
 ### get_scoreboard
 Get live/recent NFL scores.
 - `date` (str, optional): Date in YYYY-MM-DD format
-- `week` (int, optional): Week number (1-18 regular season, 19-23 postseason)
+- `week` (int, optional): Week number (1-18 regular season, 19-23 postseason). Ignored with `date`.
 - `season` (int, optional): Season year for `week` (e.g. 2024). Defaults to current; ignored with `date`.
 
 Returns `events[]` with game info, scores, status, and competitors.
 
 ### get_standings
 Get NFL standings by conference and division.
-- `season` (int, optional): Season year
+- `season` (int, optional): The year the season starts (`2026` has its games of January 2027). Defaults to current.
 
 Returns `groups[]` with AFC/NFC conferences, divisions, and team standings including W-L-T, PCT, PF, PA, `playoff_seed` and `clinch`. From 2020 each team has `in_playoff_position`: whether its seed is one of the seven that qualify. A team outside it can still be in contention.
 
@@ -38,21 +38,23 @@ Returns `athletes[]` with name, position, jersey number, height, weight, experie
 ### get_team_schedule
 Get schedule for a specific team.
 - `team_id` (str, required): ESPN team ID, abbreviation or name
-- `season` (int, optional): Season year
+- `season` (int, optional): The year the season starts (`2026` has its games of January 2027). Defaults to current.
 
 Returns `events[]` with opponent, date, score (if played), and venue, plus a
 `coverage` block. Coverage is `unknown` even when both regular- and
-postseason requests succeed; a failed postseason request is `partial`.
+postseason requests succeed; a failed postseason request is `partial`. `other_team_games` has what a team of the same name in another league plays today or played yesterday, if anything: the Panthers and Jets (NHL) and the Cardinals and Giants (MLB).
 
 ### get_game_summary
 Get detailed box score and scoring plays.
 - `event_id` (str, required): ESPN event ID
 
-Returns `game_info`, `competitors`, `boxscore` (passing/rushing/receiving stats), `scoring_plays`, and `leaders`.
+Returns `game_info`, `competitors`, `player_points`, `boxscore` (passing/rushing/receiving stats), `scoring_plays`, and `leaders`.
+
+`player_points` lists every player's points, worked out from the scoring plays (a touchdown is for the player who scores it, not the passer), `most` names the top scorer or every player tied for it, and `most_by_team` does so for each team. When the plays do not add up to the score, `players` is empty and `note` says so.
 
 ### get_leaders
 Get NFL statistical leaders (passing, rushing, receiving).
-- `season` (int, optional): Season year
+- `season` (int, optional): The year the season starts (`2026` has its games of January 2027). Defaults to current.
 
 Returns `categories[]` with leader rankings per stat category.
 
@@ -99,7 +101,7 @@ Returns timestamped home/away win probability percentages throughout the game.
 
 ### get_schedule
 Get one NFL season week, or ESPN's current window when no arguments are given.
-- `season` (int, optional): Season year
+- `season` (int, optional): The year the season starts (`2026` has its games of January 2027). Defaults to current.
 - `week` (int, optional): Week number (1-18 regular season, 19-23 postseason)
 
 `season` without `week` is refused because ESPN's scoreboard does not return a
@@ -126,7 +128,7 @@ Returns `transactions[]` with date, team, and description.
 ### get_futures
 Get NFL futures/odds markets (Super Bowl winner, MVP, etc.).
 - `limit` (int, optional): Max entries per market. Defaults to 10.
-- `season_year` (int, optional): Season year. Defaults to current.
+- `season_year` (int, optional): The year the season starts (`2026` has its games of January 2027). Defaults to current.
 
 Returns `futures[]` with market name and entries (team/player name + odds value). Each market reports one provider: the group with usable entries and the lowest finite numeric priority. Numeric strings are accepted; missing/invalid priorities rank after numeric priorities, and ties use ESPN response order. `provider` is included only when the selected group has a name.
 
@@ -145,22 +147,24 @@ Returns `stat`, `order` (`highest first` or `lowest first`), `season` (such as `
 ### get_team_stats
 Get full team statistical profile for a season.
 - `team_id` (str, required): ESPN team ID, abbreviation or name
-- `season_year` (int, optional): Season year. Defaults to current.
+- `season_year` (int, optional): The year the season starts (`2026` has its games of January 2027). Defaults to current.
 - `season_type` (int, optional): 1=preseason, 2=regular (default), 3=postseason.
 
-Returns `key_stats` (the main numbers, with a league rank where ESPN's ranks the league) and `categories[]` (Passing, Rushing, Receiving, etc.) with detailed stats including value, rank, and per-game averages.
+Returns `top_scorers` (the points each player scored himself for this team, from nflverse), `key_stats` (the main numbers, with a league rank where ESPN's ranks the league) and `categories[]` (Passing, Rushing, Receiving, etc.) with detailed stats including value, rank, and per-game averages.
+`season_leaders` has the top three in passing, rushing and receiving yards, each with
+their season total and games. Players level with the third are listed too. Points are in `top_scorers`.
 
 ### get_player_status
 Find one player's current team, latest game, next game and injury listing in one call. Use it first for "is he playing tonight?", "how did he do?" or "what team is he on?": players change teams, so never assume the team.
 - `player_name` (str, required): Full or partial name.
 - `timezone` (str, optional): IANA zone for `day` and `local_start`. Defaults to `America/New_York`.
 
-Returns `player` (`player_id` is ESPN's athlete id), `team`, `last_game` (the team's latest finished game; `played` says whether the player has a stat line from it, and `stats` is that line), `last_played` (the player's own latest game, when it is another one), `next_game` (`status` `live` when it is being played now), `injury` (from the player's own page, or null), `season_stats` (ESPN's short line for `season`: `regular_season`, `career` and, when it has them, `postseason` and `last_5_games`; or null), `other_players` (other matches for the name) and `summary` in words. A source that could not be read is named in `unavailable`. No listed injury does not confirm that a player will play.
+Returns `player` (`player_id` is ESPN's athlete id), `team`, `last_game` (the team's latest finished game; `played` says whether the player has a stat line from it, and `stats` is that line), `last_played` (the player's own latest game, when it is another one), `next_game` (once it has started it has `played` and `stats` too, with the numbers so far), `injury` (from the player's own page, or null), `season_stats` (ESPN's short line for `season`: `regular_season`, `career` and, when it has them, `postseason` and `last_5_games`; or null), `other_players` (other matches for the name) and `summary` in words. A source that could not be read is named in `unavailable`. No listed injury does not confirm that a player will play.
 
 ### get_player_stats
 Get full player statistical profile for a season.
 - `player_id` (str, required): ESPN athlete ID
-- `season_year` (int, optional): Season year. Defaults to current.
+- `season_year` (int, optional): The year the season starts (`2026` has its games of January 2027). Defaults to current.
 - `season_type` (int, optional): 1=preseason, 2=regular (default), 3=postseason.
 
 Returns `categories[]` with detailed stats including value, rank, and per-game averages.
@@ -176,7 +180,7 @@ Returns `games[]`, oldest first: `game_id`, `game_date`, `team_abbreviation`, `o
 
 ### get_nflverse_schedule
 Get schedules/results through the nflverse backend.
-- `season` (int, optional): Season year
+- `season` (int, optional): The year the season starts (`2026` has its games of January 2027). Defaults to current.
 - `week` (int, optional): NFL week filter
 - `sort_by` (str, optional): Column to sort by, e.g. `total`. Numeric-aware; missing values last
 - `descending` (bool, optional): Sort direction with `sort_by`; default `true`
@@ -193,7 +197,7 @@ Score vs. market fields: `total` is the combined points actually scored; `total_
 
 ### get_nflverse_weekly_rosters
 Get weekly roster snapshots through the nflverse backend.
-- `season` (int, optional): Season year
+- `season` (int, optional): The year the season starts (`2026` has its games of January 2027). Defaults to current.
 - `week` (int, optional): NFL week filter
 - `team` (str, optional): Team abbreviation filter (e.g. `KC`)
 - `sort_by` (str, optional): Column to sort by, e.g. `weight`. Numeric-aware; missing values last
@@ -205,7 +209,7 @@ Returns `players[]` with normalized roster fields: team, player_id, player_name,
 
 ### get_nflverse_player_stats
 Get normalized nflverse player stat rows. **Returns regular-season totals by default.**
-- `season` (int, optional): Season year
+- `season` (int, optional): The year the season starts (`2026` has its games of January 2027). Defaults to current.
 - `player_id` (str, optional): nflverse/GSIS player identifier
 - `team` (str, optional): Team abbreviation filter
 - `position` (str, optional): Position filter
@@ -216,11 +220,11 @@ Get normalized nflverse player stat rows. **Returns regular-season totals by def
 - `limit` (int, optional): Max rows to return, applied after `sort_by`
 - `fields` (str, optional): Comma-separated columns to keep; always keeps `player_id`, `player_name`, `position`, `team`, `week`
 
-Returns `players[]`, each with identity fields (`player_id`, `player_name`, `position`, `team`) plus a `stats` object containing backend columns (completions, passing_yards, passing_tds, rushing_yards, etc.). Season aggregates include `games`; only `summary_level="week"` rows carry `week`, `game_id`, and `opponent_team`.
+Returns `players[]`, each with identity fields (`player_id`, `player_name`, `position`, `team`) plus a `stats` object containing backend columns (completions, passing_yards, passing_tds, rushing_yards, etc.). Season aggregates include `games`; only `summary_level="week"` rows carry `week`, `game_id`, and `opponent_team`. `points_scored` is what the player scored himself: a touchdown pass is the catcher's. A season row has all of a player's games, under his last team: for a team's top scorers use `get_team_stats`.
 
 ### get_nflverse_team_stats
 Get normalized nflverse team stat rows. **Returns regular-season totals by default.**
-- `season` (int, optional): Season year
+- `season` (int, optional): The year the season starts (`2026` has its games of January 2027). Defaults to current.
 - `team` (str, optional): Team abbreviation filter
 - `week` (int, optional): NFL week filter. Implies per-game rows.
 - `summary_level` (str, optional): `reg` (default), `post`, `reg+post`, or `week`
@@ -233,7 +237,7 @@ Returns `teams[]`, each with team/season context plus a `stats` object containin
 
 ### get_nflverse_play_by_play
 Get normalized nflverse play-by-play rows.
-- `season` (int, optional): Season year
+- `season` (int, optional): The year the season starts (`2026` has its games of January 2027). Defaults to current.
 - `week` (int, optional): Week filter
 - `team` (str, optional): Team abbreviation filter
 - `game_id` (str, optional): nflverse game identifier
@@ -256,7 +260,7 @@ Notes:
 ### get_nflverse_nextgen_stats
 Get NFL Next Gen Stats (player tracking metrics) from nflverse. Seasons 2016 onward.
 - `stat_type` (str, required): `passing`, `rushing` or `receiving`
-- `season` (int, optional): Season year
+- `season` (int, optional): The year the season starts (`2026` has its games of January 2027). Defaults to current.
 - `week` (int, optional): One week. Without it, each player's regular-season totals
 - `min_attempts` (int, optional): Minimum attempts (passing), rush attempts (rushing) or targets (receiving)
 - `sort_by`, `descending`, `limit`, `fields`: as on the other nflverse commands
@@ -265,7 +269,7 @@ Returns `players[]` with a `stats` object. Passing has `completion_percentage_ab
 
 ### get_nflverse_snap_counts
 Get offense, defense and special-teams snap counts from nflverse.
-- `season` (int, optional): Season year
+- `season` (int, optional): The year the season starts (`2026` has its games of January 2027). Defaults to current.
 - `week` (int, optional): One week; returns per-game rows
 - `team` (str, optional): Team abbreviation filter
 - `position` (str, optional): Position as the source lists it (e.g. `QB`, `WR`, `T`, `LB`)
@@ -276,7 +280,7 @@ Returns `players[]`. The season aggregate has `games`, `offense_snaps`, `defense
 
 ### get_nflverse_pass_rate_over_expected
 Get each team's pass rate over expected for a regular season, from nflverse play-by-play.
-- `season` (int, optional): Season year
+- `season` (int, optional): The year the season starts (`2026` has its games of January 2027). Defaults to current.
 - `through_week` (int, optional): Count plays through this week only
 - `sort_by`, `descending`, `limit`, `fields`: as on the other nflverse commands; sorted by `pass_rate_over_expected` by default
 

@@ -94,7 +94,7 @@ def _params(**kwargs):
 
 
 def get_scoreboard(*, date: str | None = None) -> dict:
-    """Get live/recent NHL scores.
+    """Get live/recent NHL scores. Its best_of_day has the most goals, assists, points and saves of the whole day, the biggest win and the closest game.
 
     Args:
         date: Date in YYYY-MM-DD format. Defaults to today.
@@ -118,7 +118,7 @@ def get_schedule_strength(*, conference: str | None = None) -> dict:
     Use it for "hardest schedule left", "easiest remaining schedule", "most back-to-backs left" or
     "how tough is their run-in?" instead of reading team schedules one by one. ``hardest``,
     ``easiest``, ``most_back_to_backs`` and ``fewest_back_to_backs`` say the answer in words, with
-    every team in a tie. ``teams`` ranks everyone by the combined record of the opponents still to play.
+    every team in a tie, and the back-to-backs name who comes next. ``teams`` ranks everyone by the combined record of the opponents still to play.
     Teams with no games left are omitted. Check ``complete`` and ``warnings`` before using the ranking.
     No ranking is returned when only last season's standings are available.
 
@@ -142,19 +142,22 @@ def get_team_roster(*, team_id: str) -> dict:
     return wrap(_get_team_roster(_params(team_id=team_id)))
 
 
-def get_team_schedule(*, team_id: str, season: int | None = None) -> dict:
+def get_team_schedule(*, team_id: str, season: int | None = None, season_type: str | None = None) -> dict:
     """Get schedule for a specific NHL team, by name, abbreviation or ESPN id.
 
     Args:
         team_id: ESPN team ID, abbreviation or name (e.g. "Bruins").
         season: The year the season ends: 2027 means the 2026-27 season. Omit it for the
             current season; set it only when a past season is asked for.
+        season_type: "regular", "postseason" (alias "playoffs"), "preseason", or "all"
+            (regular + postseason). Omitted, ESPN's default is returned: the regular season,
+            also for a season whose playoffs are over.
     """
-    return wrap(_get_team_schedule(_params(team_id=team_id, season=season)))
+    return wrap(_get_team_schedule(_params(team_id=team_id, season=season, season_type=season_type)))
 
 
 def get_game_summary(*, event_id: str) -> dict:
-    """Get detailed game summary with box score and scoring plays.
+    """Get detailed game summary with top players, box score and scoring plays.
 
     Args:
         event_id: ESPN event ID.
@@ -221,7 +224,8 @@ def get_futures(*, limit: int | None = None, season_year: int | None = None) -> 
 
     Args:
         limit: Max entries per futures market. Defaults to 10.
-        season_year: Season year. Defaults to current.
+        season_year: The year the season ends: 2027 means the 2026-27 season. Omit it for the
+            current season; set it only when a past season is asked for.
     """
     return wrap(_get_futures(_params(limit=limit, season_year=season_year)))
 
@@ -229,11 +233,12 @@ def get_futures(*, limit: int | None = None, season_year: int | None = None) -> 
 def get_team_stats(
     *, team_id: str, season_year: int | None = None, season_type: int | None = None
 ) -> dict:
-    """Get NHL team season statistics, main numbers first, by team name, abbreviation or ESPN id.
+    """Get NHL team season statistics, main numbers first, and who leads the team in points, goals and assists this season, by team name, abbreviation or ESPN id.
 
     Args:
         team_id: ESPN team ID, abbreviation or name (e.g. "Bruins").
-        season_year: Season year. Defaults to current.
+        season_year: The year the season ends: 2027 means the 2026-27 season. Omit it for the
+            current season; set it only when a past season is asked for.
         season_type: 2 = regular season (default), 3 = postseason.
     """
     return wrap(
@@ -249,7 +254,7 @@ def get_player_status(*, player_name: str, timezone: str | None = None) -> dict:
     Call this first for any question about one player ("is he playing tonight?", "how did he
     do?", "what team is he on?"): players change teams, so never assume the team. ``summary``
     says it in words. ``last_game`` has the player's stat line when they played in it, and
-    ``next_game`` can be a game in progress. ``season_stats`` has the season's totals and
+    ``next_game`` can be a game in progress, with the numbers so far. ``season_stats`` has the season's totals and
     the career's, so a question about those needs no other lookup.
 
     Args:
@@ -317,7 +322,8 @@ def get_player_stats(
 
     Args:
         player_id: ESPN athlete ID.
-        season_year: Season year. Defaults to current.
+        season_year: The year the season ends: 2027 means the 2026-27 season. Omit it for the
+            current season; set it only when a past season is asked for.
         season_type: 2 = regular season (default), 3 = postseason.
     """
     return wrap(

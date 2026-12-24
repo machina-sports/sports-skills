@@ -7,12 +7,17 @@ compatibility. Returns plain normalized dicts that are wrapped by
 
 from __future__ import annotations
 
+import collections
+import contextlib
+import contextvars
 import functools
 import inspect
 import logging
+import queue
 import shlex
 import subprocess
 import sys
+import threading
 from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import Any
@@ -160,13 +165,16 @@ def _guard(fn):
 
     These functions are called by autonomous agents, so a missing optional
     dependency or an upstream failure has to arrive as a readable message rather
-    than an unhandled traceback.
+    than an unhandled traceback. Such a caller may also fill in every parameter:
+    an empty text and week 0, which the NFL doesn't have, are "not given".
     """
 
     @functools.wraps(fn)
     def wrapper(request_data: dict[str, Any]) -> dict[str, Any]:
+        given = request_data.get("params") or {}
+        params = {k: v for k, v in given.items() if v != "" and not (k in ("week", "through_week") and str(v) == "0")}
         try:
-            return fn(request_data)
+            return fn({**request_data, "params": params})
         except _replay.ReplayFailure as exc:
             return dict(exc.error)
         except (_NflverseUnavailable, ShapingError) as exc:
@@ -435,6 +443,19 @@ def _normalize_roster_row(row: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+#: What each of a player's scores is worth to himself. A touchdown pass is the catcher's, and ``pt_return_tds`` are
+#: the touchdowns a punter gave up.
+_POINTS = {
+    "rushing_tds": 6, "receiving_tds": 6, "special_teams_tds": 6, "def_tds": 6, "fumble_recovery_tds": 6,
+    "rushing_2pt_conversions": 2, "receiving_2pt_conversions": 2, "def_2pt_made": 2, "def_safeties": 2,
+    "fg_made": 3, "pat_made": 1,
+}  # fmt: skip
+
+
+def _points_scored(row: Mapping[str, Any]) -> int:
+    return int(sum(worth * (_normalize_value(row.get(name)) or 0) for name, worth in _POINTS.items()))
+
+
 def _normalize_player_stats_row(row: Mapping[str, Any]) -> dict[str, Any]:
     base = {
         "player_id": str(_pick(row, "player_id", "gsis_id", default="")),
@@ -463,6 +484,8 @@ def _normalize_player_stats_row(row: Mapping[str, Any]) -> dict[str, Any]:
         normalized = _normalize_value(value)
         if normalized is not None:
             stats[str(key)] = normalized
+    if _POINTS.keys() & row.keys():
+        stats["points_scored"] = _points_scored(row)
     base["stats"] = stats
     return base
 
@@ -657,6 +680,61 @@ def get_nflverse_player_stats(request_data: dict[str, Any]) -> dict[str, Any]:
     if warnings:
         result["warnings"] = warnings
     return result
+
+
+#: For both tries together. One download in 60 stalled for eight seconds; the others took 0.15.
+_TOP_SCORERS_SECONDS = 6
+
+
+def _game_rows(season: int, team: str | None, season_type: str) -> list[dict]:
+    """One team's game rows of a season. nflreadpy's own frame is cut down to them before it is converted: turning the
+    whole league into pandas takes longer than the download."""
+    name, provider = _load_provider()
+    if name == "nflreadpy" and _replay.mode() == _replay.OFF:
+        return provider.load_player_stats([season], summary_level="week").filter(team=team, season_type=season_type).to_dicts()
+    df = _load_player_stats(name, provider, season, "week")
+    return _records(df[(df["team"] == team) & (df["season_type"] == season_type)])
+
+
+def top_scorers(team: Any, season: Any, postseason: bool = False) -> dict[str, str]:
+    """``{"top_scorers": "Josh Jacobs 96, Brandon McManus 90, Tucker Kraft 44 (...)"}`` of one team's season.
+
+    Added up from the game rows: a season row has all of a traded player's points under his last team, and ESPN's
+    leaders have them under the team he plays for today. ``{}`` when nflverse does not answer in time or has no
+    points for the team: the team's other numbers don't wait for it.
+    """
+    found: queue.Queue[tuple[collections.Counter, int]] = queue.Queue()
+
+    def read():
+        points: collections.Counter[tuple[str, str]] = collections.Counter()
+        try:
+            rows = _game_rows(int(season), _normalize_team(team), "POST" if postseason else "REG")
+            if missing := [name for name in _POINTS if name not in rows[0]]:
+                raise KeyError(missing)  # Without the field goals, a kicker's points would be 0 and another player lead.
+            for row in rows:
+                points[(row["player_id"], row["player_display_name"])] += _points_scored(row)
+            # nflverse does not have a game the moment it ends: the line says how far it counts.
+            found.put((points, int(max(row["week"] for row in rows))))
+        except Exception:  # noqa: BLE001 — an extra, never the reason the team's stats fail
+            logger.debug("no top scorers", exc_info=True)
+            found.put((collections.Counter(), 0))
+
+    points, week = collections.Counter(), 0
+    for _ in range(2):
+        threading.Thread(target=contextvars.copy_context().run, args=(read,), daemon=True).start()
+        with contextlib.suppress(queue.Empty):
+            points, week = found.get(timeout=_TOP_SCORERS_SECONDS / 2)
+            break
+    scorers = [(name, scored) for (_, name), scored in points.most_common() if scored]
+    if not scorers:
+        return {}
+    least = scorers[:3][-1][1]
+    names = ", ".join(f"{name} {scored}" for name, scored in scorers if scored >= least)
+    part = "playoffs" if postseason else "regular season"
+    return {
+        "top_scorers": f"{names} (points each player scored himself for this team in the {season} {part} through"
+        f" week {week}: a touchdown pass is the catcher's, not the quarterback's)"
+    }
 
 
 @_guard

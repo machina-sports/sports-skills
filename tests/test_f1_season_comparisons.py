@@ -87,11 +87,21 @@ def test_driver_comparison_keeps_to_the_two_drivers(season, driver1):
     assert result["status"] is True, result
     drivers = {d["driver_code"]: d for d in result["data"]["drivers"]}
     assert set(drivers) == {"VER", "RUS"}
-    # Rounds 1 and 3, the races both drove, plus the sprint in round 3.
+    # Each driver's own season: Verstappen missed round 2, Russell won it. Sprint points in round 3.
+    # Leclerc had 340 points for 2024 beside Sainz, who missed a race, and 356 in the standings.
     assert drivers["VER"]["points"] == 8 + 25 + 8
-    assert drivers["RUS"]["points"] == 25 + 18 + 7
-    assert drivers["VER"]["races"] == drivers["RUS"]["races"] == 2
+    assert drivers["RUS"]["points"] == 25 + 25 + 18 + 7
+    assert (drivers["VER"]["races"], drivers["RUS"]["races"]) == (2, 3)
+    assert (drivers["VER"]["wins"], drivers["RUS"]["wins"]) == (1, 2)
+    assert (drivers["VER"]["podiums"], drivers["RUS"]["podiums"]) == (1, 3)
+    assert (drivers["RUS"]["avg_race_position"], drivers["RUS"]["avg_qualifying_position"]) == (1.33, 1.67)
+    # Only the races both drove can be compared, and the result says so.
     assert drivers["VER"]["race_h2h"] == drivers["RUS"]["race_h2h"] == 1
+    assert result["data"]["races_compared"] == 2
+    assert result["data"]["note"] == (
+        "points, wins, podiums, races, dnfs and average positions are each driver's own season. "
+        "The head-to-heads and the pace cover only the races both drove: 2."
+    )
     assert [r["race"] for r in result["data"]["per_race"]] == ["Australian Grand Prix", "Japanese Grand Prix"]
 
 

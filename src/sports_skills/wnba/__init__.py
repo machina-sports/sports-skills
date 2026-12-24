@@ -71,7 +71,7 @@ def _params(**kwargs):
 
 
 def get_scoreboard(*, date: str | None = None) -> dict:
-    """Get live/recent WNBA scores.
+    """Get live/recent WNBA scores. Its best_of_day has the most points, rebounds and assists of the whole day, the biggest win and the closest game.
 
     Args:
         date: Date in YYYY-MM-DD format. Defaults to today.
@@ -116,7 +116,7 @@ def get_team_schedule(*, team_id: str, season: int | None = None, season_type: s
 
 
 def get_game_summary(*, event_id: str) -> dict:
-    """Get detailed game summary with box score and scoring plays.
+    """Get detailed game summary with top players, box score and scoring plays.
 
     Args:
         event_id: ESPN event ID.
@@ -221,7 +221,7 @@ def get_futures(*, limit: int | None = None, season_year: int | None = None) -> 
 def get_team_stats(
     *, team_id: str, season_year: int | None = None, season_type: int | None = None
 ) -> dict:
-    """Get WNBA team season statistics, main numbers first, by team name, abbreviation or ESPN id.
+    """Get WNBA team season statistics, main numbers first, and who leads the team in points, rebounds and assists this season, by team name, abbreviation or ESPN id.
 
     Args:
         team_id: ESPN team ID, abbreviation or name (e.g. "Liberty").
@@ -269,7 +269,7 @@ def get_player_status(*, player_name: str, timezone: str | None = None) -> dict:
     Call this first for any question about one player ("is he playing tonight?", "how did he
     do?", "what team is he on?"): players change teams, so never assume the team. ``summary``
     says it in words. ``last_game`` has the player's stat line when they played in it, and
-    ``next_game`` can be a game in progress. ``season_stats`` has the season's per-game averages and
+    ``next_game`` can be a game in progress, with the numbers so far. ``season_stats`` has the season's per-game averages and
     the career's, so a question about those needs no other lookup.
 
     Args:

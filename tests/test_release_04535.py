@@ -1,4 +1,4 @@
-"""Release gates for the sports-skills 0.45.24 distribution candidate."""
+"""Release gates for the sports-skills 0.45.35 distribution candidate."""
 
 import ast
 import email
@@ -18,11 +18,11 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "0.45.24"
+VERSION = "0.45.35"
 TAG = f"v{VERSION}"
-REVIEWED_SOURCE_COMMIT = "6c81231cdfcff576a14ce21d190f197897f689f9"
-REVIEWED_SOURCE_TREE = "f935cf54607660a17e39f7e43c191f2a8a47d5c8"
-SOURCE_DATE_EPOCH = 1797979753
+REVIEWED_SOURCE_COMMIT = "5a84a1622a598a8a1fc1133a73379890a08c2985"
+REVIEWED_SOURCE_TREE = "7cbef7b9ab1cd530ebbc23a5f752427296f97215"
+SOURCE_DATE_EPOCH = 1798148108
 AUTHORITY = ROOT / "release" / VERSION / "SHA256SUMS"
 REVIEW_RECEIPT = ROOT / "release" / VERSION / "review-receipt.json"
 WHEEL_NAME = f"sports_skills-{VERSION}-py3-none-any.whl"
@@ -125,18 +125,40 @@ def release_builds(tmp_path_factory):
     return _build(first), _build(second)
 
 
-def test_every_active_version_surface_is_04524():
+def test_every_active_version_surface_is_04535():
     pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     package = (ROOT / "src/sports_skills/__init__.py").read_text(encoding="utf-8")
     phase1 = (ROOT / "src/sports_skills/canonical/_phase1.py").read_text(encoding="utf-8")
     lock = (ROOT / "uv.lock").read_text(encoding="utf-8")
     changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
 
-    assert re.search(r'^version = "0\.45\.24"$', pyproject, re.MULTILINE)
-    assert re.search(r'^__version__ = "0\.45\.24"$', package, re.MULTILINE)
-    assert '"package_version": "0.45.24"' in phase1
-    assert re.search(r'(?ms)^name = "sports-skills"\nversion = "0\.45\.24"$', lock)
-    assert changelog.startswith("## [0.45.24]\n")
+    assert re.search(r'^version = "0\.45\.35"$', pyproject, re.MULTILINE)
+    assert re.search(r'^__version__ = "0\.45\.35"$', package, re.MULTILINE)
+    assert '"package_version": "0.45.35"' in phase1
+    assert re.search(r'(?ms)^name = "sports-skills"\nversion = "0\.45\.35"$', lock)
+    assert changelog.startswith("## [0.45.35]\n")
+    current, changelog = changelog.split("\n## [0.45.34]\n", 1)
+    assert "0.45.10 to 0.45.34 were tagged but not published" in current and "a driver comparison counts each driver's whole season" in current
+    current, changelog = changelog.split("\n## [0.45.33]\n", 1)
+    assert "0.45.10 to 0.45.33 were tagged but not published" in current and "`season_leaders`" in current
+    current, changelog = changelog.split("\n## [0.45.32]\n", 1)
+    assert "0.45.10 to 0.45.32 were tagged but not published" in current and "`top_scorers`" in current and "`player_tops_withheld`" in current
+    current, changelog = changelog.split("\n## [0.45.31]\n", 1)
+    assert "0.45.10 to 0.45.31 were tagged but not published" in current and "`other_team_games`" in current and "Doubleheader" in current
+    current, changelog = changelog.split("\n## [0.45.30]\n", 1)
+    assert "0.45.10 to 0.45.30 were tagged but not published" in current and "`neutral_site`" in current and "New Orleans Bowl" in current
+    current, changelog = changelog.split("\n## [0.45.29]\n", 1)
+    assert "0.45.10 to 0.45.29 were tagged but not published" in current and "`not_listed_status`" in current and "`player_points`" in current
+    current, changelog = changelog.split("\n## [0.45.28]\n", 1)
+    assert "0.45.10 to 0.45.28 were tagged but not published" in current and "`best_of_day`" in current
+    current, changelog = changelog.split("\n## [0.45.27]\n", 1)
+    assert "0.45.10 to 0.45.27 were tagged but not published" in current and "`price_at`" in current
+    current, changelog = changelog.split("\n## [0.45.26]\n", 1)
+    assert "0.45.10 to 0.45.26 were tagged but not published" in current and "`get_player_live_stats`" in current
+    current, changelog = changelog.split("\n## [0.45.25]\n", 1)
+    assert "0.45.10 to 0.45.25 were tagged but not published" in current and "`playoff_series`" in current
+    current, changelog = changelog.split("\n## [0.45.24]\n", 1)
+    assert "0.45.10 to 0.45.24 were tagged but not published" in current and "`buy_price`" in current
     current, changelog = changelog.split("\n## [0.45.23]\n", 1)
     assert "0.45.10 to 0.45.23 were tagged but not published" in current and "`next_game_any_competition`" in current
     current, changelog = changelog.split("\n## [0.45.22]\n", 1)
@@ -742,7 +764,7 @@ def test_installed_wheel_imports_resources_wrappers_and_owner_inventory(release_
 def test_installed_probe_checks_polymarket_surface_without_importing_it():
     probe = (ROOT / "packaging/probe_installed.py").read_text(encoding="utf-8")
     tree = ast.parse(probe)
-    assert 'VERSION = "0.45.24"' in probe
+    assert 'VERSION = "0.45.35"' in probe
     assert 'POLYMARKET_TODAYS_PARAMS = ("offset", "date", "timezone", "sports_market_types", "compact")' in probe
     assert '"sports_skills/polymarket/__init__.py"' in probe
     imported = {
@@ -985,7 +1007,7 @@ def test_artifacts_ship_schedule_bookends_and_game_log_season_spans(release_buil
     assert "def _game_log_season(value, sport_path):" in espn
     assert "with an NBA.com id, call get_nbastats_game_log(player=<id or name>) instead." in espn
     for league in ("nba", "wnba", "nfl", "mlb", "nhl", "cfb", "cbb"):
-        assert "schedule_bookends(" in _shipped_source(release_builds, f"sports_skills/{league}/_connector.py")
+        assert "_bookends(" in _shipped_source(release_builds, f"sports_skills/{league}/_connector.py")
 
 
 def test_installed_probe_runs_the_installed_schedule_bookends_and_season_spans():
@@ -1062,8 +1084,9 @@ def test_artifacts_ship_the_polymarket_book_price(release_builds):
 def test_artifacts_ship_the_bounded_polymarket_book_price(release_builds):
     """0.45.12 (#402): only a valid, tight book is priced, and the listed rows keep the listing prices."""
     markets = _shipped_source(release_builds, MARKETS_CONNECTOR)
-    assert "if not 0 < bid <= ask < 1 or round((ask - bid) * 100, 6) > round(_MAX_BOOK_SPREAD * 100, 6):" in markets
-    assert "return prices if all(0 < price < 1 for price in prices) else None" in markets
+    book = _shipped_source(release_builds, "sports_skills/_two_way_book.py")
+    assert "if not 0 < bid <= ask < 1 or round((ask - bid) * 100, 6) > round(MAX_BOOK_SPREAD * 100, 6):" in book
+    assert "return prices if all(0 < price < 1 for price in prices) else None" in book
     assert "poly_outcomes = [dict(outcome) for outcome in poly_outcomes]" in markets
     probe = (ROOT / "packaging/probe_installed.py").read_text(encoding="utf-8")
     assert "polymarket listing price overwritten" in probe
@@ -1115,6 +1138,118 @@ def test_artifacts_ship_the_hot_players(release_builds):
     """0.45.17 (#431)."""
     assert "def get_hot_players(" in _shipped_source(release_builds, "sports_skills/nba/_form.py")
     assert "hot players window drift" in (ROOT / "packaging/probe_installed.py").read_text(encoding="utf-8")
+
+
+def test_artifacts_ship_leaders_in_every_league_and_a_limit_for_a_slow_day(release_builds):
+    """0.45.35 (#544)."""
+    for sport in ("wnba", "nhl", "mlb", "nfl", "cfb", "cbb"):
+        connector = _shipped_source(release_builds, f"sports_skills/{sport}/_connector.py")
+        assert "leaders = season_leaders(SPORT_PATH" in connector
+        assert "@within_schedule_time\ndef get_scoreboard(" in connector and "@within_schedule_time\ndef get_schedule(" in connector
+    assert "each driver's own season" in _shipped_source(release_builds, F1_CONNECTOR)
+    assert "this is not the all-time record" in _shipped_source(release_builds, FOOTBALL_CONNECTOR)
+    assert "def day_marks(" in _shipped_source(release_builds, "sports_skills/nhl/_stats.py")
+
+
+def test_artifacts_ship_the_season_leaders_of_a_team(release_builds):
+    """0.45.34 (#535, #536)."""
+    connector = _shipped_source(release_builds, NBA_CONNECTOR)
+    assert "def season_leaders(" in _shipped_source(release_builds, "sports_skills/_espn_base.py") and '"season_leaders": leaders' in connector
+    assert "wins, losses, games and players are not the season's." in connector and '"points_per_game"' in connector
+
+
+def test_artifacts_ship_top_scorers_shared_names_and_the_schedule_limit(release_builds):
+    """0.45.33 (#530, #532)."""
+    nflverse = _shipped_source(release_builds, "sports_skills/nfl/_nflverse.py")
+    assert "def top_scorers(" in nflverse and '"points_scored"' in nflverse
+    assert "top_scorers(" in _shipped_source(release_builds, "sports_skills/nfl/_connector.py")
+    base = _shipped_source(release_builds, "sports_skills/_espn_base.py")
+    assert "_NAMESAKES = [" in base and "_SCHEDULE_SECONDS = 12" in base and "def past_league_season_note(" in base
+    for league in ("nba", "wnba", "nfl", "cfb", "mlb", "nhl", "cbb"):
+        assert "@within_schedule_time" in _shipped_source(release_builds, f"sports_skills/{league}/_connector.py")
+    for league in ("nba", "nhl", "nfl", "mlb"):
+        assert "**({} if past else other_team_games(" in _shipped_source(release_builds, f"sports_skills/{league}/_connector.py")
+    assert "player_tops_withheld" in base
+    assert "_BOARD_FEW = 10" in _shipped_source(release_builds, MARKETS_CONNECTOR)
+
+
+def test_artifacts_ship_the_season_and_the_other_team_of_a_schedule(release_builds):
+    """0.45.32 (#528, #529)."""
+    base = _shipped_source(release_builds, "sports_skills/_espn_base.py")
+    for name in ("other_team_games", "past_season_note", "season_bookends", "_last_game_now"):
+        assert f"def {name}(" in base
+    for league in ("nba", "wnba", "nfl", "cfb", "mlb", "nhl", "cbb"):
+        assert "past_season_note(season, SPORT_PATH, data)" in _shipped_source(release_builds, f"sports_skills/{league}/_connector.py")
+    for league in ("cfb", "cbb"):
+        assert "**({} if past else other_team_games(" in _shipped_source(release_builds, f"sports_skills/{league}/_connector.py")
+    assert '"home_team_on_paper"' in _shipped_source(release_builds, MARKETS_CONNECTOR)
+
+
+def test_artifacts_ship_neutral_ground_ties_and_the_bowls(release_builds):
+    """0.45.31 (#524, #525, #526)."""
+    base = _shipped_source(release_builds, "sports_skills/_espn_base.py")
+    assert "def game_name(" in base and "def _most_lines(" in base and "def player_tops(" in base
+    for league in ("nba", "wnba", "nfl", "cfb", "mlb", "nhl", "cbb"):
+        assert "game_name(" in _shipped_source(release_builds, f"sports_skills/{league}/_connector.py")
+    markets = _shipped_source(release_builds, MARKETS_CONNECTOR)
+    assert "def _bowl_schools(" in markets and "def _neutral_pairs(" in markets
+    assert "**season_bookends(" in _shipped_source(release_builds, "sports_skills/cfb/_connector.py")
+    assert "def past_season_note(" in base
+    assert "2027 means the 2026-27 season" in _shipped_source(release_builds, "sports_skills/cbb/__init__.py")
+
+
+def test_artifacts_ship_the_favorite_wording_and_the_status_counts(release_builds):
+    """0.45.30 (#519, #520, #521, #522)."""
+    markets = _shipped_source(release_builds, MARKETS_CONNECTOR)
+    assert "def _near_even(line: dict) -> bool:" in markets and "def _priced_as_the_other_team(" in markets
+    assert 'entry["not_listed_status"]' in markets
+    assert 'market["spread"] = round(ask - bid, 4)' in _shipped_source(release_builds, "sports_skills/polymarket/_connector.py")
+    assert "_BODY_HASH" in _shipped_source(release_builds, "sports_skills/_replay.py")
+    base = _shipped_source(release_builds, "sports_skills/_espn_base.py")
+    assert "Saves count finished games only." in base and "def football_player_points(" in base
+    for league in ("nfl", "cfb"):
+        assert '"player_points": football_player_points(' in _shipped_source(release_builds, f"sports_skills/{league}/_connector.py")
+
+
+def test_artifacts_ship_the_best_of_the_day_and_the_home_team(release_builds):
+    """0.45.29 (#514)."""
+    assert "def best_of_day(page, fill=None):" in _shipped_source(release_builds, "sports_skills/_espn_base.py")
+    for sport in ("nba", "wnba", "nhl", "cbb"):
+        assert "best_of_day(data" in _shipped_source(release_builds, f"sports_skills/{sport}/_connector.py")
+    assert '_VISITOR_FIRST = ("nba", "nfl", "nhl")' in _shipped_source(release_builds, MARKETS_CONNECTOR)
+
+
+def test_artifacts_ship_the_polymarket_books_and_search(release_builds):
+    """0.45.28 (#510 to #512)."""
+    polymarket = _shipped_source(release_builds, "sports_skills/polymarket/_connector.py")
+    assert "_BOOKS_WAIT = 3" in polymarket and "def _venue_search(query, sport):" in polymarket
+    assert '"games_left": left,' in _shipped_source(release_builds, MARKETS_CONNECTOR)
+
+
+def test_artifacts_ship_the_live_player_line_and_the_shown_main_line(release_builds):
+    """0.45.27 (#506 to #508)."""
+    player = _shipped_source(release_builds, "sports_skills/_espn_player.py")
+    assert "_BOX_SCORE_SECONDS = 5" in player and "def _add_live_line(game, box, team_id):" in player
+    assert "pair = frozenset(" in _shipped_source(release_builds, "sports_skills/_espn_base.py")
+    assert "def _main_line(shown: list[dict])" in _shipped_source(release_builds, MARKETS_CONNECTOR)
+
+
+def test_artifacts_ship_the_series_results_and_the_main_line(release_builds):
+    """0.45.26 (#494, #496, #499 to #504)."""
+    base = _shipped_source(release_builds, "sports_skills/_espn_base.py")
+    assert "def _playoff_series(" in base and '"score_value": sp.get("scoreValue", "")' in base
+    assert 'called_off = phase in ("postponed", "cancelled")' in base
+    markets = _shipped_source(release_builds, MARKETS_CONNECTOR)
+    assert 'event["main_line"] = {' in markets and "def saint(team, n):" in markets
+
+
+def test_artifacts_ship_the_searched_buy_price_and_the_mascots(release_builds):
+    """0.45.25 (#490, #491)."""
+    markets = _shipped_source(release_builds, MARKETS_CONNECTOR)
+    assert "return buy_prices(book.get(\"best_bid\"), book.get(\"best_ask\"))" in markets
+    assert "report=poly_report, at_buy_prices=True)" in markets
+    assert "def _schools_by_full_name(" in markets
+    assert "def _listed_buy_prices(" in _shipped_source(release_builds, "sports_skills/polymarket/_connector.py")
 
 
 def test_artifacts_ship_the_sooner_game_and_the_one_sided_books(release_builds):

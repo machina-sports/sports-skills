@@ -124,14 +124,17 @@ def get_team_roster(*, team_id: str) -> dict:
     return wrap(_get_team_roster(_params(team_id=team_id)))
 
 
-def get_team_schedule(*, team_id: str, season: int | None = None) -> dict:
+def get_team_schedule(*, team_id: str, season: int | None = None, season_type: str | None = None) -> dict:
     """Get schedule for a specific MLB team, by name, abbreviation or ESPN id.
 
     Args:
         team_id: ESPN team ID, abbreviation or name (e.g. "Yankees").
         season: Season year. Defaults to current.
+        season_type: "regular", "postseason" (alias "playoffs"), "preseason", or "all"
+            (regular + postseason). Omitted, ESPN's default is returned: the regular season,
+            also for a season whose playoffs are over.
     """
-    return wrap(_get_team_schedule(_params(team_id=team_id, season=season)))
+    return wrap(_get_team_schedule(_params(team_id=team_id, season=season, season_type=season_type)))
 
 
 def get_game_summary(*, event_id: str) -> dict:
@@ -227,7 +230,7 @@ def get_depth_chart(*, team_id: str) -> dict:
 def get_team_stats(
     *, team_id: str, season_year: int | None = None, season_type: int | None = None
 ) -> dict:
-    """Get MLB team season statistics, main numbers first, by team name, abbreviation or ESPN id.
+    """Get MLB team season statistics, main numbers first, and who leads the team in home runs, RBI, hits, pitching wins, strikeouts and saves this season, by team name, abbreviation or ESPN id.
 
     Args:
         team_id: ESPN team ID, abbreviation or name (e.g. "Yankees").
@@ -247,7 +250,7 @@ def get_player_status(*, player_name: str, timezone: str | None = None) -> dict:
     Call this first for any question about one player ("is he playing tonight?", "how did he
     do?", "what team is he on?"): players change teams, so never assume the team. ``summary``
     says it in words. ``last_game`` has the player's stat line when they played in it, and
-    ``next_game`` can be a game in progress. ``season_stats`` has the season's totals and
+    ``next_game`` can be a game in progress, with the numbers so far. ``season_stats`` has the season's totals and
     the career's, so a question about those needs no other lookup.
 
     Args:

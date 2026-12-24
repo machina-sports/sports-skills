@@ -7,10 +7,13 @@ rankings (AP/Coaches polls), and news for NCAA Division I men's basketball.
 from __future__ import annotations
 
 import logging
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from sports_skills._espn_base import (
     ESPN_STATUS_MAP,
     _end_year_season,
+    best_of_day,
     broadcast_names,
     competitor_record,
     default_standings_season,
@@ -29,6 +32,7 @@ from sports_skills._espn_base import (
     espn_week_rankings,
     event_season_type,
     fetch_season,
+    game_name,
     name_subject,
     normalize_boxscore,
     normalize_core_stats,
@@ -39,11 +43,16 @@ from sports_skills._espn_base import (
     normalize_summary_odds,
     normalize_team_schedule,
     normalize_team_stats,
-    schedule_bookends,
+    other_team_games,
+    past_season_note,
+    player_tops,
     scoreboard_coverage,
     scoreboard_season,
+    season_bookends,
+    season_leaders,
     standings_fields,
     team_logo,
+    within_schedule_time,
 )
 
 logger = logging.getLogger("sports_skills.cbb")
@@ -103,7 +112,7 @@ def _normalize_event(espn_event):
 
     return {
         "id": str(espn_event.get("id", "")),
-        "name": espn_event.get("name", ""),
+        "name": game_name(espn_event, comp),
         "short_name": espn_event.get("shortName", ""),
         "status": ESPN_STATUS_MAP.get(status_type, status_type),
         "status_detail": status_detail,
@@ -280,6 +289,7 @@ def _normalize_game_summary(summary_data):
             "name": summary_data.get("gameInfo", {}).get("venue", {}).get("fullName", ""),
             "city": summary_data.get("gameInfo", {}).get("venue", {}).get("address", {}).get("city", ""),
         },
+        **({"neutral_site": True} if comp.get("neutralSite") is True else {}),
     }
 
     competitors = []
@@ -341,6 +351,7 @@ def _normalize_game_summary(summary_data):
     return {
         "game_info": game_info,
         "competitors": competitors,
+        **player_tops("basketball", box_teams, live=comp.get("status", {}).get("type", {}).get("completed") is False),
         "boxscore": box_teams,
         "scoring_plays": scoring_plays,
         "leaders": leaders,
@@ -404,6 +415,15 @@ def _normalize_news(espn_data):
 # ============================================================
 
 
+def _page_day(page):
+    """The day of an undated page. ESPN gives the end of it in New York, which is the next day in UTC."""
+    end = (page.get("eventsDate") or {}).get("date")
+    if not end:
+        return ""
+    return datetime.fromisoformat(end.replace("Z", "+00:00")).astimezone(ZoneInfo("America/New_York")).date().isoformat()
+
+
+@within_schedule_time
 def get_scoreboard(request_data):
     """Get live/recent college basketball scores."""
     params = request_data.get("params", {})
@@ -428,8 +448,11 @@ def get_scoreboard(request_data):
     events = [_normalize_event(e) for e in data.get("events", [])]
 
     return {
+        # A list as long as its limit may be cut short.
+        **(best_of_day(data) if not limit or len(events) < int(limit) else {}),
         "events": events,
         **scoreboard_coverage(data),
+        "day": date or _page_day(data),
         "season": scoreboard_season(data),
         "count": len(events),
     }
@@ -514,9 +537,10 @@ def _echo_season(requested, data):
             return int(requested)
         except (TypeError, ValueError):
             return requested
-    return data.get("season", {}).get("year", "")
+    return (data.get("requestedSeason") or data.get("season", {})).get("year", "")
 
 
+@within_schedule_time
 def get_team_schedule(request_data):
     """Get schedule for a specific college basketball team."""
     params = request_data.get("params", {})
@@ -535,6 +559,7 @@ def get_team_schedule(request_data):
     events = data["events"]
 
     team_info = data.get("team", {})
+    past = past_season_note(season, SPORT_PATH, data)
     return {
         "team": {
             "id": str(team_info.get("id", team_id)),
@@ -542,10 +567,13 @@ def get_team_schedule(request_data):
             "abbreviation": team_info.get("abbreviation", ""),
         },
         "events": events,
-        **schedule_bookends(events),
+        **season_bookends(SPORT_PATH, _normalize_event, events, team_id, season, params.get("season_type")),
+        # What the other team plays today has no place beside a past season, also when its page has no games.
+        **({} if past else other_team_games(SPORT_PATH, team_id, events)),
         # Prefer the requested season: ESPN's envelope reports the *current*
         # season regardless of the season filter applied to the events.
         "season": _echo_season(season, data),
+        **past,
         "count": len(events),
     }
 
@@ -602,6 +630,7 @@ def get_news(request_data):
     return espn_news(SPORT_PATH, 41, team_id, _normalize_news)
 
 
+@within_schedule_time
 def get_schedule(request_data):
     """Get college basketball schedule."""
     params = request_data.get("params", {})
@@ -770,6 +799,9 @@ def get_team_stats(request_data):
     if data.get("error"):
         return data
     result = normalize_team_stats(data, SPORT_PATH)
+    leaders = season_leaders(SPORT_PATH, team_id, season_year, season_type)
+    if leaders:
+        result = {"season_leaders": leaders, **result}
     if season_note:
         result["warnings"] = [season_note]
     result["team_id"] = str(team_id)

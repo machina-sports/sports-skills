@@ -107,7 +107,7 @@ def get_scoreboard(*, date: str | None = None, week: int | None = None, season: 
 
     Args:
         date: Date in YYYY-MM-DD format. Defaults to today.
-        week: NFL week number (1-18 regular season, 19+ postseason).
+        week: NFL week number (1-18 regular season, 19+ postseason). Ignored with ``date``.
         season: Season year for ``week`` (e.g. 2024). Defaults to current. Ignored with ``date``.
     """
     return wrap(_get_scoreboard(_params(date=date, week=week, season=season)))
@@ -117,7 +117,8 @@ def get_standings(*, season: int | None = None) -> dict:
     """Get NFL standings by conference and division, and who has clinched or been eliminated.
 
     Args:
-        season: Season year (e.g. 2025). Defaults to current.
+        season: The year the season starts: 2026 means the 2026 season, its playoffs in
+            January 2027 included. Omit it for the current season.
     """
     return wrap(_get_standings(_params(season=season)))
 
@@ -157,13 +158,14 @@ def get_team_schedule(*, team_id: str, season: int | None = None) -> dict:
 
     Args:
         team_id: ESPN team ID, abbreviation or name (e.g. "49ers").
-        season: Season year. Defaults to current.
+        season: The year the season starts: 2026 means the 2026 season, its playoffs in
+            January 2027 included. Omit it for the current season.
     """
     return wrap(_get_team_schedule(_params(team_id=team_id, season=season)))
 
 
 def get_game_summary(*, event_id: str) -> dict:
-    """Get detailed game summary with box score and scoring plays.
+    """Get detailed game summary with box score, points by player and scoring plays.
 
     Args:
         event_id: ESPN event ID.
@@ -172,10 +174,13 @@ def get_game_summary(*, event_id: str) -> dict:
 
 
 def get_leaders(*, season: int | None = None, limit: int | None = None) -> dict:
-    """Get NFL statistical leaders (passing, rushing, receiving, etc.).
+    """Get NFL statistical leaders (passing, rushing, receiving, etc.), league-wide.
+
+    One team's top scorers: get_team_stats. Its other leaders: get_nflverse_player_stats with team and sort_by.
 
     Args:
-        season: Season year. Defaults to current.
+        season: The year the season starts: 2026 means the 2026 season, its playoffs in
+            January 2027 included. Omit it for the current season.
         limit: Leaders per category. Defaults to 10.
     """
     return wrap(_get_leaders(_params(season=season, limit=limit)))
@@ -261,7 +266,8 @@ def get_futures(*, limit: int | None = None, season_year: int | None = None) -> 
 
     Args:
         limit: Max entries per futures market. Defaults to 10.
-        season_year: Season year. Defaults to current.
+        season_year: The year the season starts: 2026 means the 2026 season, its playoffs in
+            January 2027 included. Omit it for the current season.
     """
     return wrap(_get_futures(_params(limit=limit, season_year=season_year)))
 
@@ -278,11 +284,12 @@ def get_depth_chart(*, team_id: str) -> dict:
 def get_team_stats(
     *, team_id: str, season_year: int | None = None, season_type: int | None = None
 ) -> dict:
-    """Get NFL team season statistics, main numbers first, by team name, abbreviation or ESPN id.
+    """Get NFL team season statistics, top scorers and main numbers first, and who leads the team in passing, rushing and receiving yards this season, by team name, abbreviation or ESPN id.
 
     Args:
         team_id: ESPN team ID, abbreviation or name (e.g. "49ers").
-        season_year: Season year. Defaults to current.
+        season_year: The year the season starts: 2026 means the 2026 season, its playoffs in
+            January 2027 included. Omit it for the current season.
         season_type: 2 = regular season (default), 3 = postseason.
     """
     return wrap(
@@ -308,7 +315,8 @@ def get_player_stats(
 
     Args:
         player_id: ESPN athlete ID.
-        season_year: Season year. Defaults to current.
+        season_year: The year the season starts: 2026 means the 2026 season, its playoffs in
+            January 2027 included. Omit it for the current season.
         season_type: 2 = regular season (default), 3 = postseason.
     """
     return wrap(
@@ -471,6 +479,9 @@ def get_nflverse_player_stats(
     Returns regular-season totals by default. Pass ``week`` (or
     ``summary_level="week"``) for per-game rows. Rows are wide (100+ stat
     columns); use sort_by/limit/fields to get e.g. a week's passing leaders.
+    ``points_scored`` is what the player scored himself: a touchdown pass is the
+    catcher's. A season row has all of a player's games, under his last team:
+    for a team's top scorers use get_team_stats.
 
     Args:
         season: Season year. Defaults to current NFL season.
@@ -739,7 +750,7 @@ def get_player_status(*, player_name: str, timezone: str | None = None) -> dict:
     Call this first for any question about one player ("is he playing tonight?", "how did he
     do?", "what team is he on?"): players change teams, so never assume the team. ``summary``
     says it in words. ``last_game`` has the player's stat line when they played in it, and
-    ``next_game`` can be a game in progress. ``season_stats`` has the season's totals and
+    ``next_game`` can be a game in progress, with the numbers so far. ``season_stats`` has the season's totals and
     the career's, so a question about those needs no other lookup.
 
     Args:

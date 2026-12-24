@@ -61,6 +61,8 @@ def reads(monkeypatch):
 
     monkeypatch.setattr(_connector, "get_team_schedule", read)
     monkeypatch.setattr(_connector, "espn_summary", box)
+    # The season's leaders have their own tests: test_nba_season_leaders.py.
+    monkeypatch.setattr(_connector, "season_leaders", lambda *a, **k: None)
     return schedule, boxes, calls
 
 
@@ -74,6 +76,8 @@ def test_recent_leaders_and_totals_by_id(reads):
     assert [g["event_id"] for g in data["games"]] == ["3", "2"]
     assert [g["result"] for g in data["games"]] == ["L", "W"]
     assert (data["wins"], data["losses"]) == (1, 1)
+    assert data["note"].startswith("Only the team's last 2 games: wins, losses, games and players are not the season's.")
+    assert [p["points_per_game"] for p in data["players"]] == [22.5, 15.0], "a player who missed a game is behind on points alone"
     assert data["players"][0]["by_event"] == {"3": 15, "2": 30}
     assert {p["player_id"] for p in data["games"][0]["leaders"]} == {"1", "2"}
     assert [p["points"] for p in data["games"][1]["leaders"]] == [30]

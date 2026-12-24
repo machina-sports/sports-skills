@@ -798,7 +798,7 @@ CLE = {"id": "5", "name": "Cleveland Cavaliers", "abbreviation": "CLE"}
 
 @pytest.fixture
 def ask(league, monkeypatch):
-    def run(name, team, start="2026-12-23T03:30Z", injury=None, files=None, played=True):
+    def run(name, team, start="2026-12-23T03:30Z", injury=None, files=None, played=True, status="not_started"):
         league({SLOT: _pdf(PAGE_1, PAGE_2)} if files is None else files)
         other = {"id": "6", "name": "Dallas Mavericks", "abbreviation": "DAL"}
 
@@ -819,9 +819,10 @@ def ask(league, monkeypatch):
         monkeypatch.setattr(_espn_player, "player_game_log", lambda *a: {"games": [line]})
         monkeypatch.setattr(_espn_player, "_injury", lambda *a: (injury, None))
         monkeypatch.setattr(_espn_player, "_season_stats", lambda *a: (None, None))
+        monkeypatch.setattr(_espn_player, "espn_summary", lambda *a: None)
         schedule = {
             "last_game": game("401", "2026-12-21T01:00Z", "closed"),
-            "next_game": game("402", start, "not_started"),
+            "next_game": game("402", start, status),
         }
         monkeypatch.setattr(nba, "_get_team_schedule", lambda *a: schedule)
         return nba.get_player_status(player_name=name, timezone="America/Los_Angeles")["data"]
@@ -888,6 +889,12 @@ def test_the_official_listing_for_the_next_game_is_said_and_wins_over_no_listing
         " Questionable: Right Elbow Injury Management." in out["summary"]
     )
     assert "no injury" not in out["summary"] and "on track" not in out["summary"]
+
+
+def test_the_official_listing_still_counts_once_the_game_has_started(ask):
+    out = ask("Stephen Curry", GSW, status="live")
+    assert out["official_report"]["status"] == "Questionable"
+    assert "Playing now" in out["summary"] and "lists Stephen Curry as Questionable" in out["summary"]
 
 
 def test_a_filed_report_omission_does_not_confirm_availability(ask):

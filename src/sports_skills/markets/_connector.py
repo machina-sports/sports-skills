@@ -32,6 +32,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sports_skills import _espn_base, _shared_cache
 from sports_skills._espn_base import ESPN_STATUS_MAP, incomplete_page, plain_score, play_began
+from sports_skills._two_way_book import buy_prices
 
 logger = logging.getLogger("sports_skills.markets")
 
@@ -751,8 +752,15 @@ def _search_kalshi(
     return list(events_map.values())
 
 
-def _search_polymarket(entity: str, sport: str | None = None, report: dict | None = None) -> list[dict]:
-    """Use polymarket.search_markets with sport filtering when available."""
+def _search_polymarket(
+    entity: str, sport: str | None = None, report: dict | None = None, at_buy_prices: bool = False
+) -> list[dict]:
+    """Use polymarket.search_markets with sport filtering when available.
+
+    ``at_buy_prices`` gives what a buyer pays, for a list shown as it is, and says so in ``price_kind``.
+    Such a list also has the futures that Polymarket's own search finds. Without it, for the lookup of
+    one game, each price is the middle of the market's order book.
+    """
     try:
         from sports_skills import polymarket
     except ImportError:
@@ -761,7 +769,7 @@ def _search_polymarket(entity: str, sport: str | None = None, report: dict | Non
         return []
 
     try:
-        kwargs = {"query": entity, "tag_id": 1}
+        kwargs = {"query": entity, "tag_id": 1, "lists_only": not at_buy_prices}
         # Use sport-based filtering for much better results
         if sport and sport in POLYMARKET_SPORTS:
             kwargs["sport"] = POLYMARKET_SPORTS[sport]
@@ -784,6 +792,7 @@ def _search_polymarket(entity: str, sport: str | None = None, report: dict | Non
 
     results = []
     for market in markets:
+        buyable = at_buy_prices and bool(market.get("outcomes")) and all(o.get("buy_price") for o in market["outcomes"])
         # Outcomes come from the normalized market structure
         outcomes = []
         for o in market.get("outcomes", []):
@@ -791,7 +800,7 @@ def _search_polymarket(entity: str, sport: str | None = None, report: dict | Non
                 {
                     "token_id": o.get("clob_token_id", ""),
                     "outcome": o.get("name", ""),
-                    "price": o.get("price", 0),
+                    "price": o["buy_price"] if buyable else o.get("price", 0),
                 }
             )
 
@@ -805,6 +814,8 @@ def _search_polymarket(entity: str, sport: str | None = None, report: dict | Non
                 "volume": market.get("volume", 0),
                 "game_start_time": market.get("game_start_time"),
                 "sports_market_type": market.get("sports_market_type", ""),
+                **({"price_kind": "book_ask" if buyable else "outcome_price"} if at_buy_prices else {}),
+                "price_at": market.get("price_at", ""),
                 "outcomes": outcomes,
             }
         )
@@ -1205,9 +1216,6 @@ def _normalize_price(price: float, source: str) -> dict:
 # 2E-bis. Executable prices, game identity, validated discovery
 # ============================================================
 
-# Past this spread a midpoint says little about the price.
-_MAX_BOOK_SPREAD = 0.10
-
 # Prices you can actually transact at come from the top of an order book. A
 # last trade or a midpoint is neither side of that book: it is a reference.
 _REFERENCE_NOTE = "reference price (last trade / midpoint) — not an executable quote"
@@ -1497,6 +1505,7 @@ def _game_identity(summary_data: dict) -> dict | None:
         "start_utc": start_utc,
         "dates": _calendar_days(start),
         "venue_date": _venue_day(start),
+        **({"neutral": True} if (summary_data.get("game_info") or {}).get("neutral_site") is True else {}),
     }
 
 
@@ -1541,7 +1550,7 @@ def _folded(text) -> tuple[str, ...]:
     """A name's words without case, accents or punctuation ("Hawai'i" is "Hawaii"). No word is dropped."""
     from sports_skills.kalshi._connector import _plain
 
-    text = re.sub(r"['\u2018\u2019]", "", _plain(str(text or "")))
+    text = re.sub(r"['\u2018\u2019\u02bb]", "", _plain(str(text or "")))
     return tuple(re.sub(r"[^a-z0-9]+", " ", text).split())
 
 
@@ -2383,7 +2392,7 @@ def _scheduled_game_identity(game: dict) -> dict | None:
                 {"team": game.get("home") or {}, "home_away": "home"},
                 {"team": game.get("away") or {}, "home_away": "away"},
             ],
-            "game_info": {"start_time": game.get("start_time")},
+            "game_info": {"start_time": game.get("start_time"), "neutral_site": game.get("neutral_site")},
         }
     )
 
@@ -2854,6 +2863,12 @@ GAME_LINE_SERIES = {
         "mls": "MLS",
     }.items()
 }
+#: Leagues whose Kalshi titles name the visitor first, checked against the schedule: "Portland vs Boston" is
+#: played in Boston, and was read as a game in Portland. College games on neutral ground come either way round,
+#: and soccer lists the home team first.
+_VISITOR_FIRST = ("nba", "nfl", "nhl")
+#: The longest the lines wait for ESPN to say which of their games are on neutral ground.
+_NEUTRAL_READ_SECONDS = 3
 #: A night's list stays short enough to read whole; a player's own list is never cut.
 _PROP_LINES_SHOWN = 60
 _PROP_PLAYERS_PER_GAME = 3
@@ -2949,6 +2964,71 @@ def _the_school_asked(events: list[dict], query: str) -> list[dict]:
     return [event for event in events if sibling not in sides(event) or any(map(named_otherwise, sides(event)))]
 
 
+#: Kalshi's name for a school that neither ESPN's school name nor its nickname gives.
+_KALSHI_SCHOOLS = {
+    "Long Island University": "LIU",
+    "Miami": "Miami (FL)",
+    "SE Louisiana": "Southeastern Louisiana",
+    "Seattle U": "Seattle",
+}
+
+
+def _schools_by_full_name(sport: str, query: str) -> list[set[str]]:
+    """The names, as ``_school_key``, of each school asked, when one is asked by ESPN's full name: "Washington Huskies".
+
+    Empty when no school of the query is, or ESPN's team list could not be read.
+    """
+    from sports_skills.kalshi._connector import _plain
+
+    asked = _SCHOOL_PAIR.split(query)[::2]
+    if not any(" " in name.strip() for name in asked):
+        return []
+    # Asked once: this only widens a search that found nothing, and must not hold its reply up. Not kept
+    # either: the cache is shared with get_teams, and a list that cannot be read would stay there.
+    listed = _espn_base.espn_request(_ESPN_SPORT_PATHS[sport], "teams", {"limit": 1000}, max_retries=0, cache=False)
+    listed = _espn_base._team_list(listed)
+    places = Counter(_folded(team.get("location")) for team in listed)
+    teams = defaultdict(set)
+    for team in listed:
+        place, nickname = team.get("location"), team.get("nickname")
+        # Of two schools in one place ("Troy Trojans", "Troy Vikings"), its name is the one that goes by it.
+        shared = places[_folded(place)] > 1 and _folded(nickname) != _folded(place)
+        names = (None if shared else place, nickname, _KALSHI_SCHOOLS.get(str(place)))
+        teams[_folded(team.get("displayName"))] |= {
+            _school_key(_kalshi_school_spelling(_plain(name))[0]) for name in names if name and isinstance(name, str)
+        }
+    found = [teams.get(_folded(name)) for name in asked]
+    if not any(found):
+        return []
+    return [names or {_school_key(_kalshi_school_spelling(name)[0])} for names, name in zip(found, asked)]
+
+
+def _bowl_schools(query: str) -> str:
+    """"Louisiana Ragin' Cajuns vs Jacksonville State Gamecocks" for "New Orleans Bowl", ESPN's "AWM New Orleans Bowl".
+
+    Empty when that name is not one bowl on ESPN's page, or the page could not be read.
+    """
+    words = " ".join(_folded(query)).partition("bowl")[0]
+    asked = f" {re.sub(r'^(?:(?:the|20[0-9][0-9]) )+', '', words)}bowl "
+    # ESPN's undated page has every bowl of the season during the bowls.
+    read = functools.partial(
+        _espn_base.espn_with_deadline, time.monotonic() + _NEUTRAL_READ_SECONDS, _fetch_schedule, "cfb", None
+    )
+    [(games, _)] = _run_parallel([read])
+    found = [game for game in games or [] if asked in f" {' '.join(_folded(game['event_note']))} "]
+    return " vs ".join(found[0][side]["name"] for side in ("away", "home")) if len(found) == 1 else ""
+
+
+def _is_the_game_of(event: dict, schools: list[set[str]]) -> bool:
+    """One school is one side of the game, and two are its two sides, either way round. A side is the whole name."""
+    sides = _school_sides(event)
+    if len(schools) == 1:
+        return not schools[0].isdisjoint(sides)
+    return len(schools) == len(sides) == 2 and any(
+        first in schools[0] and second in schools[1] for first, second in (sides, sides[::-1])
+    )
+
+
 def _lines_counted(shown: int, listed: int, kind: str, warnings: list[str]) -> tuple[str, str]:
     """``("3 of 9 open Kalshi lines", "")``; with a list read in part, the count is of the lines returned and says so."""
     if not warnings:
@@ -2968,6 +3048,49 @@ _UNREAD_LINES = (
 
 def _nearest_even(lines: list[dict]) -> dict:
     return min(lines, key=lambda line: (round(abs(_middle(line) - 50), 4), *_tie_order(line)))
+
+
+#: Widest a game's main line may be, in cents: its YES and NO buy prices add up to at most 100 plus this.
+#: On Kalshi's college, NBA, NFL and NHL ladders every main line that matched the posted line was 12 or
+#: narrower, and every wider one was a lopsided book (64/96, 94/89) whose middle says little of the game.
+_MAIN_LINE_WIDEST = 20
+
+
+def _near_even(line: dict) -> bool:
+    """Both of a line's prices are from 40 to 60 cents."""
+    return all(40 <= line[side] <= 60 for side in ("yes_price", "no_price"))
+
+
+_MARGIN_TITLE_RE = re.compile(r"(.+) wins by over (\S+ \S+)")
+
+
+def _priced_as_the_other_team(main: dict, shown: list[dict]) -> bool:
+    """Another team's line at the same number, shown at the same YES price or a cent from it.
+
+    Utah at 48 and Chicago at 47 cents to win by over 1.5 was a game Kalshi's winner prices gave to Chicago.
+    """
+    own = _MARGIN_TITLE_RE.fullmatch(main["title"])
+    return bool(own) and any(
+        (other := _MARGIN_TITLE_RE.fullmatch(line["title"]))
+        and other[1] != own[1]
+        and other[2] == own[2]
+        and abs(line["yes_price"] - main["yes_price"]) <= 1
+        for line in shown
+    )
+
+
+def _main_line(shown: list[dict]) -> dict | None:
+    """The line people mean among those shown: nearest an even price, with both sides quoted and close.
+
+    A line with one side for sale, or sides far apart, is not one: none of them is named.
+    """
+    quoted = [
+        line
+        for line in shown
+        if type(line.get("no_price")) in (int, float)
+        and line["yes_price"] + line["no_price"] - 100 <= _MAIN_LINE_WIDEST
+    ]
+    return _nearest_even(quoted) if quoted else None
 
 
 def _main_player_lines(lines: list[dict], players_shown: int) -> list[dict]:
@@ -3042,7 +3165,7 @@ def get_player_props(request_data: dict) -> dict:
     )
 
 
-@_odds_cached("get_game_lines", ("sport", "query", "line", "date"))
+@_odds_cached("get_game_lines", ("sport", "query", "line", "date"), version=5)
 @_one_kalshi_budget
 @_kalshi_gap_scope
 def get_game_lines(request_data: dict) -> dict:
@@ -3050,7 +3173,7 @@ def get_game_lines(request_data: dict) -> dict:
 
     Params:
         sport (str): One key of GAME_LINE_SERIES, or a league name.
-        query (str): Optional team name.
+        query (str): Optional team name, or a college football bowl's name.
         line (str): Optional, "total" or "spread".
         date (str): Optional US Eastern game date, YYYY-MM-DD.
     """
@@ -3070,6 +3193,13 @@ def get_game_lines(request_data: dict) -> dict:
         return _error(f"Invalid date {params.get('date')!r}. Use YYYY-MM-DD.")
     if line:
         series = {line: series[line]}
+    unknown_bowl, read_as = False, ""
+    if sport == "cfb" and "bowl" in _folded(query):
+        schools = _bowl_schools(query)
+        if schools:
+            # Arizona plays in the Holiday Bowl: "Arizona bowl game" was told that the Arizona Bowl's line is not open.
+            read_as = f"This is the bowl called {query!r}, {schools}; for a school's own bowl game ask with the school's name alone. "
+        query, unknown_bowl = schools or query, not schools
     if sport in _COLLEGE_LINE_SPORTS and query:
         spelled, schools = _kalshi_school_spelling(query)
         every, dates, warnings = _kalshi_lines(sport, spelled, "", series, "line")
@@ -3083,6 +3213,11 @@ def get_game_lines(request_data: dict) -> dict:
         if schools and not every:
             # No such school listed: the words asked, read as they are written.
             events, dates, warnings = _kalshi_lines(sport, query, date, series, "line")
+        if not dates and not warnings and (named := _schools_by_full_name(sport, query)):
+            every, _, warnings = _kalshi_lines(sport, "", "", series, "line")
+            every = [event for event in every if _is_the_game_of(event, named)]
+            events = [event for event in every if not date or event["game_date"] == date]
+            dates = sorted({event["game_date"] for event in every if event["game_date"]})
     else:
         events, dates, warnings = _kalshi_lines(sport, query, date, series, "line")
     # Every list failed outright. A list read in part still has its dates and lines.
@@ -3091,15 +3226,35 @@ def get_game_lines(request_data: dict) -> dict:
 
     listed = sum(len(event["markets"]) for event in events)
     ladder = bool(query) and len(events) <= 2 * len(series)
-    fell_back = False
+    fell_back = unnamed = False
+    level = set()  # Games whose main line is priced like the other team's at that number.
+    neutral = _neutral_pairs(sport, {e["game_date"] for e in events if e["game_date"]}) if sport in _VISITOR_FIRST else set()
     for event in events:
-        in_doubt = [m for m in event["markets"] if 10 <= m["yes_price"] <= 90] if ladder else []
+        lines = event.pop("markets")
+        # The Super Bowl, the one NFL game of February, is at neither team's stadium.
+        # So is a game ESPN marks neutral, such as the NBA's in Paris.
+        pair = _kalshi_event_date_pair(event["event_ticker"].partition("-")[2])
+        if sport in _VISITOR_FIRST and not (sport == "nfl" and (event["game_date"] or "")[5:7] == "02") and pair not in neutral:
+            event["title"] = event["title"].replace(" vs ", " at ", 1)
+        in_doubt = [m for m in lines if 10 <= m["yes_price"] <= 90] if ladder else []
         fell_back = fell_back or (ladder and not in_doubt)
-        event["markets"] = in_doubt or [_nearest_even(event["markets"])]
+        # Only a line the answer shows: one left out was named as the line at 94 and 89 cents.
+        if main := _main_line(in_doubt):
+            # Ahead of the rungs: a reader took the most traded one for the line.
+            event["main_line"] = {key: main[key] for key in ("title", "yes_price", "no_price")}
+            if _priced_as_the_other_team(main, in_doubt):
+                level.add(event["event_ticker"])
+        unnamed = unnamed or bool(in_doubt and not main)
+        event["markets"] = in_doubt or [_nearest_even(lines)]
     shown = sum(len(event["markets"]) for event in events)
     counted, incomplete = _lines_counted(shown, listed, "", warnings)
     if not listed and warnings:
         message = _UNREAD_LINES
+    elif unknown_bowl and not listed:
+        message = (
+            "Kalshi names the two schools of a bowl, not the bowl, and this name did not match one bowl on ESPN's page:"
+            " ask again with the two schools. This does not say that its line is not open."
+        )
     elif not listed:
         message = (
             "Kalshi's line for this request is not open yet, and no other lookup has it: say so."
@@ -3107,6 +3262,43 @@ def get_game_lines(request_data: dict) -> dict:
         )
     elif ladder:
         message = f"{counted}; those priced below 10 or above 90 cents are left out."
+        named = {event["line"] for event in events if "main_line" in event}
+        if named:
+            message += (
+                " main_line is the over/under or the spread people mean, the line shown nearest an even price;"
+                " the rest are the same game at other numbers."
+            )
+        if "total" in named:
+            message += (
+                " When both prices of an over/under are near 50 cents, they alone favor neither side: say it is close"
+                " to even, and pick a side only for a reason you name."
+            )
+        # A spread's line names the favorite only when it is priced near even: the Islanders were the team of a
+        # 30/71 line "New York I wins by over 1.5 goals" while the books had Boston favored.
+        # Both teams' "wins by over 1.5" at 48/53 lean neither way, though one of them is the main line.
+        favors = [
+            _near_even(event["main_line"]) and event["event_ticker"] not in level
+            for event in events
+            if event["line"] == "spread" and "main_line" in event
+        ]
+        if any(favors):
+            message += (
+                " The team named in a spread's main_line with both prices from 40 to 60 cents, and not within a"
+                " cent of the other team's line at that number, is the one Kalshi's market favors, by about that margin,"
+                " though another book can differ on a close game; prices near 50 cents do not mean that the teams"
+                " are even."
+            )
+        if not all(favors):
+            message += (
+                " A spread's main_line with a price below 40 or above 60 cents, or within a cent of the other team's"
+                " line at that number, says only that its team must win by more than that number: it does not say"
+                " which team is the favorite."
+            )
+        if unnamed:
+            message += (
+                " A game without main_line has no line shown whose YES and NO prices are both quoted and add up"
+                f" to {100 + _MAIN_LINE_WIDEST} cents or less, so none is the line people mean: do not name one."
+            )
         if fell_back:
             message += " A game with no line from 10 to 90 cents shows its one line nearest an even price instead."
         message += incomplete
@@ -3117,11 +3309,34 @@ def get_game_lines(request_data: dict) -> dict:
             else f"The main line of every game listed, the one nearest an even price: {counted}."
             " The rest are the same games at other numbers, so no game is missing."
         )
+    message = read_as + message
     return _success_partial(
         {"sport": sport, "kalshi": events, "lines_shown": shown, "lines_listed": listed, "dates_listed": dates},
         warnings,
         message,
     )
+
+
+def _neutral_pairs(sport: str, dates: set[str]) -> set[tuple[str, str]]:
+    """The ``(date, pair)`` of each game ESPN marks as played on neutral ground, with the pair both ways round.
+
+    A day that ESPN does not give in time has none: the lines never wait for it, nor fail with it.
+    """
+    deadline = time.monotonic() + _NEUTRAL_READ_SECONDS
+
+    def read(*days):
+        calls = [functools.partial(_espn_base.espn_with_deadline, deadline, _fetch_schedule, sport, day) for day in days]
+        return [(_venue_day(game["start_time"]), game) for games, _ in _run_parallel(calls) for game in games or []]
+
+    # The NFL's page is the whole week: its five days took 1.7 seconds one by one, the page 0.2.
+    games = read(None) if sport == "nfl" and dates else []
+    games += read(*sorted(dates - {day for day, _ in games}))
+    pairs = set()
+    for day, game in games:
+        if game.get("neutral_site") is True:
+            away, home = (_kalshi_team_code(sport, game[side]) for side in ("away", "home"))
+            pairs |= {(day, f"{away}{home}"), (day, f"{home}{away}")}
+    return pairs
 
 
 def _yesterday() -> str:
@@ -4168,7 +4383,7 @@ def search_entity(request_data: dict) -> dict:
     ) = _run_parallel(
         [
             lambda: _search_kalshi(query, sport, report=kalshi_report),
-            lambda: _search_polymarket(query, sport, report=poly_report),
+            lambda: _search_polymarket(query, sport, report=poly_report, at_buy_prices=True),
             lambda: _search_prophetx(query, prophetx_sport, report=prophetx_report),
             lambda: _search_novig(query, novig_sport, report=novig_report),
             lambda: _search_gemini(query, sport, report=gemini_report),
@@ -4230,6 +4445,7 @@ def search_entity(request_data: dict) -> dict:
         data,
         warnings,
         f"Found {total} market(s) matching '{query}'."
+        + ("" if total or failed or partial else " Say that you could not find one, not that there is none.")
         + (f" Search failed on {', '.join(failed)}." if failed else "")
         + (f" Partial listing from {', '.join(partial)}." if partial else "")
         + (" Results are incomplete." if failed or partial else ""),
@@ -4326,16 +4542,7 @@ def _poly_buy_prices(token_id: str) -> tuple[float, float] | None:
     from sports_skills import polymarket
 
     book = polymarket.get_order_book(token_id=token_id).get("data") or {}
-    levels = [book.get("best_bid"), book.get("best_ask")]
-    # get_order_book returns float levels (0 for an empty side). Anything else is not a price.
-    if any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) for v in levels):
-        return None
-    bid, ask = levels
-    # Compare in cents, so a spread of exactly the limit is not lost to float error (0.40 - 0.30).
-    if not 0 < bid <= ask < 1 or round((ask - bid) * 100, 6) > round(_MAX_BOOK_SPREAD * 100, 6):
-        return None
-    prices = round(ask, 4), round(1 - bid, 4)
-    return prices if all(0 < price < 1 for price in prices) else None
+    return buy_prices(book.get("best_bid"), book.get("best_ask"))
 
 
 def _poly_us_legs(us_event: dict, identity: dict, side_for_label) -> tuple[list, dict | None, str]:
@@ -5036,7 +5243,7 @@ def compare_odds(request_data: dict) -> dict:
 
     if not usable:
         return _error(
-            f"No usable price data for {away_team} @ {home_team}: "
+            f"No usable price data for {_matchup({'identity': identity})}: "
             + "; ".join(f"{name} {report['outcome']}" for name, report in sources.items()),
             data,
         )
@@ -5045,7 +5252,7 @@ def compare_odds(request_data: dict) -> dict:
     return _success_partial(
         data,
         warnings,
-        f"Odds comparison for {away_team} @ {home_team}."
+        f"Odds comparison for {_matchup({'identity': identity})}."
         + (" The comparison is incomplete: a venue's listing was read only in part (see warnings)." if incomplete else ""),
     )
 
@@ -5649,7 +5856,7 @@ def _get_meta_sport_markets(sport: str, status: str, limit: int) -> dict:
         try:
             from sports_skills import polymarket
 
-            result = polymarket.search_markets(query=keyword, limit=limit)
+            result = polymarket.search_markets(query=keyword, limit=limit, lists_only=True)
             if result.get("status"):
                 # A keyword search can answer from one of its two reads: say so, do not drop it.
                 tally.answered(warnings, f"Polymarket keyword '{keyword}'", result)
@@ -5774,6 +5981,8 @@ def get_sport_markets(request_data: dict) -> dict:
 
 #: The order of a day's board. Soccer competitions go between the two groups; college basketball fills most days.
 _BOARD_LEAGUES = (("nfl", "nba", "nhl", "mlb", "wnba", "cfb"), ("cbb",))
+#: Across all sports, a college day with more games than this without a ranked team only counts them.
+_BOARD_FEW = 10
 #: A game in these states has a score worth showing. "delayed" and "suspended" only once play has begun:
 #: ESPN uses them both for a game stopped mid-play and for one that never began.
 _BOARD_IN_PLAY = {"live", "in_progress", "halftime", "period_break", "1st_half", "2nd_half"}
@@ -5799,7 +6008,8 @@ def _board_start(game: dict) -> datetime | None:
 
 
 def _espn_note(event: dict | None) -> dict:
-    """What ESPN itself sent for one game: each side's score (None when it sent none), and whether play began."""
+    """What ESPN itself sent for one game: each side's score (None when it sent none), whether play began,
+    and the ``place`` of a game on neutral ground."""
     scores = {"home": None, "away": None}
     comps = event.get("competitions") if isinstance(event, dict) else None
     comp = comps[0] if isinstance(comps, list) and comps and isinstance(comps[0], dict) else {}
@@ -5807,7 +6017,11 @@ def _espn_note(event: dict | None) -> dict:
     for side in sides if isinstance(sides, list) else []:
         if isinstance(side, dict) and side.get("homeAway") in ("home", "away"):
             scores[side["homeAway"]] = plain_score(side.get("score"))
-    return {"source": "espn", "scores": scores, "started": play_began(event)}
+    note = {"source": "espn", "scores": scores, "started": play_began(event)}
+    if comp.get("neutralSite") is True:
+        venue = comp.get("venue") or {}
+        note["place"] = ", ".join(part for part in (venue.get("fullName"), (venue.get("address") or {}).get("city")) if part)
+    return note
 
 
 def _soccer_games(date: str) -> tuple[list[dict], list[str]]:
@@ -5850,6 +6064,22 @@ def _soccer_games(date: str) -> tuple[list[dict], list[str]]:
     return games, list(data.get("warnings") or [])
 
 
+def _board_time(start: datetime, zone: ZoneInfo) -> str:
+    start = start.astimezone(zone)
+    return f"{start:%a %b} {start.day}, {start.strftime('%I:%M %p').lstrip('0')}"
+
+
+def _not_listed_are(games: list[dict], league: str, zone: ZoneInfo) -> str:
+    """What a day's college games that are only counted are, and when they start."""
+    starts = sorted(start for start in map(_board_start, games) if start is not None)
+    text = "games without a ranked team"
+    if starts:
+        text += f", starting {' to '.join(dict.fromkeys(_board_time(start, zone) for start in (starts[0], starts[-1])))}"
+    if len(starts) < len(games):
+        text += f", {len(games) - len(starts)} at a time not set yet"
+    return f'{text}. Their names and times: sport="{league}"'
+
+
 def _board_row(game: dict, soccer: bool, zone: ZoneInfo, warnings: list[str]) -> dict:
     """One line of a day's board: who plays, when, and only what else is known. Gaps go in ``warnings``."""
 
@@ -5861,8 +6091,7 @@ def _board_row(game: dict, soccer: bool, zone: ZoneInfo, warnings: list[str]) ->
     first, second = ("home", "away") if soccer else ("away", "home")
     start = _board_start(game)
     if start is not None:
-        start = start.astimezone(zone)
-        starts = f"{start:%a %b} {start.day}, {start.strftime('%I:%M %p').lstrip('0')}"
+        starts = _board_time(start, zone)
     elif isinstance(game.get("start_time"), str) and _DATE_ONLY.fullmatch(game["start_time"].strip()):
         # A date with no kickoff time is a calendar day, not midnight UTC.
         try:
@@ -5872,7 +6101,11 @@ def _board_row(game: dict, soccer: bool, zone: ZoneInfo, warnings: list[str]) ->
             starts = "time not set"
     else:
         starts = "time not set"
-    row = {"game": f"{side(game[first])} {'vs' if soccer else 'at'} {side(game[second])}", "starts": starts}
+    neutral = game.get("neutral_site") is True
+    row = {"game": f"{side(game[first])} {'vs' if soccer or neutral else 'at'} {side(game[second])}", "starts": starts}
+    if neutral:
+        row["neutral_site"] = (game.get("_board") or {}).get("place") or "place not named"
+        row["home_team_on_paper"] = game["home"].get("name", "")
     status = game.get("status")
     if status not in ("not_started", "scheduled"):
         row["status"] = status or ""
@@ -5955,7 +6188,7 @@ def _board_read(league: str, date: str | None) -> tuple[list[dict], list[str], s
 def _schedule_board(
     sport: str | None, date: str, after: str | None, zone: ZoneInfo, after_day: str
 ) -> tuple[dict, list[str], list[str], bool]:
-    """ESPN's games of ``date`` by league, one short line each. Across all sports, colleges list ranked teams and count the rest.
+    """ESPN's games of ``date`` by league, one short line each. Across all sports, a big college day lists its ranked teams and counts the rest.
 
     ``after`` is a time on ``after_day`` in ``zone``. Returns the board, its warnings, the sources not
     read in full, and whether every source failed.
@@ -6004,14 +6237,19 @@ def _schedule_board(
             games, key=lambda game: (_board_start(game) is None, _board_start(game) or datetime.min.replace(tzinfo=timezone.utc))
         )
         if not sport and league in ("cfb", "cbb"):
-            listed = [
-                g for g in games if g["home"].get("rank") or g["away"].get("rank") or g.get("event_note")
-            ]
+            ranked = [g for g in games if g["home"].get("rank") or g["away"].get("rank") or g.get("event_note")]
+            if len(games) - len(ranked) > _BOARD_FEW:
+                listed = ranked
         if games:
             rows = [_board_row(game, league not in SCOREBOARD_SPORTS, zone, warnings) for game in listed]
-            leagues.append(
-                {"league": league, "games": len(games), "listed": rows, "not_listed": len(games) - len(rows)}
-            )
+            entry = {"league": league, "games": len(games), "listed": rows, "not_listed": len(games) - len(rows)}
+            if entry["not_listed"]:
+                # Whether the night is over depends on the games not listed too.
+                shown = {id(game) for game in listed}
+                hidden = [game for game in games if id(game) not in shown]
+                entry["not_listed_status"] = dict(collections.Counter(game.get("status") or "unknown" for game in hidden))
+                entry["not_listed_are"] = _not_listed_are(hidden, league, zone)
+            leagues.append(entry)
 
     scope = f"ESPN's schedule for {date}, which follows the US Eastern date"
     if from_openfootball:
@@ -6544,7 +6782,9 @@ def _games_of(query: str, games: list[dict], sport: str = "") -> list[dict]:
     When the last word is all that matched but every word asked names one club of the
     league ("the Red Sox", "Chicago White Sox"), only that club's games are kept: Boston
     is not the White Sox because both are "Sox". Every club asked by its nickname must be
-    a side ("Thunder vs Lakers" is no game unless they play each other).
+    a side ("Thunder vs Lakers" is no game unless they play each other). A side of "vs",
+    "v", "at" or "@" that names a team rules out the games that team is not in ("Boston vs
+    Lakers"), and two sides cannot name the same team ("Boston vs Celtics").
     """
     from sports_skills.kalshi._connector import KALSHI_TEAMS
 
@@ -6565,9 +6805,102 @@ def _games_of(query: str, games: list[dict], sport: str = "") -> list[dict]:
     def club_of(team, nicknames):
         return any(f" {_normalize_name(nick)} " in f" {_normalize_name(team.get('name') or '')} " for nick in nicknames)
 
+    table = KALSHI_TEAMS.get(sport, {})
+    # Read the "vs" before punctuation goes: "A&T" is not "at".
+    pair = query.lower().replace("@", " at ").split()
+    cut = [n for n, word in enumerate(pair) if word.rstrip(".") in ("vs", "v", "at")]
+    if len(cut) == 1:
+        sides = [" ".join(half) for half in (pair[: cut[0]], pair[cut[0] + 1 :])]
+        # "Duke's" is Duke and "LA's" is LA; "Saint Mary's" still names a school spelled with it.
+        spelled = [_normalize_name(side).split() for side in sides]
+        plain = [_normalize_name(re.sub(r"['\u2019]s\b", "", side)).split() for side in sides]
+        spelled, plain = ([h[1:] if h[:1] == ["the"] else h for h in hs] for hs in (spelled, plain))
+        teams = [game.get(key) or {} for game in games for key in ("home", "away")]
+
+        def clubs_in(half):
+            asked = f" {' '.join(half)} "
+            return [
+                ns
+                for city, ns in table.items()
+                if set(half) <= set(_normalize_name(" ".join((city, *ns))).split())
+                or any(f" {_normalize_name(n)} " in asked for n in ns)
+            ]
+
+        def sure(team, half):
+            # A half names a team only as a whole ("Boston", "BOS", "Celtics"); "Philly" or "LA" names none.
+            name = _normalize_name(team.get("name") or "").split()
+            codes = [team.get("abbreviation") or "", _kalshi_team_code(sport, {"abbreviation": "", **team})]
+            return half in [name] + [[_normalize_name(c)] for c in codes] or any(club_of(team, ns) for ns in clubs_in(half))
+
+        def strict(team, half):
+            # A school is also named by some of its words ("Miami" of "Miami (OH) RedHawks"), and
+            # by ESPN's short name ("UMass" of Massachusetts, not of UMass Lowell).
+            return (
+                sure(team, half)
+                or half == _normalize_name(team.get("short_name") or "").split()
+                or (not table and set(half) <= set(_normalize_name(team.get("name") or "").split()))
+            )
+
+        def exact(names, n):
+            # A half is a name only when it is the whole of it: "St. Mary's" is not Mount St.
+            # Mary's, "Connecticut" is not Central Connecticut. The spelling with "'s" counts
+            # only for a name that has one ("Saint Mary's"), so "Duke's" is not the Dukes.
+            return any(
+                plain[n] == _normalize_name(text).split()
+                or (spelled[n] != plain[n] and re.search(r"['\u2019]", text) and spelled[n] == _normalize_name(text).split())
+                for text in names
+                if text
+            )
+
+        def own_names(team):
+            codes = [team.get("abbreviation") or "", _kalshi_team_code(sport, {"abbreviation": "", **team})]
+            # In a league of clubs the city is read from the club table below, which knows
+            # that ESPN's "LA" is no one club.
+            school = [] if table else [team.get("location") or "", team.get("mascot") or ""]
+            return [team.get("name") or "", team.get("short_name") or "", *codes, *school]
+
+        def club_names(city, ns):
+            city = " ".join(city.split()[:-1]) if len(city.split()) > 1 and len(city.split()[-1]) <= 2 else city
+            return [city, *ns, *(f"{city} {n}" for n in ns)]
+
+        def says(n, team):
+            # The half is one of this team's names, or holds its club's whole nickname ("BOS Celtics").
+            asked = f" {' '.join(plain[n])} "
+            return exact(own_names(team), n) or any(
+                club_of(team, ns) and (exact(club_names(city, ns), n) or any(f" {_normalize_name(x)} " in asked for x in ns))
+                for city, ns in table.items()
+            )
+
+        def saint(team, n):
+            # "St. Mary's" is Saint Mary's too, where the short name of another school is "St Mary's".
+            asked, name = (re.sub(r"\bst\b", "saint", t) for t in (" ".join(spelled[n]), _normalize_name(team.get("location") or "")))
+            return not table and asked.startswith("saint ") and asked == name
+
+        def names_a_club(n):
+            return any(exact(club_names(city, ns), n) for city, ns in table.items())
+
+        def a_code(n):
+            # Schools share codes and short words ("USC", "OSU", "MSU", "Jax"); a school's
+            # code is a word of four letters at most. In college such a half names no one school.
+            return sport in _COLLEGE and len(plain[n]) == 1 and len(plain[n][0]) <= 4
+
+        # Only a half that is a team's name rules games out; any other half leaves the games found.
+        naming = [bool(plain[n]) and not a_code(n) and (names_a_club(n) or any(says(n, team) for team in teams)) for n in range(2)]
+
+        def keep(game):
+            ends = [game.get(key) or {} for key in ("home", "away")]
+            for n in range(2):
+                # A half that names a team not in this game rules the game out ("Boston vs Lakers").
+                if naming[n] and not any(says(n, t) or strict(t, plain[n]) or saint(t, n) for t in ends):
+                    return False
+            hit = [{k for k, t in enumerate(ends) if naming[n] and sure(t, plain[n])} for n in range(2)]
+            # Two halves naming teams must name both sides ("Boston vs Celtics" is no game).
+            # A side of every game left is named by the last word asked.
+            return not (hit[0] and hit[1] and len(hit[0] | hit[1]) == 1)
+
+        found = [game for game in found if keep(game)]
     # The clubs asked by nickname ("CHW White Sox", "Thunder vs Lakers"); else the one
     # club every word asked belongs to ("the Red Sox", "BOS Red Sox").
-    table = KALSHI_TEAMS.get(sport, {})
     asked = f" {' '.join(words)} "
     clubs = [nicknames for nicknames in table.values() if any(f" {_normalize_name(n)} " in asked for n in nicknames)]
     if not clubs:
@@ -6689,7 +7022,7 @@ def _slate_contracts(
 
 def _matchup(game: dict) -> str:
     identity = game["identity"]
-    return f"{identity['away']['name']} @ {identity['home']['name']}"
+    return f"{identity['away']['name']} {'vs' if identity.get('neutral') else '@'} {identity['home']['name']}"
 
 
 def _scan_fee(params: dict) -> tuple[float | None, dict | None]:
@@ -6861,11 +7194,30 @@ def scan_ev(request_data: dict) -> dict:
     return _with_quote_ages(_scan_ev({"params": params}))
 
 
-def _scan_message(found: int, min_edge: float, games: int) -> str:
+#: A game being played, or in a break of its play.
+_STARTED = frozenset({"live", "halftime", "period_break", "1st_half", "2nd_half"})
+
+
+def _scan_message(found: int, min_edge: float, games: int, started: int, over: int, left: int) -> str:
+    """What the scan found, and which games it could not price because they are on or over.
+
+    ``left`` counts the games of the date that are neither.
+    """
+    counts = [f"{n} {'has' if n == 1 else 'have'} started" for n in (started,) if n]
+    counts += [f"{n} {'is' if n == 1 else 'are'} over" for n in (over,) if n]
+    gone = " and ".join(counts)
+    if not left:
+        if not gone:
+            return "No game on this date."
+        live = " The games that have started can still have prices: see get_game_lines." if started else ""
+        return (
+            f"No game on this date is left to scan: {gone}, and this scan prices a game only before it starts.{live}"
+            " Scan the next date for value."
+        )
     order = " Listed by edge, largest first." if found > 1 else ""
     return (
         f"{found} side(s) priced at least {round(min_edge * 100, 2):g} point(s) below ESPN's fair probability"
-        f" after fees, across {games} pregame game(s).{order}"
+        f" after fees, across {games} pregame game(s).{order}" + (f" Not scanned: {gone}." if gone else "")
     )
 
 
@@ -6890,7 +7242,9 @@ def _scan_ev_all(params: dict) -> dict:
     closest = sorted((row for data in done for row in data["closest"]), key=lambda row: -row["ev_per_dollar"])
     if not params.get("query"):
         closest = [] if opportunities else closest[:3]
-    games = sum(data["games_priced"] for data in done)
+    games, started, over, left = (
+        sum(data[key] for data in done) for key in ("games_priced", "games_started", "games_over", "games_left")
+    )
     return _success_partial(
         {
             **done[0],
@@ -6900,10 +7254,13 @@ def _scan_ev_all(params: dict) -> dict:
             "count": len(opportunities),
             "longshots_left_out": sum(data["longshots_left_out"] for data in done),
             "games_priced": games,
+            "games_started": started,
+            "games_over": over,
+            "games_left": left,
             "skipped": [row for data in done for row in data["skipped"]],
         },
         warnings,
-        _scan_message(len(opportunities), done[0]["min_edge"], games)
+        _scan_message(len(opportunities), done[0]["min_edge"], games, started, over, left)
         + (f" Not scanned, their schedule or scan failed: {', '.join(missing)}." if missing else ""),
     )
 
@@ -6928,7 +7285,7 @@ def _line_behind(game: dict, quotes: list[dict]) -> str | None:
     return None
 
 
-@_odds_cached("scan_ev", ("sport", "date", "query"))
+@_odds_cached("scan_ev", ("sport", "date", "query"), version=5)
 @_kalshi_gap_scope
 def _scan_ev(request_data: dict) -> dict:
     """Executable asks on the slate's game-winner contracts vs ESPN's de-vigged line.
@@ -7036,8 +7393,15 @@ def _scan_ev(request_data: dict) -> dict:
         for _edge, _ev, row in sorted(sides, key=lambda side: -side[1]):
             closest.setdefault((row["event_id"], row["side"]) if query else row["event_id"], row)
     closest = list(closest.values())
-    message = _scan_message(len(opportunities), min_edge, len(priced))
-    if query and not games and finished:
+    started = sum(game.get("status") in _STARTED for game in games)
+    left = len(games) - started + len(skipped)
+    message = _scan_message(len(opportunities), min_edge, len(priced), started, len(finished), left)
+    if query and started and not left:
+        message = (
+            f"The game of {query} on this date has started; this scan prices a game only before it starts."
+            " It can still have prices: see get_game_lines."
+        )
+    elif query and not games and finished:
         message = f"The game of {query} on this date is already over; this scan prices pregame games only."
     elif query and not games:
         message = f"No game of {query} on this date. Look up the date of its next game and scan that date."
@@ -7050,6 +7414,9 @@ def _scan_ev(request_data: dict) -> dict:
             "count": len(opportunities),
             "longshots_left_out": longshots,
             "games_priced": len(priced),
+            "games_started": started,
+            "games_over": len(finished),
+            "games_left": left,
             "min_edge": min_edge,
             "fair_prob_method": (
                 "the moneyline ESPN shows from the sportsbook named in espn_line.provider, "

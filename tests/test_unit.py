@@ -2224,7 +2224,7 @@ class TestFdukMeetingsFromCsv:
             lambda _div, code, _current: seasons[code],
         )
 
-        meetings, resolution = _connector._fduk_head_to_head(
+        meetings, resolution, _ = _connector._fduk_head_to_head(
             "B1", "Waasland-Beveren", "Anderlecht", 2, "belgian-pro-league"
         )
 
@@ -2271,6 +2271,24 @@ class TestFdukMeetingsFromCsv:
         assert result["summary"]["team1"]["wins"] == 2
         assert result["summary"]["team1"]["goals"] == 3
         assert result["summary"]["team2"]["goals"] == 0
+        assert result["summary"]["note"] == (
+            "Belgian Pro League matches only, in the 2 seasons read from 2020-21 to 2026-27. "
+            "Cups, continental matches and other seasons are not counted: this is not the all-time record."
+        )
+
+    def test_a_season_that_cannot_be_read_is_named(self, monkeypatch):
+        """19 meetings of Arsenal and Chelsea were called their total: the last 10 league seasons."""
+        from sports_skills.football import _connector
+
+        season = "Div,Date,HomeTeam,AwayTeam,FTHG,FTAG,FTR\r\nE0,06/09/2026,Arsenal,Chelsea,2,1,H\r\n"
+        monkeypatch.setattr(_connector, "_fduk_season_codes", lambda _n: [("2627", True), ("2526", False), ("9900", False)])
+        monkeypatch.setattr(_connector, "_fduk_fetch_season", lambda _div, code, _current: "" if code == "2526" else season)
+        monkeypatch.setattr(_connector, "_resolve_espn_team_meta", lambda tid, _slug=None: {
+            "359": {"name": "Arsenal", "slug": "premier-league"}, "363": {"name": "Chelsea", "slug": "premier-league"}}[tid])
+        result = _connector.get_head_to_head(
+            {"params": {"team_id": "359", "team_id_2": "363", "league_slug": "premier-league"}})
+        assert "in the 2 seasons read from 1999-00 to 2026-27. " in result["summary"]["note"]
+        assert result["summary"]["note"].endswith(" No results could be read for 2025-26, so any meetings then are missing.")
 
     def test_does_not_merge_same_city_clubs_across_seasons(self, monkeypatch):
         from sports_skills.football import _connector
@@ -2292,7 +2310,7 @@ class TestFdukMeetingsFromCsv:
             lambda _div, code, _current: seasons[code],
         )
 
-        meetings, resolution = _connector._fduk_head_to_head(
+        meetings, resolution, _ = _connector._fduk_head_to_head(
             "SC0", "Dundee United", "Celtic", 2, "scottish-premiership"
         )
 

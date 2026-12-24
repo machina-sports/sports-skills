@@ -34,6 +34,8 @@ from sports_skills._espn_base import (
     event_note,
     event_season_type,
     fetch_season,
+    football_player_points,
+    game_name,
     name_subject,
     normalize_boxscore,
     normalize_core_stats,
@@ -46,11 +48,16 @@ from sports_skills._espn_base import (
     normalize_summary_odds,
     normalize_team_schedule,
     normalize_team_stats,
-    schedule_bookends,
+    other_team_games,
+    past_league_season_note,
+    past_season_note,
     scoreboard_coverage,
     scoreboard_season,
+    season_bookends,
+    season_leaders,
     standings_fields,
     team_logo,
+    within_schedule_time,
 )
 
 logger = logging.getLogger("sports_skills.cfb")
@@ -112,7 +119,7 @@ def _normalize_event(espn_event):
 
     return {
         "id": str(espn_event.get("id", "")),
-        "name": espn_event.get("name", ""),
+        "name": game_name(espn_event, comp),
         "short_name": espn_event.get("shortName", ""),
         "status": ESPN_STATUS_MAP.get(status_type, status_type),
         "status_detail": status_detail,
@@ -283,6 +290,7 @@ def _normalize_game_summary(summary_data):
             "name": summary_data.get("gameInfo", {}).get("venue", {}).get("fullName", ""),
             "city": summary_data.get("gameInfo", {}).get("venue", {}).get("address", {}).get("city", ""),
         },
+        **({"neutral_site": True} if comp.get("neutralSite") is True else {}),
     }
 
     competitors = []
@@ -344,6 +352,9 @@ def _normalize_game_summary(summary_data):
     return {
         "game_info": game_info,
         "competitors": competitors,
+        "player_points": football_player_points(
+            scoring_plays, competitors, box_teams, live=comp.get("status", {}).get("type", {}).get("completed") is False
+        ),
         "boxscore": box_teams,
         "scoring_plays": scoring_plays,
         "leaders": leaders,
@@ -407,6 +418,7 @@ def _normalize_news(espn_data):
 # ============================================================
 
 
+@within_schedule_time
 def get_scoreboard(request_data):
     """Get live/recent college football scores."""
     params = request_data.get("params", {})
@@ -417,9 +429,11 @@ def get_scoreboard(request_data):
 
     espn_params = {}
     if date:
+        # Asked for a week too, ESPN sends an empty list, or a whole bowl season for week 1.
         espn_params["dates"] = date.replace("-", "")
-    if week:
-        espn_params["week"] = week
+    elif week:
+        # Explicit seasontype: during the bowls ESPN reads week 1 as every bowl, and finds no other week.
+        espn_params.update({"seasontype": 2, "week": week})
     if group:
         espn_params["groups"] = group
     if limit:
@@ -440,6 +454,7 @@ def get_scoreboard(request_data):
             "number": week_info.get("number", ""),
             "text": week_info.get("text", ""),
         },
+        **({"day": date} if date else {}),
         "count": len(events),
     }
 
@@ -523,9 +538,10 @@ def _echo_season(requested, data):
             return int(requested)
         except (TypeError, ValueError):
             return requested
-    return data.get("season", {}).get("year", "")
+    return (data.get("requestedSeason") or data.get("season", {})).get("year", "")
 
 
+@within_schedule_time
 def get_team_schedule(request_data):
     """Get schedule for a specific college football team."""
     params = request_data.get("params", {})
@@ -544,6 +560,7 @@ def get_team_schedule(request_data):
     events = data["events"]
 
     team_info = data.get("team", {})
+    past = past_season_note(season, SPORT_PATH, data)
     return {
         "team": {
             "id": str(team_info.get("id", team_id)),
@@ -551,10 +568,13 @@ def get_team_schedule(request_data):
             "abbreviation": team_info.get("abbreviation", ""),
         },
         "events": events,
-        **schedule_bookends(events),
+        **season_bookends(SPORT_PATH, _normalize_event, events, team_id, season, params.get("season_type")),
+        # What the other team plays today has no place beside a past season, also when its page has no games.
+        **({} if past else other_team_games(SPORT_PATH, team_id, events)),
         # Prefer the requested season: ESPN's envelope reports the *current*
         # season regardless of the season filter applied to the events.
         "season": _echo_season(season, data),
+        **past,
         "count": len(events),
     }
 
@@ -615,6 +635,7 @@ def get_news(request_data):
 _POSTSEASON_WEEKS = {"postseason": 1, "playoff": 999}
 
 
+@within_schedule_time
 def get_schedule(request_data):
     """Get college football schedule."""
     params = request_data.get("params", {})
@@ -647,6 +668,9 @@ def get_schedule(request_data):
     if season_type:
         espn_params["seasontype"] = 3
         week = _POSTSEASON_WEEKS[season_type]
+    elif week:
+        # Explicit seasontype: during the bowls ESPN reads week 1 as every bowl, and finds no other week.
+        espn_params["seasontype"] = 2
     if week:
         espn_params["week"] = week
     if group:
@@ -668,6 +692,7 @@ def get_schedule(request_data):
         }
 
     return {
+        **(past_league_season_note(season, SPORT_PATH) if season else {}),
         "events": events,
         "season": scoreboard_season(data),
         "week": {
@@ -794,6 +819,9 @@ def get_team_stats(request_data):
     if data.get("error"):
         return data
     result = normalize_team_stats(data, SPORT_PATH)
+    leaders = season_leaders(SPORT_PATH, team_id, season_year, season_type)
+    if leaders:
+        result = {"season_leaders": leaders, **result}
     if season_note:
         result["warnings"] = [season_note]
     result["team_id"] = str(team_id)

@@ -116,6 +116,8 @@ def get_todays_markets(*, sport: str | None = None, date: str | None = None, vie
 def search_entity(*, query: str, sport: str | None = None) -> dict:
     """Search Kalshi, Polymarket, ProphetX, Novig and Gemini for a team, player, or event name.
 
+    A Polymarket row's ``price_kind`` is "book_ask" when its prices are what a buyer pays. With
+    "outcome_price" they are the listing's own: its book is one-sided or too wide to give a price to buy at.
     Gemini discovery accepts no sport or nba, wnba, nfl, cfb, mlb, nhl, epl,
     laliga, mls, ligamx, ufc, f1 or golf; other sports skip it.
 
@@ -132,7 +134,9 @@ def get_game_lines(
     """Over/unders and spreads with prices: "good over bets", "Lakers spread", "favored by how much?", "will they cover?".
 
     Without ``query`` each game gives its total and its spread nearest an even price. With a
-    team's name it gives that game's other lines too, except the ones priced below 10 or above 90 cents.
+    team's name it gives that game's other lines too, except the ones priced below 10 or above 90 cents,
+    and ``main_line`` says which one shown is nearest an even price, with no line named when none has both
+    prices quoted and adding up to 120 cents or less.
 
     Args:
         sport: "nba", "wnba", "nfl", "nhl", "mlb", "cbb", "cfb", "epl", "ucl", "laliga",
@@ -140,7 +144,8 @@ def get_game_lines(
         query: Optional team name (e.g. "Lakers").
             For cfb and cbb, "Arizona State" is read as Kalshi's "Arizona St.", a side of the game
             ("Arizona State vs Washington" is that game's two schools), and "Arizona" gives Arizona's
-            games, not Arizona St.'s.
+            games, not Arizona St.'s. A mascot is fine too ("Washington Huskies"), and so is a bowl's
+            name in cfb ("New Orleans Bowl").
         line: Optional, "total" (over/under) or "spread". Both when omitted.
         date: Optional US Eastern game date in YYYY-MM-DD. Omit for every game with open lines.
 
@@ -183,7 +188,7 @@ def get_upsets(
 
 
 def get_season_odds(*, sport: str, market: str | None = None) -> dict:
-    """Who is favored to be champion, win a conference, MVP, rookie of the year or Heisman: prices, favorite first.
+    """Who is favored to be champion, win a conference, MVP, rookie of the year or Heisman: Kalshi's prices, favorite first. For Polymarket's, use polymarket search_markets.
 
     One read of the season's own market. ``search_entity`` and ``get_sport_markets`` search every
     listing instead and are much slower for these questions.
@@ -304,10 +309,12 @@ def get_sport_schedule(
             scores of games being played or finished, as sent: a score ESPN left out reads "no score
             sent", with a warning, never 0. Soccer is on the board only with no sport or
             "all", and only from the competitions the football module covers, not every match ESPN
-            lists. Across all sports it lists the college games with a ranked team or an event name and
-            counts the others in ``not_listed``; ask for that sport to see them all. ``counts_cover``
-            says which day and games the counts cover, names any league not read in full, and says
-            when the soccer games come from openfootball because none was read from ESPN.
+            lists. Across all sports, a big college day lists only the games with a ranked team or an
+            event name and counts the others in ``not_listed``, by status in ``not_listed_status``
+            ("closed" is finished), with their start times in ``not_listed_are``; ask for that sport
+            to see them all. ``counts_cover`` says which day and games
+            the counts cover, names any league not read in full, and says when the soccer games come
+            from openfootball because none was read from ESPN.
             "full" (default) gives every field and the odds, without soccer.
         after: With "board", keep only games that start at or after this HH:MM in ``timezone``
             (16:00 for tonight), plus those being played and those without a start time.

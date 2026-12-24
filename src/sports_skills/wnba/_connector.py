@@ -15,6 +15,7 @@ from sports_skills._espn_base import (
     _current_year,
     _http_fetch,
     _resolve_leaders,
+    best_of_day,
     broadcast_names,
     competitor_record,
     default_standings_season,
@@ -29,6 +30,7 @@ from sports_skills._espn_base import (
     espn_web_request,
     event_season_type,
     fetch_season,
+    game_name,
     leaders_limit,
     name_subject,
     normalize_boxscore,
@@ -42,11 +44,15 @@ from sports_skills._espn_base import (
     normalize_team_schedule,
     normalize_team_stats,
     normalize_transactions,
+    past_season_note,
+    player_tops,
     playoff_race,
-    schedule_bookends,
     scoreboard_coverage,
+    season_bookends,
+    season_leaders,
     standings_fields,
     team_logo,
+    within_schedule_time,
 )
 
 logger = logging.getLogger("sports_skills.wnba")
@@ -90,7 +96,7 @@ def _normalize_event(espn_event):
 
     return {
         "id": str(espn_event.get("id", "")),
-        "name": espn_event.get("name", ""),
+        "name": game_name(espn_event, comp),
         "short_name": espn_event.get("shortName", ""),
         "status": ESPN_STATUS_MAP.get(status_type, status_type),
         "status_detail": status_detail,
@@ -251,6 +257,7 @@ def _normalize_game_summary(summary_data):
             "name": summary_data.get("gameInfo", {}).get("venue", {}).get("fullName", ""),
             "city": summary_data.get("gameInfo", {}).get("venue", {}).get("address", {}).get("city", ""),
         },
+        **({"neutral_site": True} if comp.get("neutralSite") is True else {}),
     }
 
     competitors = []
@@ -306,6 +313,7 @@ def _normalize_game_summary(summary_data):
     return {
         "game_info": game_info,
         "competitors": competitors,
+        **player_tops("basketball", box_teams, live=comp.get("status", {}).get("type", {}).get("completed") is False),
         "boxscore": box_teams,
         "scoring_plays": scoring_plays,
         "leaders": leaders,
@@ -340,6 +348,7 @@ def _normalize_news(espn_data):
 # ============================================================
 
 
+@within_schedule_time
 def get_scoreboard(request_data):
     """Get live/recent WNBA scores."""
     params = request_data.get("params", {})
@@ -357,6 +366,7 @@ def get_scoreboard(request_data):
     day_info = data.get("day", {})
 
     return {
+        **best_of_day(data),
         "events": events,
         **scoreboard_coverage(data),
         "day": day_info.get("date", "") or (date or ""),
@@ -441,9 +451,10 @@ def _echo_season(requested, data):
             return int(requested)
         except (TypeError, ValueError):
             return requested
-    return data.get("season", {}).get("year", "")
+    return (data.get("requestedSeason") or data.get("season", {})).get("year", "")
 
 
+@within_schedule_time
 def get_team_schedule(request_data):
     """Get schedule for a specific WNBA team."""
     params = request_data.get("params", {})
@@ -469,10 +480,11 @@ def get_team_schedule(request_data):
             "abbreviation": team_info.get("abbreviation", ""),
         },
         "events": events,
-        **schedule_bookends(events),
+        **season_bookends(SPORT_PATH, _normalize_event, events, team_id, season, params.get("season_type")),
         # Prefer the requested season: ESPN's envelope reports the *current*
         # season regardless of the season filter applied to the events.
         "season": _echo_season(season, data),
+        **past_season_note(season, SPORT_PATH, data),
         "count": len(events),
     }
 
@@ -544,6 +556,7 @@ def get_news(request_data):
     return espn_news(SPORT_PATH, 59, team_id, _normalize_news)
 
 
+@within_schedule_time
 def get_schedule(request_data):
     """Get WNBA schedule for a date."""
     params = request_data.get("params", {})
@@ -720,6 +733,9 @@ def get_team_stats(request_data):
     if data.get("error"):
         return data
     result = normalize_team_stats(data, SPORT_PATH)
+    leaders = season_leaders(SPORT_PATH, team_id, season_year, season_type)
+    if leaders:
+        result = {"season_leaders": leaders, **result}
     if season_note:
         result["warnings"] = [season_note]
     result["team_id"] = str(team_id)

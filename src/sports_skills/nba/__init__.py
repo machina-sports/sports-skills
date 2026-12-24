@@ -142,7 +142,7 @@ def _params(**kwargs):
 
 
 def get_scoreboard(*, date: str | None = None) -> dict:
-    """Get NBA games and team scores for one date. Team scores only: it has no player statistics. For a player's points or other stats, call get_game_summary with the game's event id from this result.
+    """Get NBA games and team scores for one date. Its best_of_day has the most points, rebounds and assists of the whole day, the biggest win and the closest game. There are no player statistics beyond those: for a player's own points or other stats, call get_game_summary with the game's event id from this result.
 
     Args:
         date: Date in YYYY-MM-DD format. Defaults to today.
@@ -166,7 +166,7 @@ def get_schedule_strength(*, conference: str | None = None) -> dict:
     Use it for "hardest schedule left", "easiest remaining schedule", "most back-to-backs left" or
     "how tough is their run-in?" instead of reading team schedules one by one. ``hardest``,
     ``easiest``, ``most_back_to_backs`` and ``fewest_back_to_backs`` say the answer in words, with
-    every team in a tie. ``teams`` ranks everyone by the combined record of the opponents still to play.
+    every team in a tie, and the back-to-backs name who comes next. ``teams`` ranks everyone by the combined record of the opponents still to play.
     Teams with no games left are omitted. Check ``complete`` and ``warnings`` before using the ranking.
     No ranking is returned when only last season's standings are available.
 
@@ -204,7 +204,7 @@ def get_team_schedule(*, team_id: str, season: int | None = None, season_type: s
 
 
 def get_team_scoring(*, team_id: str, limit: int = 5, season: int | None = None, season_type: str = "all") -> dict:
-    """Get a team's top scorers over its last N completed NBA games: player point totals and each game's leaders.
+    """Get a team's scoring over its last N completed NBA games only: player points, each game's leaders, and who leads the team over the season beside them.
 
     Args:
         team_id: ESPN team ID from get_teams.
@@ -216,7 +216,7 @@ def get_team_scoring(*, team_id: str, limit: int = 5, season: int | None = None,
 
 
 def get_game_summary(*, event_id: str) -> dict:
-    """Get detailed game summary with box score and scoring plays.
+    """Get detailed game summary with top players, box score and scoring plays.
 
     Args:
         event_id: ESPN event ID, from get_scoreboard.
@@ -332,7 +332,8 @@ def get_futures(*, limit: int | None = None, season_year: int | None = None) -> 
 
     Args:
         limit: Max entries per futures market. Defaults to 10.
-        season_year: Season year. Defaults to current.
+        season_year: The year the season ends: 2027 means the 2026-27 season. Omit it for the
+            current season; set it only when a past season is asked for.
     """
     return wrap(_get_futures(_params(limit=limit, season_year=season_year)))
 
@@ -347,11 +348,12 @@ def get_depth_chart(*, team_id: str) -> dict:
 
 
 def get_team_stats(*, team_id: str, season_year: int | None = None, season_type: int | None = None) -> dict:
-    """Get NBA team season statistics, main numbers first, by team name, abbreviation or ESPN id.
+    """Get NBA team season statistics, main numbers first, and who leads the team in points, rebounds and assists this season, by team name, abbreviation or ESPN id.
 
     Args:
         team_id: ESPN team ID, abbreviation or name (e.g. "Lakers").
-        season_year: Season year. Defaults to current.
+        season_year: The year the season ends: 2027 means the 2026-27 season. Omit it for the
+            current season; set it only when a past season is asked for.
         season_type: 2 = regular season (default), 3 = postseason.
     """
     return wrap(_get_team_stats(_params(team_id=team_id, season_year=season_year, season_type=season_type)))
@@ -371,7 +373,8 @@ def get_player_stats(*, player_id: str, season_year: int | None = None, season_t
 
     Args:
         player_id: ESPN athlete ID.
-        season_year: Season year. Defaults to current.
+        season_year: The year the season ends: 2027 means the 2026-27 season. Omit it for the
+            current season; set it only when a past season is asked for.
         season_type: 2 = regular season (default), 3 = postseason.
     """
     return wrap(_get_player_stats(_params(player_id=player_id, season_year=season_year, season_type=season_type)))
@@ -480,13 +483,16 @@ def get_player_live_stats(*, player_name: str) -> dict:
 
     Searches all live/completed games to find the player and returns
     their full box score line including shooting splits, minutes,
-    steals, blocks, and plus/minus.
+    steals, blocks, and plus/minus. When NBA.com has no line for them the answer
+    is get_player_status, from ESPN: a game in progress is its ``next_game``, a
+    finished one its ``last_game``, each with the player's ``stats``.
 
     Args:
         player_name: Player name to search for (e.g. "Luka", "LeBron James").
                      Partial matches supported.
     """
-    return wrap(_get_player_live_stats(_params(player_name=player_name)))
+    result = _get_player_live_stats(_params(player_name=player_name))
+    return get_player_status(player_name=player_name) if result.get("error") else wrap(result)
 
 
 # ============================================================
@@ -711,7 +717,7 @@ def get_player_status(*, player_name: str, timezone: str | None = None) -> dict:
     Call this first for any question about one player ("is he playing tonight?", "how did he
     do?", "what team is he on?"): players change teams, so never assume the team. ``summary``
     says it in words. ``last_game`` has the player's stat line when they played in it, and
-    ``next_game`` can be a game in progress. ``season_stats`` has the season's per-game averages and
+    ``next_game`` can be a game in progress, with the numbers so far. ``season_stats`` has the season's per-game averages and
     the career's, so a question about those needs no other lookup. ``official_report`` is the
     player's line in the NBA's own injury report for the next game.
 

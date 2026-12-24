@@ -217,6 +217,11 @@ class TestPassRateOverExpected:
         ]
         assert out["total_rows"] == 2
 
+    @pytest.mark.parametrize("week", [0, "0", ""])
+    def test_through_week_0_is_the_whole_season(self, provider, week):
+        out = _call(_nflverse.get_nflverse_pass_rate_over_expected, season=2025, through_week=week)
+        assert out["teams"] and out["through_week"] is None
+
 
 def test_public_wrappers_and_cli_registry(provider):
     from sports_skills import nfl

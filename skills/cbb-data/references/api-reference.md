@@ -12,7 +12,7 @@ Returns `events[]` with game info, scores, competitor names, and ranked status.
 
 ### get_standings
 Get college basketball standings by conference.
-- `season` (int, optional): Season year. Defaults to current.
+- `season` (int, optional): The year the season ends (`2027` = 2026-27). Defaults to current.
 - `group` (int, optional): Conference ID to filter.
 
 Returns conference standings with W-L records.
@@ -31,20 +31,22 @@ Returns `athletes[]` with name, position, jersey number, height, weight.
 ### get_team_schedule
 Get schedule for a specific college basketball team.
 - `team_id` (str, required): ESPN team ID, abbreviation or name
-- `season` (int, optional): Season year. Defaults to current.
+- `season` (int, optional): The year the season ends (`2027` = 2026-27). Defaults to current.
 - `season_type` (str, optional): `regular`, `postseason` (alias `playoffs`), `preseason`, or `all` (regular + postseason). Omitted, ESPN returns the regular season only, so NCAA-tournament (and NIT/CBI) games need `postseason` or `all`.
 
-Returns `events[]` with opponent, date, score (if played), and venue.
+Returns `events[]` with opponent, date, score (if played), and venue. `last_game` and `next_game` are the season's, tournament included, also when `events` has the regular season only. `other_team_games` has what the school's football team plays today or played yesterday, if anything.
 
 ### get_game_summary
 Get detailed game summary with box score and player stats.
 - `event_id` (str, required): ESPN event ID.
 
-Returns `game_info`, `competitors`, `boxscore` (stats per player), `scoring_plays`, and `leaders`.
+Returns `game_info`, `competitors`, `player_tops`, `boxscore` (stats per player), `scoring_plays`, and `leaders`.
+
+`player_tops` names who has the most points, rebounds and assists in the game (`game`) and on each team (`by_team`), with every player who is level. `leaders` is ESPN's own list and names one player a team.
 
 ### get_rankings
 Get college basketball rankings — AP Top 25, Coaches Poll.
-- `season` (int, optional): Season year. Defaults to current.
+- `season` (int, optional): The year the season ends (`2027` = 2026-27). Defaults to current.
 - `week` (int, optional): Week number for historical rankings.
 
 Returns `polls[]` with poll name and `teams[]` containing rank, previous rank, record, points, and first-place votes.
@@ -80,7 +82,7 @@ Returns timestamped home/away win probability percentages throughout the game.
 ### get_schedule
 Get college basketball schedule.
 - `date` (str, optional): Date in YYYY-MM-DD format.
-- `season` (int, optional): Season year. Defaults to current.
+- `season` (int, optional): The year the season ends (`2027` = 2026-27). Defaults to current.
 - `group` (int, optional): Conference group ID to filter.
 
 Returns `events[]` for the specified date or season.
@@ -88,22 +90,25 @@ Returns `events[]` for the specified date or season.
 ### get_futures
 Get college basketball futures/odds markets (National Championship, Player of the Year, etc.).
 - `limit` (int, optional): Max entries per market. Defaults to 10.
-- `season_year` (int, optional): Season year. Defaults to current.
+- `season_year` (int, optional): The year the season ends (`2027` = 2026-27). Defaults to current.
 
 Returns `futures[]` with market name and entries (team/player name + odds value). Each market reports one provider: the group with usable entries and the lowest finite numeric priority. Numeric strings are accepted; missing/invalid priorities rank after numeric priorities, and ties use ESPN response order. `provider` is included only when the selected group has a name.
 
 ### get_team_stats
 Get full team statistical profile for a season.
 - `team_id` (str, required): ESPN team ID, abbreviation or name
-- `season_year` (int, optional): Season year. Defaults to current.
+- `season_year` (int, optional): The year the season ends (`2027` = 2026-27). Defaults to current.
 - `season_type` (int, optional): 2=regular (default), 3=postseason.
 
 Returns `key_stats` (the main numbers, with a league rank where ESPN's ranks the league) and `categories[]` with detailed stats including value, rank, and per-game averages.
+`season_leaders` has the top three in points, rebounds and assists by average per game, each with the season's total and
+games. When somebody else has the most in total, its `note` names both and the games of each.
+A college season is always the whole one, tournaments included.
 
 ### get_player_stats
 Get full player statistical profile for a season.
 - `player_id` (str, required): ESPN athlete ID.
-- `season_year` (int, optional): Season year. Defaults to current.
+- `season_year` (int, optional): The year the season ends (`2027` = 2026-27). Defaults to current.
 - `season_type` (int, optional): 2=regular (default), 3=postseason.
 
 Returns `categories[]` with detailed stats including value, rank, and per-game averages.

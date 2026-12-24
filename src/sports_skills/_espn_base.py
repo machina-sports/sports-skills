@@ -6,13 +6,16 @@ ESPN API request functions. Used by nfl, nba, nhl, mlb, wnba modules.
 
 from __future__ import annotations
 
+import collections
 import datetime
+import functools
 import gzip
 import html
 import json
 import logging
 import math
 import os
+import queue
 import re
 import socket
 import sys
@@ -21,7 +24,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from contextvars import ContextVar
+from contextvars import ContextVar, copy_context
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as _pkg_version
 from zoneinfo import ZoneInfo
@@ -90,6 +93,29 @@ def _cache_set(key, value, ttl=300):
 # ============================================================
 
 _request_deadline = ContextVar("espn_request_deadline", default=None)
+
+#: When a schedule or scoreboard in progress has to be done, however many pages it reads. See ``within_schedule_time``.
+_schedule_deadline = ContextVar("espn_schedule_deadline", default=None)
+_SCHEDULE_SECONDS = 12
+
+
+def within_schedule_time(read):
+    """Give a connector's team schedule, or its schedule or scoreboard of a day, twelve seconds in all.
+
+    Each read has its own limits, three seconds and then twice thirty: with ESPN hanging, one schedule took 66 seconds.
+    A read is still asked again, with what is left of the time.
+    """
+
+    @functools.wraps(read)
+    def limited(request_data):
+        token = _schedule_deadline.set(time.monotonic() + _SCHEDULE_SECONDS)
+        try:
+            return read(request_data)
+        finally:
+            _schedule_deadline.reset(token)
+
+    return limited
+
 
 
 def espn_with_deadline(deadline, read, *args, **kwargs):
@@ -306,6 +332,8 @@ def _live_http_fetch(
     deadline = _request_deadline.get()
     if deadline is not None:
         max_retries = 0
+    schedule_deadline = _schedule_deadline.get()
+    out_of_time = {"error": True, "message": f"ESPN did not answer within {_SCHEDULE_SECONDS} seconds"}
     quick_first_try = rate_limiter is _espn_rate_limiter and timeout is _UNSET and max_retries > 0
     if timeout is _UNSET:
         timeout = _DEFAULT_TIMEOUT
@@ -317,9 +345,13 @@ def _live_http_fetch(
             timeout = min(timeout, deadline - time.monotonic())
             if timeout <= 0:
                 raise TimeoutError("ESPN read budget exhausted")
+        if schedule_deadline is not None:
+            timeout = min(timeout, schedule_deadline - time.monotonic())
+            if timeout <= 0:
+                return None, out_of_time
         # Only the wait for the reply to start is short; see _allow_full_read.
         short = quick_first_try and attempt == 0
-        limit = _FIRST_TRY_TIMEOUT if short else timeout
+        limit = min(_FIRST_TRY_TIMEOUT, timeout) if short else timeout
         req = urllib.request.Request(url)
         for key, value in (headers or {}).items():
             req.add_header(key, value)
@@ -373,6 +405,8 @@ def _live_http_fetch(
             delay = min(_RETRY_BASE_DELAY * (2**attempt), _RETRY_MAX_DELAY)
             if isinstance(last_error, dict) and last_error.get("status_code") == 429:
                 delay = min(delay * 2, _RETRY_MAX_DELAY * 2)
+            if schedule_deadline is not None and time.monotonic() + delay >= schedule_deadline:
+                return None, out_of_time if _is_timeout(error) else last_error
             time.sleep(delay)
 
     if max_retries > 0:
@@ -643,7 +677,9 @@ def _verified_schedule_event(raw, team_id, sport_path, normalize):
             raise ValueError
         if "completed" in evidence and evidence["completed"] is not closed:
             raise ValueError
-        if "state" in evidence and (evidence["state"] == "post") != closed:
+        # ESPN files a postponed or canceled game under "post", though it was not played.
+        called_off = phase in ("postponed", "cancelled")
+        if "state" in evidence and (evidence["state"] == "post") != closed and not called_off:
             raise ValueError
     if phase and not closed:
         _verify_participants(sides, team_id)
@@ -674,6 +710,10 @@ def _verified_schedule_event(raw, team_id, sport_path, normalize):
             for row in sides
         ]
         raw = {**raw, "competitions": [{**competition, "competitors": sides}]}
+    elif phase in ("postponed", "cancelled"):
+        # ESPN sends 0-0 for a game that was not played. It is not a score.
+        sides = [{key: value for key, value in row.items() if key != "score"} for row in sides]
+        raw = {**raw, "competitions": [{**competition, "competitors": sides}]}
     event = normalize(raw)
     if not name:
         # ESPN can send empty, unclassified schedule slots. They cannot
@@ -681,7 +721,8 @@ def _verified_schedule_event(raw, team_id, sport_path, normalize):
         event["status"] = "unknown"
     if closed and (event["status"] != "closed" or epoch_seconds(event.get("start_time")) is None):
         raise ValueError
-    return event
+    note = event_note(competition)
+    return {**event, "event_note": note} if note else event
 
 
 def normalize_team_schedule(data, team_id, sport_path, normalize):
@@ -760,6 +801,100 @@ def _only_at(pick, pairs):
     return found[0] if len(found) == 1 else None
 
 
+#: ESPN gives a school one team id for both sports: each one's other sport and its path.
+_OTHER_COLLEGE_SPORT = {
+    "basketball/mens-college-basketball": ("football", "football/college-football"),
+    "football/college-football": ("basketball", "basketball/mens-college-basketball"),
+}
+
+#: The names that two leagues have, each with ESPN's path and team id.
+_NAMESAKES = [
+    (("Sacramento Kings", "basketball/nba", "23"), ("Los Angeles Kings", "hockey/nhl", "8")),
+    (("Carolina Panthers", "football/nfl", "29"), ("Florida Panthers", "hockey/nhl", "26")),
+    (("New York Jets", "football/nfl", "20"), ("Winnipeg Jets", "hockey/nhl", "28")),
+    (("New York Rangers", "hockey/nhl", "13"), ("Texas Rangers", "baseball/mlb", "13")),
+    (("Arizona Cardinals", "football/nfl", "22"), ("St. Louis Cardinals", "baseball/mlb", "24")),
+    (("New York Giants", "football/nfl", "19"), ("San Francisco Giants", "baseball/mlb", "26")),
+]
+
+
+def _espn_day(seconds):
+    """The Eastern day of a game or of now: ESPN's last games end long after midnight there."""
+    return datetime.datetime.fromtimestamp(seconds - 5 * 3600, ZoneInfo("America/New_York")).date()
+
+
+def _result_in_words(competition):
+    """"A beat B 85-56" or "A and B tied 20-20" for a finished game, else ""."""
+    if ESPN_STATUS_MAP.get(competition.get("status", {}).get("type", {}).get("name")) != "closed":
+        return ""
+    first, second = sorted(competition["competitors"], key=lambda side: side.get("winner") is not True)
+    names, scores = ([side[key][text] for side in (first, second)] for key, text in (("team", "displayName"), ("score", "displayValue")))
+    if first.get("winner") is True:
+        return f"{names[0]} beat {names[1]} {scores[0]}-{scores[1]}"
+    return f"{names[0]} and {names[1]} tied {scores[0]}-{scores[1]}" if scores[0] == scores[1] else ""
+
+
+def other_team_games(sport_path, team_id, events):
+    """``{"other_team_games": {...}}``: what the same school's football or basketball team, or the team of the same name
+    in another league, plays today and played yesterday, or ``{}``.
+
+    A question that names a school and no sport is answered from one schedule. "Does Air Force play today?" got a "no"
+    from the basketball schedule on the day of its bowl, and "Did Ole Miss win last night?" one from the football
+    schedule after a basketball win. "Did the Kings win last night?" got Sacramento's day off, and Los Angeles had won.
+    A read that fails is named, so that it is not taken for a day without a game.
+    """
+    if sport_path in _OTHER_COLLEGE_SPORT:
+        sport, path = _OTHER_COLLEGE_SPORT[sport_path]
+        other_id, who = team_id, {"sport": sport}
+        about = f"What the school's {sport} team plays today or played yesterday. This schedule is not about it: when the "
+        about += "question names no sport, answer with this too."
+        failed = f"The {sport} games the school plays today or played yesterday could not be read: when the question "
+        failed += "names no sport, say so, and not that the school has or had no game."
+    else:
+        pair = next((pair for pair in _NAMESAKES if (sport_path, str(team_id)) in (side[1:] for side in pair)), None)
+        if not pair:
+            return {}
+        name, path, other_id = next(side for side in pair if side[1] != sport_path)
+        league, shared = path.split("/")[1].upper(), name.split()[-1]
+        who = {"sport": league, "team": f"the {name} ({league})"}
+        about = f"What {who['team']} play today or played yesterday. This schedule is not about them: when the question "
+        about += f'says only "{shared}", answer with this too.'
+        failed = f"The games of {who['team']} today or yesterday could not be read: when the question says only "
+        failed += f'"{shared}", say so, and not that the {shared} have or had no game.'
+    now = time.time()
+    if events and not any(event["start_ts"] and abs(event["start_ts"] - now) < 200 * 86400 for event in events):
+        return {}  # A past season. A football team without a bowl has an empty page in December.
+    unread = {"other_team_games": {"note": failed, **who, "games": []}}
+    try:
+        # Without a season ESPN sends the part of the year being played, bowls and tournaments included.
+        page = espn_with_deadline(time.monotonic() + 3, espn_request, path, f"teams/{other_id}/schedule", max_retries=0)
+    except TimeoutError:
+        return unread
+    if page.get("error"):
+        # ESPN answers 400 or 404 for a school without a team in the other sport.
+        return {} if page.get("status_code") in (400, 404) else unread
+
+    games = []
+    try:
+        for event in page.get("events") or []:
+            start = epoch_seconds(event.get("date"))
+            if start is None or not 0 <= (_espn_day(now) - _espn_day(start)).days <= 1:
+                continue
+            competition = event["competitions"][0]
+            name = competition.get("status", {}).get("type", {}).get("name", "")
+            row = {"name": game_name(event, competition), "start_time": event["date"], "status": ESPN_STATUS_MAP.get(name, name)}
+            if _result_in_words(competition):
+                row["result"] = _result_in_words(competition)
+            if event_note(competition):
+                row["event_note"] = event_note(competition)
+            games.append(row)
+    except (AttributeError, IndexError, KeyError, TypeError):
+        return unread  # An odd row of the other sport must not cost this schedule.
+    if not games:
+        return {}
+    return {"other_team_games": {"note": about, **who, "games": games}}
+
+
 def _days_off(last, nxt):
     """The days without a game between two games ("No game on Mon, Dec 21. ..."), or None."""
     if not last or not nxt or nxt.get("status") != "not_started":
@@ -780,6 +915,50 @@ def _days_off(last, nxt):
     return f"No game {off}. Last game: {named(played)}. Next game: {named(plays)}."
 
 
+def _playoff_series(events):
+    """Games won by each side in each playoff series, from names like "NBA Finals - Game 5".
+
+    A series is the games of the same two teams, as ESPN can label one series two ways
+    ("AL Wild Card - Game 1", "ALWC - Game 2"). It is left out unless every game the two
+    have finished since its first game is numbered, 1 to n, with one winner each, and no
+    other pairing uses one of its labels. Regular-season, postponed and canceled games are not read.
+    """
+    pairs, labels = {}, {}
+    for event in events:
+        if event.get("status") in ("postponed", "cancelled"):  # not played, and may have no date
+            continue
+        if event.get("season_type") == "regular":  # "Doubleheader - Game 1"
+            continue
+        pair = frozenset(str(_as_dict(_as_dict(side).get("team")).get("id")) for side in event.get("competitors") or [])
+        named = re.fullmatch(r"(.+?) - game (\d+)(?: - makeup from .+)?", event.get("event_note") or "", re.IGNORECASE)
+        pairs.setdefault(pair, []).append((int(named[2]) if named else 0, named and named[1], event))
+        if named:
+            labels.setdefault(named[1].casefold(), set()).add(pair)
+    found = []
+    for pair, games in pairs.items():
+        numbered = sorted((number, epoch_seconds(event["start_time"]), name) for number, name, event in games if number)
+        if not numbered:
+            continue
+        _, opened, name = numbered[0]
+        played = [(number, event) for number, _, event in games
+                  if event["status"] == "closed" and epoch_seconds(event["start_time"]) >= opened]
+        won = {}
+        for _, event in played:
+            for side in event["competitors"]:
+                won[side["team"]["name"]] = won.get(side["team"]["name"], 0) + (side.get("winner") is True)
+        # An unnumbered or missing game, a third team or a game without one winner: the count would be wrong.
+        if (
+            played
+            and sorted(number for number, _ in played) == list(range(1, len(played) + 1))
+            and all(sum(side.get("winner") is True for side in event["competitors"]) == 1 for _, event in played)
+            and len(pair) == len(won) == 2
+            and all(len(labels[label.casefold()]) == 1 for number, label, _ in games if number)
+        ):
+            games_won = dict(sorted(won.items(), key=lambda row: -row[1]))
+            found.append((opened, {"round": name, "games_won": games_won}))
+    return [series for _, series in sorted(found, key=lambda row: row[0])]
+
+
 def schedule_bookends(events):
     """The team's latest finished game and its next one, from normalized events.
 
@@ -789,6 +968,7 @@ def schedule_bookends(events):
     start, ``next_game`` the earliest game not yet finished (live counts).
     Either is None when there is no such game, or when two games share its start.
     ``days_off`` says in words which days between the two have no game.
+    ``playoff_series``, only when there is one, has the games each side won.
     """
     finished = []
     upcoming = []
@@ -807,7 +987,38 @@ def schedule_bookends(events):
             upcoming.append((start, event))
     last = _only_at(max, finished)
     nxt = _only_at(min, upcoming)
-    return {"last_game": last, "next_game": nxt, "days_off": _days_off(last, nxt)}
+    series = _playoff_series(events or [])
+    return {
+        "last_game": last,
+        "next_game": nxt,
+        "days_off": _days_off(last, nxt),
+        **({"playoff_series": series} if series else {}),
+    }
+
+
+def season_bookends(sport_path, normalize, events, team_id, season, season_type, all_types=("2", "3")):
+    """``schedule_bookends`` of the whole season, from the part of it asked for.
+
+    The regular season alone said that a team had no next game on the day of its bowl, and that a champion's last game
+    was in September. During the bowls ESPN's page without a season type has the bowl only, or nothing. Another part
+    named is taken at its word.
+    """
+    ends = schedule_bookends(events)
+    asked = str(season_type or "").strip().lower()
+    in_season = ends["next_game"] and any(event["season_type"] != "postseason" for event in events)
+    if asked not in ("", "regular", "2") or in_season:
+        return ends
+    whole = normalize_team_schedule(
+        espn_team_schedule(sport_path, team_id, season, "all", all_types), team_id, sport_path, normalize
+    )
+    if whole.get("error"):
+        return {
+            **schedule_bookends([]),
+            "warnings": [
+                f"The rest of the season could not be read, so the last and next game are not known: {whole.get('message')}"
+            ],
+        }
+    return schedule_bookends(whole["events"])
 
 
 def article_team_ids(article, sport_id):
@@ -1020,6 +1231,76 @@ def _start_year_season_note(requested, sport_path):
         f"season={current_end - 1} is the {label} season here: ESPN counts seasons by the year they end."
         f' For the current {current} season pass season="{current}" (or {current_end}, or omit it).'
     )
+
+
+def _last_game_now(sport_path, team_id):
+    """The last finished game of the part of the year being played, as one sentence, or "".
+
+    ESPN's page can have another part: the regular season alone would hide a playoff game that came after it.
+    """
+    if not team_id:
+        return ""
+    try:
+        page = espn_with_deadline(time.monotonic() + 3, espn_request, sport_path, f"teams/{team_id}/schedule", max_retries=0)
+        now, shown = ([_as_dict(page.get(key)).get(field) for field in ("year", "type")] for key in ("season", "requestedSeason"))
+        if now != shown or now[1] not in (2, 3):
+            return ""
+        games = [(epoch_seconds(event["date"]), event["competitions"][0]) for event in page.get("events") or []]
+        played = [row for row in games if ESPN_STATUS_MAP.get(row[1]["status"]["type"]["name"]) == "closed"]
+        if not played:
+            return ""
+        start, game = max(played, key=lambda row: row[0])
+        result = _result_in_words(game)
+        if not result:
+            return ""  # The latest game has no winner: do not name the one before it.
+    except (AttributeError, IndexError, KeyError, TimeoutError, TypeError, ValueError):
+        return ""  # It is one more fact beside the schedule, and must not cost it.
+    day, name = _espn_day(start), event_note(game)
+    return f" The team's last game is not here: {result} on {day:%B} {day.day}, {day.year}{f' ({name})' if name else ''}."
+
+
+def past_season_note(requested, sport_path, page):
+    """``{"season_note": ...}`` for a team schedule of a past season, or ``{}``. ``page`` is ESPN's reply, its games normalized.
+
+    For the season before this one see ``_start_year_season_note``. An older one is often a guess of the caller's:
+    "Who scored for the Packers against the Dolphins?" was answered with their game of two years before. The team's last
+    game is named, because "their bowl win" was answered with last season's beside a note that only said which season it is.
+    """
+    if not _start_year_season_note(requested, sport_path):
+        season_now = _as_dict(page.get("season"))  # the season being played, whichever one was asked for
+        now = season_now.get("year")
+        if not isinstance(now, int) or not str(requested).isdigit() or int(requested) >= now:
+            return {}
+        past, current = (_season_span_label(year, sport_path) or year for year in (requested, now))
+        # ESPN turns to the new year months before its first game. 2 is the regular season and 3 the postseason.
+        # After a preseason game came the season's: the last one of a preseason page is not the team's last.
+        finished = any(game.get("status") == "closed" and game.get("season_type") != "preseason" for game in page.get("events") or [])
+        latest = "" if not finished or int(requested) < now - 1 or season_now.get("type") in (2, 3) else (
+            " If that season has no finished game yet, the team's last game is the one here."
+        )
+        return {
+            "season_note": f"Only games of the {past} season are here. The season now is {current}."
+            f"{_last_game_now(sport_path, _as_dict(page.get('team')).get('id'))}"
+            f" A question that names no season is about {current}: ask again with season={now}.{latest}"
+        }
+    current = _end_year_season()
+    return {
+        "season_note": f"season={requested} is the {season_span(requested)} season: ESPN counts seasons by the year they end. "
+        f"No game of the {season_span(current)} season is here. For today, a team's last or next game, ask again with no season."
+    }
+
+
+def past_league_season_note(requested, sport_path):
+    """``past_season_note`` for the games of a whole league, whose page names only the season asked for.
+
+    "Who led Washington in points in their bowl win?" was answered with Washington State's bowl of the year before,
+    from a list of the bowls of 2025 that did not say they were last season's.
+    """
+    try:
+        page = espn_with_deadline(time.monotonic() + 3, espn_request, sport_path, "scoreboard", max_retries=0)
+    except TimeoutError:
+        return {}
+    return past_season_note(requested, sport_path, {"season": page.get("season")})
 
 
 def _fetch_game_log(sport_path, player_id, season):
@@ -1405,6 +1686,92 @@ def scoreboard_coverage(page):
     return {}
 
 
+_BEST_SHOWN = 6
+
+
+def _whole(value):
+    """``40`` from "40" or 40.0; None for a number that cannot be read."""
+    try:
+        return int(float(value))
+    except (TypeError, ValueError):
+        return None
+
+
+def best_of_day(page, fill=None):
+    """``{"best_of_day": {...}}``: who led the day in each category, and its widest and closest finals.
+
+    Each game lists its teams' best players, so the best of those is the best of the day; a reader
+    who opened some of the box scores named 12 assists as the most of a night with a 14. ``{}``
+    before the first game starts, or when the page is incomplete. ``fill`` adds the players ESPN leaves
+    out and returns the categories that are complete then.
+    """
+    if scoreboard_coverage(page):
+        return {}
+    marks, finals, states = {}, [], []
+    for event in page["events"]:
+        comp = event["competitions"][0]
+        status = comp.get("status") or event.get("status") or {}
+        kind = status.get("type") or {}
+        state = kind.get("state")
+        if state == "post" and not kind.get("completed"):
+            continue  # postponed or cancelled
+        states.append(state)
+        if state not in ("in", "post"):
+            continue  # a game to come lists its teams' season leaders
+        sides = comp.get("competitors") or []
+        # Whole names: "SDST" was read as San Diego State. It is South Dakota State.
+        names = {str(side["team"].get("id", "")): side["team"].get("displayName", "") for side in sides if side.get("team")}
+        for side in sides:
+            team = (side.get("team") or {}).get("displayName", "")
+            for group in side.get("leaders") or []:
+                if group.get("name") in ("points", "rebounds", "assists", "goals"):
+                    for row in group.get("leaders") or []:
+                        marks.setdefault(group["name"], []).append((row.get("value"), row.get("athlete"), team))
+        for star in status.get("featuredAthletes") or []:
+            if star.get("name") in ("winningGoalie", "losingGoalie"):
+                saves = next((x.get("displayValue") for x in star.get("statistics") or [] if x.get("name") == "saves"), None)
+                marks.setdefault("saves", []).append((saves, star.get("athlete"), names.get(str((star.get("team") or {}).get("id")), "")))
+        scores = [(_whole(side.get("score")), (side.get("team") or {}).get("displayName", "")) for side in sides]
+        if state == "post" and len(scores) == 2 and None not in (scores[0][0], scores[1][0]):
+            (high, winner), (low, loser) = sorted(scores, reverse=True)
+            finals.append((high - low, f"{winner} {high}, {loser} {low}"))
+    best = {}
+    for name, rows in marks.items():
+        rows = [(_whole(value), (who or {}).get("displayName", ""), team) for value, who, team in rows]
+        top = max((value for value, _, _ in rows if value is not None), default=0)
+        if top:
+            best[name] = [{"player": who, "team": team, "value": value} for value, who, team in rows if value == top]
+    complete = fill(best) if fill and best else ()
+    for name, pick in (("biggest_win", max), ("closest_game", min)):
+        if finals:
+            by = pick(margin for margin, _ in finals)
+            best[name] = [{"game": game, "by": margin} for margin, game in finals if margin == by]
+    if not best:
+        return {}
+    for name, rows in best.items():
+        if len(rows) > _BEST_SHOWN:
+            best[name] = [*rows[:_BEST_SHOWN], {"others_level": len(rows) - _BEST_SHOWN}]
+    final, live = states.count("post"), states.count("in")
+    games = (
+        f"all {final} games listed, all final"
+        if final == len(states)
+        else f"so far: {final} of {len(states)} games listed are final, {live} being played, {len(states) - final - live} not started"
+    )
+    notes = []
+    # ESPN lists one player a team in each game for these, and every scorer for goals. Two teammates had 14
+    # rebounds, and one was named. A hockey night before its first goal has no goals key, so the
+    # categories are named from the answer, never from the sport.
+    single = [name for name in ("points", "rebounds", "assists") if name in best and name not in complete]
+    if single:
+        listed = single[0] if len(single) == 1 else ", ".join(single[:-1]) + " and " + single[-1]
+        notes.append(f"Each game lists one player a team for {listed}; a teammate level with that player in that game is not listed.")
+    # Only a finished game names its goalies: 31 saves were the day's most while a goalie being
+    # played had 41.
+    if "saves" in best and final < len(states):
+        notes.append("Saves count finished games only.")
+    return {"best_of_day": {"games": games, **({"note": " ".join(notes)} if notes else {}), **best}}
+
+
 def scoreboard_season(data):
     """Scoreboard season as ``{"year", "type"}``.
 
@@ -1440,6 +1807,12 @@ def broadcast_names(competition):
         elif (b.get("media") or {}).get("shortName"):
             names.append(b["media"]["shortName"])
     return names
+
+
+def game_name(espn_event, competition):
+    """ESPN's name of a game. ESPN writes "Pelicans at Spurs" for their game in Paris too: on neutral ground it is "vs"."""
+    name = espn_event.get("name", "")
+    return name.replace(" at ", " vs ", 1) if competition.get("neutralSite") is True else name
 
 
 def event_note(competition):
@@ -1942,6 +2315,11 @@ def standings_fields(data, requested, defaulted_from):
             info["season"] = int(requested)
         except (TypeError, ValueError):
             info["season"] = requested
+        shown = _standings_table(data).get("season")
+        if isinstance(shown, int) and isinstance(info["season"], int) and shown < info["season"]:
+            # Asked for a season to come, ESPN answers with the current table.
+            info["note"] = f"ESPN has no {info['season']} standings yet: these are the {shown} season's."
+            info["season"] = shown
     if defaulted_from:
         info["defaulted_from"] = defaulted_from
         info["note"] = (
@@ -2427,6 +2805,89 @@ _RANKED_LEAGUES = {"football/nfl", "hockey/nhl", "baseball/mlb", "basketball/wnb
 _MISLEADING_RANKS = {"totalGiveaways", "strikeoutsPerNineInnings"}
 
 
+_LEADERS_SECONDS = 3.0
+# What a team's season leaders are named for: (name, ESPN's group of players, its stat).
+_LEADER_STATS = {
+    "basketball": [(name, "game", name) for name in ("points", "rebounds", "assists")],
+    "hockey": [(name, "team", name) for name in ("points", "goals", "assists")],
+    "football": [
+        ("points", "scoring", "totalPoints"), ("passing_yards", "passing", "passingYards"),
+        ("rushing_yards", "rushing", "rushingYards"), ("receiving_yards", "receiving", "receivingYards"),
+    ],
+    "baseball": [
+        ("home_runs", "batting", "homeRuns"), ("runs_batted_in", "batting", "RBIs"), ("hits", "batting", "hits"),
+        ("pitching_wins", "pitching", "wins"), ("pitching_strikeouts", "pitching", "strikeouts"), ("saves", "pitching", "saves"),
+    ],
+}
+
+
+def season_leaders(sport_path, team_id, season, season_type=2, seconds=_LEADERS_SECONDS):
+    """Who leads a team over a whole season; None when that cannot be read.
+
+    "Who leads the Lakers in points this season?" was answered with the sum of their last ten games, led by
+    Reaves: he has 25.4 a game to Doncic's 36.5. Basketball goes by the average per game, the others by totals.
+    """
+    if str(season_type) not in ("2", "3"):
+        return None
+    found = queue.Queue()
+    # A page that trickles in never times out, and Python waits at exit for a pool's threads, not for a daemon.
+    read = functools.partial(copy_context().run, _read_season_leaders, sport_path, team_id, season, season_type, seconds)
+    threading.Thread(target=lambda: found.put(read()), daemon=True).start()
+    try:
+        return found.get(timeout=seconds)
+    except queue.Empty:
+        return None
+
+
+def _read_season_leaders(sport_path, team_id, season, season_type, seconds):
+    sport, college = sport_path.split("/")[0], "college" in sport_path
+    try:
+        page = espn_with_deadline(
+            time.monotonic() + seconds, espn_request, sport_path, f"teams/{team_id}/athletes/statistics",
+            {"season": season, "seasontype": season_type}, max_retries=0,
+        )
+        # A postseason that has not begun comes back as the regular season. A college team's page is its whole
+        # season, whichever part is asked for.
+        shown = page["requestedSeason"]
+        if shown["year"] != int(season) or not (college or shown["type"] == int(season_type)):
+            return None
+        groups = {group["name"]: group["leaders"] for group in page["results"]}
+        leaders, others = {}, []
+        for name, group, stat in _LEADER_STATS[sport]:
+            ranked = []
+            for row in groups.get(group, []):
+                stats = {s["name"]: s for part in row["statistics"] for s in part["stats"]}
+                total = int(stats[stat]["value"])
+                games = int((stats.get("gamesPlayed") or stats["games"])["value"])
+                average = stats[f"avg{stat.capitalize()}"] if sport == "basketball" else None
+                per_game = {"per_game": float(average["displayValue"])} if average else {}
+                ranked.append((average["value"] if average else total,
+                               {"player": row["athlete"]["displayName"], **per_game, "total": total, "games": games}))
+            ranked = sorted((pair for pair in ranked if pair[0] > 0), key=lambda pair: pair[0], reverse=True)
+            if not ranked:
+                continue
+            third = ranked[:3][-1][0]
+            leaders[name] = [row for value, row in ranked if value >= third][:6]
+            # A star with four games leads per game, and somebody with thirty has the most points.
+            first, most = ranked[0][1], max(row["total"] for _, row in ranked)
+            if most > first["total"]:
+                tops = "; ".join(f"{row['player']}, {most} in {row['games']}" for _, row in ranked if row["total"] == most)
+                others.append(f" In {name} {first['player']} leads per game, in {first['games']} game{'s' * (first['games'] != 1)}, "
+                              f"but the most in total: {tops}.")
+        if not leaders:
+            return None
+        if college:
+            part = "season, bowls included" if sport == "football" else "season, tournaments included"
+        else:
+            part = "postseason" if int(season_type) == 3 else "regular season"
+        ends = sport_path.startswith(_END_YEAR_SEASON_SPORTS) and sport_path != "basketball/wnba"
+        note = "By average per game, the usual measure: say that it is per game." if sport == "basketball" else "Season totals."
+        note += " Only games for this team count, and a player may have left it since."
+        return {"season": f"{season_span(season) if ends else season} {part}", "note": note + "".join(others) + " Then name both, with their games." * bool(others), **leaders}
+    except Exception:  # noqa: BLE001 — an addition to an answer that stands without it
+        return None
+
+
 def normalize_team_stats(data, sport_path):
     """``normalize_core_stats`` with a team's main numbers first, as ``{"key_stats": {label: "30.5 (1st)"}}``."""
     result = normalize_core_stats(data)
@@ -2720,11 +3181,314 @@ def normalize_scoring_plays(summary_data, competitors=None):
                     "name": team.get("displayName") or team.get("name") or info.get("name", ""),
                     "abbreviation": team.get("abbreviation") or info.get("abbreviation", ""),
                 },
+                # What this play was worth. The running score can be off for a few plays while a shot is reviewed.
+                "score_value": sp.get("scoreValue", ""),
                 "home_score": sp.get("homeScore", ""),
                 "away_score": sp.get("awayScore", ""),
             }
         )
     return scoring_plays
+
+
+# Who scored, in the words ESPN uses for a football scoring play: "Eli Raridon 49 Yd pass from Tommy DeVito (Andy Borregales Kick)".
+_FB_NAME = r"(?P<name>[A-Z][^()]*?)"
+_FB_FIELD_GOAL = re.compile(rf"^{_FB_NAME} \d+ Yds? Field Goal$", re.I)
+_FB_SAFETY = re.compile(r"\bSafety$", re.I)
+_FB_CONVERSION = re.compile(
+    rf"(?:^{_FB_NAME} Defensive PAT Conversion|\bPass to (?P<catch>[A-Z][^()]*?) for Two-Point Conversion|^(?P<run>[A-Z][^()]*?) (?:Run|Rush) for Two-Point Conversion)$",
+    re.I,
+)
+_FB_TOUCHDOWNS = [
+    re.compile(pattern, re.I)
+    for pattern in (
+        rf"\blateral to {_FB_NAME} for -?\d+ (?:yds?|yards?)$",
+        rf"\bpass to {_FB_NAME} for -?\d+ yds?, for a TD$",
+        rf"^{_FB_NAME} run for -?\d+ yds?, for a TD$",
+        rf"^{_FB_NAME} -?\d+ Yds? (?:pass from [^()]+|Run|Rush|(?:Interception|Fumble|Punt|Kickoff) Return|Fumble Recovery|Return of Blocked (?:Punt|Field Goal))$",
+        rf"^{_FB_NAME} Fumble Recovery in End Zone$",
+        rf"^(?:\([^()]*\) )?{_FB_NAME} (?:up|left|right) [^()]* TOUCHDOWN$",
+    )
+]
+_FB_KICK = re.compile(rf"^{_FB_NAME} (?:Kick|extra point is GOOD\b.*)$", re.I)
+_FB_NO_EXTRA = re.compile(r"(?:failed|blocked)$", re.I)
+_FB_INITIAL = re.compile(r"[A-Z][a-z]?\. ?(?![A-Z]\.)")
+_FB_SUFFIX = re.compile(r" (?:Jr\.?|Sr\.?|II|III|IV|V)$")
+_FB_KINDS = (("touchdown", 6), ("field goal", 3), ("two-point conversion", 2), ("extra point", 1))
+
+
+def _football_play_points(text):
+    """``[(player, kind)]`` for one scoring play (player None: a safety), or None when the words are not known here."""
+    text = " ".join(str(text or "").split())
+    # A play written out in full gives the kick as a sentence of its own.
+    long_kick = re.search(r"TOUCHDOWN\. (.+? extra point is GOOD\b.*)$", text)
+    if long_kick:
+        text = f"{text[: long_kick.start()]}TOUCHDOWN ({long_kick.group(1)})"
+    text = text.rstrip(". ")
+    extras = []
+    while match := re.search(r"\.? ?\(([^()]*)\)$", text):
+        extras.append(match.group(1).strip())
+        text = text[: match.start()].rstrip(". ")
+    conversion = _FB_CONVERSION.search(text)
+    if conversion and not extras:
+        return [(next(name for name in conversion.groups() if name), "two-point conversion")]
+    if _FB_SAFETY.search(text) and not extras:
+        return [(None, "safety")]
+    if (kick := _FB_FIELD_GOAL.match(text)) and not extras:
+        return [(kick["name"], "field goal")]
+    scorer = next((match["name"] for pattern in _FB_TOUCHDOWNS if (match := pattern.search(text))), None)
+    if scorer is None:
+        return None
+    points = [(scorer, "touchdown")]
+    # A kick taken again is written twice: the last one counts.
+    if extras and not _FB_NO_EXTRA.search(extras[0]):
+        if conversion := _FB_CONVERSION.search(extras[0]):
+            points.append((next(name for name in conversion.groups() if name), "two-point conversion"))
+        elif kick := _FB_KICK.match(extras[0]):
+            points.append((kick["name"], "extra point"))
+        else:
+            return None
+    return points
+
+
+def football_player_points(scoring_plays, competitors, boxscore, live=False):
+    """Every player's points in a football game, and who has the most.
+
+    The box score has a points column for kickers only, so the top scorer has to be worked out from the scoring
+    plays. They must add up to both teams' scores: a play that is missing or not understood names nobody.
+    ``live``: the game is not over, so the points are those so far.
+    """
+    short = {c["team"]["id"]: c["team"]["abbreviation"] or c["team"]["name"] for c in competitors}
+    scores = {}
+    for c in competitors:
+        try:
+            scores[c["team"]["id"]] = int(c["score"])
+        except (TypeError, ValueError):
+            scores[c["team"]["id"]] = 0
+    if not scoring_plays and not any(scores.values()):
+        return {"players": [], "note": "No points scored yet."}
+    unknown = {
+        "players": [],
+        "note": "Points by player could not be worked out in full for this game: ESPN's scoring plays do not add up to the "
+        "score. The box score's points column is for kickers only. Don't name a top scorer from it.",
+    }
+    names = {
+        side["team"]["id"]: {row["name"] for table in side["statistics"] for row in table["athletes"] if row["name"]}
+        for side in boxscore
+    }
+
+    def parts(name):
+        first, _, last = name.replace(".", ". ", 1).partition(" ") if _FB_INITIAL.match(name) else name.partition(" ")
+        return first.replace(".", ""), _FB_SUFFIX.sub("", last.strip())
+
+    def full_name(name, team):
+        # "J.Gibbs", "Dy. Raiola" or "Deebo Samuel" for "Deebo Samuel Sr.": the one player in the box score it fits.
+        roster = names.get(team, ())
+        if name in roster:
+            return name
+        first, last = parts(name)
+        fits = [n for n, (f, l) in ((n, parts(n)) for n in roster) if l == last and (f.startswith(first) or first.startswith(f))]
+        if len(fits) == 1:
+            return fits[0]
+        # "C.J. Stroud Aborted Snap C.J. Stroud Fumble Woody Marks": the scorer is the last one named.
+        if last_named := [n for n in roster if name.endswith(f" {n}")]:
+            return max(last_named, key=len)
+        return None if _FB_INITIAL.match(name) or re.search(r"\b(?:Fumble|Snap)\b", name) else name
+
+    totals, kinds, safeties = collections.Counter(), collections.defaultdict(collections.Counter), collections.Counter()
+    worth = dict(_FB_KINDS)
+    for play in scoring_plays:
+        team = play["team"]["id"]
+        points = _football_play_points(play["text"])
+        if team not in scores or points is None:
+            return unknown
+        for name, kind in points:
+            if name is None:
+                safeties[team] += 2
+                continue
+            name = full_name(name, team)
+            if name is None:
+                return unknown
+            kinds[name, team][kind] += 1
+            totals[team] += worth[kind]
+    if any(totals[team] + safeties[team] != score for team, score in scores.items()):
+        return unknown
+    rows = [
+        {
+            "player": name,
+            "team": short[team],
+            "points": sum(worth[kind] * times for kind, times in scored.items()),
+            "from": ", ".join(f"{scored[kind]} {kind}{'s' if scored[kind] > 1 else ''}" for kind, _ in _FB_KINDS if scored[kind]),
+        }
+        for (name, team), scored in kinds.items()
+    ]
+    rows.sort(key=lambda row: -row["points"])
+    # ESPN's PTS is off by one now and then: 6 for a kicker with one field goal and four extra points.
+    note = (
+        "Every player with points, worked out from the scoring plays, which add up to the score: a touchdown is 6 for the player "
+        "who scores it, not the passer. Use these points, not the PTS column of the kicking table, which can be off."
+    )
+    for team, points in safeties.items():
+        note += f" {short[team]}'s {points} points from a safety are the team's, not a player's."
+    so_far = " so far" if live else ""
+    if live:
+        note += " The game is not over: these are the points so far."
+    result = {"players": rows, "note": note}
+
+    if rows:
+        # A line per team as well: read off the table, a tie of five lost one of its names in four answers of nine.
+        whole = {short[c["team"]["id"]]: c["team"]["name"] or c["team"]["abbreviation"] for c in competitors}
+        most = _most_lines([(row["player"], row["team"], row["points"]) for row in rows], whole, f" points{so_far}")
+        result = {"most": most["game"], "most_by_team": most["by_team"], **result}
+    return result
+
+
+def _most_lines(rows, teams, unit):
+    """Who has the most in a game and on each team, as lines that name everyone level.
+
+    ``rows`` is ``[(player, team code, number), ...]`` and ``teams`` is ``{team code: whole name}``.
+    """
+
+    def line(rows, coded):
+        top = max(number for _, _, number in rows)
+        names = [f"{player} ({team})" if coded else player for player, team, number in rows if number == top]
+        return f"{names[0]}, {top}{unit}" if len(names) == 1 else f"Tied at {top}{unit}: {', '.join(names)}"
+
+    own = {name: [row for row in rows if row[1] == code] for code, name in teams.items()}
+    return {"game": line(rows, True), "by_team": {name: line(theirs, False) for name, theirs in own.items() if theirs}}
+
+
+#: What a game's top players are named for, and the box score columns that add up to it.
+_TOPS = {
+    "basketball": {"points": ("PTS",), "rebounds": ("REB",), "assists": ("AST",)},
+    "hockey": {"goals": ("G",), "assists": ("A",), "points": ("G", "A")},
+}
+
+
+#: The box score column of each credit of a scoring play, where a box score has its own count of them.
+_PLAY_CREDITS = {"hockey": {"scorer": "G", "assister": "A"}}
+
+
+def _box_ids(summary):
+    """``{(team id, table, row): athlete id}`` of ESPN's box score, in the order ``normalize_boxscore`` keeps."""
+    ids = {}
+    for side in _as_dict(_as_dict(summary).get("boxscore")).get("players") or []:
+        side = _as_dict(side)
+        team = str(_as_dict(side.get("team")).get("id", ""))
+        for t, table in enumerate(side.get("statistics") or []):
+            for r, row in enumerate(_as_dict(table).get("athletes") or []):
+                if athlete := str(_as_dict(_as_dict(row).get("athlete")).get("id") or ""):
+                    ids[(team, t, r)] = athlete
+    return ids
+
+
+def _play_credits(sport, summary, boxscore):
+    """``(credits, unmatched, short)`` of a game's scoring plays, shootout goals aside.
+
+    ``credits`` is ``Counter({(row key, column): number})``, a row's key its athlete id or, without one, its name;
+    ``unmatched`` counts the credits of each column that name no one row of the box score: a credit is a row's by
+    the athlete id the play carries, else by a name only one row has. ``short`` says how the goals of the plays fall
+    short of, or exceed, the score of the same summary; a shootout winner's score has one goal no play credits.
+    ``None`` without a list of plays.
+    """
+    summary = _as_dict(summary)
+    plays = summary.get("plays")
+    if not isinstance(plays, list):
+        return None
+    ids = _box_ids(summary)
+    names, by_name, teams = collections.Counter(), {}, {}
+    for side in boxscore:
+        for t, table in enumerate(side["statistics"]):
+            for r, row in enumerate(table["athletes"]):
+                key = ids.get((side["team"]["id"], t, r)) or ("name", row["name"])
+                names[row["name"]] += 1
+                by_name[row["name"]] = key
+                teams[key] = side["team"]["id"]
+    credits, unmatched, goals, shootout = collections.Counter(), collections.Counter(), collections.Counter(), False
+    for play in plays:
+        play = _as_dict(play)
+        # ESPN's shootout attempts are plays of the period it shows as "SO"; each goal of one is a "Goal".
+        if _as_dict(play.get("period")).get("displayValue") == "SO":
+            shootout = True
+            continue
+        if play.get("scoringPlay") is not True:
+            continue
+        for person in play.get("participants") or []:
+            person = _as_dict(person)
+            column = _PLAY_CREDITS[sport].get(person.get("type"))
+            if not column:
+                continue
+            athlete = _as_dict(person.get("athlete"))
+            name = athlete.get("displayName", "")
+            key = str(athlete["id"]) if athlete.get("id") else by_name.get(name) if names[name] == 1 else None
+            if key not in teams:
+                unmatched[column] += 1
+                continue
+            credits[(key, column)] += 1
+            if column == "G":
+                goals[teams[key]] += 1
+    comp = _as_dict((_as_dict(summary.get("header")).get("competitions") or [{}])[0])
+    sides, even = [], True
+    for competitor in comp.get("competitors") or []:
+        competitor = _as_dict(competitor)
+        team = _as_dict(competitor.get("team"))
+        number, scored = _whole(competitor.get("score")), goals[str(team.get("id", ""))]
+        own = None if number is None else number - (shootout and competitor.get("winner") is True)
+        even = even and own == scored
+        sides.append(f"{team.get('abbreviation') or team.get('displayName') or '?'} {scored} of {'?' if own is None else own}")
+    return credits, unmatched, "" if sides and even else ", ".join(sides) or "no score"
+
+
+def player_tops(sport, boxscore, live=False, summary=None):
+    """``{"player_tops": {...}}``: who has the most in a basketball or hockey game and on each team, everyone level named.
+
+    ESPN's own leaders name one player a team, whoever is level. ``{}`` before anyone has any.
+    A hockey row without a goals or assists column (a goalie's) counts the credits of the scoring plays of
+    ``summary``, ESPN's summary of the game. A category is left out, and named in ``player_tops_withheld``, when its
+    box score and plays disagree, a credit is no one row's, or the plays' goals do not come to the score.
+    """
+    teams = {side["team"]["abbreviation"] or side["team"]["name"]: side["team"]["name"] for side in boxscore}
+    read = _play_credits(sport, summary, boxscore) if sport in _PLAY_CREDITS else None
+    credits, unmatched, short = read or (None, collections.Counter(), "")
+    ids = _box_ids(summary) if read else {}
+    tops, withheld = {}, []
+    for name, columns in _TOPS[sport].items():
+        rows, disagree = [], bool(short) or any(unmatched[column] for column in columns)
+        for side in boxscore:
+            code = side["team"]["abbreviation"] or side["team"]["name"]
+            for t, table in enumerate(side["statistics"]):
+                for r, row in enumerate(table["athletes"]):
+                    number = 0
+                    for column in columns:
+                        if sport not in _PLAY_CREDITS:
+                            number += _whole(row["stats"].get(column)) or 0
+                        elif credits is None:
+                            disagree = disagree or column not in row["stats"]
+                            number += _whole(row["stats"].get(column)) or 0
+                        else:
+                            credited = credits[(ids.get((side["team"]["id"], t, r)) or ("name", row["name"]), column)]
+                            if column in row["stats"]:
+                                disagree = disagree or (_whole(row["stats"][column]) or 0) != credited
+                            number += credited
+                    if number:
+                        rows.append((row["name"], code, number))
+        if disagree:
+            withheld.append(name)
+        elif rows:
+            tops[name] = _most_lines(rows, teams, " so far" if live else "")
+    out = {"player_tops": tops} if tops else {}
+    if withheld and short:
+        out["player_tops_withheld"] = (
+            f"No top players for {', '.join(withheld)}: the goals of ESPN's scoring plays in this summary ({short})"
+            " do not come to its score, so a goal and who was credited for it could be left out. Do not name a leader"
+            " for them from this summary."
+        )
+    elif withheld:
+        out["player_tops_withheld"] = (
+            f"No top players for {', '.join(withheld)}: a player's row of ESPN's box score has no column for them, and"
+            " its scoring plays do not give a count that agrees with the rest of the box score, so a player could be"
+            " left out. Do not name a leader for them from this summary."
+        )
+    return out
 
 
 def _int_or_none(value):

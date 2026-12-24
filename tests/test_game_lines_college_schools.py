@@ -13,7 +13,7 @@ from urllib.parse import parse_qs, urlparse
 
 import pytest
 
-from sports_skills import markets
+from sports_skills import _espn_base, cfb, markets
 from sports_skills.kalshi import _connector as kalshi
 from sports_skills.markets import _connector as markets_connector
 
@@ -21,8 +21,83 @@ REPLIES = json.loads((Path(__file__).parent / "fixtures" / "kalshi_college_line_
 NOT_OPEN = "Kalshi's line for this request is not open yet, and no other lookup has it: say so."
 
 
+#: ESPN's display name, location and nickname, as its team lists gave them on Dec 22, 2026.
+ESPN_TEAMS = [
+    ("Washington Huskies", "Washington", "Washington"),
+    ("Washington State Cougars", "Washington State", "Washington St"),
+    ("Arizona Wildcats", "Arizona", "Arizona"),
+    ("Arizona State Sun Devils", "Arizona State", "Arizona St"),
+    ("Michigan Wolverines", "Michigan", "Michigan"),
+    ("Central Michigan Chippewas", "Central Michigan", "C Michigan"),
+    ("San Diego State Aztecs", "San Diego State", "San Diego St"),
+    ("San José State Spartans", "San José State", "San José St"),
+    ("USC Trojans", "USC", "USC"),
+    ("Long Island University Sharks", "Long Island University", "Long Island"),
+    ("Miami Hurricanes", "Miami", "Miami"),
+    ("Miami (OH) RedHawks", "Miami (OH)", "Miami OH"),
+    ("Pennsylvania Quakers", "Pennsylvania", "Penn"),
+    # ESPN gives two schools the place name "Troy", and two "Charlotte".
+    ("Troy Trojans", "Troy", "Troy"),
+    ("Troy Vikings", "Troy", "Troy Vkgs"),
+    ("Louisiana Ragin' Cajuns", "Louisiana", "Louisiana"),
+    ("Jacksonville State Gamecocks", "Jacksonville State", "Jax State"),
+    ("Duke Blue Devils", "Duke", "Duke"),
+    ("Marshall Thundering Herd", "Marshall", "Marshall"),
+]
+
+#: ESPN's name for each bowl, its start, and the two teams, as its page of bowls gave them on Dec 23, 2026.
+BOWLS = [
+    ("AWM New Orleans Bowl", "2026-12-23T19:00Z", "Louisiana Ragin' Cajuns", "Jacksonville State Gamecocks"),
+    ("68 Ventures Bowl", "2026-12-26T20:30Z", "Marshall Thundering Herd", "Central Michigan Chippewas"),
+    ("The Onion Holiday Bowl", "2026-12-29T01:00Z", "Duke Blue Devils", "Arizona Wildcats"),
+    ("Sheraton Hawai\u02bbi Bowl", "2026-12-25T01:00Z", "Arizona State Sun Devils", "Washington Huskies"),
+    ("Liberty Mutual Music City Bowl", "2026-12-30T22:30Z", "Penn State Nittany Lions", "Kentucky Wildcats"),
+    ("AutoZone Liberty Bowl", "2027-01-03T01:00Z", "Iowa State Cyclones", "LSU Tigers"),
+]
+
+
+def espn_bowls():
+    def side(name, home_away):
+        school, _, mascot = name.rpartition(" ")
+        return {"homeAway": home_away, "team": {"displayName": name, "location": school, "name": mascot}}
+
+    return {
+        "season": {"year": 2026, "type": 3},
+        "week": {"number": 1},
+        "events": [
+            {
+                "id": str(i),
+                "name": f"{away} at {home}",
+                "date": start,
+                "competitions": [
+                    {
+                        "date": start,
+                        "neutralSite": True,
+                        "notes": [{"type": "event", "headline": bowl}],
+                        "status": {"type": {"name": "STATUS_SCHEDULED"}},
+                        "competitors": [side(home, "home"), side(away, "away")],
+                    }
+                ],
+            }
+            for i, (bowl, start, away, home) in enumerate(BOWLS)
+        ],
+    }
+
+
 class Page(io.BytesIO):
     headers = {}
+
+
+#: The team lists read from ESPN by the test that runs.
+espn_reads = []
+
+
+def espn_teams():
+    teams = [
+        {"team": {"id": str(i), "displayName": name, "location": school, "nickname": short}}
+        for i, (name, school, short) in enumerate(ESPN_TEAMS)
+    ]
+    return {"sports": [{"leagues": [{"teams": teams}]}]}
 
 
 @pytest.fixture
@@ -30,9 +105,19 @@ def board(monkeypatch):
     """Serve the saved reply for each series at the real transport; the dict may be edited, the series asked are kept."""
     replies = copy.deepcopy(REPLIES)
     asked = []
+    espn_reads.clear()
 
     def urlopen(request, timeout=None, context=None):
         assert request.get_method() == "GET"
+        if urlparse(request.full_url).hostname in _espn_base._SITE_API_HOSTS:
+            espn_reads.append(request.full_url)
+            if "/scoreboard" in request.full_url:
+                if isinstance(replies.get("bowls"), Exception):
+                    raise replies["bowls"]
+                return Page(json.dumps(espn_bowls()).encode())
+            if isinstance(replies.get("espn"), Exception):
+                raise replies["espn"]
+            return Page(json.dumps(replies["espn"] if "espn" in replies else espn_teams()).encode())
         series = parse_qs(urlparse(request.full_url).query)["series_ticker"][0]
         asked.append(series)
         return Page(json.dumps(replies.get(series, {"cursor": "", "events": []})).encode())
@@ -42,6 +127,9 @@ def board(monkeypatch):
     monkeypatch.delenv("SPORTS_SKILLS_REPLAY", raising=False)
     monkeypatch.setenv("SPORTS_SKILLS_SHARED_CACHE", "off")
     monkeypatch.setenv("SPORTS_SKILLS_ODDS_CACHE_SECONDS", "0")
+    monkeypatch.setattr(_espn_base, "_cache", {})
+    monkeypatch.setattr(type(_espn_base._espn_rate_limiter), "acquire", lambda _self: None)
+    monkeypatch.setattr(_espn_base.time, "sleep", lambda _seconds: None)
     kalshi._cache.clear()
     yield replies, asked
     kalshi._cache.clear()
@@ -273,3 +361,163 @@ def test_a_pair_names_two_schools(board):
             event["title"] = "Washington St. vs Washington St.: Point Total"
     assert games("cbb", "Washington State vs Washington State")[0] == []
     assert games("cbb", "Washington State vs Eastern Washington")[0] == []
+
+
+@pytest.mark.parametrize(
+    "sport, query, expected",
+    [
+        # A school asked with its mascot found no line, and the reply said none was open.
+        ("cfb", "Washington Huskies", ["26DEC22ASUWASH"]),
+        ("cfb", "washington huskies", ["26DEC22ASUWASH"]),
+        ("cfb", "Arizona State Sun Devils", ["26DEC22ASUWASH"]),
+        ("cfb", "Arizona Wildcats", ["26DEC28DUKEARIZ"]),
+        # Kalshi has ESPN's place name here, not its nickname "C Michigan".
+        ("cfb", "Central Michigan Chippewas", ["26DEC26MRSHCMU"]),
+        ("cbb", "San Diego State Aztecs", ["26DEC22LIUSDSU"]),
+        ("cbb", "San Jose State Spartans", ["26DEC22UCSDSJSU"]),
+        ("cbb", "USC Trojans", ["26DEC22WMUUSC"]),
+        # Kalshi's "LIU" is ESPN's "Long Island University".
+        ("cbb", "Long Island University Sharks", ["26DEC22LIUSDSU"]),
+        ("cfb", "Arizona State Sun Devils vs Washington Huskies", ["26DEC22ASUWASH"]),
+        ("cfb", "Washington Huskies vs Arizona State", ["26DEC22ASUWASH"]),
+        ("cfb", "Arizona State at Washington Huskies", ["26DEC22ASUWASH"]),
+        # Not another school's game: Kalshi lists Central and Western Michigan, Washington St. and Duke vs Arizona.
+        ("cbb", "Michigan Wolverines", []),
+        ("cbb", "Washington Huskies", []),
+        ("cbb", "Pennsylvania Quakers", []),
+        ("cfb", "Washington Huskies vs Arizona Wildcats", []),
+    ],
+)
+def test_a_school_asked_with_its_mascot_is_that_school(board, sport, query, expected):
+    found, result = games(sport, query)
+    assert found == expected
+    assert result["message"].startswith(NOT_OPEN) is (expected == [])
+
+
+def test_miami_is_miami_florida(board):
+    replies, _ = board
+    event = replies["KXNCAAFTOTAL"]["events"][0]
+    event["title"] = "Miami (FL) vs Utah: Total Points"
+    assert games("cfb", "Miami Hurricanes")[0] == [event["event_ticker"].partition("-")[2]]
+    assert games("cfb", "Miami (OH) RedHawks")[0] == []
+
+
+def test_a_date_still_applies_to_a_school_asked_with_its_mascot(board):
+    found, result = games("cfb", "Washington Huskies", date="2026-12-23")
+    assert found == [] and result["data"]["dates_listed"] == ["2026-12-22"]
+
+
+def test_two_schools_of_one_place_are_told_apart(board):
+    replies, _ = board
+    event = replies["KXNCAAFTOTAL"]["events"][0]
+    event["title"] = "Troy vs Arkansas St.: Total Points"
+    assert games("cfb", "Troy Trojans")[0] == [event["event_ticker"].partition("-")[2]]
+    assert games("cfb", "Troy Vikings")[0] == []
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        TimeoutError("timed out"),
+        urllib.error.URLError("no route"),
+        urllib.error.HTTPError("https://site.api.espn.com", 500, "Server Error", {}, io.BytesIO(b"{}")),
+        urllib.error.HTTPError("https://site.api.espn.com", 429, "Too Many Requests", {}, io.BytesIO(b"{}")),
+    ],
+    ids=["timeout", "no route", "500", "429"],
+)
+def test_espns_team_list_is_tried_once(board, error):
+    board[0]["espn"] = error
+    found, result = games("cfb", "Washington Huskies")
+    assert found == [] and result["message"].startswith(NOT_OPEN)
+    assert len(espn_reads) == 1
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        None,
+        [],
+        {},
+        {"sports": None},
+        {"sports": [None]},
+        {"sports": [{"leagues": [None]}]},
+        {"sports": [{"leagues": [{"teams": [None, {"team": None}, {"team": {"id": "1"}}]}]}]},
+        {"sports": [{"leagues": [{"teams": [{"team": {"id": "1", "displayName": "Washington Huskies", "location": None}}]}]}]},
+        {"sports": [{"leagues": [{"teams": [{"team": {"id": "1", "displayName": "Washington Huskies", "location": {}, "nickname": 7}}]}]}]},
+    ],
+    ids=["null", "list", "empty", "no sports", "null sport", "null league", "null teams", "no school name", "odd school name"],
+)
+def test_an_unreadable_team_list_leaves_the_reply_as_before(board, reply):
+    board[0]["espn"] = reply
+    for _ in range(2):
+        found, result = games("cfb", "Washington Huskies")
+        assert found == [] and result["message"].startswith(NOT_OPEN)
+    # The list is read well a moment later: a reply that could not be read was not kept, for anyone.
+    del board[0]["espn"]
+    assert len(cfb.get_teams()["data"]["teams"]) == len(ESPN_TEAMS)
+    assert games("cfb", "Washington Huskies")[0] != []
+
+
+def test_espns_nickname_finds_a_game_its_place_name_does_not(board):
+    event = board[0]["KXNCAAFTOTAL"]["events"][0]
+    event["title"] = "Penn vs Brown: Total Points"
+    assert games("cfb", "Pennsylvania Quakers")[0] == [event["event_ticker"].partition("-")[2]]
+
+
+@pytest.mark.parametrize(
+    "query, expected",
+    [
+        # Kalshi names the two schools, never the bowl: "New Orleans Bowl" was told its line was not open yet.
+        ("New Orleans Bowl", ["26DEC23ULLJVST"]),
+        ("the new orleans bowl", ["26DEC23ULLJVST"]),
+        ("2026 New Orleans Bowl", ["26DEC23ULLJVST"]),
+        ("AWM New Orleans Bowl game", ["26DEC23ULLJVST"]),
+        ("68 Ventures Bowl", ["26DEC26MRSHCMU"]),
+        ("Holiday Bowl", ["26DEC28DUKEARIZ"]),
+        ("Hawaii Bowl", ["26DEC22ASUWASH"]),
+        ("Hawai'i Bowl", ["26DEC22ASUWASH"]),
+        # Two bowls whose lines are not open: one's sponsor is the other's name.
+        ("Music City Bowl", []),
+        ("Liberty Bowl", []),
+    ],
+)
+def test_a_bowl_asked_by_its_name_is_its_two_schools(board, query, expected):
+    found, result = games("cfb", query)
+    assert found == expected
+    assert (NOT_OPEN in result["message"]) is (expected == [])
+
+
+def test_a_bowl_with_a_schools_name_says_whose_game_it_is(board):
+    # Liberty plays elsewhere: "Liberty bowl game" was told that its line is not open.
+    message = games("cfb", "Liberty bowl game")[1]["message"]
+    assert message.startswith("This is the bowl called 'Liberty bowl game', Iowa State Cyclones vs LSU Tigers;")
+    assert "ask with the school's name alone" in message
+    assert "This is the bowl" not in games("cfb", "Arizona")[1]["message"]
+
+
+def test_a_bowl_keeps_the_date_asked(board):
+    assert games("cfb", "New Orleans Bowl", date="2026-12-23")[0] == ["26DEC23ULLJVST"]
+    found, result = games("cfb", "New Orleans Bowl", date="2026-12-24")
+    assert found == [] and result["data"]["dates_listed"] == ["2026-12-23"]
+
+
+@pytest.mark.parametrize("query", ["Lemon Bowl", "Bowl", "bowl games"])
+def test_a_name_that_is_not_one_bowl_is_never_told_its_line_is_not_open(board, query):
+    found, result = games("cfb", query)
+    assert found == [] and result["status"] is True
+    assert result["message"].startswith("Kalshi names the two schools of a bowl, not the bowl")
+    assert NOT_OPEN not in result["message"]
+
+
+def test_a_page_of_bowls_that_cannot_be_read_says_to_ask_by_school(board):
+    replies, _ = board
+    replies["bowls"] = TimeoutError("timed out")
+    found, result = games("cfb", "New Orleans Bowl")
+    assert found == [] and result["status"] is True
+    assert result["message"].startswith("Kalshi names the two schools of a bowl, not the bowl")
+
+
+def test_the_page_of_bowls_is_read_only_for_a_bowl(board):
+    games("cfb", "Arizona")
+    games("cbb", "New Orleans Bowl")
+    assert not [url for url in espn_reads if "/scoreboard" in url]

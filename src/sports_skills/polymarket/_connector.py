@@ -9,11 +9,12 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import date as _date
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sports_skills import _replay, _shared_cache, _tls
+from sports_skills._two_way_book import MAX_BOOK_SPREAD, buy_prices
 
 # ============================================================
 # Configuration
@@ -322,6 +323,10 @@ def _priced(key, zero_ok=False):
     return _object(lambda d: _in_unit(d.get(key), zero_ok=zero_ok), f"an object with a '{key}' price in {span}")
 
 
+def _touches(d):
+    return all(isinstance(row, dict) and all(_in_unit(row.get(side), zero_ok=True) for side in row) for row in d.values())
+
+
 def _point(row):
     return isinstance(row, dict) and _number(row.get("t")) is not None and _in_unit(row.get("p"), zero_ok=True)
 
@@ -378,6 +383,12 @@ _SHAPES = (
     ("gamma", re.compile(r"/markets"), _rows("markets", _market_row, "markets with an id or slug")),
     ("gamma", re.compile(r"/events"), _rows("events", _event_row, "events with an id or slug")),
     ("gamma", re.compile(r"/series"), _rows("series", _has_any("id"), "series with an id")),
+    # A search that finds nothing sends its page and no events.
+    (
+        "gamma",
+        re.compile(r"/public-search"),
+        _object(lambda d: isinstance(d.get("pagination"), dict) and _list_of(d, "events", _event_row), "a page of events with an id or slug"),
+    ),
     ("gamma", re.compile(r"/sports"), ("a non-empty list of sports with a code", _sports)),
     ("gamma", re.compile(r"/sports/market-types"), ("a list (or an object with a 'marketTypes' list) of type names", _market_types)),
     ("gamma", re.compile(r"/markets/[^/]+"), _object(_market_detail, "a market with an id or slug and its question or condition id")),
@@ -385,6 +396,7 @@ _SHAPES = (
     ("clob", re.compile(r"/midpoint"), _priced("mid")),
     # A midpoint of 0 is no market; a side or last-trade price of 0 is still a price.
     ("clob", re.compile(r"/price"), _priced("price", zero_ok=True)),
+    ("clob", re.compile(r"/prices"), _object(_touches, "an object of 'BUY' and 'SELL' prices by token")),
     ("clob", re.compile(r"/last-trade-price"), _priced("price", zero_ok=True)),
     ("clob", re.compile(r"/books"), _rows(None, lambda row: _book(row) and _has_any("asset_id")(row), "order books with an asset id")),
     ("clob", re.compile(r"/book"), ("an order book with 'bids' and 'asks' levels", _book)),
@@ -472,7 +484,7 @@ def _get_json(url, rate_limiter, cache_key, ttl, body=None, read=None):
             _shared_cache.release(f"polymarket:{cache_key}")
 
 
-def _http_fetch(url, rate_limiter, body=None):
+def _http_fetch(url, rate_limiter, body=None, **options):
     """Public read honouring ``SPORTS_SKILLS_REPLAY`` (see ``_replay``).
 
     Returns (data_bytes, None) or (None, error_dict). In replay mode no network
@@ -482,10 +494,10 @@ def _http_fetch(url, rate_limiter, body=None):
     if body is None:
         return _replay.fetch(url, lambda: _live_http_fetch(url, rate_limiter))
     recorded = f"{url}#{hashlib.sha256(body).hexdigest()}"
-    return _replay.fetch(recorded, lambda: _live_http_fetch(url, rate_limiter, body))
+    return _replay.fetch(recorded, lambda: _live_http_fetch(url, rate_limiter, body, **options))
 
 
-def _live_http_fetch(url, rate_limiter, body=None):
+def _live_http_fetch(url, rate_limiter, body=None, timeout=30):
     rate_limiter.acquire()
     req = urllib.request.Request(url, data=body)
     if body is not None:
@@ -496,7 +508,7 @@ def _live_http_fetch(url, rate_limiter, body=None):
     req.add_header("Accept-Encoding", "gzip")
 
     try:
-        with urllib.request.urlopen(req, timeout=30, context=_tls.shared_context()) as resp:
+        with urllib.request.urlopen(req, timeout=timeout, context=_tls.shared_context()) as resp:
             raw = resp.read()
             if resp.headers.get("Content-Encoding") == "gzip":
                 raw = gzip.decompress(raw)
@@ -554,8 +566,19 @@ def _parse_json_field(value):
     return []
 
 
+def _listed_buy_prices(market, outcomes):
+    """``buy_prices`` from an open two-way listing's own quotes, which are its first outcome's."""
+    if len(outcomes) != 2 or market.get("active") is not True or market.get("closed") is not False:
+        return None
+    return buy_prices(_unit(market.get("bestBid")), _unit(market.get("bestAsk")))
+
+
 def _normalize_market(market):
-    """Normalize a Gamma API market response to a consistent format."""
+    """Normalize a Gamma API market response to a consistent format.
+
+    An outcome's ``price`` is Gamma's, the middle of the book. ``buy_price`` is what a buyer pays; without
+    a price to buy at (``buy_prices``) the outcomes have none.
+    """
     # Extract CLOB token IDs for price lookups — fields may be JSON strings
     clob_token_ids = _parse_json_field(market.get("clobTokenIds", []))
     outcomes = _parse_json_field(market.get("outcomes", []))
@@ -565,12 +588,16 @@ def _normalize_market(market):
     # The same price reader as every other Polymarket price (a bad one was refused with the reply).
     parsed_prices = [_unit(p) for p in outcome_prices]
 
+    buy_prices = _listed_buy_prices(market, outcomes)
+
     # Build outcomes list
     normalized_outcomes = []
     for i, outcome in enumerate(outcomes):
         entry = {"name": outcome}
         if i < len(parsed_prices) and parsed_prices[i] is not None:
             entry["price"] = round(parsed_prices[i], 4)
+        if buy_prices:
+            entry["buy_price"] = buy_prices[i]
         if i < len(clob_token_ids):
             entry["clob_token_id"] = clob_token_ids[i]
         normalized_outcomes.append(entry)
@@ -595,6 +622,8 @@ def _normalize_market(market):
         "end_date": market.get("endDate", ""),
         "created_at": market.get("createdAt", ""),
         "updated_at": market.get("updatedAt", ""),
+        # When these prices were true: the listing's own time, until ``_price_from_books`` reads the book.
+        "price_at": market.get("updatedAt", ""),
         "event_id": market.get("events", [{}])[0].get("id", "") if market.get("events") else "",
         "sports_market_type": market.get("sportsMarketType", ""),
         "game_id": market.get("gameId", ""),
@@ -605,6 +634,85 @@ def _normalize_market(market):
         "clob_token_ids": clob_token_ids,
         "tags": [t.get("label", "") if isinstance(t, dict) else t for t in (market.get("tags") or [])],
     }
+
+
+#: Markets of one ``/prices`` request (it takes 500 rows, two for each market), and of one listing.
+_MARKETS_PER_READ = 250
+_MARKETS_PRICED = 1000
+#: Seconds a listing waits for its books, in all.
+_BOOKS_WAIT = 3
+
+
+def _book_touches(token_ids):
+    """({token: {"BUY": best bid, "SELL": best ask}}, the time of the reply), or None for a failed read.
+
+    A token without an order book is absent. Never cached, so the time is the prices' own, and never
+    slow: a listing has a price to fall back on.
+    """
+    rows = [{"token_id": token_id, "side": side} for token_id in token_ids for side in ("BUY", "SELL")]
+    try:
+        raw, err = _http_fetch(f"{CLOB_BASE_URL}/prices", _clob_rate_limiter, json.dumps(rows).encode(), timeout=2)
+        touches = None if err else json.loads(raw.decode())
+    except Exception:
+        return None
+    if touches is None or _shape_error("clob", "/prices", touches):
+        return None
+    return touches, datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _within(seconds, reads):
+    """What each read returned, in order: None for one not done in ``seconds``, counted for them all.
+
+    A request's own timeout starts over with every byte. A thread still waiting after ``seconds``
+    neither changes the answer nor keeps the process open.
+    """
+    done = {}
+
+    def run(i):
+        done[i] = reads[i]()
+
+    threads = [threading.Thread(target=run, args=(i,), daemon=True) for i in range(len(reads))]
+    for thread in threads:
+        thread.start()
+    deadline = time.monotonic() + seconds
+    for thread in threads:
+        thread.join(max(0, deadline - time.monotonic()))
+    return [done.get(i) for i in range(len(reads))]
+
+
+def _price_from_books(markets):
+    """Price a listing's open two-way markets from their order books as they are now, in place.
+
+    Gamma's copy of a price can be minutes old. ``price`` becomes the middle of the book, ``buy_price`` what
+    a buyer pays and ``price_at`` the time of the read. A book without a price to buy at (``buy_prices``)
+    leaves no ``buy_price``. One more than ``MAX_BOOK_SPREAD`` wide, or a failed read, leaves the listed
+    prices, with the listing's own ``spread`` and ``price_at``. A book read gives ``spread`` too.
+    """
+    two_way = [m for m in markets if m["status"] == "active" and len(m["outcomes"]) == 2 and m["clob_token_ids"]]
+    two_way = two_way[:_MARKETS_PRICED]
+    parts = [two_way[i : i + _MARKETS_PER_READ] for i in range(0, len(two_way), _MARKETS_PER_READ)]
+    reads = _within(_BOOKS_WAIT, [lambda part=part: _book_touches([m["clob_token_ids"][0] for m in part]) for part in parts])
+    for part, read in zip(parts, reads):
+        if read is None:
+            continue
+        touches, read_at = read
+        for market in part:
+            touch = touches.get(market["clob_token_ids"][0]) or {}
+            bid, ask = _unit(touch.get("BUY")), _unit(touch.get("SELL"))
+            prices = buy_prices(bid, ask)
+            for outcome in market["outcomes"]:
+                outcome.pop("buy_price", None)
+            # A side nobody quotes reads 0 or 1. Close to the other side, it is a line already decided.
+            if None in (bid, ask) or not 0 <= round(ask - bid, 6) <= MAX_BOOK_SPREAD:
+                continue
+            middle = round((bid + ask) / 2, 4)
+            # The book's own width, from the same read as its prices and of the same time.
+            market["spread"] = round(ask - bid, 4)
+            for outcome, price in zip(market["outcomes"], (middle, round(1 - middle, 4))):
+                outcome["price"] = price
+            for outcome, buy_price in zip(market["outcomes"], prices or ()):
+                outcome["buy_price"] = buy_price
+            market["price_at"] = read_at
 
 
 def _normalize_event(event):
@@ -699,6 +807,7 @@ def get_sports_markets(request_data):
             markets = []
 
         normalized = [_normalize_market(m) for m in markets]
+        _price_from_books(normalized)
 
         return _success(
             {
@@ -767,6 +876,7 @@ def get_sports_events(request_data):
             return _error("Unexpected Polymarket /events response")
 
         normalized = [_normalize_event(e) for e in events]
+        _price_from_books([m for e in normalized for m in e["markets"]])
 
         data = {"events": normalized, "count": len(normalized), "offset": query["offset"]}
         if sport:
@@ -849,6 +959,7 @@ def get_market_details(request_data):
             return _error(f"Market not found: {market_id or slug}")
 
         normalized = _normalize_market(response)
+        _price_from_books([normalized])
 
         return _success(normalized, f"Retrieved market: {normalized.get('question', '')}")
 
@@ -887,6 +998,7 @@ def get_event_details(request_data):
             return _error(f"Event not found: {event_id or slug}")
 
         normalized = _normalize_event(response)
+        _price_from_books(normalized["markets"])
 
         return _success(normalized, f"Retrieved event: {normalized.get('title', '')}")
 
@@ -1059,11 +1171,96 @@ def get_sports_market_types(request_data):
         return _error(f"Error fetching sports market types: {str(e)}")
 
 
+#: Seconds a search waits for Polymarket's own, in all.
+_SEARCH_WAIT = 4
+#: Markets of one event listed before the next event's.
+_MARKETS_PER_EVENT = 10
+#: Tags of many leagues: sports, basketball, cricket, soccer and games.
+_SHARED_TAGS = frozenset({"1", "28", "517", "100350", "100639"})
+#: Words for the outcome, which Polymarket often names otherwise: its "Super Bowl winner" is "Pro Football: 2027 Champion".
+_WINNER_WORDS = frozenset(("win", "wins", "winner", "winners", "title"))
+_OUTCOME_WORDS = _WINNER_WORDS | {"champion", "odds", "price", "prices", "market", "markets", "future", "futures"}
+
+
+def _venue_search(query, sport):
+    """(open sports markets that Polymarket's own search names, a line on their events, why a read failed).
+
+    Only what has every word of ``query`` in its question or its event's title, slug or tags: the search
+    also returns loose matches. The most traded event comes first, and an event's favorites. A market
+    quoted more than ``MAX_BOOK_SPREAD`` wide has no real price: its event is named, and it is left out.
+    """
+    champion = " ".join("champion" if word in _WINNER_WORDS else word for word in query.split())
+    core = " ".join(word for word in query.split() if word not in _OUTCOME_WORDS)
+    queries = list(dict.fromkeys([query, champion, core if " " in core else query]))
+    reads = [
+        lambda q=q: _gamma("/public-search", params={"q": q, "limit_per_type": 20, "events_status": "active"}, ttl=60)
+        for q in queries
+    ]
+    config, *replies = _within(_SEARCH_WAIT, [_get_sports_config, *reads])
+    config = config or {}
+    tags = {tag for code in ([sport] if sport else config) for tag in str(config.get(code, {}).get("tags") or "").split(",") if tag}
+    tags = (tags - _SHARED_TAGS if sport else tags) or {str(SPORTS_TAG_ID)}
+
+    failure, events = "", {}
+    for reply in replies:
+        if reply is None:
+            failure = f"no answer in {_SEARCH_WAIT} seconds"
+        elif _check_error(reply):
+            failure = _check_error(reply)["message"]
+        else:
+            events.update((event.get("id") or event.get("slug"), event) for event in reply.get("events", []))
+
+    yesterday = (datetime.now(timezone.utc) - timedelta(days=1)).date().isoformat()
+    rows, priced, unpriced = [], [], []
+    for event in sorted(events.values(), key=lambda e: -_safe_float(e.get("volume"))):
+        labels = [tag for tag in event.get("tags", []) if isinstance(tag, dict)]
+        if tags.isdisjoint(str(tag.get("id")) for tag in labels):
+            continue
+        about = " ".join(str(text or "") for text in (event.get("title"), event.get("slug"), *(tag.get("slug") for tag in labels)))
+        found = [
+            m
+            for m in event.get("markets", [])
+            if m.get("active") is True
+            and _market_not_known_unavailable(m)
+            and (m.get("endDate") or yesterday)[:10] >= yesterday
+            and any(_query_matches(q, f"{about} {m.get('question')}") for q in queries)
+        ]
+        bids = {id(m): _unit(m.get("bestBid")) or 0 for m in found}
+        quoted = [m for m in found if round((_unit(m.get("bestAsk")) or 1) - bids[id(m)], 6) <= MAX_BOOK_SPREAD]
+        quoted.sort(key=lambda m: -(_unit((_parse_json_field(m.get("outcomePrices")) or [0])[0]) or 0))
+        # A game's winner before its other lines: there can be dozens, the most lopsided first.
+        quoted.sort(key=lambda m: m.get("sportsMarketType") != "moneyline")
+        rows += [(n // _MARKETS_PER_EVENT, m) for n, m in enumerate(quoted)]
+        title = str(event.get("title") or "").strip()
+        if quoted:
+            priced.append(f"{title} ({len(quoted)})")
+        if len(found) > len(quoted):
+            top, note = max(found, key=lambda m: bids[id(m)]), ""
+            if quoted and top not in quoted and len(priced) == 1 and not unpriced:  # the most traded event
+                note = (
+                    f", and the highest bid there is for one of them: {top.get('groupItemTitle') or top.get('question')},"
+                    f" {bids[id(top)] * 100:g}¢ bid and {(_unit(top.get('bestAsk')) or 1) * 100:g}¢ asked,"
+                    " so say that there is no clear favorite"
+                )
+            unpriced.append(f"{title} ({len(found) - len(quoted)}{note})")
+    rows.sort(key=lambda row: row[0])
+    line = ""
+    for names, what in (
+        (priced, f"Polymarket's own search has {len(rows)} with a real price"),
+        (unpriced, "Open, with nobody really pricing them yet"),
+    ):
+        if names:
+            line += f". {what}: {'; '.join(names[:8])}" + (f"; and {len(names) - 8} more" if len(names) > 8 else "")
+    return [m for _, m in rows], line, failure
+
+
 def search_markets(request_data):
     """Find sports markets by keyword, sport, or market type.
 
     Searches the /markets endpoint directly (returns single-game markets)
     and optionally filters by sport (league series) via the /sports config.
+    When fewer than ``limit`` markets on those lists have the keyword in their
+    name, asks Polymarket's own search too, which knows futures.
 
     Params:
         query (str): Keyword to match in market questions/slugs or event titles
@@ -1073,10 +1270,11 @@ def search_markets(request_data):
         sports_market_types (str): Filter by type (e.g. 'moneyline', 'spreads', 'totals')
         tag_id (int): Tag ID (default: 1 = Sports)
         limit (int): Max results (default: 20, max: 100)
+        lists_only (bool): Never ask Polymarket's own search (default: False)
     """
     try:
         params = request_data.get("params", {})
-        query = str(params.get("query") or "").lower()
+        query = " ".join(str(params.get("query") or "").lower().split())
         sport = str(params.get("sport") or "").lower()
         limit = min(int(params.get("limit", 20)), 100)
         smt = params.get("sports_market_types", "")
@@ -1094,13 +1292,17 @@ def search_markets(request_data):
         seen_ids = set()
         # Reads that failed beside others: what the others found is kept, and the gap is said.
         failed_reads, attempted = [], 0
+        # The markets whose own or whose event's name has the query, not only the event's description.
+        named = []
 
-        def _add(m):
+        def _add(m, event=None):
             # An open event can hold closed markets: each market's own flags
             # decide, and only real booleans count.
             if m.get("active") is True and m.get("closed") is not True and m.get("id", "") not in seen_ids:
                 seen_ids.add(m.get("id", ""))
                 all_markets.append(_normalize_market(m))
+                if query and _text_match_market(query, {**m, "events": [event]} if event else m):
+                    named.append(m)
 
         # Strategy 1: If we have a series_id (from sport param), query events for that league.
         # Order by VOLUME, not startDate: many Polymarket events carry placeholder
@@ -1122,6 +1324,7 @@ def search_markets(request_data):
             err = _check_error(response)
             if err:
                 return err
+            attempted += 1
             events = response if isinstance(response, list) else response.get("events", response)
             if isinstance(events, list):
                 for e in events:
@@ -1131,7 +1334,7 @@ def search_markets(request_data):
                     if smt:
                         markets = [m for m in markets if m.get("sportsMarketType", "") == smt]
                     for m in markets:
-                        _add(m)
+                        _add(m, e)
 
         # Strategy 2: Query /markets directly (returns single-game markets by volume).
         # Unscoped by league, so it never refills a league-filtered search.
@@ -1187,11 +1390,25 @@ def search_markets(request_data):
                         if smt:
                             markets = [m for m in markets if m.get("sportsMarketType", "") == smt]
                         for m in markets:
-                            _add(m)
+                            _add(m, e)
 
         if attempted and len(failed_reads) == attempted:
             # Every read failed: that is an outage, not "no markets".
             return _error("Polymarket search failed: " + "; ".join(f"{f['stage']}: {f['message']}" for f in failed_reads))
+        venue_line = ""
+        every_sport = not params.get("series_id") and str(params.get("tag_id") or SPORTS_TAG_ID) == str(SPORTS_TAG_ID)
+        # A full list of futures is only some of them, in no order: the favorite can be missing.
+        futures = not any(m.get("sportsMarketType") for m in named)
+        if query and (len(named) < limit or futures) and not smt and every_sport and not params.get("lists_only"):
+            attempted += 1
+            found, venue_line, failure = _venue_search(query, sport)
+            if failure:
+                failed_reads.append({"stage": "search", "message": failure})
+            ids = {m.get("id", "") for m in found}
+            all_markets = [_normalize_market(m) for m in found] + [m for m in all_markets if m["id"] not in ids]
+        if query and not all_markets and not failed_reads and not venue_line:
+            venue_line = f": no open sports market named '{query}' was found on Polymarket. Say that you could not find one, not that there is none"
+        _price_from_books(all_markets[:limit])
         data = {
             "markets": all_markets[:limit],
             "count": len(all_markets[:limit]),
@@ -1202,7 +1419,7 @@ def search_markets(request_data):
             data["warnings"] = failed_reads
         return _success(
             data,
-            f"Found {len(all_markets[:limit])} markets"
+            f"Found {len(all_markets[:limit])} markets{venue_line}"
             + (f" ({len(failed_reads)} of {attempted} reads failed; results incomplete)" if failed_reads else ""),
         )
 
@@ -1338,7 +1555,7 @@ _ISO_DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
 _COMPACT_EVENT_KEYS = ("id", "title", "slug", "status", "game_start_time", "start_date", "end_date")
 _COMPACT_EVENT_KEYS += ("series_id", "market_count", "markets")
 _COMPACT_MARKET_KEYS = ("id", "question", "slug", "status", "sports_market_type", "game_id", "game_start_time")
-_COMPACT_MARKET_KEYS += ("end_date", "accepting_orders", "enable_order_book", "outcomes", "clob_token_ids")
+_COMPACT_MARKET_KEYS += ("end_date", "accepting_orders", "enable_order_book", "outcomes", "price_at", "clob_token_ids")
 
 
 def _parse_kickoff(value):
@@ -1536,12 +1753,13 @@ def get_todays_events(request_data):
                     isinstance(raw.get(key), bool) for key in ("active", "closed", "acceptingOrders", "enableOrderBook")
                 ):
                     unknown_market_state.append(str(raw.get("id") or raw.get("slug") or ""))
-            if compact:
-                normalized["markets"] = [
-                    {k: m[k] for k in _COMPACT_MARKET_KEYS if k in m} for m in normalized["markets"]
-                ]
-                normalized = {k: normalized[k] for k in _COMPACT_EVENT_KEYS if k in normalized}
             day_events.append(normalized)
+
+        _price_from_books([m for e in day_events for m in e["markets"]])
+        if compact:
+            for event in day_events:
+                event["markets"] = [{k: m[k] for k in _COMPACT_MARKET_KEYS if k in m} for m in event["markets"]]
+            day_events = [{k: e[k] for k in _COMPACT_EVENT_KEYS if k in e} for e in day_events]
 
         # A full page may hide more rows; skipped rows and unknown kickoffs were not checked.
         truncated = len(events) >= limit
@@ -1681,6 +1899,7 @@ def get_esports_events(request_data):
             normalized = [
                 e for e in normalized if query in e.get("title", "").lower() or query in e.get("slug", "").lower()
             ]
+        _price_from_books([m for e in normalized for m in e["markets"]])
         return _success(
             {"events": normalized, "count": len(normalized)},
             f"Retrieved {len(normalized)} esports events",

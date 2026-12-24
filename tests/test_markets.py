@@ -2919,7 +2919,9 @@ def test_search_entity_with_healthy_empty_venues_is_a_silent_zero():
         result = markets.search_entity({"params": {"query": "Denver", "sport": "nba"}})
     assert result["status"] is True
     assert "warnings" not in result["data"]
-    assert result["message"] == "Found 0 market(s) matching 'Denver'."
+    assert result["message"] == (
+        "Found 0 market(s) matching 'Denver'. Say that you could not find one, not that there is none."
+    )
 
 
 @pytest.mark.parametrize(
