@@ -34,3 +34,9 @@ jobs:
           pip install -e ".[dev,site]"
       - name: Run tests
         run: pytest -v
+      # The publish workflow runs this check on the release's wheel.
+      - name: Install without dependencies and probe the installed package
+        run: |
+          python -m venv "$RUNNER_TEMP/probe"
+          "$RUNNER_TEMP/probe/bin/python" -m pip install --no-deps .
+          "$RUNNER_TEMP/probe/bin/python" -I packaging/probe_installed.py
