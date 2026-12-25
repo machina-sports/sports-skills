@@ -1048,7 +1048,9 @@ def espn_news(sport_path, sport_id, team_id, normalize):
     team". The league feed takes ``?team=<id>`` and tags each article with the
     teams it covers, so keep the articles tagged with this team.
     """
-    team_id = str(team_id) if team_id not in (None, "") else None
+    team_id, unknown = espn_team_id(sport_path, team_id) if team_id not in (None, "") else (None, None)
+    if unknown:
+        return unknown
     data = espn_request(sport_path, "news", params={"team": team_id} if team_id else None)
     if not isinstance(data, dict):
         return {"error": True, "message": "ESPN news returned an unexpected payload"}

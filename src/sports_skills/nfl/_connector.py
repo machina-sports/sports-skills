@@ -732,7 +732,9 @@ def get_news(request_data):
     """
     params = request_data.get("params", {})
     team_id = params.get("team_id")
-    team_id = str(team_id) if team_id not in (None, "") else None
+    team_id, unknown = espn_team_id(SPORT_PATH, team_id) if team_id not in (None, "") else (None, None)
+    if unknown:
+        return unknown
 
     data = espn_request(SPORT_PATH, "news", params={"team": team_id} if team_id else None)
     if not isinstance(data, dict):
