@@ -1,3 +1,10 @@
+## [0.45.38]
+
+0.45.10 to 0.45.37 were tagged but not published. Their changes, listed below, are first published in 0.45.38.
+
+### Added
+- **mma: `get_rankings`** gives the champion and the 15 contenders of every UFC division with their records, and the men's and women's pound-for-pound lists. `weight_class` takes one division, `system` the media panel's lists or the Meta rankings. Source: Wikipedia.
+
 ## [0.45.37]
 
 0.45.10 to 0.45.36 were tagged but not published. Their changes, listed below, are first published in 0.45.37.
