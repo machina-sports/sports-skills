@@ -137,3 +137,31 @@ def test_standings_say_in_words_who_clinched_what(monkeypatch, league):
     assert result["playoff_race"] == {"Clinched Division": ["Carolina", "Buffalo"], "Eliminated": ["Dallas"]}
     entries[:] = [entry("Tampa Bay")]
     assert "playoff_race" not in connector.get_standings({"params": {"season": 2026}})
+
+
+@pytest.mark.parametrize("league", LEAGUES)
+@pytest.mark.parametrize("team", ["SF", "49ers", "San Francisco 49ers", "25", 25])
+def test_team_news_is_found_by_id_abbreviation_or_name(espn, monkeypatch, league, team):
+    """ESPN answers HTTP 400 to ?team=Blues, and an empty list to ?team=STL."""
+    connector = importlib.import_module(f"sports_skills.{league}._connector")
+    asked = []
+
+    def news(sport_path, resource="scoreboard", params=None, **kwargs):
+        if resource == "teams":
+            return {"sports": [{"leagues": [{"teams": [{"team": t} for t in TEAMS]}]}]}
+        asked.append((resource, params))
+        return {"articles": []}
+
+    monkeypatch.setattr(_espn_base, "espn_request", news)
+    monkeypatch.setattr(connector, "espn_request", news)
+    result = importlib.import_module(f"sports_skills.{league}").get_news(team_id=team)
+    assert asked == [("news", {"team": "25"})]
+    assert result["data"]["team_id"] == "25"
+
+
+@pytest.mark.parametrize("league", LEAGUES)
+def test_news_for_a_shared_name_says_so(espn, league):
+    result = importlib.import_module(f"sports_skills.{league}").get_news(team_id="New York")
+    assert result["status"] is False
+    assert "No single" in result["message"]
+    assert espn == []

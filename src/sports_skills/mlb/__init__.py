@@ -160,7 +160,7 @@ def get_news(*, team_id: str | None = None) -> dict:
     """Get MLB news articles.
 
     Args:
-        team_id: Optional ESPN team ID to filter news by team.
+        team_id: Optional team (ESPN ID, abbreviation or name) to filter news by team.
     """
     return wrap(_get_news(_params(team_id=team_id)))
 
