@@ -1,4 +1,4 @@
-"""Release gates for the sports-skills 0.45.35 distribution candidate."""
+"""Release gates for the sports-skills 0.45.36 distribution candidate."""
 
 import ast
 import email
@@ -18,11 +18,11 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "0.45.35"
+VERSION = "0.45.36"
 TAG = f"v{VERSION}"
-REVIEWED_SOURCE_COMMIT = "5a84a1622a598a8a1fc1133a73379890a08c2985"
-REVIEWED_SOURCE_TREE = "7cbef7b9ab1cd530ebbc23a5f752427296f97215"
-SOURCE_DATE_EPOCH = 1798148108
+REVIEWED_SOURCE_COMMIT = "1e7c201710d02594ffc6db461b4a89c015fa73de"
+REVIEWED_SOURCE_TREE = "cc2daf8e7283b2f74e18d7bb46fd81a28f06c590"
+SOURCE_DATE_EPOCH = 1798165553
 AUTHORITY = ROOT / "release" / VERSION / "SHA256SUMS"
 REVIEW_RECEIPT = ROOT / "release" / VERSION / "review-receipt.json"
 WHEEL_NAME = f"sports_skills-{VERSION}-py3-none-any.whl"
@@ -125,18 +125,20 @@ def release_builds(tmp_path_factory):
     return _build(first), _build(second)
 
 
-def test_every_active_version_surface_is_04535():
+def test_every_active_version_surface_is_04536():
     pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     package = (ROOT / "src/sports_skills/__init__.py").read_text(encoding="utf-8")
     phase1 = (ROOT / "src/sports_skills/canonical/_phase1.py").read_text(encoding="utf-8")
     lock = (ROOT / "uv.lock").read_text(encoding="utf-8")
     changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
 
-    assert re.search(r'^version = "0\.45\.35"$', pyproject, re.MULTILINE)
-    assert re.search(r'^__version__ = "0\.45\.35"$', package, re.MULTILINE)
-    assert '"package_version": "0.45.35"' in phase1
-    assert re.search(r'(?ms)^name = "sports-skills"\nversion = "0\.45\.35"$', lock)
-    assert changelog.startswith("## [0.45.35]\n")
+    assert re.search(r'^version = "0\.45\.36"$', pyproject, re.MULTILINE)
+    assert re.search(r'^__version__ = "0\.45\.36"$', package, re.MULTILINE)
+    assert '"package_version": "0.45.36"' in phase1
+    assert re.search(r'(?ms)^name = "sports-skills"\nversion = "0\.45\.36"$', lock)
+    assert changelog.startswith("## [0.45.36]\n")
+    current, changelog = changelog.split("\n## [0.45.35]\n", 1)
+    assert "0.45.10 to 0.45.35 were tagged but not published" in current and "reads a career's bouts several at a time" in current
     current, changelog = changelog.split("\n## [0.45.34]\n", 1)
     assert "0.45.10 to 0.45.34 were tagged but not published" in current and "a driver comparison counts each driver's whole season" in current
     current, changelog = changelog.split("\n## [0.45.33]\n", 1)
@@ -764,7 +766,7 @@ def test_installed_wheel_imports_resources_wrappers_and_owner_inventory(release_
 def test_installed_probe_checks_polymarket_surface_without_importing_it():
     probe = (ROOT / "packaging/probe_installed.py").read_text(encoding="utf-8")
     tree = ast.parse(probe)
-    assert 'VERSION = "0.45.35"' in probe
+    assert 'VERSION = "0.45.36"' in probe
     assert 'POLYMARKET_TODAYS_PARAMS = ("offset", "date", "timezone", "sports_market_types", "compact")' in probe
     assert '"sports_skills/polymarket/__init__.py"' in probe
     imported = {
@@ -1138,6 +1140,12 @@ def test_artifacts_ship_the_hot_players(release_builds):
     """0.45.17 (#431)."""
     assert "def get_hot_players(" in _shipped_source(release_builds, "sports_skills/nba/_form.py")
     assert "hot players window drift" in (ROOT / "packaging/probe_installed.py").read_text(encoding="utf-8")
+
+
+def test_artifacts_ship_parallel_bouts_and_a_teams_player_status(release_builds):
+    """0.45.36 (#546)."""
+    assert "def _together(" in _shipped_source(release_builds, "sports_skills/mma/_connector.py")
+    assert "def _team_injuries(" in _shipped_source(release_builds, "sports_skills/_espn_player.py")
 
 
 def test_artifacts_ship_leaders_in_every_league_and_a_limit_for_a_slow_day(release_builds):
