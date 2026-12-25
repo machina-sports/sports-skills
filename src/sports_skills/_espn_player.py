@@ -19,8 +19,10 @@ from sports_skills._espn_base import (
     _espn_rate_limiter,
     _http_fetch,
     epoch_seconds,
+    espn_request,
     espn_summary,
     espn_with_deadline,
+    normalize_injuries,
     player_game_log,
     summary_game_state,
 )
@@ -141,6 +143,21 @@ def _injury(sport_path, player_id):
             "updated_at": listed.get("date"),
         }, None
     return None, err
+
+
+def _team_injuries(sport_path, name):
+    """The answer for a team's name ("San Francisco 49ers", "49ers"): its injury listing; None when it is no team."""
+    wanted = _fold(name)
+    for team in normalize_injuries(espn_request(sport_path, "injuries"))["teams"]:
+        if wanted and f" {_fold(team['team'])}".endswith(f" {wanted}"):
+            count = len(team["injuries"])
+            return {
+                "player": None,
+                "team": team["team"],
+                "injuries": team["injuries"],
+                "summary": f"{team['team']} is a team, not a player: this is its injury listing on ESPN ({count} listed).",
+            }
+    return None
 
 
 def _season_stats(sport_path, player_id):
@@ -384,6 +401,9 @@ def espn_player_status(sport_path, params, get_team_schedule, get_official_repor
     if err:
         return err
     if not players:
+        team = _team_injuries(sport_path, name)
+        if team:
+            return team
         league = sport_path.split("/")[1].upper()
         return {
             "error": True,

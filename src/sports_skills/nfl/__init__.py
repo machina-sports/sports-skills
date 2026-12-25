@@ -752,6 +752,7 @@ def get_player_status(*, player_name: str, timezone: str | None = None) -> dict:
     says it in words. ``last_game`` has the player's stat line when they played in it, and
     ``next_game`` can be a game in progress, with the numbers so far. ``season_stats`` has the season's totals and
     the career's, so a question about those needs no other lookup.
+    One player only: a team's injuries are in ``get_injuries``.
 
     Args:
         player_name: Player name, full or partial (e.g. "Patrick Mahomes").

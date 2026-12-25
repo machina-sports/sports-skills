@@ -5,6 +5,7 @@ small payloads in each source's shape and records the URLs asked for.
 """
 
 import json
+import threading
 
 import pytest
 
@@ -306,6 +307,22 @@ class TestFighterBouts:
             "Di Delta", "loss", 70, 30)
         assert (bout["sig_ground_landed"], bout["sig_distance_landed"], bout["sig_clinch_landed"]) == (9, 30, None)
         assert out["totals"]["cage_time"] == "15:00"
+
+    def test_bouts_are_read_several_at_a_time_and_stay_in_order(self, served, monkeypatch):
+        # A career is two requests a bout: one after the other they took 38 seconds.
+        both, card = threading.Barrier(2, timeout=5), _espn.fight_card
+        monkeypatch.setattr(_espn, "fight_card", lambda event_id: (both.wait(), card(event_id))[1])
+        out = _connector.get_fighter_bouts({"params": {"fighter": "Bea Beta"}})
+        assert [(b["event_id"], b["opponent"]) for b in out["bouts"]] == [("200", "Di Delta"), ("100", "Ann Alpha")]
+        assert all("sig_ground_landed" in b for b in out["bouts"])
+
+    def test_missing_positions_leave_the_bout(self, served, monkeypatch):
+        def down(*_):
+            raise _espn.EspnError("down")
+
+        monkeypatch.setattr(_espn, "position_splits", down)
+        out = _connector.get_fighter_bouts({"params": {"fighter": "Bea Beta"}})
+        assert out["count"] == 2 and {b["position_splits"] for b in out["bouts"]} == {"unavailable"}
 
     def test_needs_a_fighter(self, served):
         out = _connector.get_fighter_bouts({"params": {}})

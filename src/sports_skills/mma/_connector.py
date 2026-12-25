@@ -7,9 +7,11 @@ says ``stats_available: false`` and why ESPN was not used.
 
 from __future__ import annotations
 
+import contextvars
 import functools
 import logging
 import re
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timezone
 from typing import Any
 
@@ -182,6 +184,22 @@ def get_fight_card(request_data: dict[str, Any]) -> dict[str, Any]:
 # ---------------------------------------------------------------- fighter history
 
 
+def _together(read, calls: list[tuple]) -> list[Any]:
+    """``read(*call)`` for every call, several at a time, in order; the first error is raised."""
+    if not calls:
+        return []
+    with ThreadPoolExecutor(max_workers=min(8, len(calls))) as pool:
+        # A copied context keeps the request's deadline in the worker threads.
+        return [f.result() for f in [pool.submit(contextvars.copy_context().run, read, *call) for call in calls]]
+
+
+def _splits(event_id: str, bout_id: str, fighter_id: str) -> dict[str, Any]:
+    try:
+        return _espn.position_splits(event_id, bout_id, fighter_id)
+    except EspnError:
+        return {"position_splits": "unavailable"}
+
+
 @_guard
 def get_fighter_bouts(request_data: dict[str, Any]) -> dict[str, Any]:
     params = request_data.get("params", {})
@@ -203,8 +221,8 @@ def get_fighter_bouts(request_data: dict[str, Any]) -> dict[str, Any]:
         raise MmaError(f"Invalid fighter_id {fighter_id!r}: ESPN athlete ids are numeric.")
 
     bouts = []
-    for event_id, bout_id in _espn.event_log(fighter_id):
-        card = _espn.fight_card(event_id)
+    log = _espn.event_log(fighter_id)
+    for (_, bout_id), card in zip(log, _together(_espn.fight_card, [(event_id,) for event_id, _ in log])):
         if not _espn.is_ufc_card(card["event"]):
             continue
         if (start and card["date"] < start) or (end and card["date"] > end):
@@ -225,11 +243,9 @@ def get_fighter_bouts(request_data: dict[str, Any]) -> dict[str, Any]:
             row["sig_strikes_absorbed"] = opponent["sig_strikes_landed"]
             row["takedowns_absorbed"] = opponent["takedowns_landed"]
             row["controlled_seconds"] = opponent["control_seconds"]
-        try:
-            row.update(_espn.position_splits(event_id, bout_id, fighter_id))
-        except EspnError:
-            row["position_splits"] = "unavailable"
         bouts.append(row)
+    for row, splits in zip(bouts, _together(_splits, [(r["event_id"], r["bout_id"], fighter_id) for r in bouts])):
+        row.update(splits)
     bouts.sort(key=lambda r: r["date"], reverse=True)
     totals = _pool(bouts)
     return {"source": "espn", "fighter_id": fighter_id, "fighter": bouts[0]["fighter"] if bouts else name or None,
