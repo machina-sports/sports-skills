@@ -697,6 +697,7 @@ _REGISTRY = {
         "get_events": {"optional": ["year"]},
         "get_fight_card": {"optional": ["event_id", "event", "date"]},
         "get_fighter_bouts": {"optional": ["fighter", "fighter_id", "start_date", "end_date"]},
+        "get_rankings": {"optional": ["weight_class", "system"]},
         "get_stat_leaders": {
             "optional": [
                 "start_date", "end_date", "group_by", "weight_class", "min_bouts", "min_minutes", *_SHAPING,

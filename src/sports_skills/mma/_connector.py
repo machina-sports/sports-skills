@@ -1,4 +1,4 @@
-"""UFC / MMA connector: ESPN first, Wikipedia as the fallback for events and results.
+"""UFC / MMA connector: ESPN first, Wikipedia for rankings and as the fallback for events and results.
 
 ESPN carries the fight statistics (strikes, takedowns, control time); Wikipedia
 carries results only. Every response names its ``source``; a Wikipedia answer
@@ -404,4 +404,61 @@ def get_stat_leaders(request_data: dict[str, Any]) -> dict[str, Any]:
     }
     if missing_stats:
         result["warnings"] = [f"{missing_stats} bout(s) have no ESPN fight stats and count as zeros."]
+    return result
+
+
+# ---------------------------------------------------------------- rankings
+
+
+def _class_words(name: Any) -> str:
+    text = fold(re.sub(r"['’]", "", str(name or ""))).replace("p4p", "pound for pound")
+    text = re.sub(r"\b(?:womans|womens?|female)\b", "womens", text)
+    return " ".join(w for w in text.split() if w not in ("ufc", "division", "rankings", "ranking"))
+
+
+def _asked_lists(lists: list[dict[str, Any]], asked: Any) -> list[dict[str, Any]]:
+    """"heavyweight" is that division alone; "strawweight", "women" and "pound for pound" every list with those words."""
+    want = _class_words(asked)
+    if not want:
+        return lists
+    names = [_class_words(r["weight_class"]) for r in lists]
+    for wanted in (want, re.sub(r"\bmens? ", "", want)):
+        exact = [r for r, name in zip(lists, names) if name == wanted]
+        if exact:
+            return exact
+    return [r for r, name in zip(lists, names) if set(want.split()) <= set(name.split())]
+
+
+@_guard
+def get_rankings(request_data: dict[str, Any]) -> dict[str, Any]:
+    params = request_data.get("params", {})
+    system = str(params.get("system") or "media").strip().lower()
+    if system not in ("media", "meta"):
+        raise MmaError("system must be 'media' (the media panel's vote) or 'meta' (the Meta UFC Rankings model).")
+    every = _wikipedia.rankings()
+    lists = [r for r in every if r["system"] == system]
+    warnings = []
+    if not lists and every:
+        warnings.append(f"The {system} rankings are no longer listed; these are the {every[0]['system']} rankings.")
+        system = every[0]["system"]
+        lists = [r for r in every if r["system"] == system]
+    asked = _asked_lists(lists, params.get("weight_class"))
+    if lists and not asked:
+        raise MmaError(f"No UFC rankings for {params['weight_class']!r}. Lists: "
+                       + ", ".join(r["weight_class"] for r in lists) + ".")
+    readable = [{k: v for k, v in r.items() if k != "system"} for r in asked if r["fighters"]]
+    if not readable:
+        raise MmaError("The UFC rankings page could not be read.")
+    unread = [r["weight_class"] for r in asked if not r["fighters"]]
+    if unread:
+        warnings.append("Could not be read right now: " + ", ".join(unread) + ".")
+    result = {
+        "source": "wikipedia", "license": _wikipedia.LICENSE, "system": system,
+        "divisions": readable,
+        "notes": ("rank C is the champion and IC an interim champion; both stand above the numbered contenders. "
+                  "The UFC publishes two rankings: media (a panel's vote) and meta (the Meta UFC Rankings model). "
+                  "Only the media panel ranks pound for pound."),
+    }
+    if warnings:
+        result["warnings"] = warnings
     return result

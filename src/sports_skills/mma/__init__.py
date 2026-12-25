@@ -1,6 +1,6 @@
-"""MMA data (UFC) — events, fight cards with fight stats, fighter history, stat leaders.
+"""MMA data (UFC) — events, fight cards with fight stats, fighter history, stat leaders, rankings.
 
-ESPN first; Wikipedia is the fallback for events and results. No API keys required. Zero config.
+ESPN first; Wikipedia has the rankings and is the fallback for events and results. No API keys required. Zero config.
 """
 
 from __future__ import annotations
@@ -9,6 +9,7 @@ from sports_skills._response import wrap
 from sports_skills.mma._connector import get_events as _get_events
 from sports_skills.mma._connector import get_fight_card as _get_fight_card
 from sports_skills.mma._connector import get_fighter_bouts as _get_fighter_bouts
+from sports_skills.mma._connector import get_rankings as _get_rankings
 from sports_skills.mma._connector import get_stat_leaders as _get_stat_leaders
 
 
@@ -113,3 +114,19 @@ def get_stat_leaders(
         start_date=start_date, end_date=end_date, group_by=group_by, weight_class=weight_class,
         min_bouts=min_bouts, min_minutes=min_minutes, sort_by=sort_by, descending=descending,
         limit=limit, fields=fields)))
+
+
+def get_rankings(*, weight_class: str | None = None, system: str | None = None) -> dict:
+    """Get the current UFC rankings: the champion and the 15 ranked contenders of every division, with records.
+
+    Each list has weight_class, released (the date of the ranking) and fighters
+    in order, with rank ("C" champion, "IC" interim champion, then "1" to "15"),
+    name and record. Without weight_class: all 11 divisions, and pound for pound.
+
+    Args:
+        weight_class: Optional: "Heavyweight", "Women's Flyweight", "pound for pound"
+            or "women". Leave out for every division.
+        system: "media" (default), the media panel's vote, or "meta", the Meta UFC
+            Rankings model the UFC introduced in 2026.
+    """
+    return wrap(_get_rankings(_params(weight_class=weight_class, system=system)))
