@@ -104,7 +104,7 @@ def get_player_stats(*, competition: str, player: str, season: int | None = None
     Args:
         competition: Cricsheet code (e.g. "ipl"). See get_competitions.
         player: Player name, e.g. "Virat Kohli" or Cricsheet's own "V Kohli".
-        season: Season start year to filter by.
+        season: Season start year. Omit it for a whole career: one call adds up every season.
     """
     return wrap(_cricsheet.get_player_stats(
         _params(competition=competition, player=player, season=season)
