@@ -140,8 +140,8 @@ def get_season_results(
             Defaults to January 1 of the current year.
         end_date: Last match date, YYYY-MM-DD (US Pacific, inclusive).
             Defaults to today. At most three calendar years.
-        level: "tour" (default: Grand Slams and 1000/500/250 events), "all",
-            "grand_slam", "1000", "500", "250", or "125" (WTA 125).
+        level: "tour" (default: Grand Slams, 1000/500/250 events and the
+            year-end Finals), "all", "grand_slam", "finals", "1000", "500", "250", or "125" (WTA 125).
         surface: Optional "hard", "clay", "grass" or "carpet".
         group_by: "player" (default), "match", or "tournament".
         player: Optional player name; only that player's matches.

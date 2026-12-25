@@ -163,6 +163,7 @@ def test_refused_before_any_request(served, params, message):
     ("ATP Tour Masters 1000", "1000"),  # 2019 and some 2022 cells
     ("ATP Tour 500", "500"),
     ("ATP Tour 250", "250"),  # also the 2025 Belgrade Open
+    ("ATP Finals", "finals"),
 ])
 def test_older_tier_spellings(monkeypatch, tmp_path, label, level):
     year = {"events": [
@@ -237,3 +238,18 @@ def test_december_start_reaches_a_january_event():
     calendar = [_atp_entry("Brisbane International", "Brisbane", 1, "ATP 250")]
     placed = _season._place(_espn("Brisbane International presented by ANZ", "Brisbane", "2025-12-31"), calendar)
     assert placed["name"] == "Brisbane International"
+
+
+@pytest.mark.parametrize(("label", "counts"), [
+    ("ATP Finals", True), ("WTA Finals", True), ("Finals", True), ("Next Gen ATP Finals", False), ("WTA 125", False),
+])
+def test_year_end_finals_count_in_a_season(label, counts):
+    # Leaving them out took five wins and a title from the 2026 champion's season.
+    assert (_season._level(label) in _season._TOUR_LEVELS) is counts
+
+
+@pytest.mark.parametrize("name", ["Omnium Banque Nationale présenté par Rogers", "National Bank Open presented by Rogers"])
+def test_canadian_open_under_its_sponsors_name(name):
+    # ESPN places the men in Toronto in the year they play in Montreal.
+    calendar = [_atp_entry("Canadian Open", "Montreal", 8, "ATP 1000"), _atp_entry("Cincinnati Open", "Mason", 8, "ATP 1000")]
+    assert _season._place(_espn(name, "Toronto", "2026-07-31"), calendar)["name"] == "Canadian Open"

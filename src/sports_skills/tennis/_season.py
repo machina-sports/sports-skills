@@ -38,8 +38,8 @@ _SCOREBOARD = "https://site.api.espn.com/apis/site/v2/sports/tennis/{tour}/score
 _WIKIPEDIA = "https://en.wikipedia.org/w/api.php"
 _PACIFIC = ZoneInfo("America/Los_Angeles")
 _SINGLES = {"atp": "Men's Singles", "wta": "Women's Singles"}
-_TOUR_LEVELS = {"grand_slam", "1000", "500", "250"}
-_LEVELS = {"tour", "all", "grand_slam", "1000", "500", "250", "125"}
+_TOUR_LEVELS = {"grand_slam", "finals", "1000", "500", "250"}
+_LEVELS = {"tour", "all", "grand_slam", "finals", "1000", "500", "250", "125"}
 _SURFACES = {"hard", "clay", "grass", "carpet"}
 _GROUPS = ("player", "match", "tournament")
 _DISK_TTL_PAST = 30 * 86400
@@ -73,8 +73,12 @@ def _fold(text: Any) -> str:
     return re.sub(r"[^a-z0-9]+", " ", text.lower()).strip()
 
 
+# One event, three names: ESPN uses its sponsor's, in French too, and Wikipedia calls it the Canadian Open.
+_CANADIAN_OPEN = re.compile(r"\b(?:omnium banque nationale|national bank open)\b")
+
+
 def _words(text: Any) -> set[str]:
-    return set(_fold(text).split()) - _STOP
+    return set(_CANADIAN_OPEN.sub("canadian national bank", _fold(text)).split()) - _STOP
 
 
 def _pacific(timestamp: str | None) -> str | None:
@@ -172,6 +176,8 @@ def _level(label: str) -> str:
     text = label.lower()
     if "grand slam" in text:
         return "grand_slam"
+    if re.match(r"(?:(?:atp|wta) )?finals\b", text):
+        return "finals"
     match = re.search(r"\b(1000|500|250|125)\b", text)
     return match.group(1) if match else "other"
 
@@ -473,7 +479,7 @@ def get_season_results(request_data: dict[str, Any]) -> dict[str, Any]:
         "tour": tour, "start_date": start, "end_date": end, "level": level, "surface": surface,
         "group_by": group, "matches_counted": len(matches), "rows": shaped, **meta,
         "notes": ("Main-draw singles only (qualifying excluded); match dates are US Pacific, both ends inclusive. "
-                  "level=tour means Grand Slams and 1000/500/250 events. Walkovers are not matches; a deciding "
+                  "level=tour means Grand Slams, 1000/500/250 events and the year-end Finals. Walkovers are not matches; a deciding "
                   "set is the final set of a match that went the distance (best of 5 at ATP Grand Slams, else 3), "
                   "and a tiebreak set is one decided by a tiebreak."),
     }
