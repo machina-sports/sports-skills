@@ -1,3 +1,13 @@
+## [0.45.40]
+
+0.45.10 to 0.45.39 were tagged but not published. Their changes, listed below, are first published in 0.45.40.
+
+### Fixed
+- **Teams, in every league: each lookup that takes a team finds it by its full name, nickname, city or abbreviation.** Rosters, depth charts, scoring, ratings and official statistics read names their own way or not at all. A name that several teams share is answered with the teams it can mean.
+- **Players: a spelling that is not the listed one is searched again by surname** ("JaMarr Chase", "Vlad Guerrero"), and `mma.get_fighter_bouts` names the fighters a surname can mean.
+- **cricket: `find_player` and `get_player_stats` take full names** ("Virat Kohli"), where the source writes initials.
+- **football: `get_team_profile`, `get_head_to_head`, `get_team_strength` and `get_match_forecast` no longer take the first club a search returns.**
+
 ## [0.45.39]
 
 0.45.10 to 0.45.38 were tagged but not published. Their changes, listed below, are first published in 0.45.39.
