@@ -22,3 +22,8 @@ sports-skills is an agent-facing repository. Follow these rules when editing or 
 - Prefer `pipx install`, `uv tool install`, or `python -m pip install --user` over `curl | bash` in default quickstarts.
 - If a shell installer is documented, show an inspect-before-run flow.
 - Every SKILL.md should align with `skills/catalog.json` risk metadata.
+
+## Principles
+
+Read these before changing behaviour, wording, data handling or access:
+[product](docs/PRODUCT.md), [design](docs/DESIGN.md) and [security](docs/SECURITY.md).
