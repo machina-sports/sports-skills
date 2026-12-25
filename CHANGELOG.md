@@ -1,3 +1,11 @@
+## [0.45.36]
+
+0.45.10 to 0.45.35 were tagged but not published. Their changes, listed below, are first published in 0.45.36.
+
+### Changed
+- **mma: `get_fighter_bouts` reads a career's bouts several at a time.** A fighter with 38 bouts took 38 seconds, now about 8.
+- **nba, wnba, nfl, nhl, mlb: `get_player_status` answers a team's name** with that team's injury listing, `player: null` and a summary that says so. It was an error.
+
 ## [0.45.35]
 
 0.45.10 to 0.45.34 were tagged but not published. Their changes, listed below, are first published in 0.45.35.
