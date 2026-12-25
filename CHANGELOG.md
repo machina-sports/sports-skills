@@ -1,3 +1,10 @@
+## [0.45.37]
+
+0.45.10 to 0.45.36 were tagged but not published. Their changes, listed below, are first published in 0.45.37.
+
+### Fixed
+- **tennis: `get_season_results` counts the ATP and WTA Finals** in its default level, and has them as a level of their own, `finals`. The men's Canadian Open, listed under its sponsor's name, has its level and surface.
+
 ## [0.45.36]
 
 0.45.10 to 0.45.35 were tagged but not published. Their changes, listed below, are first published in 0.45.36.
