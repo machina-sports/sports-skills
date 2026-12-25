@@ -13,6 +13,7 @@ import re
 from datetime import datetime
 from typing import Any
 
+from sports_skills._espn_base import espn_team_code
 from sports_skills._shaping import parse_limit, shape_rows
 from sports_skills.nba._stats import (
     _GAME_LOG_IDENTITY,
@@ -42,6 +43,9 @@ _PLAYERS_TTL = 21600
 _GAME_ID = re.compile(r"20[0-9]{8}")
 
 _SEASON_TYPES = {"regular": "Regular Season", "playoffs": "Playoffs", "preseason": "Pre Season", "showcase": "Showcase"}
+
+#: NBA.com's abbreviation where ESPN's differs.
+_ESPN_TO_GLEAGUE = {"CAP": "CCG", "GRD": "GRG", "LAK": "LTN", "RCITY": "RCR", "SAN": "SDC", "VALLEY": "VAL"}
 
 # The NBA's aliases minus the play-in (type 5), which the G League does not have.
 _SEASON_TYPE_ALIASES = {
@@ -205,7 +209,12 @@ def _team_game_log(season: str, season_type: str, mode: str = "T") -> list[dict[
 
 
 def _team(raw_team: Any) -> str | None:
-    return None if raw_team is None else str(raw_team).strip().upper()
+    if raw_team is None or str(raw_team).strip().isdigit():  # NBA.com's own team id
+        return raw_team and str(raw_team).strip()
+    value, unknown = espn_team_code("basketball/nba-development", raw_team)
+    if unknown:
+        raise _NbaStatsError(unknown["message"])
+    return _ESPN_TO_GLEAGUE.get(value, value)
 
 
 # ============================================================

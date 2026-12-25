@@ -185,7 +185,7 @@ def get_team_roster(*, team_id: str) -> dict:
     """Get full roster for an NBA team.
 
     Args:
-        team_id: ESPN team ID (e.g. "13" for Los Angeles Lakers). Get it from get_teams; do not guess it.
+        team_id: ESPN team ID, abbreviation or name (e.g. "Lakers"). Give the name, or the id from get_teams; do not guess an id.
     """
     return wrap(_get_team_roster(_params(team_id=team_id)))
 
@@ -207,7 +207,7 @@ def get_team_scoring(*, team_id: str, limit: int = 5, season: int | None = None,
     """Get a team's scoring over its last N completed NBA games only: player points, each game's leaders, and who leads the team over the season beside them.
 
     Args:
-        team_id: ESPN team ID from get_teams.
+        team_id: ESPN team ID, abbreviation or name (e.g. "Lakers").
         limit: Number of completed games, 1 to 10 (default 5). No partial totals.
         season: Season end year. Omit for the current season.
         season_type: "all" (default: regular, play-in and playoffs), "regular", "playin", "postseason" or "preseason".
@@ -342,7 +342,7 @@ def get_depth_chart(*, team_id: str) -> dict:
     """Get NBA depth chart for a team.
 
     Args:
-        team_id: ESPN team ID.
+        team_id: ESPN team ID, abbreviation or name (e.g. "Lakers").
     """
     return wrap(_get_depth_chart(_params(team_id=team_id)))
 
@@ -538,7 +538,7 @@ def get_nbastats_game_log(
     Args:
         season: Prefer the span "2024-25". A bare year means the start year, except
             the current season's end year also selects the current season. Defaults to current.
-        team: Optional team abbreviation filter. ESPN spellings ("GS", "NY",
+        team: Optional team abbreviation or name. ESPN spellings ("GS", "NY",
             "NO", "SA", "UTAH", "WSH") are translated to NBA.com's.
         season_type: "regular" (default), "playoffs", "preseason", or "playin". Also accepts
             stats.nba.com spellings ("Regular Season", "Playoffs", "PlayIn") and 2/4/5.
@@ -612,7 +612,7 @@ def get_nbastats_team_stats(
     Args:
         season: Prefer the span "2024-25". A bare year means the start year, except
             the current season's end year also selects the current season. Defaults to current.
-        team: Optional team abbreviation filter. ESPN spellings are translated.
+        team: Optional team abbreviation or name. ESPN spellings are translated.
         measure: "base" (default), "advanced", "four_factors", "misc",
             "scoring", "opponent", or "defense".
         per_mode: "totals" (default), "per_game", or "per_36".
@@ -833,7 +833,7 @@ def get_nbastats_lineups(
         measure: "base" (default; minutes, points, plus-minus) or "advanced" (net rating, possessions, pace).
         per_mode: "totals" (default), "per_game", or "per_36".
         season_type: "regular" (default), "playoffs", "preseason", or "playin".
-        team: Optional team abbreviation filter.
+        team: Optional team abbreviation or name.
         min_minutes: Only lineups with at least this many minutes (in the per_mode's units).
         min_possessions: Only lineups with at least this many possessions (needs measure "advanced").
         sort_by: Optional column to sort by, e.g. "min" or "net_rating".
@@ -874,7 +874,7 @@ def get_nbastats_player_dashboard(
         measure: "base" (default), "advanced" (usage, true shooting, ratings), "usage", "four_factors", "misc", "scoring", "opponent", or "defense".
         per_mode: "per_game" (default), "totals", or "per_36".
         season_type: "regular" (default), "playoffs", "preseason", or "playin".
-        team: Optional team abbreviation filter.
+        team: Optional team abbreviation or name.
         min_minutes_per_game: Only players averaging at least this many minutes per game, e.g. 30.
         min_games: Only players with at least this many games played.
         sort_by: Optional column to sort by, e.g. "usg_pct" or "ts_pct".
@@ -910,7 +910,7 @@ def get_nbastats_team_clutch(
     Args:
         season: Prefer the span "2025-26". A bare year means the start year, except
             the current season's end year also selects the current season. Defaults to current.
-        team: Optional team abbreviation filter. ESPN spellings are translated.
+        team: Optional team abbreviation or name. ESPN spellings are translated.
         measure: "base" (default) or "advanced" (clutch net, offensive and defensive rating), "four_factors", "misc", "scoring", "opponent", or "defense".
         per_mode: "totals" (default), "per_game", or "per_36".
         season_type: "regular" (default), "playoffs", "preseason", or "playin".

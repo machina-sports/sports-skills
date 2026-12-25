@@ -16,7 +16,7 @@ import re
 import urllib.parse
 from typing import Any
 
-from sports_skills._espn_base import _USER_AGENT, _cache_get, _cache_set, _espn_rate_limiter, _http_fetch
+from sports_skills._espn_base import _USER_AGENT, _cache_get, _cache_set, _espn_rate_limiter, _http_fetch, espn_team_id
 from sports_skills._shaping import ShapingError, shape_rows
 
 _BASE = "https://site.web.api.espn.com/apis/common/v3/sports/basketball/mens-college-basketball/statistics"
@@ -206,11 +206,11 @@ def get_team_four_factors(request_data: dict[str, Any]) -> dict[str, Any]:
         row = _four_factors(entry.get("team") or {}, own, opp)
         if row:
             rows.append(row)
-    team = str(params.get("team") or "").strip().lower()
-    if team:
-        wanted = set(re.findall(r"[a-z0-9&']+", team))
-        rows = [r for r in rows if team == str(r["abbreviation"] or "").lower()
-                or wanted <= set(re.findall(r"[a-z0-9&']+", str(r["team"]).lower()))]
+    if params.get("team") not in (None, ""):
+        team_id, unknown = espn_team_id("basketball/mens-college-basketball", params["team"])
+        if unknown:
+            return unknown
+        rows = [r for r in rows if str(r["team_id"]) == team_id]
     shaping = {**params, "limit": params.get("limit") or 25}
     if not params.get("sort_by"):
         shaping["sort_by"] = "net_efficiency"

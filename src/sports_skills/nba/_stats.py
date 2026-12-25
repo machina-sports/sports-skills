@@ -30,7 +30,9 @@ from sports_skills._espn_base import (
     _cache_set,
     _espn_rate_limiter,
     _http_fetch,
+    espn_team_code,
 )
+from sports_skills._names import people
 from sports_skills._premium import UPGRADE_MARKER
 from sports_skills._shaping import ShapingError, shape_rows
 
@@ -232,10 +234,12 @@ def _require_nba_game_id(game_id: Any) -> str:
 
 
 def _normalize_team(team: Any) -> str | None:
-    """Translate a team abbreviation to NBA.com's spelling (accepts ESPN's)."""
+    """A team's abbreviation or name as NBA.com's abbreviation (accepts ESPN's)."""
     if team is None:
         return None
-    value = str(team).strip().upper()
+    value, unknown = espn_team_code("basketball/nba", team)
+    if unknown:
+        raise _NbaStatsError(unknown["message"])
     return _ESPN_TO_NBA.get(value, value)
 
 
@@ -396,14 +400,26 @@ def _fold(text: Any) -> str:
     return normalized.encode("ascii", "ignore").decode().lower()
 
 
+def _named_players(registry: list[dict[str, Any]], name: str) -> list[dict[str, Any]]:
+    """The registry's players for a name; for "Steph Curry", "DeAaron Fox" or "SGA" too, which it does not contain."""
+
+    def containing(text):
+        return [row for row in registry if _fold(text) in _fold(row.get("display_first_last", ""))]
+
+    return (
+        containing(name)
+        or people(name, registry, "display_first_last", "rosterstatus")
+        or [row for listed in _espn_players(name)[:1] for row in containing(listed["name"])]
+    )
+
+
 def _resolve_player(player_id: Any, player: Any) -> tuple[str, str]:
     """Return ``(person_id, display_name)`` from an id or a name query."""
     if player_id is not None:
         return str(player_id), str(player_id)
     if not player:
         raise _NbaStatsError("Pass player_id or player (a name to search for).")
-    needle = _fold(str(player).strip())
-    matches = [row for row in _all_players() if needle in _fold(row.get("display_first_last", ""))]
+    matches = _named_players(_all_players(), str(player).strip())
     if not matches:
         raise _NbaStatsError(f"No NBA player matched {player!r}. Try find_nba_player to search the registry.")
     if len(matches) > 1:
@@ -481,20 +497,17 @@ def find_nba_player(request_data: dict[str, Any]) -> dict[str, Any]:
                 "functions cannot take them."
             ),
         }
-    needle = _fold(str(name).strip())
-    matches = []
-    for row in registry:
-        if needle in _fold(row.get("display_first_last", "")):
-            matches.append(
-                {
-                    "player_id": str(row.get("person_id", "")),
-                    "name": row.get("display_first_last"),
-                    "is_active": row.get("rosterstatus") == 1,
-                    "team": row.get("team_abbreviation") or None,
-                    "from_year": row.get("from_year"),
-                    "to_year": row.get("to_year"),
-                }
-            )
+    matches = [
+        {
+            "player_id": str(row.get("person_id", "")),
+            "name": row.get("display_first_last"),
+            "is_active": row.get("rosterstatus") == 1,
+            "team": row.get("team_abbreviation") or None,
+            "from_year": row.get("from_year"),
+            "to_year": row.get("to_year"),
+        }
+        for row in _named_players(registry, str(name).strip())
+    ]
     return {
         "provider": "nba-stats",
         "query": name,

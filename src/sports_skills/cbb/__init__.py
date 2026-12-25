@@ -129,7 +129,7 @@ def get_team_roster(*, team_id: str) -> dict:
     """Get full roster for a college basketball team.
 
     Args:
-        team_id: ESPN team ID (e.g. "2250" for Duke).
+        team_id: ESPN team ID, abbreviation or name (e.g. "Duke").
     """
     return wrap(_get_team_roster(_params(team_id=team_id)))
 
@@ -334,7 +334,7 @@ def get_power_index(
     """Get BPI (Basketball Power Index) ratings for college basketball teams.
 
     Args:
-        team_id: Optional ESPN team ID to filter to one team.
+        team_id: Optional team (ESPN ID, abbreviation or name) to filter to one team.
         limit: Max teams to return. Defaults to 25.
         page: Page number for pagination. Defaults to 1.
     """
@@ -354,8 +354,8 @@ def compare_teams(*, team_a_id: str, team_b_id: str) -> dict:
     """Compare two college basketball teams using BPI ratings and season stats.
 
     Args:
-        team_a_id: ESPN team ID for team A.
-        team_b_id: ESPN team ID for team B.
+        team_a_id: Team A: ESPN team ID, abbreviation or name (e.g. "Duke").
+        team_b_id: Team B, the same way.
     """
     return wrap(_compare_teams(_params(team_a_id=team_a_id, team_b_id=team_b_id)))
 
@@ -532,7 +532,7 @@ def get_team_four_factors(
 
     Args:
         season: The year the season ends (2025 = 2024-25). Defaults to the latest.
-        team: Optional team name words or abbreviation, e.g. "Duke".
+        team: Optional team abbreviation or name, e.g. "Duke".
         sort_by: Column to sort by (default net_efficiency), e.g. efg_gap, orb_pct.
         descending: Sort direction. Defaults to true.
         limit: Teams to return (default 25).

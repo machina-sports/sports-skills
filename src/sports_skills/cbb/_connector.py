@@ -507,6 +507,9 @@ def get_team_roster(request_data):
     team_id = params.get("team_id")
     if not team_id:
         return {"error": True, "message": "team_id is required"}
+    team_id, unknown = espn_team_id(SPORT_PATH, team_id)
+    if unknown:
+        return unknown
 
     data = espn_request(SPORT_PATH, f"teams/{team_id}/roster")
     if data.get("error"):
@@ -972,6 +975,9 @@ def get_power_index(request_data):
 
     # Single-team lookup requires client-side filtering
     if team_id:
+        team_id, unknown = espn_team_id(SPORT_PATH, team_id)
+        if unknown:
+            return unknown
         team = _fetch_bpi_for_team(team_id)
         if not team:
             return {"error": True, "message": f"No BPI data found for team {team_id}"}
@@ -1085,6 +1091,9 @@ def compare_teams(request_data):
 
     if not team_a_id or not team_b_id:
         return {"error": True, "message": "team_a_id and team_b_id are required"}
+    (team_a_id, unknown_a), (team_b_id, unknown_b) = (espn_team_id(SPORT_PATH, t) for t in (team_a_id, team_b_id))
+    if unknown_a or unknown_b:
+        return unknown_a or unknown_b
 
     # Fetch BPI for both teams
     bpi_a = get_power_index({"params": {"team_id": team_a_id, "limit": 1}})

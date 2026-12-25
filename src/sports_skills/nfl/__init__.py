@@ -148,7 +148,7 @@ def get_team_roster(*, team_id: str) -> dict:
     """Get full roster for an NFL team.
 
     Args:
-        team_id: ESPN team ID (e.g. "12" for Kansas City Chiefs).
+        team_id: ESPN team ID, abbreviation or name (e.g. "49ers").
     """
     return wrap(_get_team_roster(_params(team_id=team_id)))
 
@@ -276,7 +276,7 @@ def get_depth_chart(*, team_id: str) -> dict:
     """Get NFL depth chart for a team.
 
     Args:
-        team_id: ESPN team ID.
+        team_id: ESPN team ID, abbreviation or name (e.g. "49ers").
     """
     return wrap(_get_depth_chart(_params(team_id=team_id)))
 
@@ -437,7 +437,7 @@ def get_nflverse_weekly_rosters(
     Args:
         season: Season year. Defaults to current NFL season.
         week: Optional NFL week number.
-        team: Optional team abbreviation filter (e.g. "KC"). ESPN spellings
+        team: Optional team abbreviation or name. ESPN spellings
             ("LAR", "WSH") are translated to nflverse's ("LA", "WAS").
         sort_by: Optional column to sort rows by, e.g. weight. Numeric-aware;
             missing values sort last.
@@ -486,7 +486,7 @@ def get_nflverse_player_stats(
     Args:
         season: Season year. Defaults to current NFL season.
         player_id: Optional nflverse/GSIS player identifier.
-        team: Optional team abbreviation filter. ESPN spellings ("LAR", "WSH")
+        team: Optional team abbreviation or name. ESPN spellings ("LAR", "WSH")
             are translated to their nflverse equivalents ("LA", "WAS").
         position: Optional position filter.
         week: Optional NFL week number. Implies per-game rows.
@@ -535,7 +535,7 @@ def get_nflverse_team_stats(
 
     Args:
         season: Season year. Defaults to current NFL season.
-        team: Optional team abbreviation filter. ESPN spellings ("LAR", "WSH")
+        team: Optional team abbreviation or name. ESPN spellings ("LAR", "WSH")
             are translated to their nflverse equivalents ("LA", "WAS").
         week: Optional NFL week number. Implies per-game rows.
         summary_level: One of "reg" (default), "post", "reg+post", or "week".
@@ -578,7 +578,7 @@ def get_nflverse_play_by_play(
     Args:
         season: Season year. Defaults to current NFL season.
         week: Optional NFL week number.
-        team: Optional team abbreviation filter.
+        team: Optional team abbreviation or name.
         game_id: Optional nflverse game identifier.
         limit: Optional max number of plays to return, applied after sort_by.
         sort_by: Optional column to sort plays by, e.g. epa. Numeric-aware;
@@ -678,7 +678,7 @@ def get_nflverse_snap_counts(
     Args:
         season: Season year. Defaults to current NFL season.
         week: Optional NFL week number. Implies per-game rows.
-        team: Optional team abbreviation filter. ESPN spellings ("LAR", "WSH")
+        team: Optional team abbreviation or name. ESPN spellings ("LAR", "WSH")
             are translated to their nflverse equivalents ("LA", "WAS").
         position: Optional position filter, as listed by the source (e.g. "QB", "WR", "T", "LB").
         summary_level: One of "reg" (default), "post", "reg+post", or "week".

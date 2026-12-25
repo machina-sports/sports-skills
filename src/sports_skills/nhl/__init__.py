@@ -137,7 +137,7 @@ def get_team_roster(*, team_id: str) -> dict:
     """Get full roster for an NHL team.
 
     Args:
-        team_id: ESPN team ID (e.g. "10" for Toronto Maple Leafs).
+        team_id: ESPN team ID, abbreviation or name (e.g. "Bruins").
     """
     return wrap(_get_team_roster(_params(team_id=team_id)))
 
@@ -532,7 +532,7 @@ def get_nhlstats_skater_report(
         direction: "desc" (default) or "asc".
         min_games: Only skaters with at least this many games played, e.g. 60.
         position: "F" (forwards), "D", "C", "L" or "R".
-        team: Team abbreviation, e.g. "CAR" (players traded mid-season are listed under all their clubs and do not match one).
+        team: Team abbreviation or name, e.g. "CAR" (players traded mid-season are listed under all their clubs and do not match one).
         limit: Rows to return, ranked by sort (default 25, max 1000).
     """
     return wrap(

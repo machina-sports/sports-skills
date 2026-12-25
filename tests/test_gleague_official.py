@@ -544,7 +544,8 @@ def test_team_stats_filter_by_g_league_abbreviation(official):
 
 
 @pytest.mark.parametrize("team", ["Austin Spurs", "austin spurs", "1612709890"])
-def test_team_stats_filter_by_official_name_or_id(official, team):
+def test_team_stats_filter_by_official_name_or_id(official, monkeypatch, team):
+    monkeypatch.setattr(importlib.import_module("sports_skills.gleague._stats"), "espn_team_code", lambda *_: ("AUS", None))
     data = _ok(_fn("get_nbastats_team_stats")(season=2025, team=team))
     assert [t["team_name"] for t in data["teams"]] == ["Austin Spurs"]
 

@@ -103,7 +103,7 @@ def get_player_stats(*, competition: str, player: str, season: int | None = None
 
     Args:
         competition: Cricsheet code (e.g. "ipl"). See get_competitions.
-        player: Exact player name as it appears in Cricsheet (see find_player).
+        player: Player name, e.g. "Virat Kohli" or Cricsheet's own "V Kohli".
         season: Season start year to filter by.
     """
     return wrap(_cricsheet.get_player_stats(
@@ -115,6 +115,6 @@ def find_player(*, name: str) -> dict:
     """Search the Cricsheet player registry; returns ESPNcricinfo ID mappings.
 
     Args:
-        name: Player name substring, case-insensitive (e.g. "kohli").
+        name: Player name or part of it (e.g. "kohli", "Virat Kohli").
     """
     return wrap(_cricsheet.find_player(_params(name=name)))

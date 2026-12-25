@@ -119,7 +119,7 @@ def get_team_roster(*, team_id: str) -> dict:
     """Get full roster for an MLB team.
 
     Args:
-        team_id: ESPN team ID (e.g. "10" for New York Yankees).
+        team_id: ESPN team ID, abbreviation or name (e.g. "Yankees").
     """
     return wrap(_get_team_roster(_params(team_id=team_id)))
 
@@ -222,7 +222,7 @@ def get_depth_chart(*, team_id: str) -> dict:
     """Get MLB depth chart for a team.
 
     Args:
-        team_id: ESPN team ID.
+        team_id: ESPN team ID, abbreviation or name (e.g. "Yankees").
     """
     return wrap(_get_depth_chart(_params(team_id=team_id)))
 
@@ -365,7 +365,7 @@ def get_mlbstats_schedule(
     Args:
         date: A single day, YYYY-MM-DD.
         season: Season year for a team schedule (requires team). Defaults to the current UTC year.
-        team: Team abbreviation. ESPN spellings ("ARI", "CHW") are translated
+        team: Team abbreviation or name. ESPN spellings ("ARI", "CHW") are translated
             to MLB's ("AZ", "CWS").
         game_type: "regular", "spring", "wildcard", "division", "lcs",
             "worldseries", or "allstar".

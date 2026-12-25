@@ -97,7 +97,7 @@ def get_team_roster(*, team_id: str) -> dict:
     """Get full roster for a WNBA team.
 
     Args:
-        team_id: ESPN team ID (e.g. "14" for Las Vegas Aces).
+        team_id: ESPN team ID, abbreviation or name (e.g. "Liberty").
     """
     return wrap(_get_team_roster(_params(team_id=team_id)))
 
@@ -361,7 +361,7 @@ def get_wnbastats_player_stats(
         per_mode: "per_game" (default) or "totals".
         last_n_games: Optional: only each player's last N games. Cannot be
             combined with dates.
-        team: Optional team abbreviation or part of its name.
+        team: Optional team abbreviation or name.
         min_games: Optional minimum games played.
         sort_by: Column to sort by, e.g. pts, reb, dd2, ts_pct. Defaults to pts (base).
         descending: Sort direction. Defaults to true.
@@ -407,7 +407,7 @@ def get_wnbastats_team_stats(
         per_mode: "totals" (default) or "per_game".
         last_n_games: Optional: only each team's last N games. Cannot be
             combined with dates.
-        team: Optional team abbreviation or part of its name.
+        team: Optional team abbreviation or name.
         sort_by: Column to sort by, e.g. net_rating, wins_above_pythagorean.
         descending: Sort direction. Defaults to true.
         limit: Max teams (default 25).

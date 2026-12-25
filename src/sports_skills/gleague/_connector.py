@@ -15,6 +15,7 @@ from sports_skills._espn_base import (
     epoch_seconds,
     espn_request,
     espn_summary,
+    espn_team_id,
     espn_team_schedule,
     espn_web_request,
     event_season_type,
@@ -234,6 +235,11 @@ def get_teams(request_data=None):
 def get_team_roster(request_data):
     """Get a G League team's current roster."""
     team_id = request_data.get("params", {}).get("team_id")
+    if team_id in (None, ""):
+        return {"error": True, "message": "team_id is required"}
+    team_id, unknown = espn_team_id(SPORT_PATH, team_id)
+    if unknown:
+        return unknown
     error = _id_error("team_id", team_id)
     if error:
         return error
@@ -260,6 +266,11 @@ def get_team_schedule(request_data):
     team_id = params.get("team_id")
     season = params.get("season")
     season_type = params.get("season_type")
+    if team_id in (None, ""):
+        return {"error": True, "message": "team_id is required"}
+    team_id, unknown = espn_team_id(SPORT_PATH, team_id)
+    if unknown:
+        return unknown
     error = _id_error("team_id", team_id)
     if error:
         return error

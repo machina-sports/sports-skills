@@ -529,6 +529,9 @@ def get_team_roster(request_data):
     team_id = params.get("team_id")
     if not team_id:
         return {"error": True, "message": "team_id is required"}
+    team_id, unknown = espn_team_id(SPORT_PATH, team_id)
+    if unknown:
+        return unknown
 
     data = espn_request(SPORT_PATH, f"teams/{team_id}/roster")
     if data.get("error"):
@@ -642,9 +645,14 @@ def _scoring_read(future, deadline):
 def get_team_scoring(request_data):
     """Last N finals in one season. Never skip an unverifiable game to fill the window."""
     params = request_data["params"]
-    team_id = str(params.get("team_id", ""))
+    team_id = params.get("team_id")
+    if team_id in (None, ""):
+        return {"error": True, "message": "team_id is required"}
+    team_id, unknown = espn_team_id(SPORT_PATH, team_id)
+    if unknown:
+        return unknown
     if not team_id.isdecimal():
-        return {"error": True, "message": "Use a numeric ESPN team_id from get_teams."}
+        return {"error": True, "message": f"No NBA team is called '{team_id}'. Use the full name, or the id from get_teams."}
     limit = params.get("limit", 5)
     if not str(limit).isdecimal() or len(str(limit)) > 2 or not 1 <= int(limit) <= 10:
         return {"error": True, "message": "limit must be an integer from 1 to 10."}
@@ -1071,6 +1079,9 @@ def get_depth_chart(request_data):
     team_id = params.get("team_id")
     if not team_id:
         return {"error": True, "message": "team_id is required"}
+    team_id, unknown = espn_team_id(SPORT_PATH, team_id)
+    if unknown:
+        return unknown
     data = espn_request(SPORT_PATH, f"teams/{team_id}/depthcharts")
     if data.get("error"):
         return data

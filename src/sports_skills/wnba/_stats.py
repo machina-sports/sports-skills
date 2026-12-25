@@ -14,6 +14,7 @@ import re
 from datetime import datetime
 from typing import Any
 
+from sports_skills._espn_base import espn_team, match_team
 from sports_skills._shaping import shape_rows
 from sports_skills.nba._stats import (
     _MEASURE_TYPES,
@@ -27,6 +28,8 @@ from sports_skills.nba._stats import (
 )
 
 _LEAGUE_ID = "10"
+#: stats.nba.com's abbreviation where ESPN's differs.
+_ESPN_TO_WNBA = {"GS": "GSV", "LA": "LAS", "LV": "LVA", "NY": "NYL", "POR": "PDX", "WSH": "WAS"}
 _LOCATIONS = {"home": "Home", "road": "Road", "away": "Road"}
 _PLAYER_MEASURES = {k: v for k, v in _MEASURE_TYPES.items() if k in ("base", "advanced", "misc", "scoring")}
 _PER_MODES_WNBA = {k: v for k, v in _PER_MODES.items() if k in ("totals", "per_game")}
@@ -102,11 +105,20 @@ def _common(params: dict[str, Any], measure_map: dict[str, str],
     return query, summary
 
 
-def _team_match(row: dict[str, Any], team: str | None) -> bool:
-    if not team:
-        return True
-    wanted = team.strip().lower()
-    return wanted == str(row.get("team_abbreviation") or "").lower() or wanted in str(row.get("team_name") or "").lower()
+def _keep_team(rows: list[dict[str, Any]], team: Any) -> list[dict[str, Any]]:
+    """The rows of one team, by abbreviation or name; also of a team that is no longer in ESPN's list."""
+    if team in (None, ""):
+        return rows
+    club, unknown = espn_team("basketball/wnba", team)
+    if club:
+        code, name = _ESPN_TO_WNBA.get(club["abbreviation"], club["abbreviation"]), club["displayName"]
+    else:  # The Connecticut Sun of 2026 are not in ESPN's list of 2027.
+        own = [{"id": n, "displayName": n} for n in {r.get("team_name") for r in rows} if n]
+        code, name = str(team).strip().upper(), (match_team("basketball/wnba", team, own)[0] or {}).get("id")
+    kept = [r for r in rows if r.get("team_abbreviation") == code or (name and r.get("team_name") == name)]
+    if unknown and not kept:
+        raise _NbaStatsError(unknown["message"])
+    return kept
 
 
 @_guard
@@ -116,7 +128,7 @@ def get_wnbastats_player_stats(request_data: dict[str, Any]) -> dict[str, Any]:
     min_games = _int(params.get("min_games"), "min_games")
     query.update(College="", Country="", DraftPick="", DraftYear="", Height="", Weight="")
     rows = _records(_request("leaguedashplayerstats", query), "LeagueDashPlayerStats")
-    rows = [r for r in rows if (r.get("gp") or 0) >= min_games and _team_match(r, params.get("team"))]
+    rows = [r for r in _keep_team(rows, params.get("team")) if (r.get("gp") or 0) >= min_games]
     if summary["measure"] == "Base":
         for row in rows:
             attempts = 2 * ((row.get("fga") or 0) + 0.44 * (row.get("fta") or 0))
@@ -138,7 +150,7 @@ def get_wnbastats_team_stats(request_data: dict[str, Any]) -> dict[str, Any]:
     params = request_data.get("params", {})
     query, summary = _common(params, _MEASURE_TYPES, "totals")
     rows = _records(_request("leaguedashteamstats", query), "LeagueDashTeamStats")
-    rows = [r for r in rows if _team_match(r, params.get("team"))]
+    rows = _keep_team(rows, params.get("team"))
     # From totals only: per-game points are rounded to one decimal.
     if summary["measure"] == "Base" and summary["per_mode"] == "Totals":
         e = _PYTHAGOREAN_EXPONENT

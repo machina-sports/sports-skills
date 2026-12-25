@@ -23,6 +23,7 @@ from datetime import datetime
 from typing import Any
 
 from sports_skills import _replay
+from sports_skills._espn_base import espn_team_code
 from sports_skills._shaping import ShapingError, parse_limit, shape_rows
 
 logger = logging.getLogger("sports_skills.nfl._nflverse")
@@ -60,10 +61,12 @@ def _current_season() -> int:
 
 
 def _normalize_team(team: Any) -> str | None:
-    """Translate an ESPN-style team abbreviation to its nflverse spelling."""
+    """A team's abbreviation or name as nflverse's abbreviation (accepts ESPN's)."""
     if team is None:
         return None
-    value = str(team).strip().upper()
+    value, unknown = espn_team_code("football/nfl", team)
+    if unknown:
+        raise ValueError(unknown["message"])
     return _TEAM_ALIASES.get(value, value)
 
 

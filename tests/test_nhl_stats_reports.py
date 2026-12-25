@@ -79,7 +79,7 @@ class TestValidation:
         ({"report": "percentages", "sort": "sat Percentage"}, "Invalid sort"),
         ({"report": "percentages", "direction": "up"}, "Invalid direction"),
         ({"report": "percentages", "position": "G"}, "Invalid position"),
-        ({"report": "percentages", "team": 'CAR" or seasonId>0'}, "Invalid team"),
+        ({"report": "percentages", "team": 'CAR" or seasonId>0'}, "No single NHL team"),
         ({"report": "percentages", "limit": 5000}, "limit must be between"),
         ({"report": "percentages", "min_games": 0}, "min_games must be at least 1"),
         ({"report": "percentages", "season_type": "preseason"}, "Invalid season_type"),

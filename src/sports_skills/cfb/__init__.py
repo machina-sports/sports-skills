@@ -122,7 +122,7 @@ def get_team_roster(*, team_id: str) -> dict:
     """Get full roster for a college football team.
 
     Args:
-        team_id: ESPN team ID (e.g. "333" for Alabama).
+        team_id: ESPN team ID, abbreviation or name (e.g. "Alabama").
     """
     return wrap(_get_team_roster(_params(team_id=team_id)))
 
