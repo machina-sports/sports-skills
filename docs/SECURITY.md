@@ -2,7 +2,7 @@
 
 ## Report a problem
 
-Email hello@machina.gg with the steps to reproduce it. Please don't open a public issue for a security
+Email support@machina.gg with the steps to reproduce it. Please don't open a public issue for a security
 problem, and don't include real credentials.
 
 ## What we protect
