@@ -720,6 +720,7 @@ def get_player_status(*, player_name: str, timezone: str | None = None) -> dict:
     ``next_game`` can be a game in progress, with the numbers so far. ``season_stats`` has the season's per-game averages and
     the career's, so a question about those needs no other lookup. ``official_report`` is the
     player's line in the NBA's own injury report for the next game.
+    One player only: a team's injuries are in ``get_injuries``.
 
     Args:
         player_name: Player name, full or partial (e.g. "LeBron James").

@@ -26,7 +26,7 @@ from datetime import date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from sports_skills._espn_base import _USER_AGENT, _cache_get, _cache_set, _espn_rate_limiter, _http_fetch
+from sports_skills._espn_base import _USER_AGENT, RateLimiter, _cache_get, _cache_set, _http_fetch
 
 logger = logging.getLogger("sports_skills.mma")
 
@@ -38,6 +38,8 @@ _PACIFIC = ZoneInfo("America/Los_Angeles")
 _MMA_UID = "s:3301~a:"
 _ROUND_SECONDS = 300
 _TTL = 900
+# A long career is two small requests a bout: at the shared two a second, one fighter took 38 seconds.
+_rate_limiter = RateLimiter(max_tokens=10, refill_rate=10.0)
 # A finished card does not change; keep it on disk so the next process (each
 # CLI call is one) does not fetch the whole season again.
 _DISK_TTL = 30 * 86400
@@ -64,7 +66,7 @@ def _fetch(url: str, ttl: int = _TTL) -> dict[str, Any]:
     cached = _cache_get(f"mma:{url}")
     if cached is not None:
         return cached
-    raw, err = _http_fetch(url, headers={"User-Agent": _USER_AGENT}, rate_limiter=_espn_rate_limiter)
+    raw, err = _http_fetch(url, headers={"User-Agent": _USER_AGENT}, rate_limiter=_rate_limiter)
     if err:
         raise EspnError(f"ESPN request failed: {err.get('message', 'unknown error')}")
     try:

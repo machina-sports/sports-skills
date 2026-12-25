@@ -693,3 +693,35 @@ def test_every_league_exposes_it_for_its_own_players(module, path, monkeypatch):
     )
     assert module.get_player_status(player_name="A B", timezone="UTC")["status"] is True
     assert seen == {"sport": path, "player_name": "A B", "timezone": "UTC"}
+
+
+INJURY_REPORT = {
+    "injuries": [
+        {
+            "displayName": "San Francisco 49ers",
+            "injuries": [
+                {"status": "Questionable", "athlete": {"id": "1", "displayName": "Mike Evans"}, "details": {"type": "Achilles"}},
+                {"status": "Active", "athlete": {"id": "2", "displayName": "Fred Warner"}},
+            ],
+        },
+        {"displayName": "Kansas City Chiefs", "injuries": []},
+    ]
+}
+
+
+@pytest.mark.parametrize("name", ["San Francisco 49ers", "49ers"])
+def test_a_team_gets_its_injury_listing_instead_of_an_error(ask, monkeypatch, name):
+    monkeypatch.setattr(_espn_player, "espn_request", lambda path, resource: INJURY_REPORT)
+    out = ask([], name=name)
+    assert "error" not in out
+    assert (out["player"], out["team"]) == (None, "San Francisco 49ers")
+    assert [(i["name"], i["status"], i["type"]) for i in out["injuries"]] == [("Mike Evans", "Questionable", "Achilles")]
+    assert "is a team, not a player" in out["summary"]
+
+
+@pytest.mark.parametrize("report", [INJURY_REPORT, {"error": True, "message": "down"}])
+def test_an_unknown_name_is_still_an_error(ask, monkeypatch, report):
+    monkeypatch.setattr(_espn_player, "espn_request", lambda path, resource: report)
+    # "ers" ends a team's name but is no word of it.
+    for name in ("Nobody Here", "ers"):
+        assert "has no NFL player named" in ask([], name=name)["message"]
