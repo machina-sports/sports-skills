@@ -1,3 +1,10 @@
+## [0.45.39]
+
+0.45.10 to 0.45.38 were tagged but not published. Their changes, listed below, are first published in 0.45.39.
+
+### Fixed
+- **nfl, nba, wnba, nhl, mlb, cfb, cbb: `get_news` finds a team by its name or abbreviation,** as `get_team_schedule` does. A name got HTTP 400, and an abbreviation an empty list that reads as no news.
+
 ## [0.45.38]
 
 0.45.10 to 0.45.37 were tagged but not published. Their changes, listed below, are first published in 0.45.38.
