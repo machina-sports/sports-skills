@@ -454,7 +454,7 @@ def get_rankings(request_data: dict[str, Any]) -> dict[str, Any]:
         warnings.append("Could not be read right now: " + ", ".join(unread) + ".")
     result = {
         "source": "wikipedia", "license": _wikipedia.LICENSE, "system": system,
-        "divisions": readable, "count": len(readable),
+        "divisions": readable,
         "notes": ("rank C is the champion and IC an interim champion; both stand above the numbered contenders. "
                   "The UFC publishes two rankings: media (a panel's vote) and meta (the Meta UFC Rankings model). "
                   "Only the media panel ranks pound for pound."),
