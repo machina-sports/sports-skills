@@ -508,6 +508,9 @@ def get_team_roster(request_data):
     team_id = params.get("team_id")
     if not team_id:
         return {"error": True, "message": "team_id is required"}
+    team_id, unknown = espn_team_id(SPORT_PATH, team_id)
+    if unknown:
+        return unknown
 
     data = espn_request(SPORT_PATH, f"teams/{team_id}/roster")
     if data.get("error"):

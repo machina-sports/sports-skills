@@ -87,7 +87,7 @@ def test_every_listed_abbreviation_and_league_code_finds_its_team(espn):
             assert _espn_base.espn_team_id(path, alias.upper()) == (next(iter(by_code[code])), None)
             checked += 1
     assert checked > 1200
-    assert sum(len(aliases) for aliases in _espn_base._TEAM_CODE_ALIASES.values()) == 21
+    assert sum(len(aliases) for aliases in _espn_base._TEAM_CODE_ALIASES.values()) >= 40
 
 
 @pytest.mark.parametrize("path, text, team_id", [
@@ -110,10 +110,9 @@ def test_another_leagues_code_is_left_to_espn_which_refuses_it(espn, module, cod
         assert _team_requests(espn) and all(f"/teams/{code}/" in url for url in _team_requests(espn))
 
 
-@pytest.mark.parametrize("text", ["WAS", "PHO", "was"])
-def test_a_code_espn_takes_itself_still_reaches_it(espn, text):
-    """ESPN's stats lookup takes WAS and PHO, which its team list writes WSH and PHX."""
-    assert _espn_base.espn_team_id("basketball/nba", text) == (text, None)
+def test_a_code_nobody_lists_still_reaches_espn(espn):
+    """ESPN's own lookup takes a few codes that its team list has not."""
+    assert _espn_base.espn_team_id("basketball/nba", "XYZ") == ("XYZ", None)
 
 
 @pytest.mark.parametrize("text", ["Los Angeles", "LA", "la"])

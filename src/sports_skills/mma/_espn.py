@@ -267,6 +267,7 @@ def fight_card(event_id: str) -> dict[str, Any]:
 
 
 def find_fighter(name: str) -> list[dict[str, Any]]:
+    name = re.sub(r"\bO(?=[A-Z][a-z])", "O'", name)  # "OMalley": the search wants the apostrophe
     query = urllib.parse.urlencode({"query": name, "limit": 10})
     data = _fetch(f"{_SEARCH}?{query}", ttl=3600)
     found = []

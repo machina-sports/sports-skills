@@ -26,6 +26,7 @@ from sports_skills._espn_base import (
     player_game_log,
     summary_game_state,
 )
+from sports_skills._names import people, surname
 
 _SEARCH = "https://site.api.espn.com/apis/common/v3/search"
 _PLAYER = "https://site.web.api.espn.com/apis/common/v3/sports"
@@ -75,10 +76,10 @@ def _read(url, ttl):
     return data, None
 
 
-def _search(sport_path, name):
+def _search(sport_path, name, limit=10):
     """(players of one league that match a name, in ESPN's order, error)."""
     sport, league = sport_path.split("/")
-    query = {"query": name, "type": "player", "sport": sport, "league": league, "limit": 10}
+    query = {"query": name, "type": "player", "sport": sport, "league": league, "limit": limit}
     data, err = _read(f"{_SEARCH}?{urllib.parse.urlencode(query)}", _SEARCH_TTL)
     players = []
     for item in data.get("items") or []:
@@ -398,6 +399,11 @@ def espn_player_status(sport_path, params, get_team_schedule, get_official_repor
             "message": f"timezone must be an IANA zone name (e.g. 'America/New_York'), got {timezone!r}",
         }
     players, err = _search(sport_path, name)
+    if not players and not err and surname(name):  # "JaMarr Chase", "Vlad Guerrero": the search wants the listed spelling
+        players, err = _search(sport_path, surname(name), limit=50)
+        players = people(name, players, active="active")
+        if len({p["name"] for p in players}) > 1:
+            players = []
     if err:
         return err
     if not players:

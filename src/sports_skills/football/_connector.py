@@ -1695,65 +1695,40 @@ def _resolve_season(season_id):
     return None, sid, None
 
 
+class _TeamNameError(ValueError):
+    """A team name that fits no team, or several."""
+
+
+def _named_teams(read):
+    """Answer a name that `_resolve_team_id` can't settle with the teams it can mean."""
+
+    @functools.wraps(read)
+    def answer(request_data):
+        try:
+            return read(request_data)
+        except _TeamNameError as why:
+            return {"error": True, "message": str(why)}
+
+    return answer
+
+
 def _resolve_team_id(team_id, *, params=None):
-    """Resolve a `team_id` param to an ESPN numeric id.
+    """The ESPN id for an id, its `urn:machina:team:<id>` form, or a name.
 
-    Strict callers pass an already-resolved numeric id (or the
-    `urn:machina:team:<id>` form). The Factory agent path however
-    frequently passes a team NAME ("Barcelona", "Lakers", "FC
-    Barcelona") because that's what the user typed in the headline
-    and the agent hard-codes it into the workflow call without
-    doing a `search_team` lookup first. Without resolution, the
-    downstream ESPN call fails with `Missing team_id` silently and
-    the deployed frontend shows blank cells.
-
-    To unblock the common case without forcing every caller to
-    chain a search, we accept a non-numeric `team_id` and do an
-    internal `search_team` against the same `competition_id` /
-    `league_slug` the caller already passed (if any). The first
-    match wins. Costs one extra HTTP roundtrip but only on the
-    "name was passed" path — numeric ids short-circuit.
+    A name is settled the way get_team_schedule settles it (`_schedule_team`),
+    in the competition the caller named, if any. It used to be the search's
+    first team, which could be another club ("Inter": Inter Miami).
     """
-    if not team_id:
-        return None
-    tid = str(team_id).strip()
-    if not tid:
-        return None
-    if tid.startswith("urn:machina:team:"):
-        tid = tid.replace("urn:machina:team:", "")
-    # Strict numeric id → ESPN team id. Return as-is.
-    if tid.isdigit():
-        return tid
-    # Best-effort name-based resolution. Pulled in lazily to avoid
-    # a forward-reference dance — search_team is defined later in
-    # this module but in scope by call time.
-    try:
-        search_params = {"query": tid}
-        if params:
-            comp = (
-                params.get("competition_id")
-                or params.get("league_slug")
-                or (params.get("command_attribute") or {}).get("competition_id")
-                or (params.get("command_attribute") or {}).get("league_slug")
-            )
-            # An unknown competition would find no team at all.
-            if _resolve_competition(comp)[0]:
-                search_params["competition_id"] = comp
-        results = search_team({"params": search_params})  # noqa: F821
-        if isinstance(results, dict):
-            matches = results.get("results") or []
-            if matches:
-                team_obj = matches[0].get("team") or {}
-                resolved = team_obj.get("id") or team_obj.get("team_id")
-                if resolved:
-                    return str(resolved)
-    except Exception:  # noqa: BLE001
-        # Search itself failed — fall through and return the raw
-        # name. Caller's ESPN request will fail and return a
-        # consistent "no events" payload, which is still better
-        # than crashing on an unrelated exception.
-        pass
-    return tid
+    params = params or {}
+    ca = params.get("command_attribute") or {}
+    tid, error = _schedule_team(
+        team_id,
+        params.get("competition_id") or ca.get("competition_id") or "",
+        params.get("league_slug") or ca.get("league_slug") or "",
+    )
+    if isinstance(error, dict):
+        raise _TeamNameError(error["message"])
+    return tid or None
 
 
 def _resolve_event_id(event_id):
@@ -3157,7 +3132,7 @@ def _espn_team_search_items(query):
     """
     raw, err = _http_fetch(
         "https://site.api.espn.com/apis/common/v3/search"
-        f"?query={urllib.parse.quote_plus(query)}&type=team&sport=soccer&limit=10",
+        f"?query={urllib.parse.quote_plus(query.replace('/', ' '))}&type=team&sport=soccer&limit=10",
         headers={"User-Agent": _USER_AGENT},
         rate_limiter=_espn_rate_limiter,
         max_retries=1,
@@ -3219,6 +3194,19 @@ def _side_words(value):
     return set(words[1:] if words[:1] == ["b"] else words) & _SIDE_WORDS
 
 
+#: Names that ESPN's search does not know, or gives several clubs for though people mean one.
+_CLUB_NICKNAMES = {
+    "atleti": "Atletico Madrid",
+    "boca": "Boca Juniors",
+    "fc koln": "FC Cologne",
+    "juve": "Juventus",
+    "koln": "FC Cologne",
+    "newcastle": "Newcastle United",
+    "usmnt": "United States",
+    "villa": "Aston Villa",
+}
+
+
 def _schedule_team(team_id, competition_id, league_slug):
     """get_team_schedule's team: (ESPN id, note), or (None, error) for a name it can't settle.
 
@@ -3235,6 +3223,7 @@ def _schedule_team(team_id, competition_id, league_slug):
         tid = tid.replace("urn:machina:team:", "")
     if not tid or tid.isdigit():
         return tid, None
+    tid = _CLUB_NICKNAMES.get(_fold_team_name(tid), tid)
     name = tid  # what is looked up: in a women's competition, without its gender words ("PSG Women")
     scope = next((s for s in (competition_id, league_slug) if s and _resolve_competition(s)[0]), "")
     where = f" in {_resolve_competition(scope)[1]}" if scope else ""
@@ -3323,7 +3312,7 @@ def _espn_search_teams(query):
     """
     raw, err = _http_fetch(
         "https://site.api.espn.com/apis/common/v3/search"
-        f"?query={urllib.parse.quote_plus(query)}&type=team&sport=soccer&limit=10",
+        f"?query={urllib.parse.quote_plus(query.replace('/', ' '))}&type=team&sport=soccer&limit=10",
         headers={"User-Agent": _USER_AGENT},
         rate_limiter=_espn_rate_limiter,
         max_retries=1,
@@ -3436,6 +3425,7 @@ def search_team(request_data):
     return {"results": results}
 
 
+@_named_teams
 def get_team_profile(request_data):
     """Get team profile with squad/roster. FPL enrichment for PL teams."""
     params = request_data.get("params", {})
@@ -4554,6 +4544,7 @@ def _resolve_espn_team_meta(tid, league_hint=None):
     return None
 
 
+@_named_teams
 def get_head_to_head(request_data):
     """Head-to-head history between two teams via football-data.co.uk (free CSV).
 
@@ -4863,6 +4854,7 @@ def _local_elo_strength(metas, date_iso, max_seasons, clubelo_covers=True):
     return result
 
 
+@_named_teams
 def get_team_strength(request_data):
     """Team strength (ClubElo Elo rating) for one team, or an Elo comparison of two.
 
@@ -4990,6 +4982,7 @@ def _clubelo_fixture_probs(row):
     return round(p_home, 4), round(p_draw, 4), round(p_away, 4), scorelines[:3]
 
 
+@_named_teams
 def get_match_forecast(request_data):
     """ClubElo win/draw/loss + scoreline forecast for a team's upcoming fixtures.
 

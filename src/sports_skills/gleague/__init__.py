@@ -116,7 +116,7 @@ def get_team_roster(*, team_id: str) -> dict:
     """Get a G League team's roster as ESPN currently returns it (no historical rosters here).
 
     Args:
-        team_id: ESPN G League team ID (e.g. "2" for Austin Spurs).
+        team_id: ESPN team ID, abbreviation or name (e.g. "Stockton Kings").
     """
     return wrap(_get_team_roster(_params(team_id=team_id)))
 
@@ -125,7 +125,7 @@ def get_team_schedule(*, team_id: str, season: int | None = None, season_type: s
     """Get schedule for a specific G League team.
 
     Args:
-        team_id: ESPN G League team ID.
+        team_id: ESPN team ID, abbreviation or name (e.g. "Stockton Kings").
         season: Season ending year (2025-26 is 2026). Defaults to the season ESPN selects.
         season_type: "regular", "postseason" (alias "playoffs"), "tournament" (alias "showcase";
             the Tip-Off Tournament, ESPN type 5), or "all" (tournament + regular + postseason).
@@ -233,7 +233,7 @@ def get_nbastats_game_log(
     Args:
         season: Season starting year (2025 for 2025-26) or "2025-26". Defaults to the
             current season. ESPN-backed commands use the ending year instead.
-        team: Optional G League team abbreviation filter (e.g. "STO"). NBA spellings are not translated.
+        team: Optional team abbreviation or name (e.g. "STO"). NBA spellings are not translated.
         season_type: "regular" (default), "playoffs", or "preseason". Also accepts
             stats.nba.com spellings and 2/4/1, plus showcase/tournament. There is no play-in.
         player_or_team: "team" (default), or "player" for league-wide or selected-player rows.
@@ -303,7 +303,7 @@ def get_nbastats_team_stats(
 
     Args:
         season: Season starting year (2025 for 2025-26) or "2025-26". Defaults to the current season.
-        team: Optional filter: G League abbreviation (e.g. "AUS"), official team name
+        team: Optional filter: G League abbreviation (e.g. "AUS"), team name
             ("Austin Spurs"), or NBA.com team id. NBA spellings are not translated.
         measure: "base" (default), "advanced", "four_factors", "misc",
             "scoring", "opponent", or "defense".

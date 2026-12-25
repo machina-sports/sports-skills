@@ -29,7 +29,9 @@ from sports_skills._espn_base import (
     _cache_set,
     _http_fetch,
     epoch_seconds,
+    espn_team_code,
 )
+from sports_skills._names import people, surname
 from sports_skills._shaping import ShapingError, shape_rows
 
 logger = logging.getLogger("sports_skills.nhl._stats")
@@ -214,10 +216,12 @@ def _require_game_id(game_id: Any) -> str:
 
 
 def _normalize_team(team: Any) -> str | None:
-    """Translate a team abbreviation to the NHL's spelling (accepts ESPN's)."""
+    """A team's abbreviation or name as the NHL's abbreviation (accepts ESPN's)."""
     if team is None:
         return None
-    value = str(team).strip().upper()
+    value, unknown = espn_team_code("hockey/nhl", team)
+    if unknown:
+        raise _NhlStatsError(unknown["message"])
     return _ESPN_TO_NHL.get(value, value)
 
 
@@ -258,10 +262,20 @@ def find_nhl_player(request_data: dict[str, Any]) -> dict[str, Any]:
     name = params.get("name")
     if not name:
         raise _NhlStatsError("name is required")
-    query = urllib.parse.urlencode({"culture": "en-us", "limit": 20, "q": str(name)})
-    data = _request(f"{_SEARCH_BASE}/search/player?{query}")
+
+    def search(text, limit):
+        query = urllib.parse.urlencode({"culture": "en-us", "limit": limit, "q": text})
+        data = _request(f"{_SEARCH_BASE}/search/player?{query}")
+        return data if isinstance(data, list) else []
+
+    found = search(str(name), 20)
+    needle = _fold(str(name).strip())
+    if not any(needle in _fold(p.get("name", "")) for p in found) and surname(name):  # "Mitchell Marner"
+        found = people(name, search(surname(name), 100), active="active") or found
+    # The search puts "Mitch Holmberg" before "Mitch Marner": who has the name goes first, and of those who still plays.
+    found.sort(key=lambda p: (needle not in _fold(p.get("name", "")), not p.get("active")))
     players = []
-    for p in data if isinstance(data, list) else []:
+    for p in found:
         row = {
             "player_id": str(p.get("playerId", "")),
             "name": p.get("name"),
@@ -290,6 +304,7 @@ def _resolve_player(player_id: Any, player: Any) -> str:
         raise _NhlStatsError(str(result.get("message")))
     needle = _fold(str(player).strip())
     matches = [p for p in result.get("players", []) if needle in _fold(p.get("name", ""))]
+    matches = matches or people(player, result.get("players", []))
     if not matches:
         raise _NhlStatsError(
             f"No NHL player matched {player!r}. Try find_nhl_player to search the registry."

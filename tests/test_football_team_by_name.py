@@ -272,13 +272,13 @@ def test_a_name_two_covered_competitions_share_is_not_settled(espn, monkeypatch)
 
 
 @pytest.mark.parametrize("name, items", [
-    ("Köln", [("17492", "Viktoria Köln", "ger.dfb_pokal")]),
+    ("Viktoria", [("17492", "Viktoria Köln", "ger.dfb_pokal")]),
     ("London", [("21053", "London City Lionesses", "eng.w.1"), ("21235", "London Seaward", "eng.w.fa"),
                 ("21047", "London Bees", "eng.w.fa"), ("22462", "South London", "eng.w.fa"),
                 ("132078", "London Lions", "eng.fa_qual")]),
 ])
 def test_a_near_name_is_not_taken_outside_a_covered_competition(espn, monkeypatch, name, items):
-    """"Köln" was Viktoria Köln of the cup, "London" the London Lions of a qualifying round."""
+    """"Viktoria" was Viktoria Köln of the cup, "London" the London Lions of a qualifying round."""
     monkeypatch.setitem(NAMES["search"], name, [_item(*item) for item in items])
     result = _schedule(name)
     assert result["error"] is True and _team_asked(espn) == []

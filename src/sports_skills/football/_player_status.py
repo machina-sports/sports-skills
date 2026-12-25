@@ -20,6 +20,7 @@ from sports_skills._espn_base import (
     schedule_bookends,
 )
 from sports_skills._espn_player import _PLAYER, _SEARCH, _SEARCH_TTL, _USER_AGENT, _fold, _local, _when
+from sports_skills._names import people, surname
 from sports_skills.football import _connector
 from sports_skills.football._connector import (
     _FPL_STATUS_MAP,
@@ -65,10 +66,10 @@ def _read(url, ttl, valid):
     return data, None
 
 
-def _search(sport_path, name):
+def _search(sport_path, name, limit=10):
     """(soccer players that match a name, in ESPN's order, error)."""
     sport, league = sport_path.split("/")
-    query = {"query": name, "type": "player", "sport": sport, "league": league, "limit": 10}
+    query = {"query": name, "type": "player", "sport": sport, "league": league, "limit": limit}
     url = f"{_SEARCH}?{urllib.parse.urlencode(query)}"
     data, err = _read(url, _SEARCH_TTL, lambda d: isinstance(d.get("items"), list))
     players = []
@@ -363,6 +364,10 @@ def _lookup(name, params, timezone, zone, deadline, late):
     # Many players go by one name, so ESPN's order decides among everyone who has it.
     players.sort(key=lambda p: not _words(name) <= _words(p["name"]))
     found = next((p for p in players if _like(name, p["name"])), None)
+    if not found and surname(name):  # "Mo Salah", "Vinicius Jr": the search wants the listed spelling
+        more, _ = _within(deadline, _search, "soccer/", surname(name), 50)
+        players = people(name, (more or ([], None))[0], active="active")
+        found = players[0] if len({p["name"] for p in players}) == 1 else None
     if not found:
         return {
             "error": True,

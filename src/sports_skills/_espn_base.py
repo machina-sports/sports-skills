@@ -21,6 +21,7 @@ import socket
 import sys
 import threading
 import time
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -2393,40 +2394,86 @@ def espn_team_id(sport_path, team):
     """``(id, None)`` for a team's ESPN id, abbreviation or name, else ``(None, error)``.
 
     ESPN's schedule takes "SF", but its rows carry only the id, so the games could not be checked.
-    A short code the list does not settle is passed to ESPN as given: its own lookup takes "PHO" and "MON".
+    A short code the list does not settle is passed to ESPN as given.
     """
     text = str(team).strip()
     if text.isdigit():
         return text, None
-    code = text.isalpha() and len(text) <= 4
+    if isinstance(team, (bool, float)) or re.search(r"[/?#]", text):
+        return None, {"error": True, "message": f"Invalid team {team!r}: give a name, an abbreviation or an id."}
+    row, error = espn_team(sport_path, text)
+    if row:
+        return row["id"], None
+    return (text, None) if error.pop("unknown") and text.isalpha() and len(text) <= 4 else (None, error)
+
+
+def espn_team_code(sport_path, team):
+    """``(abbreviation, None)`` for a team's code or name, for a source that knows teams by their code only.
+
+    A code of up to three letters is kept: the source may have teams ESPN's list no longer has.
+    """
+    text = str(team).strip()
+    if text.isalpha() and len(text) <= 3 and "".join(_team_words(text)) not in _TEAM_NICKNAMES.get(sport_path, {}):
+        return _TEAM_CODE_ALIASES.get(sport_path, {}).get(text.casefold(), text).upper(), None
+    row, error = espn_team(sport_path, text)
+    if row:
+        return str(row["abbreviation"]).upper(), None
+    return (text.upper(), None) if error.pop("unknown") and text.isalpha() and len(text) <= 4 else (None, error)
+
+
+def espn_team(sport_path, text):
+    """``(row of ESPN's team list, None)``, else ``(None, error)``; ``error["unknown"]``: no team there has the name."""
     label = _LEAGUE_LABELS.get(sport_path) or sport_path.split("/")[-1].upper()
     data = espn_request(sport_path, "teams", {"limit": 1000})
     rows = [] if isinstance(data, dict) and data.get("error") else _team_list(data)
     if not rows:
-        if code:
-            return text, None
         reason = f" ({data['message']})" if isinstance(data, dict) and data.get("message") else ""
-        return None, {"error": True, "message": f"ESPN's {label} team list could not be read{reason}."}
-    wanted = text.casefold()
-    for abbreviation in (wanted, _TEAM_CODE_ALIASES.get(sport_path, {}).get(wanted)):
-        found = {t["id"] for t in rows if abbreviation and str(t.get("abbreviation") or "").casefold() == abbreviation}
-        if len(found) == 1:
-            return found.pop(), None
-    keys = ("abbreviation", "displayName", "shortDisplayName", "name", "location")
-    found = {t["id"] for t in rows if _city(wanted) in {_city(str(t.get(k) or "").casefold()) for k in keys}}
-    if len(found) == 1:
-        return found.pop(), None
-    if not found and code:
-        return text, None
-    return None, {
-        "error": True,
-        "message": f"No single {label} team is called '{text}'. Use the full name, or the id from get_teams.",
-    }
+        return None, {"error": True, "message": f"ESPN's {label} team list could not be read{reason}.", "unknown": True}
+    found, near = match_team(sport_path, text, rows)
+    if found:
+        return found, None
+    message = f"No single {label} team is called '{text}'."
+    if near:
+        message += " It can mean " + ", ".join(f"{t.get('displayName')} ({t['id']})" for t in near[:8]) + "."
+    return None, {"error": True, "message": f"{message} Use the full name, or the id from get_teams.", "unknown": not near}
 
 
-def _city(name):
-    """ESPN's location for the Clippers is "LA" and for the Lakers "Los Angeles": one city."""
-    return "los angeles" if name == "la" else name
+def match_team(sport_path, text, rows):
+    """``(row, [])`` for the one team that ``text`` names, else ``(None, the teams it can mean)``.
+
+    ``rows`` have ESPN's team fields. A code comes first, then a name ("49ers", "San Francisco"), then what fans
+    say ("Niners"), then part of a name ("Blazers"). Part of a college's name is not enough to pick it.
+    """
+    code = str(text).strip().casefold()
+    code = _TEAM_CODE_ALIASES.get(sport_path, {}).get(code, code)
+    words = _team_words(text)
+    said = _team_words(_TEAM_NICKNAMES.get(sport_path, {}).get("".join(words)))
+
+    def called(name, spelled):
+        fields = ("displayName", "shortDisplayName", "name", "location")
+        return [t for t in rows if name and spelled(name) in {spelled(_team_words(t.get(field))) for field in fields}]
+
+    coded = [t for t in rows if str(t.get("abbreviation") or "").casefold() == code]
+    part = [t for t in rows if words and f" {' '.join(words)} " in f" {' '.join(_team_words(t.get('displayName')))} "]
+    near = coded or called(words, tuple) or called(words, "".join) or called(said, tuple)
+    if len({t["id"] for t in near}) == 1:
+        return near[0], []
+    if not near and len(part) == 1 and sport_path not in _OTHER_COLLEGE_SPORT:
+        return part[0], []
+    return None, near or part
+
+
+#: One spelling for what is written in several ways: "St. John's", "Saint Johns"; "Ohio St", "Ohio State"; "LA", "Los Angeles".
+_TEAM_WORDS = {"saint": "st", "state": "st", "the": ""}
+
+
+@functools.lru_cache(maxsize=16384)
+def _team_words(name):
+    """The words of a team's name without case, accents and punctuation: "San José State" -> ("san", "jose", "st")."""
+    plain = "".join(c for c in unicodedata.normalize("NFKD", str(name or "").casefold()) if not unicodedata.combining(c))
+    plain = re.sub(r"[^a-z0-9]+", " ", re.sub(r"[.'’‘ʻ`]", "", plain).replace("&", " and "))
+    plain = re.sub(r"\bnew york\b", "ny", re.sub(r"\blos angeles\b", "la", plain))
+    return tuple(word for word in (_TEAM_WORDS.get(w, w) for w in plain.split()) if word)
 
 
 def _team_list(data):
@@ -2440,13 +2487,42 @@ def _team_list(data):
 
 
 _LEAGUE_LABELS = {"football/college-football": "CFB", "basketball/mens-college-basketball": "CBB"}
-# League codes ESPN's own lookup does not take, and the abbreviation its team list has for them.
+#: Codes that other sources write, and ESPN's own.
 _TEAM_CODE_ALIASES = {
-    "basketball/nba": {"gsw": "gs", "nyk": "ny", "sas": "sa", "nop": "no"},
-    "hockey/nhl": {"lak": "la", "njd": "nj", "sjs": "sj", "tbl": "tb"},
-    "baseball/mlb": {"kcr": "kc", "sdp": "sd", "sfg": "sf", "tbr": "tb"},
-    "football/nfl": {"gbp": "gb", "kcc": "kc", "lvr": "lv", "nos": "no", "sfo": "sf"},
-    "basketball/wnba": {"lva": "lv", "nyl": "ny", "las": "la", "gsv": "gs"},
+    "basketball/nba": {"gsw": "gs", "nyk": "ny", "sas": "sa", "nop": "no", "was": "wsh", "pho": "phx", "uta": "utah", "brk": "bkn", "cho": "cha"},
+    "hockey/nhl": {"lak": "la", "njd": "nj", "sjs": "sj", "tbl": "tb", "uta": "utah", "mon": "mtl", "was": "wsh", "veg": "vgk"},
+    "baseball/mlb": {"kcr": "kc", "sdp": "sd", "sfg": "sf", "tbr": "tb", "az": "ari", "cws": "chw", "oak": "ath", "was": "wsh"},
+    "football/nfl": {
+        "gbp": "gb", "gnb": "gb", "kcc": "kc", "kan": "kc", "lvr": "lv", "nos": "no", "nor": "no", "nwe": "ne", "sfo": "sf", "tam": "tb",
+        "was": "wsh", "jac": "jax",
+    },
+    "basketball/wnba": {"lva": "lv", "nyl": "ny", "las": "la", "gsv": "gs", "was": "wsh", "pho": "phx"},
+}
+#: What fans and headlines call a team when no part of its name says it. ESPN's list has none of these.
+_TEAM_NICKNAMES = {
+    "football/nfl": {
+        "niners": "49ers", "fortyniners": "49ers", "pats": "Patriots", "jags": "Jaguars", "bucs": "Buccaneers", "vikes": "Vikings",
+        "commies": "Commanders", "fins": "Dolphins", "phins": "Dolphins", "philly": "Eagles", "hawks": "Seahawks", "cards": "Cardinals",
+    },
+    "basketball/nba": {
+        "sixers": "76ers", "philly": "76ers", "cavs": "Cavaliers", "mavs": "Mavericks", "wolves": "Timberwolves", "twolves": "Timberwolves",
+        "dubs": "Warriors", "clips": "Clippers", "wiz": "Wizards", "pels": "Pelicans", "grizz": "Grizzlies", "celts": "Celtics",
+        "knickerbockers": "Knicks", "okcthunder": "Thunder",
+    },
+    "basketball/wnba": {"valks": "Valkyries"},
+    "hockey/nhl": {
+        "habs": "Canadiens", "pens": "Penguins", "caps": "Capitals", "bolts": "Lightning", "avs": "Avalanche", "canes": "Hurricanes",
+        "preds": "Predators", "sens": "Senators", "isles": "Islanders", "hawks": "Blackhawks", "nucks": "Canucks", "philly": "Flyers",
+    },
+    "baseball/mlb": {
+        "dbacks": "Diamondbacks", "yanks": "Yankees", "cards": "Cardinals", "nats": "Nationals", "phils": "Phillies", "philly": "Phillies",
+        "os": "Orioles", "as": "Athletics", "oaklandas": "Athletics", "oaklandathletics": "Athletics", "ms": "Mariners", "cubbies": "Cubs",
+        "stros": "Astros", "bucs": "Pirates", "buccos": "Pirates", "halos": "Angels", "pads": "Padres",
+    },
+    "football/college-football": {"bama": "Alabama", "mizzou": "Missouri", "vandy": "Vanderbilt"},
+    "basketball/mens-college-basketball": {
+        "bama": "Alabama", "mizzou": "Missouri", "vandy": "Vanderbilt", "zags": "Gonzaga", "cuse": "Syracuse", "nova": "Villanova",
+    },
 }
 
 

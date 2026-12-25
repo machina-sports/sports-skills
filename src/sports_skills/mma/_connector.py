@@ -214,7 +214,8 @@ def get_fighter_bouts(request_data: dict[str, Any]) -> dict[str, Any]:
         if not found:
             raise MmaError(f"No UFC fighter named {name!r} on ESPN.")
         if len(found) > 1 and fold(found[0]["fighter"]) != fold(name):
-            return {"error": True, "message": f"{name!r} matches several fighters; pass fighter_id.",
+            listed = ", ".join(f"{f['fighter']} ({f['fighter_id']})" for f in found[:10])
+            return {"error": True, "message": f"{name!r} matches several fighters: {listed}. Pass one's fighter_id.",
                     "candidates": found[:10]}
         fighter_id = found[0]["fighter_id"]
     elif not fighter_id.isdigit():

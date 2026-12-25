@@ -28,7 +28,9 @@ from sports_skills._espn_base import (
     _cache_set,
     _http_fetch,
     epoch_seconds,
+    espn_team_code,
 )
+from sports_skills._names import people, surname
 from sports_skills._shaping import ShapingError, parse_limit, shape_rows
 
 logger = logging.getLogger("sports_skills.mlb._stats")
@@ -193,10 +195,12 @@ def _teams_by_abbr() -> dict[str, dict[str, Any]]:
 
 
 def _resolve_team(team: Any) -> dict[str, Any] | None:
-    """Resolve a team abbreviation (either spelling) to the MLB team record."""
+    """Resolve a team abbreviation (either spelling) or name to the MLB team record."""
     if team is None:
         return None
-    abbr = str(team).strip().upper()
+    abbr, unknown = espn_team_code("baseball/mlb", team)
+    if unknown:
+        raise _MlbStatsError(unknown["message"])
     abbr = _ESPN_TO_MLB.get(abbr, abbr)
     teams = _teams_by_abbr()
     record = teams.get(abbr)
@@ -228,12 +232,14 @@ def find_mlb_player(request_data: dict[str, Any]) -> dict[str, Any]:
         raise _MlbStatsError("name is required")
     data = _request("people/search", {"names": str(name), "hydrate": "currentTeam"})
     needle = _fold(str(name).strip())
+    # The upstream search is fuzzy; keep its ordering but drop entries that
+    # do not even fold-match, so "judge" does not return unrelated names.
+    found = [p for p in data.get("people", []) if needle in _fold(p.get("fullName", ""))]
+    if not found and surname(name):  # "JD Martinez", "Vlad Guerrero"
+        data = _request("people/search", {"names": surname(name), "hydrate": "currentTeam"})
+        found = people(name, data.get("people", []), "fullName", "active")
     players = []
-    for p in data.get("people", []):
-        # The upstream search is fuzzy; keep its ordering but drop entries that
-        # do not even fold-match, so "judge" does not return unrelated names.
-        if needle not in _fold(p.get("fullName", "")):
-            continue
+    for p in found:
         players.append(
             {
                 "player_id": str(p.get("id", "")),

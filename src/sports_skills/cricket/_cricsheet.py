@@ -286,6 +286,13 @@ def get_match_deliveries(request_data):
     return result
 
 
+def _by_initials(asked, listed):
+    """Whether Cricsheet's "V Kohli" or "JE Root" can be the "Virat Kohli" or "Joe Root" asked for."""
+    first, _, last = str(asked).strip().casefold().partition(" ")
+    initials, _, family = str(listed).partition(" ")
+    return bool(last) and family.casefold() == last and initials.isupper() and initials.casefold().startswith(first[:1])
+
+
 def get_player_stats(request_data):
     """Aggregate batting and bowling stats for a player across a competition.
 
@@ -306,6 +313,22 @@ def get_player_stats(request_data):
     zf, stale, err = _open_competition(code)
     if err:
         return err
+
+    # Every player of the competition once; only for a name that is not Cricsheet's own spelling.
+    everyone = set()
+    for name in zf.namelist():
+        if name.endswith(".json"):
+            with zf.open(name) as f:
+                info = json.load(f).get("info", {})
+            if _season_matches(info.get("season", ""), season):
+                everyone.update(p for team in info.get("players", {}).values() for p in team)
+                if player in everyone:
+                    break
+    if player not in everyone:
+        fits = sorted(p for p in everyone if p.casefold() == str(player).strip().casefold() or _by_initials(player, p))
+        if len(fits) > 1:
+            return {"error": True, "message": f"{player!r} can be {', '.join(fits)}. Pass one of these names."}
+        player = fits[0] if fits else player
 
     matches_played = 0
     bat = {"runs": 0, "balls": 0, "fours": 0, "sixes": 0, "dismissals": 0}
@@ -399,19 +422,19 @@ def find_player(request_data):
     if err:
         return err
     needle = str(name).lower().strip()
-    players = []
     with open(path, newline="", encoding="utf-8") as f:
-        for row in csv.DictReader(f):
-            haystack = f"{row.get('name', '')} {row.get('unique_name', '')}".lower()
-            if needle in haystack:
-                players.append({
-                    "cricsheet_id": row.get("identifier", ""),
-                    "name": row.get("name", ""),
-                    "unique_name": row.get("unique_name", ""),
-                    "cricinfo_id": row.get("key_cricinfo", ""),
-                })
-                if len(players) >= _MAX_PLAYER_RESULTS:
-                    break
+        rows = list(csv.DictReader(f))
+    found = [r for r in rows if needle in f"{r.get('name', '')} {r.get('unique_name', '')}".lower()]
+    found = found or [r for r in rows if _by_initials(name, r.get("name", ""))]
+    players = [
+        {
+            "cricsheet_id": row.get("identifier", ""),
+            "name": row.get("name", ""),
+            "unique_name": row.get("unique_name", ""),
+            "cricinfo_id": row.get("key_cricinfo", ""),
+        }
+        for row in found[:_MAX_PLAYER_RESULTS]
+    ]
     result = {"players": players, "count": len(players), "attribution": _ATTRIBUTION}
     if stale:
         result["stale"] = True
