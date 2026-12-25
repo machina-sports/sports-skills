@@ -1,6 +1,7 @@
-"""Wikipedia fallback for UFC events and fight-card results (MediaWiki API).
+"""Wikipedia for UFC rankings, and the fallback for events and fight-card results (MediaWiki API).
 
-Used only when ESPN fails or has no answer. Wikipedia's event pages list each
+ESPN's UFC rankings stopped in 2021, so rankings come only from here. Events
+and cards are used only when ESPN fails or has no answer. Wikipedia's event pages list each
 bout in a structured ``{{MMAevent bout}}`` template — weight class, winner,
 loser, method, round and time — but carry no fight statistics. Content is
 CC BY-SA 4.0; results say so.
@@ -143,3 +144,55 @@ def fight_card(title: str) -> dict[str, Any]:
     if not bouts:
         raise WikipediaError(f"Wikipedia's {resolved!r} page lists no bouts.")
     return {"event": resolved, "bouts": bouts}
+
+
+def _cell(line: str) -> str:
+    """One table cell's text, without its attributes ("align=center| 15–2<br>(1 NC)" is "15-2 (1 NC)")."""
+    text = re.sub(r"^[|!]\s*(?:[a-z]+\s*=[^|\[{]*\|)?", "", line.strip())
+    text = re.sub(r"\{\{(?:nowrap|small)\|([^{}]*)\}\}", r"\1", re.sub(r"<br ?/?>", " ", text))
+    return _plain(re.sub(r"\{\{tooltip\|([^|{}]*)\|[^{}]*\}\}", r"\1", text, flags=re.I)).replace("–", "-")
+
+
+def _ranked(section: str) -> list[dict[str, Any]]:
+    """The fighters of one list in order, or none when its ranks don't run 1, 2, 3 (a page half edited)."""
+    fighters, last = [], 0
+    for block in re.split(r"\n\|-[^\n]*", section):
+        lines = [line for line in block.split("\n") if line.startswith(("|", "!"))]
+        if len(lines) < 4 or "{{flagicon" not in lines[1]:
+            continue
+        rank, name, record = _cell(lines[0]).split(" ")[0], _cell(lines[2]), _cell(lines[3])
+        if not name or not re.match(r"\d+-\d+", record):
+            return []
+        if rank.isdigit():
+            place = len([f for f in fighters if f["rank"].isdigit()]) + 1
+            # Tied fighters share a place: 12, 12, 14.
+            if int(rank) not in (place, last):
+                return []
+            last = int(rank)
+        elif last or rank not in ("C", "IC"):
+            return []
+        fighters.append({"rank": rank, "name": name, "record": record})
+    return fighters if last else []
+
+
+def rankings() -> list[dict[str, Any]]:
+    """Every list on 'UFC rankings': its system (media or meta), weight class, release date and fighters."""
+    _, text = _wikitext("UFC rankings")
+    lists, system = [], None
+    for part in re.split(r"\n(?===)", text):
+        heading = re.match(r"(=+)\s*(.+?)\s*=+\s*(?:\n|$)", part)
+        if not heading:
+            continue
+        if len(heading.group(1)) == 2:
+            named = re.search(r"\b(media|meta)\b", heading.group(2), re.I)
+            system = named.group(1).lower() if named else None
+        elif system:
+            when = re.search(r"released on (\w+) (\d{1,2}), (\d{4})", part)
+            month = _MONTHS.get(when.group(1)[:3].lower()) if when else None
+            lists.append({
+                "system": system,
+                "weight_class": " ".join(w[0].upper() + w[1:] for w in _plain(heading.group(2)).split()),
+                "released": date(int(when.group(3)), month, int(when.group(2))).isoformat() if when and month else None,
+                "fighters": _ranked(part),
+            })
+    return lists

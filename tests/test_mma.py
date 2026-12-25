@@ -102,6 +102,28 @@ LIST_WIKITEXT = """==Past events==
 |}"""
 
 
+
+
+def _ranking(rows, released="December 15, 2026"):
+    """One list as the page writes it; a row is (rank, name, record)."""
+    head = f"Rankings released on {released}, after [[UFC 335]].<ref name=\"r\"/>\n{{| class=\"wikitable\"\n! rowspan=2| Rank\n! Fighter\n|-\n! Event\n! Ref.\n"
+    return head + "".join(f"|-\n! {rank}\n| {{{{flagicon|FRA}}}}\n| [[{name} (fighter)|{name}]]\n| align=center| {record}\n| align=center| {{{{steady}}}}\n"
+                          for rank, name, record in rows) + "|}\n"
+
+
+CHAMPION = 'style="background:gold"|{{Tooltip|C|Champion}}'
+HEAVY = [(CHAMPION, "Ann Alpha", "15–2<br>(1 NC)"), ("1", "Bea Beta", "{{nowrap|14–4–1}}<br>(1 NC)"),
+         ("2 (T)", "Cy Gamma", "9–1"), ("2 (T)", "Di Delta", "8–1"), ("4", "Ed Eta", "7–1")]
+RANKINGS_WIKITEXT = (
+    "Intro.\n==Legend==\n{|\n|}\n"
+    "==Men's Meta rankings==\n=== Heavyweight ===\n" + _ranking([HEAVY[0], ("1", "Cy Gamma", "9–1")], "December 12, 2026")
+    + "== Men's media rankings ==\n=== Men's pound-for-pound ===\n" + _ranking([("1", "Ann Alpha", "15–2")])
+    + "=== Heavyweight ===\n" + _ranking(HEAVY)
+    + "=== Light heavyweight ===\n" + _ranking([(CHAMPION, "Flo Zeta", "5–0"), ("1", "Gil Iota", "6–1"), ("3", "Hal Kappa", "4–1")])
+    + "== Women's media rankings ==\n=== Women's Strawweight ===\n" + _ranking([(CHAMPION, "Ida Mu", "5–0"), ("1", "Jo Nu", "6–1")])
+    + "== See also ==\n=== Notes ===\n")
+
+
 @pytest.fixture
 def served(monkeypatch, tmp_path):
     calls = []
@@ -140,7 +162,7 @@ def served(monkeypatch, tmp_path):
     def wiki(url, headers=None, rate_limiter=None, **kwargs):
         calls.append(url)
         assert headers["User-Agent"].startswith("sports-skills/")
-        text = LIST_WIKITEXT if "List+of+UFC+events" in url else WIKITEXT
+        text = LIST_WIKITEXT if "List+of+UFC+events" in url else state.get("rankings", RANKINGS_WIKITEXT) if "UFC+rankings" in url else WIKITEXT
         return json.dumps({"parse": {"title": "UFC Fight Night: Ankalaev vs. Guskov", "wikitext": text}}).encode(), None
 
     monkeypatch.setattr(_espn, "_http_fetch", espn)
@@ -327,3 +349,43 @@ class TestFighterBouts:
     def test_needs_a_fighter(self, served):
         out = _connector.get_fighter_bouts({"params": {}})
         assert out["error"] is True and served[0] == []
+
+
+class TestRankings:
+    def _get(self, **params):
+        return _connector.get_rankings({"params": params})
+
+    def test_one_division_with_ties_and_records(self, served):
+        out = self._get(weight_class="heavyweight")
+        assert out["divisions"] == [{"weight_class": "Heavyweight", "released": "2026-12-15", "fighters": [
+            {"rank": "C", "name": "Ann Alpha", "record": "15-2 (1 NC)"}, {"rank": "1", "name": "Bea Beta", "record": "14-4-1 (1 NC)"},
+            {"rank": "2", "name": "Cy Gamma", "record": "9-1"}, {"rank": "2", "name": "Di Delta", "record": "8-1"},
+            {"rank": "4", "name": "Ed Eta", "record": "7-1"}]}]
+        assert (out["system"], out["source"]) == ("media", "wikipedia") and "warnings" not in out
+
+    def test_a_list_with_a_missing_rank_is_left_out_and_named(self, served):
+        out = self._get()
+        assert [d["weight_class"] for d in out["divisions"]] == ["Men's Pound-for-pound", "Heavyweight", "Women's Strawweight"]
+        assert out["warnings"] == ["Could not be read right now: Light Heavyweight."]
+        assert self._get(weight_class="light heavyweight")["error"] is True
+
+    @pytest.mark.parametrize("asked, name", [
+        ("strawweight", "Women's Strawweight"), ("womens strawweight", "Women's Strawweight"), ("women", "Women's Strawweight"),
+        ("P4P", "Men's Pound-for-pound"), ("men's heavyweight division", "Heavyweight")])
+    def test_the_words_people_use(self, served, asked, name):
+        assert [d["weight_class"] for d in self._get(weight_class=asked)["divisions"]] == [name]
+
+    def test_the_other_system(self, served):
+        out = self._get(system="meta")
+        assert [(d["weight_class"], d["released"], d["fighters"][1]["name"]) for d in out["divisions"]] == [("Heavyweight", "2026-12-12", "Cy Gamma")]
+
+    def test_when_the_media_panel_ends_the_model_is_given_and_said(self, served):
+        served[1]["rankings"] = RANKINGS_WIKITEXT.split("== Men's media")[0]
+        out = self._get(weight_class="heavyweight")
+        assert out["system"] == "meta" and "media rankings are no longer listed" in out["warnings"][0]
+
+    def test_refusals(self, served):
+        assert "Lists: Men's Pound-for-pound, Heavyweight" in self._get(weight_class="cruiserweight")["message"]
+        assert "media" in self._get(system="fans")["message"]
+        served[1]["rankings"] = "Moved."
+        assert "could not be read" in self._get()["message"]

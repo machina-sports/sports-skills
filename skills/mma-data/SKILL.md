@@ -1,9 +1,9 @@
 ---
 name: mma-data
 description: |
-  UFC data via ESPN public endpoints, with Wikipedia as the fallback for events and results — event calendars, fight cards with per-fighter fight stats (significant strikes, takedowns, control time, knockdowns), fighter histories with strikes by position, and stat leaders pooled over any date window. Zero config, no API keys.
+  UFC data via ESPN public endpoints, with Wikipedia for rankings and as the fallback for events and results — event calendars, fight cards with per-fighter fight stats (significant strikes, takedowns, control time, knockdowns), fighter histories with strikes by position, stat leaders pooled over any date window, and the current rankings of every division. Zero config, no API keys.
 
-  Use when: user asks about UFC or MMA events, fight results, who won a fight and how, fight cards, a fighter's recent fights or stats, significant strikes, takedowns, control time, finish rates, or UFC stat leaders over a period.
+  Use when: user asks about UFC or MMA events, fight results, who won a fight and how, fight cards, a fighter's recent fights or stats, significant strikes, takedowns, control time, finish rates, UFC rankings, champions and contenders, or UFC stat leaders over a period.
   Don't use when: user asks about boxing or other sports — use football-data (soccer), nfl-data (NFL), nba-data (NBA), nhl-data (NHL), mlb-data (MLB), tennis-data (tennis), golf-data (golf) or fastf1 (F1). For betting odds use polymarket or kalshi. For news use sports-news.
 license: MIT
 metadata:
@@ -24,6 +24,7 @@ Requires Python 3.10+. No API keys required.
 ## Sources
 
 - **ESPN** (primary): event calendar, fight cards with fight stats, fighter histories.
+- **Wikipedia** (rankings): the current UFC rankings.
 - **Wikipedia** (fallback): event calendar and fight-card results when ESPN fails. No fight stats; responses say `source: "wikipedia"`, `stats_available: false`, the reason ESPN was not used, and the CC BY-SA license.
 
 Every response names its `source`.
@@ -35,6 +36,7 @@ Every response names its `source`.
 | `get_events` | Every UFC event in a calendar year, with ESPN event ids and US Pacific dates (`ufc_card: false` marks Contender Series and Road to UFC); for the running year, `next_event`: the next card not yet final (null with a `warnings` entry when ESPN can't say) |
 | `get_fight_card` | One event's bouts: weight class, winner, method, round, time, cage_seconds, and both fighters' fight stats (by `event_id`, `event` name or `date`) |
 | `get_fighter_bouts` | One fighter's UFC bouts in a date window, with the opponent's output (strikes absorbed, time controlled), strikes by position (distance/clinch/ground) and pooled totals |
+| `get_rankings` | The current UFC rankings: champion and 15 ranked contenders with records, for every division or one `weight_class`, and pound for pound; `system` is the media panel (default) or the Meta model |
 | `get_stat_leaders` | Stat leaders pooled over a date window: per fighter (default), per bout (single-fight records), or per weight class (finish rates) |
 
 ## Definitions
