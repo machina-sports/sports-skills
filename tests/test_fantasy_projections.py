@@ -6,6 +6,7 @@ import json
 import sys
 import urllib.error
 import urllib.request
+import zlib
 from pathlib import Path
 
 import pytest
@@ -24,7 +25,7 @@ def _player(name, position, team, projected=None, average=10.0, rostered=90.0, s
         stats.append({"id": f"012026{week}", "appliedTotal": 77.7})  # points scored, not projected
     return {
         "player": {
-            "id": abs(hash(name)) % 10**6,
+            "id": zlib.crc32(name.encode()),  # hash() differs in each run, and two players could share an id
             "fullName": name,
             "defaultPositionId": {"QB": 1, "RB": 2, "WR": 3, "TE": 4, "K": 5, "D/ST": 16}[position],
             "proTeamId": int(team),
