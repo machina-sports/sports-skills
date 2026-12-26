@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 # Verified public repositories under the organisation on GitHub.
 PUBLIC_ORG_REPOS = frozenset({"machina-cli", "machina-templates", "sports-skills", "sportsclaw"})
 PUBLIC_ORG_HOSTS = frozenset({"machina.gg", "www.machina.gg", "docs.machina.gg", "agents.machina.gg", "api.machina.gg"})
-PUBLIC_ORG_EMAILS = frozenset({"hello@machina.gg"})
+PUBLIC_ORG_EMAILS = frozenset({"hello@machina.gg", "support@machina.gg"})
 
 # Narrow (path, rule, required_substring) exclusions; empty substring means file-wide for that rule.
 ALLOWED_EXCLUSIONS = (

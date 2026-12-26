@@ -17,3 +17,8 @@
 - Error Handling: All skills are used by autonomous agents. They MUST fail gracefully with informative, text-based error messages instead of throwing unhandled stack traces.
 - Rate Limiting: Respect API rate limits (e.g. ESPN, public endpoints, Polymarket). Cache aggressive or repetitive queries.
 - Structure: Skills live under `skills/` directory as individual folder packages (e.g. `skills/football-data/`).
+
+## Principles
+
+Read these before changing behaviour, wording, data handling or access:
+[product](docs/PRODUCT.md), [design](docs/DESIGN.md) and [security](docs/SECURITY.md).
