@@ -1,3 +1,10 @@
+## [0.45.42]
+
+0.45.10 to 0.45.41 were tagged but not published. Their changes, listed below, are first published in 0.45.42.
+
+### Added
+- **nhl: `get_nhlstats_shot_attempts` gives one team's Corsi and Fenwick,** counted from the NHL's play-by-play over its latest games.
+
 ## [0.45.41]
 
 0.45.10 to 0.45.40 were tagged but not published. Their changes, listed below, are first published in 0.45.41.
