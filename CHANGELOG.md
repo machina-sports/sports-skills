@@ -1,3 +1,14 @@
+## [0.45.41]
+
+0.45.10 to 0.45.40 were tagged but not published. Their changes, listed below, are first published in 0.45.41.
+
+### Added
+- **nhl: `get_team_rankings` ranks teams by `shots`, `shots_allowed` and `shot_share`** (shots on goal in all situations, not shot attempts).
+
+### Fixed
+- **nhl: `get_nhlstats_skater_report` and `get_nhlstats_team_report` say that the NHL stats site refuses them,** and name the lookups that still answer.
+- **cricket: `get_player_stats` says that a whole career needs no season.**
+
 ## [0.45.40]
 
 0.45.10 to 0.45.39 were tagged but not published. Their changes, listed below, are first published in 0.45.40.
