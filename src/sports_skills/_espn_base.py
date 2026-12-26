@@ -155,7 +155,8 @@ class RateLimiter:
         self.acquire()
 
 
-_espn_rate_limiter = RateLimiter(max_tokens=2, refill_rate=2.0)
+# One day's scoreboards of every league are read at once; a longer run of reads stays at two a second.
+_espn_rate_limiter = RateLimiter(max_tokens=8, refill_rate=2.0)
 
 
 # ============================================================

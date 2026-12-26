@@ -2175,9 +2175,8 @@ class TestOneReadOfAPageIsShared:
         monkeypatch.setattr(k.urllib.request, "urlopen", urlopen)
         result = markets.get_todays_markets(sport="nba", date="2026-12-22", view="board")
         sent = Counter(urllib.parse.parse_qs(urllib.parse.urlsplit(u).query)["series_ticker"][0] for u in wire.sent)
-        # One request and its two retries for the failing list; each other list read once.
-        assert sent.pop("KXNBAGAME") == 3
-        assert {"KXNBASPREAD", "KXNBATOTAL"} <= set(sent) and set(sent.values()) == {1}
+        # One request and its two retries for the failing list; the board needs no other list.
+        assert sent == {"KXNBAGAME": 3}
         assert "KXNBAGAME failed: HTTP 429" in result["message"]
         assert result["message"].count("HTTP 429 from") == 1  # the failure is said once
 
@@ -2522,10 +2521,12 @@ class TestAGapIsCarriedAsData:
         from sports_skills.markets import _connector as m
 
         games = []
-        for i, name in enumerate(names):
-            game = _scheduled_game(sport, f"AA{i}", name, f"BB{i}", f"Home {i}", "2026-12-22T19:00Z")
-            game["event_id"] = str(i + 1)
-            games.append(game)
+        for code in [sport] if isinstance(sport, str) else sport:
+            for i, name in enumerate(names):
+                game = _scheduled_game(code, f"AA{i}", name, f"BB{i}", f"Home {i}", "2026-12-22T19:00Z")
+                game["event_id"] = str(len(games) + 1)
+                games.append(game)
+        sport = sport if isinstance(sport, str) else "all"
         monkeypatch.setenv("SPORTS_SKILLS_SHARED_CACHE", "off")
         monkeypatch.setenv("SPORTS_SKILLS_ODDS_CACHE_SECONDS", "0")
         monkeypatch.setattr(k, "_cache", {})
@@ -2548,12 +2549,11 @@ class TestAGapIsCarriedAsData:
                 return None, {"error": True, "status_code": 503, "message": "HTTP 503"}
             return b'{"events": [], "cursor": "1"}', None
 
-        result = self._board(monkeypatch, ["Away 0"], http, "nba")
+        result = self._board(monkeypatch, ["Away 0"], http, ("nba", "nhl"))
         gaps = result["data"]["listing_gaps"]
-        assert "KXNBAGAME failed: HTTP 503" in gaps["failed"]
-        assert "KXNBASPREAD Kalshi repeated a page cursor" in gaps["cut"]
-        assert "KXNBAGAME failed: HTTP 503" in result["message"]
-        assert "KXNBASPREAD Kalshi repeated a page cursor" in result["message"]
+        assert gaps == {"failed": ["KXNBAGAME failed: HTTP 503"], "cut": ["KXNHLGAME Kalshi repeated a page cursor"]}
+        assert result["message"].count("KXNBAGAME failed: HTTP 503") == 1
+        assert result["message"].count("KXNHLGAME Kalshi repeated a page cursor") == 1
 
     def test_search_names_a_failed_list_and_a_cut_one(self, monkeypatch):
         from sports_skills import kalshi

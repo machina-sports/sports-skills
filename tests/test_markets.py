@@ -2817,6 +2817,51 @@ class TestTodaysMarketsBoardView:
         assert game["home"] == {"name": "Philadelphia 76ers", "abbreviation": "PHI", "score": None}
         assert data["moneyline_board"][0]["home_probability"] == 0.71
 
+    @pytest.mark.parametrize("view", ["board", "full"])
+    def test_a_game_kalshi_no_longer_lists_costs_the_board_no_further_reads(self, view):
+        # One finished game sent the board through every other NBA list (spreads, props, awards),
+        # one after another, for rows it never shows.
+        from sports_skills.markets import _connector as markets
+
+        games = [
+            _scheduled_game("nba", "MIA", "Miami Heat", "PHI", "Philadelphia 76ers", "2026-11-25T22:00Z"),
+            {**_scheduled_game("nba", "BOS", "Boston Celtics", "NYK", "New York Knicks", "2026-11-25T17:00Z"), "status": "closed"},
+        ]
+        reads = []
+
+        def kalshi(entity, sport, report=None, series_ticker=None, limit=200):
+            reads.append(series_ticker)
+            return [_priced_kalshi_event("KXNBAGAME", "26NOV25MIAPHI", {"MIA": 30, "PHI": 71})] if series_ticker else []
+
+        with ExitStack() as stack:
+            stack.enter_context(patch.object(markets, "_fetch_all_schedules", return_value=(games, [])))
+            stack.enter_context(patch.object(markets, "_search_kalshi", kalshi))
+            for venue in ("polymarket", "prophetx", "novig", "gemini"):
+                stack.enter_context(patch.object(markets, f"_search_{venue}", return_value=[]))
+            data = markets.get_todays_markets({"params": {"sport": "nba", "view": view}})["data"]
+
+        assert reads.count("KXNBAGAME") == 2
+        # The full dashboard shows every market of a game, so it still looks further.
+        assert reads.count(None) == (0 if view == "board" else 1)
+        assert [row["home"] for row in data["moneyline_board"]] == ["Philadelphia 76ers"]
+        assert len(data["games"]) == 2
+
+    def test_the_board_says_when_the_game_list_could_not_be_read(self):
+        from sports_skills.markets import _connector as markets
+
+        games = [_scheduled_game("nba", "MIA", "Miami Heat", "PHI", "Philadelphia 76ers", "2026-11-25T22:00Z")]
+
+        def kalshi(entity, sport, report=None, series_ticker=None, limit=200):
+            report.update(transport="error", detail="HTTP 503") if series_ticker else report.update(transport="ok")
+            return []
+
+        with (
+            patch.object(markets, "_fetch_all_schedules", return_value=(games, [])),
+            patch.object(markets, "_search_kalshi", kalshi),
+        ):
+            data = markets.get_todays_markets({"params": {"sport": "nba", "view": "board"}})["data"]
+        assert any("Kalshi search failed" in w and "HTTP 503" in w for w in data["warnings"])
+
     def test_unknown_view_is_an_error(self):
         result = get_todays_markets({"params": {"sport": "nba", "view": "tiny"}})
         assert result["status"] is False
