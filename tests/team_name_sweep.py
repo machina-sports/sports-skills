@@ -65,6 +65,7 @@ SAME_STEP = {
                      "get_nbastats_team_stats"), "get_nbastats_game_log"),
     "get_wnbastats_player_stats": "get_wnbastats_team_stats",
     "get_nhlstats_skater_report": "get_nhlstats_schedule",
+    "get_nhlstats_shot_attempts": "get_nhlstats_schedule",
 }
 #: ``(lookup, name)`` left out, and why.
 EXCEPTIONS = {

@@ -82,6 +82,7 @@ ESPN names an NHL season by the year it ends: 2026-27 is `2027`, so in February 
 | `get_nhlstats_player_game_log` | One player's games in a season (opponent, home/away, result, stat line) via NHL API |
 | `get_nhlstats_play_by_play` | Play-by-play with on-ice x/y coordinates, zone, shot type |
 | `get_nhlstats_boxscore` | Full box score (skaters + goalies) via NHL API |
+| `get_nhlstats_shot_attempts` | One team's Corsi (5v5 and all situations) and Fenwick (5v5) over its latest games, counted from the NHL's play-by-play |
 | `get_nhlstats_standings` | Standings, current or any historical date (back to 1917) |
 | `get_nhlstats_leaders` | Skater and goalie leaders by category |
 | `get_nhlstats_skater_report` | League-wide skater table: 5v5 Corsi/Fenwick %, zone starts, 5v5 points and per-60, hits, takeaways, giveaways; sort, minimum games, position, team. The NHL site refuses these requests since December 2026 |

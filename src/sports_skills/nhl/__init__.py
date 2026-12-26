@@ -78,6 +78,9 @@ from sports_skills.nhl._stats import (
     get_nhlstats_schedule as _get_nhlstats_schedule,
 )
 from sports_skills.nhl._stats import (
+    get_nhlstats_shot_attempts as _get_nhlstats_shot_attempts,
+)
+from sports_skills.nhl._stats import (
     get_nhlstats_skater_report as _get_nhlstats_skater_report,
 )
 from sports_skills.nhl._stats import (
@@ -467,6 +470,22 @@ def get_nhlstats_boxscore(*, game_id: str) -> dict:
     return wrap(_get_nhlstats_boxscore(_params(game_id=game_id)))
 
 
+def get_nhlstats_shot_attempts(
+    *, team: str, games: int | None = None, season: int | str | None = None, season_type: str | None = None
+) -> dict:
+    """One NHL team's shot attempts for and against, and its share: Corsi (5v5 and all situations) and Fenwick (5v5).
+
+    Counted from the NHL's play-by-play, about half a second a game.
+
+    Args:
+        team: Team name or abbreviation, e.g. "SJS".
+        games: How many of its latest finished games to count (default 10; 82 for a whole season).
+        season: Season starting year (e.g. 2026 for 2026-27) or NHL form ("20262027"). Defaults to the current season.
+        season_type: "regular" (default) or "playoffs".
+    """
+    return wrap(_get_nhlstats_shot_attempts(_params(team=team, games=games, season=season, season_type=season_type)))
+
+
 def get_nhlstats_standings(*, date: str | None = None) -> dict:
     """Get NHL standings via the NHL API, current or for any historical date.
 
@@ -565,7 +584,7 @@ def get_nhlstats_team_report(
 ) -> dict:
     """League-wide team table from the NHL stats site (5v5 shot-attempt shares, shooting, special teams).
 
-    The site refuses these requests since December 2026; get_team_rankings has shots, shot share and special teams.
+    The site refuses these requests since December 2026; get_team_rankings has shots, shot share and special teams, and get_nhlstats_shot_attempts one team's Corsi and Fenwick.
 
     Args:
         report: "summary" (default), "percentages" (5v5 SAT % = Corsi, USAT % = Fenwick, zone starts), "summaryshooting" (shot attempts for and against), "realtime", "faceoffpercentages", "penalties", "powerplay", "penaltykill".
