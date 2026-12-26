@@ -32,7 +32,7 @@ from sports_skills._espn_base import (
     espn_team_code,
 )
 from sports_skills._names import people, surname
-from sports_skills._shaping import ShapingError, shape_rows
+from sports_skills._shaping import ShapingError, parse_limit, shape_rows
 
 logger = logging.getLogger("sports_skills.nhl._stats")
 
@@ -653,6 +653,90 @@ def get_nhlstats_boxscore(request_data: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+_ATTEMPTS = ("shot-on-goal", "goal", "missed-shot", "blocked-shot")
+
+
+def _attempt_counts(plays: list[dict[str, Any]], team_id: Any) -> dict[str, list[int]]:
+    """``[for, against]`` shot attempts of one team in one game, shootout left out."""
+    counts = {"corsi": [0, 0], "corsi_5v5": [0, 0], "fenwick_5v5": [0, 0]}
+    for play in plays:
+        event = play.get("typeDescKey")
+        if event not in _ATTEMPTS or (play.get("periodDescriptor") or {}).get("periodType") == "SO":
+            continue
+        # The NHL files a blocked shot under the shooter's team.
+        side = 0 if (play.get("details") or {}).get("eventOwnerTeamId") == team_id else 1
+        counts["corsi"][side] += 1
+        if play.get("situationCode") == "1551":  # five skaters a side, both goalies in
+            counts["corsi_5v5"][side] += 1
+            if event != "blocked-shot":
+                counts["fenwick_5v5"][side] += 1
+    return counts
+
+
+@_guard
+def get_nhlstats_shot_attempts(request_data: dict[str, Any]) -> dict[str, Any]:
+    params = request_data.get("params", {})
+    team = _normalize_team(params.get("team"))
+    if team is None:
+        raise _NhlStatsError("team is required, e.g. 'SJS' or 'Sharks'")
+    season_type = params.get("season_type") or "regular"
+    if season_type not in _SEASON_TYPES:
+        raise _NhlStatsError(f"Invalid season_type {season_type!r}. Use 'regular' or 'playoffs'.")
+    wanted = parse_limit(params.get("games") or 10)
+    season = _season_str(params.get("season"))
+    schedule = _request(f"{_API_BASE}/club-schedule-season/{team}/{season}")
+    played = [
+        g for g in schedule.get("games", [])
+        if g.get("gameType") == _SEASON_TYPES[season_type] and g.get("gameState") in ("OFF", "FINAL")
+    ]
+    if not played:
+        raise _NhlStatsError(f"{team} has no finished {season_type} games in {season}")
+
+    rows = []
+    totals = {"corsi": [0, 0], "corsi_5v5": [0, 0], "fenwick_5v5": [0, 0]}
+    for game in played[-wanted:]:
+        home = (game.get("homeTeam") or {}).get("abbrev") == team
+        own, opponent = (game["homeTeam"], game["awayTeam"]) if home else (game["awayTeam"], game["homeTeam"])
+        # A finished game does not change.
+        plays = _request(f"{_API_BASE}/gamecenter/{game['id']}/play-by-play", ttl=86400).get("plays")
+        if not plays:
+            raise _NhlStatsError(f"the NHL has no play-by-play for game {game['id']}")
+        counts = _attempt_counts(plays, own.get("id"))
+        for key, (taken, allowed) in counts.items():
+            totals[key][0] += taken
+            totals[key][1] += allowed
+        rows.append({
+            "game_id": str(game["id"]),
+            "game_date": game.get("gameDate"),
+            "opponent": opponent.get("abbrev"),
+            "home_away": "home" if home else "away",
+            "corsi_5v5_for": counts["corsi_5v5"][0],
+            "corsi_5v5_against": counts["corsi_5v5"][1],
+        })
+
+    def share(pair):
+        return {
+            "for": pair[0],
+            "against": pair[1],
+            "share_pct": round(100 * pair[0] / sum(pair), 1) if sum(pair) else None,
+        }
+
+    return {
+        "provider": "nhl-stats",
+        "team": team,
+        "season": season,
+        "season_type": season_type,
+        "games_counted": len(rows),
+        "games_played": len(played),
+        "note": (
+            f"Counted from the play-by-play of the last {len(rows)} of {len(played)} games. Corsi is all shot "
+            "attempts; Fenwick leaves out blocked ones. Shootouts are not counted."
+        ),
+        **{key: share(pair) for key, pair in totals.items()},
+        "games": rows,
+    }
+
+
 @_guard
 def get_nhlstats_standings(request_data: dict[str, Any]) -> dict[str, Any]:
     params = request_data.get("params", {})
@@ -846,7 +930,8 @@ def _stats_report(kind: str, params: dict[str, Any], reports: dict[str, str]) ->
             raise _NhlStatsError(
                 "The NHL stats site refuses requests for this report. Shots, shot share and special teams by team: "
                 "get_team_rankings. Faceoffs: get_team_stats for a team, get_nhlstats_leaders with category "
-                "'faceoffLeaders' for players. Shot attempts (Corsi) and zone starts have no other source here."
+                "'faceoffLeaders' for players. A team's shot attempts (Corsi, Fenwick): get_nhlstats_shot_attempts. "
+                "Zone starts and players' shot attempts have no other source here."
             ) from refused
         if not isinstance(page, dict) or not isinstance(page.get("data"), list):
             raise _NhlStatsError("the NHL stats API returned an unexpected payload")
