@@ -838,7 +838,16 @@ def _stats_report(kind: str, params: dict[str, Any], reports: dict[str, str]) ->
     total = 0
     start = 0
     while len(rows) < limit:
-        page = _request(f"{_STATS_REST_BASE}/{kind}/{report}?{urllib.parse.urlencode({**query, 'start': start})}")
+        try:
+            page = _request(f"{_STATS_REST_BASE}/{kind}/{report}?{urllib.parse.urlencode({**query, 'start': start})}")
+        except _NhlStatsError as refused:
+            if "Unsupported request" not in str(refused):
+                raise
+            raise _NhlStatsError(
+                "The NHL stats site refuses requests for this report. Shots, shot share and special teams by team: "
+                "get_team_rankings. Faceoffs: get_team_stats for a team, get_nhlstats_leaders with category "
+                "'faceoffLeaders' for players. Shot attempts (Corsi) and zone starts have no other source here."
+            ) from refused
         if not isinstance(page, dict) or not isinstance(page.get("data"), list):
             raise _NhlStatsError("the NHL stats API returned an unexpected payload")
         total = int(page.get("total") or 0)

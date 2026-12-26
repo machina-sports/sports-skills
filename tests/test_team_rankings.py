@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from sports_skills import _team_rankings, nba, nfl
+from sports_skills import _team_rankings, nba, nfl, nhl
 
 LEAGUES = ("nfl", "nba", "wnba", "nhl", "mlb")
 NAMES = ["totalPointsPerGame", "sacks", "netYardsPerGame"]
@@ -98,3 +98,36 @@ def test_only_the_current_season_can_be_asked_for(league):
     lookup = importlib.import_module(f"sports_skills.{league}").get_team_rankings
     assert list(inspect.signature(lookup).parameters) == ["stat"]
     assert "current season" in lookup.__doc__.splitlines()[0]
+
+
+def _hockey(team_id, name, games, shots, against):
+    figures = {"general": [games], "offensive": [shots], "defensive": [against]}
+    return {"team": {"id": team_id, "displayName": name},
+            "categories": [{"name": n, "splitId": "0", "values": v, "totals": [str(x) for x in v]} for n, v in figures.items()]}
+
+
+@pytest.fixture
+def hockey(monkeypatch):
+    table = {
+        "categories": [{"name": "general", "names": ["games"]}, {"name": "offensive", "names": ["shotsTotal"]},
+                       {"name": "defensive", "names": ["shotsAgainst"]}],
+        "teams": [_hockey("18", "Sharks", 40, 1100, 1207), _hockey("19", "Blues", 38, 1140, 1026)],
+    }
+    monkeypatch.setattr(_team_rankings, "_http_fetch", lambda url, **kwargs: (json.dumps(table).encode(), None))
+    monkeypatch.setattr(_team_rankings, "_cache_get", lambda key: None)
+    return table
+
+
+@pytest.mark.parametrize("stat,rows", [
+    ("shots per game", [(1, "Blues", "30.0"), (2, "Sharks", "27.5")]),
+    ("shots_allowed", [(1, "Blues", "27.0"), (2, "Sharks", "30.2")]),
+    ("shot share", [(1, "Blues", "52.6"), (2, "Sharks", "47.7")]),
+])
+def test_hockey_shots_are_worked_out_from_season_totals(hockey, stat, rows):
+    assert _rows(nhl.get_team_rankings(stat=stat)) == rows
+
+
+def test_a_team_without_games_or_shots_gives_no_ranking(hockey):
+    hockey["teams"][0] = _hockey("18", "Sharks", 0, 0, 0)
+    for stat in ("shots", "shot_share"):
+        assert "could not be read" in nhl.get_team_rankings(stat=stat)["message"]

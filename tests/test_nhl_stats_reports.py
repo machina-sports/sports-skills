@@ -109,3 +109,12 @@ class TestTeamReport:
         assert json.loads(_query(calls[0])["sort"])[0]["property"] == "satPct"
         assert out["rows"][0]["teamFullName"] == "Carolina Hurricanes"
         assert "position" not in out["filters"]
+
+
+def test_a_refused_report_names_the_sources_that_answer(monkeypatch):
+    def refuse(url, ttl=600):
+        raise _stats._NhlStatsError("HTTP 400 from api.nhle.com: Unsupported request (SEASON)")
+
+    monkeypatch.setattr(_stats, "_request", refuse)
+    message = _stats.get_nhlstats_team_report({"params": {}})["message"]
+    assert "get_team_rankings" in message and "faceoffLeaders" in message

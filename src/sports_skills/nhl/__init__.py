@@ -308,7 +308,7 @@ def get_player_game_log(
 
 
 def get_team_rankings(*, stat: str) -> dict:
-    """Every NHL team ranked by one stat in the current season (best team at it, worst, a team's league rank): goals, goals_allowed, power_play, penalty_kill, shooting_pct, save_pct, shutouts, penalty_minutes.
+    """Every NHL team ranked by one stat in the current season (best team at it, worst, a team's league rank): goals, goals_allowed, shots, shots_allowed, shot_share, power_play, penalty_kill, shooting_pct, save_pct, shutouts, penalty_minutes. For faceoffs, use get_team_stats (one team) or get_nhlstats_leaders with category "faceoffLeaders" (players).
 
     Args:
         stat: One of the stats above, e.g. "power_play".
@@ -524,6 +524,8 @@ def get_nhlstats_skater_report(
 ) -> dict:
     """League-wide skater table from the NHL stats site (5v5, Corsi/Fenwick, per-60, hits, takeaways).
 
+    The site refuses these requests since December 2026.
+
     Args:
         report: "summary" (default; points, goals, shooting), "realtime" (hits, takeaways, giveaways, per 60), "percentages" (5v5 SAT/USAT %, zone starts), "scoringRates" (5v5 points, goals, per 60), "puckPossessions", "timeonice", "faceoffpercentages", "penalties".
         season: Season starting year (e.g. 2025 for 2025-26) or NHL form ("20252026"). Defaults to the current season.
@@ -562,6 +564,8 @@ def get_nhlstats_team_report(
     limit: int | None = None,
 ) -> dict:
     """League-wide team table from the NHL stats site (5v5 shot-attempt shares, shooting, special teams).
+
+    The site refuses these requests since December 2026; get_team_rankings has shots, shot share and special teams.
 
     Args:
         report: "summary" (default), "percentages" (5v5 SAT % = Corsi, USAT % = Fenwick, zone starts), "summaryshooting" (shot attempts for and against), "realtime", "faceoffpercentages", "penalties", "powerplay", "penaltykill".

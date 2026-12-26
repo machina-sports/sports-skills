@@ -94,7 +94,7 @@ Returns `futures[]` with market name and entries (team/player name + odds value)
 
 ### get_team_rankings
 Every NHL team ranked by one stat, from the teams' own figures. Current regular season only.
-- `stat` (str, required): `goals`, `goals_allowed`, `power_play`, `penalty_kill`, `shooting_pct`, `save_pct`, `shutouts`, `penalty_minutes`
+- `stat` (str, required): `goals`, `goals_allowed`, `shots`, `shots_allowed`, `shot_share` (shots on goal in all situations, not shot attempts), `power_play`, `penalty_kill`, `shooting_pct`, `save_pct`, `shutouts`, `penalty_minutes`
 
 Returns `stat`, `order` (`highest first` or `lowest first`), `season` (such as `2026-27`), `season_type` and `teams[]` with `rank`, `team` and `value`. Teams that are level share a rank.
 
