@@ -170,6 +170,8 @@ def test_no_line_yet_says_which_dates_have_one(venue):
     assert result["data"]["dates_listed"] == ["2026-12-23"]
     # "Is the over worth it?" went on to four more lookups and the web, 38 seconds, for a line that was not out.
     assert "not open yet" in result["message"] and "no other lookup has it" in result["message"]
+    # "What are the odds for the next Lakers game?" was answered "no odds are open yet" while its winner was at 62%.
+    assert "the spread and the total only" in result["message"] and "search_entity" in result["message"]
 
 
 def test_league_names_are_understood(venue):

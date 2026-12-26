@@ -3272,6 +3272,7 @@ def get_game_lines(request_data: dict) -> dict:
     elif not listed:
         message = (
             "Kalshi's line for this request is not open yet, and no other lookup has it: say so."
+            " This is about the spread and the total only: the game's winner can have a price already, in search_entity."
             " dates_listed has the game dates that have lines; the others open a few days ahead at most."
         )
     elif ladder:
