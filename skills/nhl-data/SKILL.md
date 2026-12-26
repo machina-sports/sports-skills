@@ -84,8 +84,8 @@ ESPN names an NHL season by the year it ends: 2026-27 is `2027`, so in February 
 | `get_nhlstats_boxscore` | Full box score (skaters + goalies) via NHL API |
 | `get_nhlstats_standings` | Standings, current or any historical date (back to 1917) |
 | `get_nhlstats_leaders` | Skater and goalie leaders by category |
-| `get_nhlstats_skater_report` | League-wide skater table: 5v5 Corsi/Fenwick %, zone starts, 5v5 points and per-60, hits, takeaways, giveaways; sort, minimum games, position, team |
-| `get_nhlstats_team_report` | League-wide team table: 5v5 Corsi (SAT %) and Fenwick (USAT %), shot attempts, special teams |
+| `get_nhlstats_skater_report` | League-wide skater table: 5v5 Corsi/Fenwick %, zone starts, 5v5 points and per-60, hits, takeaways, giveaways; sort, minimum games, position, team. The NHL site refuses these requests since December 2026 |
+| `get_nhlstats_team_report` | League-wide team table: 5v5 Corsi (SAT %) and Fenwick (USAT %), shot attempts, special teams. Refused likewise; `get_team_rankings` has shots, shot share and special teams |
 
 See `references/api-reference.md` for full parameter lists and return shapes.
 

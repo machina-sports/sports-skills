@@ -13,7 +13,15 @@ from sports_skills._espn_base import _USER_AGENT, _cache_get, _cache_set, _espn_
 _URL = "https://site.web.api.espn.com/apis/common/v3/sports/{path}/statistics/byteam?limit=50&seasontype=2"
 _OWN, _OPPONENTS = "0", "900"
 
+
+
+def _shot_share(of):
+    taken, allowed = of("offensive", "shotsTotal"), of("defensive", "shotsAgainst")
+    return 100 * taken / (taken + allowed)
+
+
 # stat: (what it is, ESPN category, ESPN name, whose figure, whether the highest is first)
+# A function in the name's place works the figure out from several of the team's own.
 _BASKETBALL = {
     "points": ("points per game", "offensive", "avgPoints", _OWN, True),
     "points_allowed": ("points allowed per game", "offensive", "avgPoints", _OPPONENTS, False),
@@ -54,6 +62,12 @@ STATS = {
     "nhl": {
         "goals": ("goals per game", "offensive", "avgGoals", _OWN, True),
         "goals_allowed": ("goals allowed per game", "defensive", "avgGoalsAgainst", _OWN, False),
+        "shots": ("shots on goal per game", None,
+                  lambda of: of("offensive", "shotsTotal") / of("general", "games"), _OWN, True),
+        "shots_allowed": ("shots on goal allowed per game", None,
+                          lambda of: of("defensive", "shotsAgainst") / of("general", "games"), _OWN, False),
+        "shot_share": ("share of the shots on goal in its games, in percent (all situations; not shot attempts)", None,
+                       _shot_share, _OWN, True),
         "power_play": ("power-play percentage", "offensive", "powerPlayPct", _OWN, True),
         "penalty_kill": ("penalty-kill percentage", "defensive", "penaltyKillPct", _OWN, True),
         "shooting_pct": ("shooting percentage", "offensive", "shootingPct", _OWN, True),
@@ -149,22 +163,36 @@ def team_rankings(sport_path, request_data):
     rows = _team_list(data)
     if not rows:
         return unreadable
-    names = next(
-        (
-            c["names"]
-            for c in data.get("categories") or []
-            if isinstance(c, dict) and c.get("name") == category and isinstance(c.get("names"), list)
-        ),
-        None,
-    )
-    if names is None:
+    columns = {
+        c["name"]: c["names"]
+        for c in reversed(data.get("categories") or [])
+        if isinstance(c, dict) and c.get("name") and isinstance(c.get("names"), list)
+    }
+    if callable(name):
+
+        def read(row):
+            def of(category, name):
+                return _figure(row, category, whose, columns[category].index(name))[0]
+
+            try:
+                value = name(of)
+            except (KeyError, TypeError, ValueError, ZeroDivisionError):
+                return None
+            return value, f"{value:.1f}"
+
+    elif category not in columns:
         return unreadable
-    if name not in names:
+    elif name not in columns[category]:
         return {"error": True, "message": f"ESPN has no {label} for this season."}
-    i = names.index(name)
+    else:
+        i = columns[category].index(name)
+
+        def read(row):
+            return _figure(row, category, whose, i)
+
     found = []
     for row in rows:
-        figure = _figure(row, category, whose, i)
+        figure = read(row)
         if figure is None:
             return unreadable
         found.append((figure[0], row["team"]["displayName"], figure[1]))
