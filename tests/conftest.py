@@ -94,6 +94,12 @@ def _offline_polymarket_book(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _offline_team_schedule(monkeypatch):
+    """get_game_lines never reads a team's ESPN schedule from unrelated tests."""
+    monkeypatch.setattr("sports_skills.markets._connector._team_schedule", lambda _sport, _team: {})
+
+
+@pytest.fixture(autouse=True)
 def _no_odds_answer_cache(monkeypatch):
     """Tests call compare_odds for one game several times with different stubs.
 
