@@ -128,12 +128,12 @@ def test_a_day_without_a_game_gives_the_lines_of_the_next_one(venue):
     series["KXNBASPREAD"] = [SPREAD]
     result = markets.get_game_lines(sport="nba", query="Warriors", line="spread", date="2026-12-26")
     assert [event["game_date"] for event in result["data"]["kalshi"]] == ["2026-12-27"]
-    assert result["message"].startswith("No game of this team on 2026-12-26")
+    assert result["message"].startswith("This team has no game on 2026-12-26")
 
 
 def test_a_day_without_a_game_or_a_line_says_both(venue):
     result = markets.get_game_lines(sport="nba", query="Warriors", date="2026-12-26")
-    assert result["message"].startswith("No game of this team on 2026-12-26")
+    assert result["message"].startswith("This team has no game on 2026-12-26")
     assert result["data"]["next_game"]["kalshi_moneyline"]["home"]["implied_probability"] == 0.47
 
 
@@ -161,3 +161,75 @@ def test_a_line_that_is_open_needs_no_schedule(venue):
     series["KXNBASPREAD"] = [SPREAD]
     assert markets.get_game_lines(sport="nba", query="Golden State", line="spread")["data"]["lines_listed"] == 1
     assert asked == []
+
+
+@pytest.fixture
+def warriors(venue, monkeypatch):
+    """Replace the Warriors' schedule; ``last`` and ``next`` are what ESPN's page is read to say."""
+
+    def put(*games, last=None, coming=None):
+        monkeypatch.setattr(connector, "_team_schedule", lambda *_: {"events": list(games), "last_game": last, "next_game": coming})
+        return venue[0]
+
+    return put
+
+
+LAST, NEXT = SCHEDULES["nba"]
+
+
+@pytest.mark.parametrize("query", ["Texans vs Packers", "Texans at Packers", "Texans vs Eagles"])
+def test_two_teams_named_get_their_own_game_only(venue, query):
+    """"Eagles vs Cowboys" was led by the prices of Eagles at 49ers."""
+    result = markets.get_game_lines(sport="nfl", query=query)
+    if "Eagles" in query:
+        assert result["message"].startswith("last_game is over") and "next_game" not in result["data"]
+    else:
+        assert result["data"]["next_game"]["name"].endswith("Packers") and "last_game" not in result["data"]
+
+
+def test_two_teams_that_do_not_meet_get_no_other_game(venue):
+    for params in ({"query": "Warriors vs Lakers"}, {"query": "Warriors vs Lakers", "date": "2026-12-25"}):
+        result = markets.get_game_lines(sport="nba", **params)
+        assert result["message"].startswith("Kalshi's line for this request is not open yet")
+        assert "next_game" not in result["data"] and "last_game" not in result["data"]
+
+
+def test_two_teams_on_a_day_before_they_meet(venue):
+    result = markets.get_game_lines(sport="nba", query="Warriors vs Timberwolves", date="2026-12-27")
+    assert result["message"].startswith("Lead with next_game's winner prices")
+
+
+def test_an_empty_slot_on_the_schedule_is_passed_over(warriors):
+    empty = {"name": "", "start_time": "2026-12-28T01:00Z", "status": "unknown", "competitors": []}
+    warriors(empty, LAST, NEXT, last=LAST, coming=NEXT)
+    result = markets.get_game_lines(sport="nba", query="Warriors", date="2026-12-27")
+    assert result["data"]["next_game"]["name"] == NEXT["name"]
+
+
+@pytest.mark.parametrize("status", ["live", "halftime"])
+def test_a_game_being_played_is_not_one_still_to_open(warriors, status):
+    now = _game(NEXT["start_time"], MIN, GSW, status, (80, 120))
+    warriors(LAST, now, last=LAST, coming=now)
+    result = markets.get_game_lines(sport="nba", query="Warriors")
+    assert "being played" in result["message"] and "not open yet" not in result["message"]
+    assert result["data"]["next_game"]["score"] == "Minnesota Timberwolves 80, Golden State Warriors 120"
+
+
+def test_a_postponed_game_gives_way_to_the_next_one(warriors):
+    off = _game("2026-12-27T01:30Z", DEN, GSW, "postponed")
+    warriors(LAST, off, NEXT, last=LAST, coming=NEXT)["KXNBASPREAD"] = [SPREAD]
+    result = markets.get_game_lines(sport="nba", query="Warriors", line="spread", date="2026-12-26")
+    assert result["message"].startswith("The game on 2026-12-26 is postponed")
+    assert [event["game_date"] for event in result["data"]["kalshi"]] == ["2026-12-27"]
+
+
+def test_the_second_game_of_a_day_is_still_to_come(warriors):
+    first = _game("2026-12-27T18:00Z", MIN, GSW, "closed", (90, 95))
+    warriors(first, NEXT, last=first, coming=NEXT)
+    result = markets.get_game_lines(sport="nba", query="Warriors", date="2026-12-27")
+    assert result["message"].startswith("Lead with next_game's winner prices")
+
+
+def test_only_the_line_asked_for_is_said_to_be_closed(venue):
+    message = markets.get_game_lines(sport="nba", query="Warriors", line="spread", date="2026-12-27")["message"]
+    assert "its spread is not open yet" in message and "total" not in message
