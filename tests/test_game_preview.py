@@ -2,6 +2,7 @@
 
 from unittest.mock import patch
 
+from sports_skills import nba  # loaded before espn_summary is patched, or it would keep the patch
 from sports_skills.markets import _connector as c
 
 GAME = {
@@ -70,7 +71,7 @@ def _run(game=GAME, contracts=BOTH, summary=SUMMARY, finished=(), lines=LINES, r
         patch.object(c, "_search_polymarket", return_value=POLY),
         patch.object(c, "get_game_lines", return_value=lines),
         patch("sports_skills._espn_base.espn_summary", return_value=summary),
-        patch("sports_skills.nba.get_injuries", return_value=report),
+        patch.object(nba, "get_injuries", return_value=report),
     ):
         return c.get_game_preview({"params": {"sport": "nba", "query": "Warriors"}})
 
