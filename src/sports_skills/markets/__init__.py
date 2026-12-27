@@ -159,7 +159,10 @@ def get_game_lines(
     When a professional US team named has no open line, ``last_game`` and ``next_game`` say why: the game is over,
     with its score, or is still to come, with its winner prices in ``kalshi_moneyline``. On a day without a game the
     lines are those of the team's next one, and the message says so; a day after the last game listed is not said
-    to have no game, since a season's page can leave out its playoffs.
+    to have no game, since a season's page can leave out its playoffs. A past day without a game, one whose following
+    game is over too, gets no line: ``last_game`` and ``next_game`` are then the finished games either side of it,
+    with their scores. With two teams named, a game counts only when its other side, never the first team itself,
+    goes by the second name.
     """
     return _get_game_lines(_req(sport=sport, query=query, line=line, date=date))
 

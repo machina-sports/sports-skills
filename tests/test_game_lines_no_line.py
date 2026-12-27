@@ -248,8 +248,8 @@ ELSEWHERE = _event(
     [
         ("GSW", "Golden State"),
         ("Dubs", "Golden State"),
-        ("MIN vs GSW", "Minnesota vs Golden State"),
-        ("Wolves vs Dubs", "Minnesota vs Golden State"),
+        ("GSW vs MIN", "Minnesota vs Golden State"),
+        ("Dubs vs Wolves", "Minnesota vs Golden State"),
     ],
 )
 @pytest.mark.parametrize(
