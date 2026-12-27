@@ -416,7 +416,7 @@ def get_game_preview(*, sport: str, query: str, date: str | None = None) -> dict
 
     Args:
         sport: Sport key (nfl, nba, mlb, nhl, wnba, cfb, cbb).
-        query: One of the two teams.
+        query: One team, or both when they are known ("Timberwolves at Warriors").
         date: YYYY-MM-DD, for a game that is not on the current slate.
     """
     return _get_game_preview(_req(sport=sport, query=query, date=date))

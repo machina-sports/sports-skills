@@ -123,3 +123,24 @@ def test_a_game_that_is_over_is_not_previewed():
 def test_a_game_under_way_says_so():
     data = _run(game={**GAME, "status": "live", "status_detail": "3:12 - 2nd"})["data"]
     assert data["score"] == "MIN 0, GS 0" and any("under way" in note for note in data["notes"])
+
+
+def test_the_day_of_a_reader_east_of_the_us_finds_the_evening_game():
+    """5:30 PM Pacific on Dec 27 is Dec 28 in Europe: read with that day, the slate had no game."""
+    row = {**GAME, "identity": {**c._scheduled_game_identity(GAME), "sport": "nba"}, "contracts": {}, "notes": []}
+    asked = []
+
+    def slate(params, over=None):
+        asked.append(params["date"])
+        return None, [row] if params["date"] == "2026-12-27" else [], [], []
+
+    with patch.object(c, "_slate_contracts", side_effect=slate):
+        assert c._games_of_day({"sport": "nba", "query": "Warriors", "date": "2026-12-28"}, [])[1] == [row]
+        assert asked == ["2026-12-28", "2026-12-27"]
+        # The evening before, but already over by the day asked about: another game.
+        early = {**row, "identity": {**row["identity"], "start_utc": row["identity"]["start_utc"].replace(day=27)}}
+        row = early
+        assert c._games_of_day({"sport": "nba", "query": "Warriors", "date": "2026-12-28"}, [])[1] == []
+        asked.clear()
+        c._games_of_day({"sport": "nba", "query": "Warriors", "date": None}, [])
+        assert asked == [None]

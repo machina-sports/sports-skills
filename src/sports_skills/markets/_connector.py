@@ -9451,6 +9451,25 @@ def _swing_view(leg, plays: list[tuple[int, dict]], codes: tuple[str, str]) -> d
     }
 
 
+def _games_of_day(params: dict, finished: list[dict]) -> tuple[dict | None, list[dict], list[str], list[dict]]:
+    """``_slate_contracts`` of a team's day. A US evening game is on the next day for a reader in Europe:
+    with no game on the date asked, the day before is read for one that starts on that date in UTC."""
+    answer = _slate_contracts(params, finished)
+    err, games, _, _ = answer
+    try:
+        day = datetime.strptime(str(params.get("date")), "%Y-%m-%d").date()
+    except ValueError:
+        return answer
+    if err or games or finished:
+        return answer
+    over: list[dict] = []
+    err, games, warnings, skipped = _slate_contracts({**params, "date": str(day - timedelta(days=1))}, over)
+    if err:
+        return answer
+    finished.extend(game for game in over if game["identity"]["start_utc"].date() == day)
+    return None, [game for game in games if game["identity"]["start_utc"].date() == day], warnings, skipped
+
+
 def _preview_side(summary: dict, team: dict, hurt: list[dict]) -> dict:
     """One team's half of a game page before the game: records, averages, form, leaders, injuries."""
     team_id = str(team.get("id"))
@@ -9520,7 +9539,7 @@ def get_game_preview(request_data: dict) -> dict:
 
     Params:
         sport (str): Sport key (nfl, nba, mlb, nhl, wnba, cfb, cbb).
-        query (str): One of the two teams.
+        query (str): One team, or both ("Timberwolves at Warriors").
         date (str): Optional YYYY-MM-DD, for a game that is not on the current slate.
     """
     from sports_skills._espn_base import espn_summary
@@ -9534,7 +9553,7 @@ def get_game_preview(request_data: dict) -> dict:
     if not query:
         return _error("query is required: one of the two teams")
     finished: list[dict] = []
-    err, games, warnings, _ = _slate_contracts({"sport": sport, "query": query, "date": date}, finished)
+    err, games, warnings, _ = _games_of_day({"sport": sport, "query": query, "date": date}, finished)
     if err:
         return _error(err["message"])
     if not games:
@@ -9629,7 +9648,7 @@ def explain_price_move(request_data: dict) -> dict:
         return _error("since must be a Unix timestamp or ISO 8601 datetime")
 
     finished: list[dict] = []
-    err, games, warnings, _ = _slate_contracts({"sport": sport, "query": query, "date": params.get("date")}, finished)
+    err, games, warnings, _ = _games_of_day({"sport": sport, "query": query, "date": params.get("date")}, finished)
     if err:
         return _error(err["message"])
     over = not games
