@@ -1,3 +1,11 @@
+## [0.45.43]
+
+0.45.10 to 0.45.42 were tagged but not published. Their changes, listed below, are first published in 0.45.43.
+
+### Changed
+- **markets: the day's board reads only each sport's game-winner list** and reads the leagues side by side, so it answers in about a second instead of several.
+- **markets: `get_game_lines` says where a game's winner price is** when its spread and total are not open yet.
+
 ## [0.45.42]
 
 0.45.10 to 0.45.41 were tagged but not published. Their changes, listed below, are first published in 0.45.42.
