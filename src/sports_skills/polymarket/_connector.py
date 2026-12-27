@@ -328,7 +328,7 @@ def _touches(d):
 
 
 def _point(row):
-    return isinstance(row, dict) and _number(row.get("t")) is not None and _in_unit(row.get("p"), zero_ok=True)
+    return isinstance(row, dict) and _number(row.get("timestamp")) is not None and _in_unit(row.get("price"), zero_ok=True)
 
 
 def _quote_ok(quote):
@@ -400,7 +400,6 @@ _SHAPES = (
     ("clob", re.compile(r"/last-trade-price"), _priced("price", zero_ok=True)),
     ("clob", re.compile(r"/books"), _rows(None, lambda row: _book(row) and _has_any("asset_id")(row), "order books with an asset id")),
     ("clob", re.compile(r"/book"), ("an order book with 'bids' and 'asks' levels", _book)),
-    ("clob", re.compile(r"/prices-history"), _rows("history", _point, "price points")),
     (
         "us",
         re.compile(r"/v1/markets/[^/]+/bbo"),
@@ -410,6 +409,7 @@ _SHAPES = (
         ),
     ),
     ("us", re.compile(r"/v1/events"), _object(lambda d: _list_of(d, "events", _us_event_row, optional=False), "an object with an 'events' list")),
+    ("data", re.compile(r"/v2/prices-history"), _object(lambda d: _list_of(d, "data", _point, optional=False), "an object with a 'data' list of price points")),
     ("data", re.compile(r"/v2/trades"), _object(lambda d: _list_of(d, "data", _trade_row, optional=False), "an object with a 'data' list of trades")),
 )
 
@@ -1785,16 +1785,25 @@ def get_todays_events(request_data):
         return _error(f"Error fetching today's events: {str(e)}")
 
 
+# The widest start-to-end window the price history takes, and the finest point size (seconds) of
+# each preset. "max" takes 600 too, but then silently starts 30 days ago: only 12-hour points
+# reach a market's first day.
+_HISTORY_MAX_SPAN = 15 * 86400
+_HISTORY_MIN_BUCKET = {"1w": 300, "1m": 600, "max": 43200}
+
+
 def get_price_history(request_data):
-    """Get historical price data for a market over time via CLOB API.
+    """Get historical price data for a market over time via the Data API.
 
     Params:
         token_id (str): CLOB token ID (required)
         interval (str): Time range - "1d", "1w", "1m", "max" (default: "max").
-            Ignored when start_time or end_time is given.
-        fidelity (int): Resolution of data points in minutes (default: 120)
-        start_time (int): Optional Unix seconds; sent as CLOB ``startTs``.
-        end_time (int): Optional Unix seconds; sent as CLOB ``endTs``.
+            Ignored when start_time, end_time or as_of is given.
+        fidelity (int): Resolution of data points in minutes (default: 120). "max" has
+            12-hour points at the finest, and a window months ago can have only coarser ones.
+        start_time (int): Optional Unix seconds.
+        end_time (int): Optional Unix seconds, at most 15 days after start_time.
+        as_of (int): Optional Unix seconds: only the last price at or before that time.
     """
     try:
         params = request_data.get("params", {})
@@ -1805,27 +1814,32 @@ def get_price_history(request_data):
 
         start_time = params.get("start_time")
         end_time = params.get("end_time")
-        query = {"market": token_id}
-        if start_time is None and end_time is None:
-            query["interval"] = params.get("interval", "max")
+        as_of = params.get("as_of")
+        query = {"token_id": token_id}
+        if as_of is not None:
+            query["as_of"] = int(as_of)
         else:
-            # An explicit window replaces the relative interval preset; CLOB
-            # takes absolute bounds or an interval, not both.
-            if start_time is not None:
-                query["startTs"] = int(start_time)
-            if end_time is not None:
-                query["endTs"] = int(end_time)
-        query["fidelity"] = int(params.get("fidelity", 120))
+            finest = 60
+            if start_time is None and end_time is None:
+                query["interval"] = params.get("interval", "max")
+                finest = _HISTORY_MIN_BUCKET.get(query["interval"], finest)
+            else:
+                # An end is refused without a start.
+                query["start"] = int(start_time) if start_time is not None else int(end_time) - _HISTORY_MAX_SPAN
+                if end_time is not None:
+                    query["end"] = int(end_time)
+            query["bucket_seconds"] = min(max(int(params.get("fidelity", 120)) * 60, finest), 86400)
 
-        response = _clob("/prices-history", params=query, ttl=60)
+        response = _data("/v2/prices-history", params=query, ttl=60)
+        if "bucket_seconds" in query and not response.get("error") and not response["data"]:
+            # Fine points are kept for weeks only. Without a size the provider gives the finest it still has.
+            coarser = {key: value for key, value in query.items() if key != "bucket_seconds"}
+            response = _data("/v2/prices-history", params=coarser, ttl=60)
         err = _check_error(response)
         if err:
             return err
 
-        history = response.get("history", []) if isinstance(response, dict) else response
-        if not isinstance(history, list):
-            history = []
-
+        history = [{"t": row["timestamp"], "p": row["price"]} for row in response["data"]]
         return _success(
             {"history": history, "count": len(history), "token_id": token_id},
             f"Retrieved {len(history)} price data points",

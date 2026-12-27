@@ -8467,7 +8467,7 @@ def get_market_price(request_data: dict) -> dict:
         from sports_skills import polymarket
 
         if at_time is not None:
-            result = polymarket.get_price_history(token_id=token_id, interval="max")
+            result = polymarket.get_price_history(token_id=token_id, as_of=at_time)
             if not result.get("status"):
                 return _error(f"Polymarket history fetch failed: {result.get('message', '')}")
             history = result.get("data", {}).get("history", []) or []
@@ -8502,8 +8502,7 @@ def get_market_price(request_data: dict) -> dict:
 
 _HISTORY_INTERVALS = {"1m": 1, "1h": 60, "1d": 1440}
 
-# Widest absolute startTs/endTs span CLOB /prices-history was observed to
-# accept (15 days passed; 30 days returned 400 "interval too long").
+# Widest start-to-end window Polymarket's price history accepts.
 _POLY_MAX_BOUNDED_SPAN = 15 * 86400
 
 
@@ -8582,8 +8581,7 @@ def get_price_history(request_data: dict) -> dict:
                 fidelity=fidelity,
             )
         else:
-            # CLOB rejects wider absolute windows ("interval too long"); keep
-            # the former relative preset. It is anchored at "now", so it need
+            # Wider absolute windows are rejected; use the relative preset. It is anchored at "now", so it need
             # not cover the requested window.
             clob_interval = "1m" if end_time - start_time <= 31 * 86400 else "max"
             fidelity = max(fidelity, 10)
@@ -8737,13 +8735,25 @@ def _extract_play(p: dict) -> dict:
         "wallclock": p.get("wallclock", ""),
         "text": p.get("text", ""),
         "type": ptype.get("text", ""),
-        "period": period.get("displayValue", ""),
+        # Football has the number alone.
+        "period": period.get("displayValue") or {1: "1st", 2: "2nd", 3: "3rd"}.get(period.get("number"), f"{period.get('number') or ''}th".lstrip("th")),
         "game_clock": clock.get("displayValue", ""),
         "home_score": p.get("homeScore", ""),
         "away_score": p.get("awayScore", ""),
         "scoring_play": p.get("scoringPlay", False),
         "team_id": str(team.get("id", "")),
     }
+
+
+def _summary_plays(summary: dict) -> list[dict]:
+    """A game's plays in order. Football's are in its drives, which can repeat the play they turn on."""
+    drives = summary.get("drives") or {}
+    rows = summary.get("plays") or [
+        play
+        for drive in [*(drives.get("previous") or []), drives.get("current") or {}]
+        for play in drive.get("plays") or []
+    ]
+    return list({str(play.get("id") or n): play for n, play in enumerate(rows)}.values())
 
 
 def get_plays_near_timestamp(request_data: dict) -> dict:
@@ -8828,7 +8838,7 @@ def get_plays_near_timestamp(request_data: dict) -> dict:
         if not data:
             return _error(f"No ESPN summary found for {sport} game {game_id}")
 
-        plays_raw = data.get("plays", []) or []
+        plays_raw = _summary_plays(data)
         source = "espn-live"
     matched = []
     skipped_no_wallclock = 0
@@ -9005,10 +9015,15 @@ def _resolve_kalshi_game_market(
     if not game_series:
         return None
 
-    home_abbr = str(home.get("abbrev", "")).upper()
-    away_abbr = str(away.get("abbrev", "")).upper()
-    home_loc = str(home.get("location", "")).lower()
-    away_loc = str(away.get("location", "")).lower()
+    codes = _KALSHI_TEAM_CODES.get(sport, {})
+    home_abbr, away_abbr = (
+        codes.get(code, code) for code in (str(team.get("abbrev", "")).upper() for team in (home, away))
+    )
+    # ESPN's location for the Clippers is "LA"; Kalshi writes it out.
+    home_loc, away_loc = (
+        "los angeles" if place == "la" else place
+        for place in (str(team.get("location", "")).lower() for team in (home, away))
+    )
     espn_pair = f"{away_abbr}{home_abbr}"
 
     # Collect matching events across ALL requested statuses before choosing —
@@ -9334,4 +9349,236 @@ def get_live_tick(request_data: dict) -> dict:
     return _success(
         data,
         f"Live tick for {away['name']} @ {home['name']} @ {market['yes_cents']}c home (kalshi {market['ticker']}).",
+    )
+
+
+# ------------------------------------------------------------
+# Why a price moved: the swings beside the plays
+# ------------------------------------------------------------
+
+_SWING = 0.04  # the smallest turn, of 1, that counts as a swing
+_SWINGS_SHOWN = 5
+_SWING_PLAYS = 8
+_PLAY_LAG = 60  # seconds a play's stamp and the price's reaction can be apart, either way
+_FINE_WINDOW = 2 * 86400  # minute prices up to here, hourly for longer
+
+
+def _whole_percent(price: float) -> int:
+    return math.floor(price * 100 + 0.5 + 1e-9)
+
+
+def _price_reading(point: tuple[int, float]) -> dict:
+    return {"timestamp": point[0], "chance": f"{_whole_percent(point[1])}%"}
+
+
+def _without_stray_prints(points: list[tuple[int, float]]) -> list[tuple[int, float]]:
+    """A lone price far from two neighbours that agree is one odd trade, not a move."""
+    return [
+        point
+        for n, point in enumerate(points)
+        if not (
+            0 < n < len(points) - 1
+            and abs(points[n - 1][1] - points[n + 1][1]) < _SWING
+            and min(abs(point[1] - points[n - 1][1]), abs(point[1] - points[n + 1][1])) >= 2 * _SWING
+        )
+    ]
+
+
+def _swings(points: list[tuple[int, float]]) -> list[tuple[tuple[int, float], tuple[int, float]]]:
+    """The legs between turning points: a leg ends where the price has come back by at least ``_SWING``."""
+    legs: list = []
+    if not points:
+        return legs
+    low = high = pivot = extreme = points[0]
+    rising = None
+    for point in points[1:]:
+        if rising is None:
+            low = point if point[1] <= low[1] else low
+            high = point if point[1] >= high[1] else high
+            if high[1] - low[1] >= _SWING - 1e-9:
+                rising = high[0] > low[0]
+                pivot, extreme = (low, high) if rising else (high, low)
+            continue
+        step = (point[1] - extreme[1]) * (1 if rising else -1)
+        if step >= 0:
+            extreme = point
+        elif step <= -_SWING + 1e-9:
+            legs.append((pivot, extreme))
+            pivot, extreme, rising = extreme, point, not rising
+    if rising is not None:
+        legs.append((pivot, extreme))
+    return legs
+
+
+def _score_line(play: dict | None, codes: tuple[str, str]) -> str:
+    away, home = (play["away_score"] or 0, play["home_score"] or 0) if play else (0, 0)
+    return f"{codes[0]} {away}, {codes[1]} {home}"
+
+
+def _swing_view(leg, plays: list[tuple[int, dict]], codes: tuple[str, str]) -> dict:
+    (start, before), (end, after) = leg
+    first, last = start - _PLAY_LAG, end + _PLAY_LAG
+    during = [play for stamp, play in plays if first <= stamp <= last]
+    earlier = [play for stamp, play in plays if stamp < first]
+    shown = during
+    if len(during) > _SWING_PLAYS:
+        # A long swing: what scored, then the latest others that fit.
+        scored = [play for play in during if play["scoring_play"]][-_SWING_PLAYS:]
+        others = [play for play in during if not play["scoring_play"]]
+        kept = scored + others[len(others) - (_SWING_PLAYS - len(scored)) :]
+        shown = [play for play in during if any(play is one for one in kept)]
+    return {
+        "from": _price_reading(leg[0]),
+        "to": _price_reading(leg[1]),
+        "points": _whole_percent(after) - _whole_percent(before),
+        **(
+            {
+                "score_before": _score_line(earlier[-1] if earlier else None, codes),
+                "score_after": _score_line((during or earlier)[-1], codes),
+            }
+            if during or earlier
+            else {}
+        ),
+        "plays": [
+            {
+                "clock": " ".join(filter(None, (play["game_clock"], play["period"]))),
+                "text": play["text"] or play["type"],
+                **({"scored": True} if play["scoring_play"] else {}),
+            }
+            for play in shown
+        ],
+        **({"plays_left_out": len(during) - len(shown)} if len(during) > len(shown) else {}),
+    }
+
+
+@_one_kalshi_budget
+@_kalshi_gap_scope
+def explain_price_move(request_data: dict) -> dict:
+    """Why a team's chance to win moved: each swing of its price, with the plays that happened during it.
+
+    Finds the team's game and its winner market, reads the price minute by minute and the
+    play-by-play, and lines them up. One call for "why did the Chiefs drop?".
+
+    Params:
+        sport (str): Sport key (nfl, nba, mlb, nhl, wnba, cfb, cbb).
+        query (str): The team whose price moved.
+        venue (str): 'polymarket' (default) or 'kalshi'. The other is used when it lacks the game.
+        since: Optional Unix timestamp or ISO 8601 where the move began. Default: the start of
+            the game, or a day ago before it.
+        date (str): Optional YYYY-MM-DD, for a game that is not on the current slate.
+    """
+    from sports_skills._espn_base import espn_summary
+
+    params = request_data.get("params", {})
+    sport = str(params.get("sport") or "").lower()
+    query = str(params.get("query") or "").strip()
+    venue = str(params.get("venue") or "polymarket").lower()
+    if sport not in _ESPN_SPORT_PATHS:
+        return _error(f"Unknown sport '{sport}'. Available: {', '.join(sorted(_ESPN_SPORT_PATHS))}")
+    if not query:
+        return _error("query is required: the team whose price moved")
+    if venue not in ("kalshi", "polymarket"):
+        return _error("venue must be 'kalshi' or 'polymarket'")
+    try:
+        since = _parse_at_time(params.get("since"))
+    except ValueError:
+        return _error("since must be a Unix timestamp or ISO 8601 datetime")
+
+    finished: list[dict] = []
+    err, games, warnings, _ = _slate_contracts({"sport": sport, "query": query, "date": params.get("date")}, finished)
+    if err:
+        return _error(err["message"])
+    over = not games
+    if over and not finished:
+        return _error(f"No {sport.upper()} game of '{query}' on this slate. For another day pass its date.")
+    game = finished[-1] if over else next((g for g in games if g.get("status") in _STARTED), games[0])
+    identity = game["identity"]
+    side = _side_named(query, identity) or next((s for s in ("home", "away") if _games_of(query, [{s: game[s]}], sport)), "home")
+    contracts = game.get("contracts") or {}
+    if over:
+        # The venues list open markets only; Kalshi's settled one still has its prices.
+        settled = resolve_game_market({"params": {"sport": sport, "event_id": game["event_id"]}})
+        contracts = {"kalshi": {"home": settled["data"]["kalshi_ticker"]}} if settled.get("status") else {}
+    names = {"kalshi": "Kalshi", "polymarket": "Polymarket"}
+    notes = []
+    if venue not in contracts:
+        if not contracts:
+            return _error(
+                f"No winner market found for {_matchup(game)}. {' '.join(game.get('notes') or [])}".strip(),
+                {"warnings": warnings} if warnings else None,
+            )
+        asked, venue = venue, next(iter(contracts))
+        notes.append(f"{names[asked]} has no {'price history' if over else 'open market'} for this game here, so these are {names[venue]}'s prices.")
+    contract = contracts[venue]
+    flip = side not in contract  # only the home side of a finished game's market is known
+
+    now = int(time.time())
+    begins = int(identity["start_utc"].timestamp())
+    started = over or game.get("status") in _STARTED
+    # A start of only minutes ago is the time of the question, not of the move.
+    since = since if since is not None and since < now - 900 else (begins - 600 if started else now - 86400)
+    until = min(now, begins + 6 * 3600) if over else now
+    source = {("token_id" if venue == "polymarket" else "ticker"): contract["home" if flip else side]}
+    window = {"start_time": since, "end_time": until, "interval": "1m" if until - since <= _FINE_WINDOW else "1h"}
+    calls = [functools.partial(get_price_history, {"params": {"venue": venue, **source, **window}})]
+    if started:
+        calls.append(functools.partial(espn_summary, _ESPN_SPORT_PATHS[sport], str(game["event_id"])))
+    results = _run_parallel(calls)
+    history, exc = results[0]
+    if exc is not None or not history.get("status"):
+        return _error(f"The price history could not be read: {exc or history.get('message')}")
+    points = [(p["timestamp"], 1 - p["price"] if flip else p["price"]) for p in history["data"]["points"]]
+    if not points:
+        return _error(f"{names[venue]} has no prices for this game in that window.")
+    points = _without_stray_prints(points)
+
+    codes = (identity["away"]["abbreviation"], identity["home"]["abbreviation"])
+    plays: list[tuple[int, dict]] = []
+    if started:
+        summary, exc = results[1]
+        for row in _summary_plays(summary or {}):
+            try:
+                plays.append((int(_parse_iso_utc(row.get("wallclock")).timestamp()), _extract_play(row)))
+            except (ValueError, TypeError):
+                continue
+        plays.sort(key=lambda play: play[0])
+        if not plays:
+            notes.append("The play-by-play could not be read, so nothing here says what caused a swing.")
+
+    # Before the first play nothing on the field can have moved it.
+    kickoff = min(begins, plays[0][0]) if plays else begins
+    before = [point for point in points if point[0] <= kickoff]
+    during = before[-1:] + [point for point in points if point[0] > kickoff] if started else []
+    swings = [{**_swing_view(leg, [], codes), "before_the_game": True} for leg in _swings(before)]
+    swings += [_swing_view(leg, plays, codes) for leg in _swings(during)]
+    if len(swings) > _SWINGS_SHOWN:
+        # The biggest ones and the latest, in the order they happened.
+        biggest = sorted(swings[:-1], key=lambda swing: abs(swing["points"]), reverse=True)[: _SWINGS_SHOWN - 1]
+        notes.append(f"{len(swings) - _SWINGS_SHOWN} smaller swings are left out.")
+        swings = [swing for swing in swings if swing is swings[-1] or any(swing is one for one in biggest)]
+    if not started:
+        notes.append("The game has not started, so no play explains a move: look at news and injuries from that time.")
+    if not swings:
+        notes.append(f"The price never moved {_whole_percent(_SWING)} points or more in this window.")
+
+    team = identity[side]["name"]
+    first, last = _price_reading(points[0]), _price_reading(points[-1])
+    data = {
+        "matchup": _matchup(game),
+        "event_id": game["event_id"],
+        "status": game.get("status"),
+        "status_detail": game.get("status_detail"),
+        **({"score": f"{codes[0]} {game['away'].get('score')}, {codes[1]} {game['home'].get('score')}"} if started else {}),
+        "team": team,
+        "venue": venue,
+        "from": first,
+        **({"when_the_game_started": _price_reading(before[-1])} if started and before else {}),
+        "last" if over else "now": last,
+        "swings": swings,
+        **({"note": " ".join(notes)} if notes else {}),
+    }
+    return _success_partial(
+        data,
+        warnings,
+        f"{team} to win on {names[venue]}: {first['chance']} to {last['chance']}, with {len(swings)} swing(s).",
     )

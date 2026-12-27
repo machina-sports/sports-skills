@@ -23,6 +23,7 @@
 | `get_price_history` | venue, ticker (kalshi) or token_id (polymarket) | interval, start_time, end_time | {timestamp, price} series (0-1 yes probability) at 1m/1h/1d resolution |
 | `get_live_tick` | sport, event_id | | Live market tick for an in-progress game — Kalshi home price + ESPN frame |
 | `get_mock_tick` | mock_file_path | interval_seconds | Deterministic timeline slice from a static mock game file |
+| `explain_price_move` | sport, query (team) | venue, since, date | Why a team's chance to win moved: each swing of its price with the plays during it |
 | `get_plays_near_timestamp` | sport, timestamp | game_id, window_seconds, mock_file_path | Plays in the window [timestamp - window_seconds, timestamp] |
 | `resolve_game_market` | sport, event_id | status | Resolve one ESPN game to its Kalshi game-winner market (home side) |
 

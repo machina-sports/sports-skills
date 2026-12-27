@@ -113,7 +113,7 @@ _REGISTRY = {
         "search_markets": {"optional": ["query", "sport", "sports_market_types", "tag_id", "limit"]},
         "get_price_history": {
             "required": ["token_id"],
-            "optional": ["interval", "fidelity"],
+            "optional": ["interval", "fidelity", "start_time", "end_time", "as_of"],
         },
         "get_last_trade_price": {"required": ["token_id"]},
         "get_esports_events": {"optional": ["query", "limit", "closed"]},
@@ -287,6 +287,7 @@ _REGISTRY = {
             "required": ["venue"],
             "optional": ["ticker", "token_id", "interval", "start_time", "end_time"],
         },
+        "explain_price_move": {"required": ["sport", "query"], "optional": ["venue", "since", "date"]},
         "get_mock_tick": {
             "required": ["mock_file_path"],
             "optional": ["interval_seconds"],
