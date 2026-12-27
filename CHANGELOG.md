@@ -1,3 +1,14 @@
+## [0.45.44]
+
+0.45.10 to 0.45.43 were tagged but not published. Their changes, listed below, are first published in 0.45.44.
+
+### Added
+- **Injury reports say when each entry was last updated** (`reported_at`).
+- **images: a player lookup gives `birth_year`** and lists other people of the same name, so a photo of a namesake can be told apart.
+
+### Changed
+- **markets: `get_game_lines` says why a team has no open line:** its game is over, is being played, is postponed, or is on another day. It gives the result, or the next game with its lines or winner prices.
+
 ## [0.45.43]
 
 0.45.10 to 0.45.42 were tagged but not published. Their changes, listed below, are first published in 0.45.43.
