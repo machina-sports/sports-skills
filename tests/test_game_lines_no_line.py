@@ -86,6 +86,8 @@ def venue(monkeypatch):
     monkeypatch.setattr(connector, "_fetch_schedule", lambda *_args: [])
     monkeypatch.setattr(connector, "_load_sport_module", Module)
     monkeypatch.setattr(connector, "_team_schedule", TEAM_SCHEDULE)
+    # No league list here: each game's side is matched on its own.
+    monkeypatch.setattr(connector, "_league_teams", lambda sport: [], raising=False)
     return series, asked
 
 

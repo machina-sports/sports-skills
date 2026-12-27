@@ -162,7 +162,7 @@ def get_game_lines(
     to have no game, since a season's page can leave out its playoffs. A past day without a game, one whose following
     game is over too, gets no line: ``last_game`` and ``next_game`` are then the finished games either side of it,
     with their scores. With two teams named, a game counts only when its other side, never the first team itself,
-    goes by the second name.
+    goes by the second name, read as the team lookups read it ("UTA" is Utah, "LA" either Los Angeles team).
     """
     return _get_game_lines(_req(sport=sport, query=query, line=line, date=date))
 

@@ -3388,6 +3388,15 @@ def _team_schedule(sport: str, team: str) -> dict:
     return (schedule or {}).get("data") or {}
 
 
+def _league_teams(sport: str) -> list[dict]:
+    """ESPN's team list of the league, as the team lookups read it (and cache it). Empty when it cannot be read."""
+    path = _ESPN_SPORT_PATHS[sport]
+    deadline = time.monotonic() + _NEUTRAL_READ_SECONDS
+    read = functools.partial(_espn_base.espn_with_deadline, deadline, _espn_base.espn_request, path, "teams", {"limit": 1000})
+    [(data, _)] = _run_parallel([read])
+    return [] if not isinstance(data, dict) or data.get("error") else _espn_base._team_list(data)
+
+
 def _team_games(sport: str, query: str, date: str) -> tuple[dict, str, set, str]:
     """``(rows, why the date asked has no game, the games' Kalshi matchups, the whole answer when it is settled)``.
 
@@ -3411,10 +3420,23 @@ def _team_games(sport: str, query: str, date: str) -> tuple[dict, str, set, str]
             return str(one["id"]) == str(other["id"])
         return bool(one.get("name")) and _folded(one.get("name")) == _folded(other.get("name"))
 
+    # The second name is read as the first one is, from the league's list: "UTA" is Utah's "UTAH" there, and
+    # "LA" can be either Los Angeles team. Without the list, each game's side is matched on its own.
+    meant = {}
+    if others and data:
+        rows = _league_teams(sport)
+        for other in others:
+            found, near = _espn_base.match_team(path, other, rows) if rows else (None, [])
+            meant[other] = {str(row["id"]) for row in ([found] if found else near)}
+
     def is_named(name, side):
         # "Warriors", or what the team lookups also read: "GSW", "Dubs".
+        if set(_folded(name)) <= set(_folded(side.get("name"))):
+            return True
+        if meant.get(name) and side.get("id"):
+            return str(side["id"]) in meant[name]
         row = {"id": "0", "displayName": side.get("name"), "abbreviation": side.get("abbreviation")}
-        return set(_folded(name)) <= set(_folded(side.get("name"))) or bool(_espn_base.match_team(path, name, [row])[0])
+        return bool(_espn_base.match_team(path, name, [row])[0])
 
     listed = [game for game in [*(data.get("events") or []), data.get("last_game"), data.get("next_game")] if game]
     own = data.get("team") or {}

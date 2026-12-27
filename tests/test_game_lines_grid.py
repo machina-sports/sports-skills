@@ -38,16 +38,19 @@ GAMES = [
     ("2026-12-27", "MEM", "LAC", "not_started", None),
     ("2026-12-28", "GSW", "POR", "not_started", None),
     ("2026-12-29", "LAL", "LAC", "not_started", None),
+    ("2026-12-31", "LAL", "UTA", "not_started", None),
     ("2027-01-01", "POR", "LAL", "postponed", None),
     ("2027-01-05", "MEM", "LAL", "not_started", None),
 ]
+#: ESPN's schedule can write a team's code unlike its team list does: Utah is "UTAH" in the list, "UTA" in games.
+SCHEDULE_CODE = {"UTA": "UTA"}
 MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"]
 
 
 def _side(key, home_away, score):
     tid, place, nick, abbr = TEAMS[key]
     won = bool(score) and score[home_away == "home"] > score[home_away != "home"]
-    team = {"id": tid, "name": f"{place} {nick}", "abbreviation": abbr}
+    team = {"id": tid, "name": f"{place} {nick}", "abbreviation": SCHEDULE_CODE.get(key, abbr)}
     return {"team": team, "home_away": home_away, "score": score and score[home_away == "home"], "winner": won}
 
 
@@ -127,6 +130,7 @@ def league(monkeypatch):
     monkeypatch.setattr(connector, "_fetch_schedule", lambda *_args: [])
     monkeypatch.setattr(connector, "_load_sport_module", Module)
     monkeypatch.setattr(connector, "_team_schedule", TEAM_SCHEDULE)
+    monkeypatch.setattr(connector, "_league_teams", lambda sport: ROWS, raising=False)
     return state
 
 
@@ -143,6 +147,7 @@ QUERIES = [
     ("Dubs vs Lakers", "GSW", {"LAL"}),
     ("Lakers vs Dubs", "LAL", {"GSW"}),
     ("Lakers vs Utah Jazz", "LAL", {"UTA"}),
+    ("Lakers vs UTA", "LAL", {"UTA"}),  # a code the league's list knows by another ("UTAH")
     ("UTAH vs LAL", "UTA", {"LAL"}),
     ("Lakers vs LA", "LAL", {"LAC"}),
     ("LAL vs LA", "LAL", {"LAC"}),
@@ -210,3 +215,90 @@ def test_every_query_and_date_keeps_to_the_schedule(league, query, first, second
             assert any(_espn(*g)["start_time"] == game.get("start_time") for g in theirs) or game.get("name") in {
                 _espn(*g)["name"] for g in theirs
             }
+
+
+SPORT_OF = {path: sport for sport, path in connector._ESPN_SPORT_PATHS.items() if sport in connector.GAME_LINE_SERIES}
+ALIASES = [
+    (SPORT_OF[path], alias, code, written)
+    for path, codes in _espn_base._TEAM_CODE_ALIASES.items()
+    if path in SPORT_OF
+    for alias, code in codes.items()
+    for written in (alias, code)
+]
+
+
+@pytest.mark.parametrize(("sport", "alias", "code", "written"), ALIASES)
+def test_an_opponent_named_by_any_code_the_lookups_know_gets_its_game(monkeypatch, sport, alias, code, written):
+    """ "NJ vs UTA" was "not open yet": the list has Utah as "UTAH", and its games write "UTA"."""
+    first = {
+        "id": "1",
+        "displayName": "Testville Firsts",
+        "name": "Firsts",
+        "location": "Testville",
+        "abbreviation": "TVF",
+    }
+    other = {
+        "id": "2",
+        "displayName": "Otherton Others",
+        "name": "Others",
+        "location": "Otherton",
+        "abbreviation": code.upper(),
+    }
+    third = {
+        "id": "3",
+        "displayName": "Elsewhere Extras",
+        "name": "Extras",
+        "location": "Elsewhere",
+        "abbreviation": "EXX",
+    }
+
+    def side(row, home_away, abbreviation=None):
+        team = {"id": row["id"], "name": row["displayName"], "abbreviation": abbreviation or row["abbreviation"]}
+        return {"team": team, "home_away": home_away, "score": None, "winner": False}
+
+    def game(day, away, abbreviation=None):
+        return {
+            "name": f"{away['displayName']} at Testville Firsts",
+            "start_time": f"2026-12-{day + 1}T00:30Z",
+            "status": "not_started",
+            "status_detail": "",
+            "neutral_site": False,
+            "competitors": [side(first, "home"), side(away, "away", abbreviation)],
+        }
+
+    games = [game(29, other, written.upper()), game(30, third)]
+
+    class Module:
+        def __init__(self, sport):
+            pass
+
+        def get_team_schedule(self, *, team_id):
+            team = {"id": "1", "name": first["displayName"], "abbreviation": "TVF"}
+            return {"status": True, "data": {"team": team, "events": games, **_espn_base.schedule_bookends(games)}}
+
+    series = connector.GAME_LINE_SERIES[sport]["spread"]
+
+    def event(day, away):
+        pair = connector._kalshi_team_code(sport, {"abbreviation": away.upper()}) + "TVF"
+        ticker = f"{series}-26DEC{day}{pair}"
+        market = {"ticker": f"{ticker}-TVF3", "title": "Testville wins by over 2.5", "status": "active"}
+        title = f"{'Otherton' if day == 29 else 'Elsewhere'} vs Testville: Spread"
+        return {
+            "event_ticker": ticker,
+            "title": title,
+            "markets": [{**market, "yes_bid_dollars": "0.48", "no_bid_dollars": "0.50"}],
+        }
+
+    listed = [event(29, written), event(30, "EXX")]
+    monkeypatch.setattr(
+        kalshi,
+        "_fetch_events_paged",
+        lambda query, *_a, **_k: (listed if query["series_ticker"] == series else [], None),
+    )
+    monkeypatch.setattr(connector, "_fetch_schedule", lambda *_args: [])
+    monkeypatch.setattr(connector, "_load_sport_module", Module)
+    monkeypatch.setattr(connector, "_team_schedule", TEAM_SCHEDULE)
+    monkeypatch.setattr(connector, "_league_teams", lambda sport: [first, other, third], raising=False)
+    monkeypatch.setenv("SPORTS_SKILLS_ODDS_CACHE_SECONDS", "0")
+    result = markets.get_game_lines(sport=sport, query=f"TVF vs {alias.upper()}", line="spread")
+    assert [e["event_ticker"] for e in result["data"]["kalshi"]] == [listed[0]["event_ticker"]], result["message"]
