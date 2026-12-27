@@ -1,3 +1,13 @@
+## [0.45.46]
+
+0.45.10 to 0.45.45 were tagged but not published. Their changes, listed below, are first published in 0.45.46.
+
+### Added
+- **markets: `get_game_preview` previews one game in one call:** both teams' records, season averages, last games, leaders and full injury report, their earlier meetings, the winner market on each venue, and the main spread and total.
+
+### Changed
+- **markets: `explain_price_move` finds a US evening game by its day in Europe,** when the team has no game on the date asked.
+
 ## [0.45.45]
 
 0.45.10 to 0.45.44 were tagged but not published. Their changes, listed below, are first published in 0.45.45.
