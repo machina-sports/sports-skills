@@ -2439,11 +2439,12 @@ def espn_team(sport_path, text):
     return None, {"error": True, "message": f"{message} Use the full name, or the id from get_teams.", "unknown": not near}
 
 
-def match_team(sport_path, text, rows):
+def match_team(sport_path, text, rows, partial=True):
     """``(row, [])`` for the one team that ``text`` names, else ``(None, the teams it can mean)``.
 
     ``rows`` have ESPN's team fields. A code comes first, then a name ("49ers", "San Francisco"), then what fans
-    say ("Niners"), then part of a name ("Blazers"). Part of a college's name is not enough to pick it.
+    say ("Niners"), then part of a name ("Blazers"). Part of a college's name is not enough to pick it, nor
+    anyone's with ``partial=False``.
     """
     code = str(text).strip().casefold()
     code = _TEAM_CODE_ALIASES.get(sport_path, {}).get(code, code)
@@ -2459,7 +2460,7 @@ def match_team(sport_path, text, rows):
     near = coded or called(words, tuple) or called(words, "".join) or called(said, tuple)
     if len({t["id"] for t in near}) == 1:
         return near[0], []
-    if not near and len(part) == 1 and sport_path not in _OTHER_COLLEGE_SPORT:
+    if not near and len(part) == 1 and partial and sport_path not in _OTHER_COLLEGE_SPORT:
         return part[0], []
     return None, near or part
 
