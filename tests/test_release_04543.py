@@ -1,4 +1,4 @@
-"""Release gates for the sports-skills 0.45.42 distribution candidate."""
+"""Release gates for the sports-skills 0.45.43 distribution candidate."""
 
 import ast
 import email
@@ -18,11 +18,11 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "0.45.42"
+VERSION = "0.45.43"
 TAG = f"v{VERSION}"
-REVIEWED_SOURCE_COMMIT = "24b323cac11434d6caed47cbcb2712bc4d904477"
-REVIEWED_SOURCE_TREE = "0504dee2ab13b8d41af05da27fa5d84d4618fad6"
-SOURCE_DATE_EPOCH = 1798248296
+REVIEWED_SOURCE_COMMIT = "0fbf6519d438e9ac2f6e0dc9fdbce6046da9ab2e"
+REVIEWED_SOURCE_TREE = "c8c84a41ccbcce376ed87ba60c4f0c14397ea134"
+SOURCE_DATE_EPOCH = 1798333583
 AUTHORITY = ROOT / "release" / VERSION / "SHA256SUMS"
 REVIEW_RECEIPT = ROOT / "release" / VERSION / "review-receipt.json"
 WHEEL_NAME = f"sports_skills-{VERSION}-py3-none-any.whl"
@@ -125,18 +125,21 @@ def release_builds(tmp_path_factory):
     return _build(first), _build(second)
 
 
-def test_every_active_version_surface_is_04542():
+def test_every_active_version_surface_is_04543():
     pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     package = (ROOT / "src/sports_skills/__init__.py").read_text(encoding="utf-8")
     phase1 = (ROOT / "src/sports_skills/canonical/_phase1.py").read_text(encoding="utf-8")
     lock = (ROOT / "uv.lock").read_text(encoding="utf-8")
     changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
 
-    assert re.search(r'^version = "0\.45\.42"$', pyproject, re.MULTILINE)
-    assert re.search(r'^__version__ = "0\.45\.42"$', package, re.MULTILINE)
-    assert '"package_version": "0.45.42"' in phase1
-    assert re.search(r'(?ms)^name = "sports-skills"\nversion = "0\.45\.42"$', lock)
-    assert changelog.startswith("## [0.45.42]\n")
+    assert re.search(r'^version = "0\.45\.43"$', pyproject, re.MULTILINE)
+    assert re.search(r'^__version__ = "0\.45\.43"$', package, re.MULTILINE)
+    assert '"package_version": "0.45.43"' in phase1
+    assert re.search(r'(?ms)^name = "sports-skills"\nversion = "0\.45\.43"$', lock)
+    assert changelog.startswith("## [0.45.43]\n")
+    current, changelog = changelog.split("\n## [0.45.42]\n", 1)
+    assert "0.45.10 to 0.45.42 were tagged but not published" in current and "game-winner list" in current
+    changelog = "## [0.45.42]\n" + changelog
     current, changelog = changelog.split("\n## [0.45.41]\n", 1)
     assert "0.45.10 to 0.45.41 were tagged but not published" in current and "`get_nhlstats_shot_attempts`" in current
     changelog = "## [0.45.41]\n" + changelog
@@ -517,9 +520,9 @@ def test_artifacts_ship_golf_positions_and_the_dashboard_game_identity(release_b
     assert "def _scheduled_game_identity(game: dict) -> dict | None:" in markets
     assert "def _on_the_venue_day(events: list[dict], identity: dict) -> list[dict]:" in markets
     assert '"venue_date": _venue_day(start),' in markets
-    assert "_on_the_venue_day(_search_kalshi_game(i,sp,report=r),i)" in "".join(markets.split())
+    assert "_on_the_venue_day(f(i,sp,report=r),i)" in "".join(markets.split())
     # no start time proves no ticker, so the game series is not read at all
-    assert 'if series and identity.get("dates"):' in markets
+    assert 'if not series or not identity.get("dates"):' in markets
 
 
 def test_artifacts_ship_rematch_start_and_gemini_la_labels(release_builds):
@@ -782,7 +785,7 @@ def test_installed_wheel_imports_resources_wrappers_and_owner_inventory(release_
 def test_installed_probe_checks_polymarket_surface_without_importing_it():
     probe = (ROOT / "packaging/probe_installed.py").read_text(encoding="utf-8")
     tree = ast.parse(probe)
-    assert 'VERSION = "0.45.42"' in probe
+    assert 'VERSION = "0.45.43"' in probe
     assert 'POLYMARKET_TODAYS_PARAMS = ("offset", "date", "timezone", "sports_market_types", "compact")' in probe
     assert '"sports_skills/polymarket/__init__.py"' in probe
     imported = {
@@ -1156,6 +1159,11 @@ def test_artifacts_ship_the_hot_players(release_builds):
     """0.45.17 (#431)."""
     assert "def get_hot_players(" in _shipped_source(release_builds, "sports_skills/nba/_form.py")
     assert "hot players window drift" in (ROOT / "packaging/probe_installed.py").read_text(encoding="utf-8")
+
+
+def test_artifacts_ship_the_faster_board(release_builds):
+    """0.45.43 (#562)."""
+    assert "def _board_kalshi_game(" in _shipped_source(release_builds, "sports_skills/markets/_connector.py")
 
 
 def test_artifacts_ship_nhl_shot_attempts(release_builds):
