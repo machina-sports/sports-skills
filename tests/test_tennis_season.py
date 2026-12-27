@@ -297,6 +297,25 @@ def test_wta_tournaments_are_read_page_by_page(monkeypatch, served):
     assert [(r["player"], r["wins"]) for r in w125["rows"]] == [("Vee V", 1), ("Una U", 0)]
 
 
+@pytest.mark.parametrize(("pages", "asked", "names"), [
+    ({0: [0], 1: [1], 2: []}, [0, 1, 2], ["OEIRAS 125", "MADRID"]),  # read on until an empty page
+    ({0: [0], 1: [0], 2: [1]}, [0, 1], ["OEIRAS 125"]),  # a page that only repeats ends the list, counted once
+])
+def test_wta_pages_without_a_total_are_read_to_the_end(monkeypatch, served, pages, asked, names):
+    """Without a numeric total the list stopped after its first page, which left out the 1000s on the next."""
+    monkeypatch.setattr(_season, "_WTA_PAGE_SIZE", 1)
+    seen = []
+
+    def fetch(path, rows_key):
+        page = int(path.split("page=")[1].split("&")[0])
+        seen.append(page)
+        return path, {"content": [WTA_TOURNAMENTS["content"][i] for i in pages[page]], "pageInfo": {}}, {}
+
+    monkeypatch.setattr(_wta, "_fetch", fetch)
+    assert [row["name"] for row in _season._wta_tournaments(2026)] == names
+    assert seen == asked
+
+
 def test_a_short_wta_tournament_list_leaves_tiers_unknown(monkeypatch, served):
     def fetch(path, rows_key):
         page = int(path.split("page=")[1].split("&")[0])

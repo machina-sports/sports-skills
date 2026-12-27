@@ -196,8 +196,13 @@ def _level(label: str) -> str:
 
 
 def _wta_tournaments(year: int) -> list[dict[str, Any]]:
-    """Every WTA tournament of the year, read page by page up to the total the API reports."""
+    """Every WTA tournament of the year, read page by page up to the total the API reports.
+
+    Without a total, pages are read until one is empty, shorter than a full page, or only repeats tournaments
+    already read; a tournament on two pages counts once.
+    """
     items: list[dict[str, Any]] = []
+    seen: set[str] = set()
     total = None
     for page in range(_WTA_MAX_PAGES):
         query = urllib.parse.urlencode({"page": page, "pageSize": _WTA_PAGE_SIZE, "from": f"{year}-01-01",
@@ -206,8 +211,13 @@ def _wta_tournaments(year: int) -> list[dict[str, Any]]:
         info = payload.get("pageInfo") or {}
         if isinstance(info.get("numEntries"), int):
             total = info["numEntries"]
-        items.extend(payload["content"])
-        if not payload["content"] or total is None or len(items) >= total:
+        content = payload["content"]
+        new = [item for item in content if json.dumps(item, sort_keys=True) not in seen]
+        seen |= {json.dumps(item, sort_keys=True) for item in new}
+        items.extend(new)
+        if not new or (total is not None and len(items) >= total):
+            break
+        if total is None and len(content) < _WTA_PAGE_SIZE:
             break
     if total is not None and len(items) < total:
         raise SeasonError(f"the WTA API listed {len(items)} of its {total} tournaments for {year}")
