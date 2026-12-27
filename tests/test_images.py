@@ -160,6 +160,21 @@ def test_other_sports_matches_are_offered_as_alternatives(wiki):
     assert [a["qid"] for a in result["alternatives"]] == ["Q5000"]
 
 
+@pytest.mark.parametrize(
+    "times, year",
+    [
+        ([("+1988-03-14T00:00:00Z", 11)], 1988),
+        ([("+1988-00-00T00:00:00Z", 9), ("+1988-03-14T00:00:00Z", 11)], 1988),
+        ([("+1988-03-14T00:00:00Z", 11), ("+1989-03-14T00:00:00Z", 11)], None),
+        ([("+1980-00-00T00:00:00Z", 8)], None),
+        ([], None),
+    ],
+)
+def test_a_birth_year_is_given_only_when_it_is_known(times, year):
+    claims = {"P569": [{"mainsnak": {"datavalue": {"value": {"time": t, "precision": p}}}} for t, p in times]}
+    assert im._entity_summary("Q1", _entity("A", "footballer", claims), "en")["birth_year"] == year
+
+
 def test_everyone_with_the_same_name_is_an_alternative(wiki, monkeypatch):
     """Live Wikidata listed one "Jonathan Jones" of American football second and the other eleventh (2026-12)."""
     for i in range(6):

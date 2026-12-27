@@ -279,6 +279,19 @@ def _claim_strings(claims, prop):
     return values
 
 
+def _birth_year(claims):
+    """The year of birth, or None when there is none or the entries disagree."""
+    years = set()
+    for statement in claims.get("P569") or []:
+        value = ((statement.get("mainsnak") or {}).get("datavalue") or {}).get("value")
+        # 9 is a year; anything lower is a decade or a century.
+        if isinstance(value, dict) and (value.get("precision") or 0) >= 9:
+            found = re.match(r"\+(\d{4})-", str(value.get("time") or ""))
+            if found:
+                years.add(int(found.group(1)))
+    return years.pop() if len(years) == 1 else None
+
+
 def _entity_kind(claims, description):
     """person, team, venue, or None when the entity is not one a sports photo search is about."""
     has_sport = bool(claims.get("P641"))  # sport
@@ -311,6 +324,7 @@ def _entity_summary(qid, entity, language):
         "label": _text(label, 120),
         "description": _text(description, 200),
         "kind": _entity_kind(claims, english),
+        "birth_year": _birth_year(claims),
         "commons_category": categories[0] if categories else None,
         "wikidata_url": f"https://www.wikidata.org/wiki/{qid}",
     }
