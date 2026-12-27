@@ -3238,6 +3238,16 @@ def get_game_lines(request_data: dict) -> dict:
     if len(warnings) == len(series) and not dates:
         return _error("; ".join(warnings))
 
+    games, off = {}, False
+    if not events and not warnings and sport not in _COLLEGE:
+        games, off = _team_games(sport, query, date)
+    if off:
+        # "The spread tonight" was "not open yet" on a night the team did not play.
+        read_as += f"No game of this team on {date}: say so first. "
+        if games["next_game"]["game_date"] in dates:
+            following = get_game_lines({"params": {**params, "date": games["next_game"]["game_date"]}})
+            return {**following, "message": f"{read_as}These are the lines of its next game. {following['message']}"}
+
     listed = sum(len(event["markets"]) for event in events)
     ladder = bool(query) and len(events) <= 2 * len(series)
     fell_back = unnamed = False
@@ -3269,12 +3279,24 @@ def get_game_lines(request_data: dict) -> dict:
             "Kalshi names the two schools of a bowl, not the bowl, and this name did not match one bowl on ESPN's page:"
             " ask again with the two schools. This does not say that its line is not open."
         )
+    elif date and games.get("last_game", {}).get("game_date") == date:
+        message = "last_game is over, so it has no line any more: give its result, and do not say that a line is still to open."
     elif not listed:
         message = (
             "Kalshi's line for this request is not open yet, and no other lookup has it: say so."
             " This is about the spread and the total only: the game's winner can have a price already, in get_todays_markets for its date."
             " dates_listed has the game dates that have lines; the others open a few days ahead at most."
         )
+        if "last_game" in games and not date:
+            message += " last_game is over and has no line any more: asked about that game or that opponent, give its result."
+        coming = games.get("next_game", {})
+        if "kalshi_moneyline" in coming and (off or date in ("", coming["game_date"])):
+            message = (
+                "Lead with next_game's winner prices, in kalshi_moneyline: the team the market favors and each team's"
+                " chance. Then say that its spread and total are not open yet. No other lookup has them."
+            )
+            if not date and "last_game" in games:
+                message += " Asked about last_game or that opponent instead: it is over and has no line any more, so give its result."
     elif ladder:
         message = f"{counted}; those priced below 10 or above 90 cents are left out."
         named = {event["line"] for event in events if "main_line" in event}
@@ -3326,10 +3348,56 @@ def get_game_lines(request_data: dict) -> dict:
         )
     message = read_as + message
     return _success_partial(
-        {"sport": sport, "kalshi": events, "lines_shown": shown, "lines_listed": listed, "dates_listed": dates},
+        {"sport": sport, "kalshi": events, "lines_shown": shown, "lines_listed": listed, "dates_listed": dates, **games},
         warnings,
         message,
     )
+
+
+def _team_schedule(sport: str, team: str) -> dict:
+    """The team's ESPN schedule. Empty when no single team has the name, or it is not read in time."""
+    deadline = time.monotonic() + _NEUTRAL_READ_SECONDS
+
+    def read():
+        return _espn_base.espn_with_deadline(deadline, _load_sport_module(sport).get_team_schedule, team_id=team)
+
+    [(schedule, _)] = _run_parallel([read])
+    return (schedule or {}).get("data") or {}
+
+
+def _team_games(sport: str, query: str, date: str) -> tuple[dict, bool]:
+    """``({"last_game": ..., "next_game": ...}, no game that day)`` of the team asked for, from its ESPN schedule.
+
+    A game of ``date`` takes the place of the last or the next one. A game to come has Kalshi's winner prices, when it
+    is listed. Empty without a schedule: the lines never fail with it.
+    """
+    team = _SCHOOL_PAIR.split(query)[0].strip()
+    data = _team_schedule(sport, team) if team else {}
+    last, coming = data.get("last_game"), data.get("next_game")
+    day = {key: _venue_day(game["start_time"]) if game else "" for key, game in (("last", last), ("next", coming))}
+    # Only between the two: a season's page can leave out its playoffs.
+    off = bool(date and day["last"] and day["next"] and day["last"] < date < day["next"])
+    asked = next((game for game in data.get("events") or [] if date and _venue_day(game.get("start_time")) == date), None)
+    if asked and asked.get("status") == "closed":
+        last = asked
+    elif asked:
+        coming = asked
+    games = {}
+    for key, game in (("last_game", last), ("next_game", coming)):
+        if not game:
+            continue
+        sides = {side["home_away"]: side for side in game["competitors"]}
+        row = {"name": game["name"], "game_date": _venue_day(game["start_time"])}
+        row |= {"start_time": game["start_time"], "status": game["status"]}
+        if game["status"] not in ("not_started", "postponed", "cancelled"):
+            row["score"] = ", ".join(f"{sides[side]['team']['name']} {sides[side]['score']}" for side in ("away", "home"))
+        if key == "next_game":
+            identity = _game_identity({"competitors": game["competitors"], "game_info": game})
+            [(events, _)] = _run_parallel([functools.partial(_board_kalshi_game, identity, sport)])
+            if winner := _kalshi_game_moneyline(events, sport, identity):
+                row["kalshi_moneyline"] = winner
+        games[key] = row
+    return games, off
 
 
 def _neutral_pairs(sport: str, dates: set[str]) -> set[tuple[str, str]]:

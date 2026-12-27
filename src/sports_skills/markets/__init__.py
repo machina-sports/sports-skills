@@ -154,6 +154,10 @@ def get_game_lines(
     in cents, what a buyer pays and about the market's chance in percent. ``no_price`` is
     None when nobody sells NO, and a line nobody sells YES on is left out. ``dates_listed``
     has the game dates with open lines; Kalshi opens them a few days ahead at most.
+
+    When a professional US team named has no open line, ``last_game`` and ``next_game`` say why: the game is over,
+    with its score, or is still to come, with its winner prices in ``kalshi_moneyline``. On a day without a game the
+    lines are those of the team's next one, and the message says so.
     """
     return _get_game_lines(_req(sport=sport, query=query, line=line, date=date))
 

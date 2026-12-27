@@ -36,6 +36,7 @@ HISTORICAL_RELEASE_TESTS = {
     "test_release_0454.py": "SPORTS_SKILLS_VERIFY_RELEASE_0454",
     "test_release_0455.py": "SPORTS_SKILLS_VERIFY_RELEASE_0455",
     "test_release_0456.py": "SPORTS_SKILLS_VERIFY_RELEASE_0456",
+    "test_release_04543.py": "SPORTS_SKILLS_VERIFY_RELEASE_04543",
     "test_release_0457.py": "SPORTS_SKILLS_VERIFY_RELEASE_0457",
 }
 
@@ -90,6 +91,12 @@ def _offline_polymarket_us(monkeypatch):
 def _offline_polymarket_book(monkeypatch):
     """compare_odds never reads a Polymarket order book from unrelated tests."""
     monkeypatch.setattr("sports_skills.markets._connector._poly_buy_prices", lambda _token: None)
+
+
+@pytest.fixture(autouse=True)
+def _offline_team_schedule(monkeypatch):
+    """get_game_lines never reads a team's ESPN schedule from unrelated tests."""
+    monkeypatch.setattr("sports_skills.markets._connector._team_schedule", lambda _sport, _team: {})
 
 
 @pytest.fixture(autouse=True)
