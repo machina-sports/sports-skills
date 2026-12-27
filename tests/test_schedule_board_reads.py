@@ -7,6 +7,7 @@ was played.
 
 import io
 import json
+import threading
 import urllib.error
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -830,3 +831,35 @@ def test_an_unnamed_phase_is_read_from_the_competition_first(espn):
     event["competitions"][0]["status"] = {"type": {"name": "STATUS_SHOOTOUT", "state": "in", "completed": False}, "period": 5}
     espn["pages"]["nhl"] = {"events": [event]}
     assert rows(board(sport="nhl", date="2026-01-02"), "nhl")[0]["status"] == "live"
+
+
+def test_a_days_scoreboards_are_read_without_pausing_between_leagues(monkeypatch):
+    limiter = _espn_base.RateLimiter(_espn_base._espn_rate_limiter.max_tokens, _espn_base._espn_rate_limiter.refill_rate)
+    waits = []
+    monkeypatch.setattr(_espn_base.time, "sleep", lambda seconds: waits.append(seconds) or limiter.__setattr__("tokens", 1))
+    for _ in connector.SCOREBOARD_SPORTS:
+        limiter.acquire()
+    assert waits == []
+    for _ in range(5):
+        limiter.acquire()
+    assert waits, "a longer run of reads is still paced"
+
+
+def test_the_leagues_of_a_day_are_read_side_by_side_and_kept_in_order(monkeypatch):
+    sports = sorted(connector.SCOREBOARD_SPORTS)
+    together = threading.Barrier(len(sports), timeout=5)
+
+    def fetch(sport, date, warnings):
+        together.wait()
+        if sport == "nhl":
+            raise RuntimeError("HTTP 503")
+        if sport == "cbb":
+            warnings.append("cbb was read only in part")
+        return [{"sport": sport}]
+
+    monkeypatch.setattr(connector, "_fetch_schedule", fetch)
+    incomplete = set()
+    games, warnings = connector._fetch_all_schedules(sports, "2026-12-26", incomplete)
+    assert [g["sport"] for g in games] == [s for s in sports if s != "nhl"]
+    assert warnings == ["cbb was read only in part", "Failed to fetch nhl: HTTP 503"]
+    assert incomplete == {"cbb", "nhl"}

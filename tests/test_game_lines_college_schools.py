@@ -18,7 +18,10 @@ from sports_skills.kalshi import _connector as kalshi
 from sports_skills.markets import _connector as markets_connector
 
 REPLIES = json.loads((Path(__file__).parent / "fixtures" / "kalshi_college_line_schools.json").read_text())
-NOT_OPEN = "Kalshi's line for this request is not open yet, and no other lookup has it: say so."
+NOT_OPEN = (
+    "Kalshi's line for this request is not open yet, and no other lookup has it: say so."
+    " This is about the spread and the total only: the game's winner can have a price already, in get_todays_markets for its date."
+)
 
 
 #: ESPN's display name, location and nickname, as its team lists gave them on Dec 22, 2026.
@@ -300,7 +303,7 @@ def test_a_list_not_read_is_not_asked_again(board, monkeypatch):
 
     monkeypatch.setattr("urllib.request.urlopen", urlopen)
     result = markets.get_game_lines(sport="cbb", query="Kansas State", line="total")
-    assert result["status"] is False and result["data"]["listing_gaps"] == {"failed": ["HTTP 500 from api.elections.kalshi.com"]}
+    assert result["status"] is False and result["data"]["listing_gaps"] == {"failed": ["KXNCAAMBTOTAL failed: HTTP 500 from api.elections.kalshi.com"]}
     assert len(asked) == 1
 
 

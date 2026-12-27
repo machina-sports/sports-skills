@@ -389,21 +389,24 @@ def _fetch_schedule(sport: str, date: str | None, warnings: list[str] | None = N
 def _fetch_all_schedules(
     sports: list[str], date: str | None, incomplete: set[str] | None = None
 ) -> tuple[list[dict], list[str]]:
-    """Iterate sports, aggregate games. Returns (games, warnings)."""
+    """Every sport's games of the day, read side by side and kept in order. Returns (games, warnings)."""
     all_games = []
     warnings = []
 
-    for sport in sports:
-        before = len(warnings)
-        if sport not in SCOREBOARD_SPORTS:
+    said: dict[str, list[str]] = {sport: [] for sport in sports}
+    known = [sport for sport in said if sport in SCOREBOARD_SPORTS]
+    reads = _run_parallel([functools.partial(_fetch_schedule, sport, date, said[sport]) for sport in known])
+    read = dict(zip(known, reads))
+    for sport in said:
+        if sport not in read:
             warnings.append(f"Unknown sport '{sport}', skipping")
             continue
-        try:
-            games = _fetch_schedule(sport, date, warnings)
-            all_games.extend(games)
-        except Exception as exc:
-            warnings.append(f"Failed to fetch {sport}: {exc}")
-        if incomplete is not None and len(warnings) > before:
+        games, exc = read[sport]
+        all_games.extend(games or [])
+        if exc is not None:
+            said[sport].append(f"Failed to fetch {sport}: {exc}")
+        warnings.extend(said[sport])
+        if incomplete is not None and said[sport]:
             incomplete.add(sport)
 
     return all_games, warnings
@@ -691,8 +694,10 @@ def _search_kalshi(
         _record_kalshi(failure=str(exc))
         return []
 
-    _record_kalshi(result)
-    if not result.get("status") and not _kalshi_gap(result):
+    down = not result.get("status") and not _kalshi_gap(result)
+    # One list asked for by name and not read: the answer says which.
+    _record_kalshi(result, f"{series_ticker} failed: {result.get('message')}" if down and series_ticker else "")
+    if down:
         _note(report, "error", result.get("message", "Kalshi search returned an error"))
         return []
     # No match in a listing read only in part is a gap, not an outage: it is said as one.
@@ -2188,13 +2193,23 @@ def _search_kalshi_game(identity: dict, sport: str, report: dict | None = None) 
     series has no event for this game. College games never come here: their
     listings are judged once for the whole day by `_college_day`.
     """
+    return _listed_kalshi_game(identity, sport, report) or _search_kalshi(_matchup_query(identity), sport, report=report)
+
+
+def _listed_kalshi_game(identity: dict, sport: str, report: dict | None = None) -> list[dict] | None:
+    """This game's winner event in the sport's game series. None when it cannot be looked up there."""
     series = _kalshi_game_series(sport)
-    if series and identity.get("dates"):
-        events = _search_kalshi("", sport, report=report, series_ticker=series, limit=1000)
-        matched = [event for event in events if _coded_sides(event, sport, identity)]
-        if matched:
-            return matched
-    return _search_kalshi(_matchup_query(identity), sport, report=report)
+    if not series or not identity.get("dates"):
+        return None
+    events = _search_kalshi("", sport, report=report, series_ticker=series, limit=1000)
+    return [event for event in events if _coded_sides(event, sport, identity)]
+
+
+def _board_kalshi_game(identity: dict, sport: str, report: dict | None = None) -> list[dict]:
+    """The board shows a game's winner prices only, so a game missing from the game series
+    (it is over, or not listed) is not looked for in the sport's other series, one read each."""
+    listed = _listed_kalshi_game(identity, sport, report)
+    return _search_kalshi_game(identity, sport, report=report) if listed is None else listed
 
 
 def _college_kalshi_search(identity: dict, sport: str, report: dict | None = None, answer: dict | None = None) -> list:
@@ -2695,10 +2710,9 @@ def get_todays_markets(request_data: dict) -> dict:
                 answer = _college_slate_answer(college_days, sport_key, game, identity)
                 calls.append(lambda i=identity, sp=sport_key, r=reports[name], a=answer: _college_kalshi_search(i, sp, r, a))
             elif name == "kalshi" and identity:
+                find = _board_kalshi_game if view == "board" else _search_kalshi_game
                 calls.append(
-                    lambda i=identity, sp=sport_key, r=reports[name]: _on_the_venue_day(
-                        _search_kalshi_game(i, sp, report=r), i
-                    )
+                    lambda i=identity, sp=sport_key, r=reports[name], f=find: _on_the_venue_day(f(i, sp, report=r), i)
                 )
             else:
                 calls.append(functools.partial(search, search_query, sport_key, report=reports[name]))
@@ -3258,6 +3272,7 @@ def get_game_lines(request_data: dict) -> dict:
     elif not listed:
         message = (
             "Kalshi's line for this request is not open yet, and no other lookup has it: say so."
+            " This is about the spread and the total only: the game's winner can have a price already, in get_todays_markets for its date."
             " dates_listed has the game dates that have lines; the others open a few days ahead at most."
         )
     elif ladder:
