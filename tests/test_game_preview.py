@@ -42,29 +42,32 @@ SUMMARY = {
 REPORT = {"status": True, "data": {"teams": [{"team_id": "9", "injuries": [
     {"name": "De'Anthony Melton", "position": "G", "status": "Out", "type": "Knee"},
     {"name": "Stephen Curry", "position": "G", "status": "Day-To-Day", "type": ""}]}]}}  # fmt: skip
+
+
+def _line(ticker, line, title, main=True):
+    rungs = [{"ticker": f"{ticker}-1", "title": title, "yes_price": 52, "no_price": 49}, {"ticker": f"{ticker}-2", "title": "Another rung", "yes_price": 60, "no_price": 41}]  # fmt: skip
+    return {"event_ticker": ticker, "line": line, **({"main_line": {"title": title}} if main else {}), "markets": rungs}
+
+
 LINES = {"status": True, "data": {"kalshi": [
-    {"event_ticker": "KXSPREAD-G1", "line": "spread", "main_line": {"title": "Golden State wins by over 1.5 Points", "yes_price": 48, "no_price": 53}},
-    {"event_ticker": "KXTOTAL-G1", "line": "total", "main_line": {"title": "Over 229.5 points scored?", "yes_price": 52, "no_price": 49}},
-    {"event_ticker": "KXTOTAL-G2", "line": "total", "main_line": {"title": "Over 210.5 points scored", "yes_price": 50, "no_price": 51}},
-    {"event_ticker": "KXTOTAL-G1", "line": "total"}]}}  # fmt: skip
+    _line("KXSPREAD-G1", "spread", "Golden State wins by over 1.5 Points"),
+    _line("KXTOTAL-G2", "total", "Over 210.5 points scored"),
+    _line("KXTOTAL-G1", "total", "Over 229.5 points scored", main=False)]}}  # fmt: skip
+WINNERS = [{"event_ticker": "KXGAME-G2", "markets": []}, {"event_ticker": "KXGAME-G1", "markets": [{"ticker": "KX-MIN"}, {"ticker": "KX-GSW"}]}]
+POLY = [{"market_id": "8"}, {"market_id": "7", "title": "Timberwolves vs. Warriors"}]
 
 
-def _run(game=GAME, contracts=BOTH, summary=SUMMARY, finished=(), lines=LINES, prices=True, report=REPORT):
-    row = {**game, "identity": c._scheduled_game_identity(game), "contracts": contracts, "notes": []}
+def _run(game=GAME, contracts=BOTH, summary=SUMMARY, finished=(), lines=LINES, report=REPORT):
+    row = {**game, "identity": {**c._scheduled_game_identity(game), "sport": "nba"}, "contracts": contracts, "notes": []}
 
     def slate(params, over=None):
         over.extend(finished)
         return None, [] if finished else [row], [], []
 
-    def price(request):
-        if not prices:
-            return {"status": False, "message": "down"}
-        chance = {"kalshi": 0.5, "polymarket": 0.49}[request["params"]["venue"]]
-        return {"status": True, "data": {"yes": {"price": chance}}}
-
     with (
         patch.object(c, "_slate_contracts", side_effect=slate),
-        patch.object(c, "get_market_price", side_effect=price),
+        patch.object(c, "_search_kalshi", return_value=WINNERS),
+        patch.object(c, "_search_polymarket", return_value=POLY),
         patch.object(c, "get_game_lines", return_value=lines),
         patch("sports_skills._espn_base.espn_summary", return_value=summary),
         patch("sports_skills.nba.get_injuries", return_value=report),
@@ -85,11 +88,15 @@ def test_one_lookup_holds_what_a_preview_needs():
     assert home["last_games"] == [{"date": "2026-12-24T03:30Z", "game": "lost to LA Clippers 114-109, away"}]
     assert home["injuries"] == ["De'Anthony Melton (G): Out, Knee", "Stephen Curry (G): Day-To-Day"]
     assert data["past_meetings"] == [{"date": "2026-10-29T00:00Z", "score": "Golden State Warriors 119, Minnesota Timberwolves 114"}]
-    assert data["win_chance"] == {
-        "Polymarket": {"Golden State Warriors": "49%", "Minnesota Timberwolves": "51%"},
-        "Kalshi": {"Golden State Warriors": "50%", "Minnesota Timberwolves": "50%"},
-    }
-    assert data["lines"] == ["Golden State wins by over 1.5 Points: 48%", "Over 229.5 points scored: 52%"]
+    assert data["sport"] == "nba" and data["event_id"] == "9"
+
+
+def test_its_markets_are_this_game_and_one_line_each():
+    data = _run()["data"]
+    winner, spread = data["kalshi_markets"]
+    assert winner == WINNERS[1]
+    assert spread["event_ticker"] == "KXSPREAD-G1" and [m["ticker"] for m in spread["markets"]] == ["KXSPREAD-G1-1"]
+    assert data["polymarket_markets"] == [POLY[1]]
 
 
 def test_a_team_without_a_list_is_not_called_healthy():
@@ -100,10 +107,10 @@ def test_a_team_without_a_list_is_not_called_healthy():
 
 def test_what_could_not_be_read_is_said():
     down = {"status": False, "data": None, "message": "down"}
-    data = _run(summary=None, prices=False, lines=down, report=down)["data"]
-    assert "win_chance" not in data and "lines" not in data
+    data = _run(summary=None, contracts={}, lines=down, report=down)["data"]
+    assert "kalshi_markets" not in data and "polymarket_markets" not in data
     notes = " ".join(data["notes"])
-    assert "game page could not be read" in notes and "price could not be read" in notes and "No injury report" in notes
+    assert "game page could not be read" in notes and "No market could be read" in notes and "No injury report" in notes
 
 
 def test_a_game_that_is_over_is_not_previewed():

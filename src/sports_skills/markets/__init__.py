@@ -411,8 +411,8 @@ def get_game_preview(*, sport: str, query: str, date: str | None = None) -> dict
     """Everything a preview of one upcoming game needs, in one call.
 
     Both teams' records, season averages, last games, season leaders and injuries, their
-    earlier meetings this season, the chance to win on Polymarket and Kalshi, and the main
-    spread and total. Use it alone for "preview Lakers vs Suns" or "who wins tonight?".
+    earlier meetings this season, and its markets: the winner on Polymarket and Kalshi, the
+    main spread and total. Use it alone for "preview Lakers vs Suns" or "who wins tonight?".
 
     Args:
         sport: Sport key (nfl, nba, mlb, nhl, wnba, cfb, cbb).

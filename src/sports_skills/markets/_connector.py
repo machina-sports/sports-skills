@@ -9489,13 +9489,34 @@ def _preview_side(summary: dict, team: dict, hurt: list[dict]) -> dict:
     }
 
 
+def _preview_markets(game: dict) -> dict:
+    """One game's winner market on each venue, and Kalshi's main spread and total, one market each."""
+    sport, identity, contracts = game["identity"]["sport"], game["identity"], game.get("contracts") or {}
+    kalshi, polymarket = [], []
+    if event := (contracts.get("kalshi") or {}).get("event_ticker"):
+        series, meeting = event.split("-", 1)
+        kalshi = [row for row in _search_kalshi("", sport, series_ticker=series) if row["event_ticker"] == event]
+        lines = get_game_lines(
+            {"params": {"sport": sport, "query": identity["home"]["name"], "date": identity["venue_date"]}}
+        )
+        for row in (lines.get("data") or {}).get("kalshi") or []:
+            main = (row.get("main_line") or {}).get("title")
+            named = [market for market in row["markets"] if market["title"] == main]
+            if named and row["event_ticker"].split("-", 1)[-1] == meeting:
+                kalshi.append({**{key: row[key] for key in row if key != "main_line"}, "markets": named})
+    if market_id := (contracts.get("polymarket") or {}).get("market_id"):
+        rows = _search_polymarket(_matchup_query(identity), sport)
+        polymarket = [row for row in rows if row["market_id"] == market_id][:1]
+    return {"kalshi_markets": kalshi, "polymarket_markets": polymarket}
+
+
 @_one_kalshi_budget
 @_kalshi_gap_scope
 def get_game_preview(request_data: dict) -> dict:
     """Everything a preview of one game needs, in one call.
 
     Both teams' records, season averages, last games, leaders and injuries, their earlier
-    meetings this season, the chance to win on each venue, and the main spread and total.
+    meetings this season, and its markets: the winner on each venue, the main spread and total.
 
     Params:
         sport (str): Sport key (nfl, nba, mlb, nhl, wnba, cfb, cbb).
@@ -9521,27 +9542,18 @@ def get_game_preview(request_data: dict) -> dict:
             return _error(f"{_matchup(finished[-1])} is over, so there is nothing to preview. For a later game pass its date.")
         return _error(f"No {sport.upper()} game of '{query}' on this slate. For another day pass its date.")
     game = games[0]
-    identity, contracts = game["identity"], game.get("contracts") or {}
-    names = {side: identity[side]["name"] for side in ("home", "away")}
-    venues = [venue for venue in ("polymarket", "kalshi") if venue in contracts]
+    identity = game["identity"]
     calls = [
         functools.partial(espn_summary, _ESPN_SPORT_PATHS[sport], str(game["event_id"])),
-        functools.partial(get_game_lines, {"params": {"sport": sport, "query": names["home"], "date": date}}),
-    ]
-    calls += [
-        functools.partial(
-            get_market_price,
-            {"params": {"venue": venue, ("token_id" if venue == "polymarket" else "ticker"): contracts[venue]["home"]}},
-        )
-        for venue in venues
+        functools.partial(_preview_markets, game),
     ]
     # The game page names five injured players a team at most; the league's report names them all.
     report = getattr(_load_sport_module(sport), "get_injuries", None)
     if report:
         calls.append(report)
-    (summary, _), (lines, _), *prices = _run_parallel(calls)
+    (summary, _), (markets, exc), *reports = _run_parallel(calls)
     notes = []
-    hurt = (((prices.pop()[0] or {}).get("data") or {}).get("teams")) if report else None
+    hurt = ((reports[0][0] or {}).get("data") or {}).get("teams") if reports else None
     if hurt:
         notes.append("A player who is not in injuries is not confirmed healthy.")
     else:
@@ -9549,23 +9561,9 @@ def get_game_preview(request_data: dict) -> dict:
     if not summary:
         notes.append("The game page could not be read, so form, averages and earlier meetings are missing.")
         summary = {}
-    chances = {}
-    for venue, (price, _) in zip(venues, prices):
-        if not (price or {}).get("status"):
-            notes.append(f"{venue.capitalize()}'s price could not be read.")
-            continue
-        home = _whole_percent(price["data"]["yes"]["price"])
-        chances[venue.capitalize()] = {names["home"]: f"{home}%", names["away"]: f"{100 - home}%"}
-    if not venues:
-        notes.append(f"No winner market found for this game. {' '.join(game.get('notes') or [])}".strip())
-    meeting = str((contracts.get("kalshi") or {}).get("event_ticker")).split("-", 1)[-1]
-    main = [
-        f"{event['main_line']['title'].rstrip('?')}: {event['main_line']['yes_price']}%"
-        for event in ((lines or {}).get("data") or {}).get("kalshi") or []
-        if event.get("line") in ("spread", "total")
-        and event.get("main_line")
-        and event["event_ticker"].split("-", 1)[-1] == meeting
-    ]
+    if exc is not None or not any(markets.values()):
+        notes.append(" ".join(["No market could be read for this game.", *(game.get("notes") or [])]))
+        markets = {}
     meetings = []
     for series in summary.get("seasonseries") or []:
         for event in series.get("events") or []:
@@ -9579,6 +9577,7 @@ def get_game_preview(request_data: dict) -> dict:
     codes = (identity["away"]["abbreviation"], identity["home"]["abbreviation"])
     data = {
         "matchup": _matchup(game),
+        "sport": sport,
         "event_id": game["event_id"],
         "start_time": game.get("start_time"),
         "status": game.get("status"),
@@ -9589,8 +9588,7 @@ def get_game_preview(request_data: dict) -> dict:
         "away": _preview_side(summary, game["away"], hurt or []),
         "home": _preview_side(summary, game["home"], hurt or []),
         "past_meetings": meetings,
-        **({"win_chance": chances} if chances else {}),
-        **({"lines": main} if main else {}),
+        **{key: rows for key, rows in markets.items() if rows},
         "prices_read_at": _utc_now().isoformat(timespec="seconds"),
         "notes": notes,
     }
