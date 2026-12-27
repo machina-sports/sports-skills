@@ -141,7 +141,8 @@ def get_game_lines(
     Args:
         sport: "nba", "wnba", "nfl", "nhl", "mlb", "cbb", "cfb", "epl", "ucl", "laliga",
             "bundesliga", "seriea", "ligue1" or "mls".
-        query: Optional team name (e.g. "Lakers").
+        query: Optional team name (e.g. "Lakers"). For nba, wnba, nfl, nhl and mlb a code or a nickname
+            ("LAL", "Dubs", "MIN vs GSW") gets the lines the full name does, once the team's schedule names the game.
             For cfb and cbb, "Arizona State" is read as Kalshi's "Arizona St.", a side of the game
             ("Arizona State vs Washington" is that game's two schools), and "Arizona" gives Arizona's
             games, not Arizona St.'s. A mascot is fine too ("Washington Huskies"), and so is a bowl's
@@ -157,7 +158,8 @@ def get_game_lines(
 
     When a professional US team named has no open line, ``last_game`` and ``next_game`` say why: the game is over,
     with its score, or is still to come, with its winner prices in ``kalshi_moneyline``. On a day without a game the
-    lines are those of the team's next one, and the message says so.
+    lines are those of the team's next one, and the message says so; a day after the last game listed is not said
+    to have no game, since a season's page can leave out its playoffs.
     """
     return _get_game_lines(_req(sport=sport, query=query, line=line, date=date))
 

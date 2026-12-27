@@ -3242,7 +3242,19 @@ def get_game_lines(request_data: dict) -> dict:
 
     games, off = {}, ""
     if not events and not warnings and sport not in _COLLEGE:
-        games, off = _team_games(sport, query, date)
+        games, off, matchups = _team_games(sport, query, date)
+        if matchups:
+            # Kalshi titles a game by place ("Golden State"), so "GSW" or "Dubs" found none of its lines though
+            # the schedule had named the game: they are looked up by its teams and date instead.
+            every, _, warnings = _kalshi_lines(sport, "", "", series, "line")
+            every = [
+                event for event in every if _kalshi_event_date_pair(event["event_ticker"].partition("-")[2]) in matchups
+            ]
+            events = [event for event in every if not date or event["game_date"] == date]
+            dates = sorted({event["game_date"] for event in every if event["game_date"]})
+            if events:
+                # The answer the full name gets, which has the lines and no schedule.
+                games, off = {}, ""
     coming = games.get("next_game", {})
     if off:
         # "The spread tonight" was "not open yet" on a night the team did not play.
@@ -3373,22 +3385,39 @@ def _team_schedule(sport: str, team: str) -> dict:
     return (schedule or {}).get("data") or {}
 
 
-def _team_games(sport: str, query: str, date: str) -> tuple[dict, str]:
-    """``({"last_game": ..., "next_game": ...}, why the date asked has no game)`` of the team or the two teams named.
+def _team_games(sport: str, query: str, date: str) -> tuple[dict, str, set]:
+    """``({"last_game": ..., "next_game": ...}, why the date asked has no game, the games' Kalshi matchups)``.
 
-    From the first team's ESPN schedule; with a second team named, only the games between the two count. A game of
-    ``date`` takes the place of the last or the next one. A game to come has Kalshi's winner prices, when it is
-    listed. Empty without a schedule: the lines never fail with it.
+    Of the team or the two teams named, from the first team's ESPN schedule; with a second team named, only the
+    games between the two count. A game of ``date`` takes the place of the last or the next one. A game to come has
+    Kalshi's winner prices, when it is listed. The matchups are the ``(date, pair)`` of each game, as Kalshi's
+    tickers carry them, both ways round. Empty without a schedule: the lines never fail with it.
     """
     team, *others = [part.strip() for part in _SCHOOL_PAIR.split(query)[::2]]
     data = _team_schedule(sport, team) if team else {}
     last, coming = data.get("last_game"), data.get("next_game")
 
+    def plays(other, sides):
+        # "Warriors", or what the team lookups also read: "GSW", "Dubs".
+        rows = [
+            {"id": str(i), "displayName": t.get("name"), "abbreviation": t.get("abbreviation")}
+            for i, t in enumerate(sides)
+        ]
+        return any(set(_folded(other)) <= set(_folded(t.get("name"))) for t in sides) or bool(
+            _espn_base.match_team(_ESPN_SPORT_PATHS[sport], other, rows)[0]
+        )
+
     def usable(game):
         # ESPN's schedule can have an empty slot, with no teams and no status.
-        sides = {side.get("home_away"): (side.get("team") or {}).get("name") for side in (game or {}).get("competitors") or []}
-        named = all(any(set(_folded(other)) <= set(_folded(name)) for name in sides.values()) for other in others)
-        return bool(sides.get("home") and sides.get("away") and _venue_day(game.get("start_time")) and game.get("status") and named)
+        sides = {side.get("home_away"): side.get("team") or {} for side in (game or {}).get("competitors") or []}
+        named = all(plays(other, list(sides.values())) for other in others)
+        return bool(
+            (sides.get("home") or {}).get("name")
+            and (sides.get("away") or {}).get("name")
+            and _venue_day(game.get("start_time"))
+            and game.get("status")
+            and named
+        )
 
     def over(game):
         return game["status"] == "closed"
@@ -3413,9 +3442,12 @@ def _team_games(sport: str, query: str, date: str) -> tuple[dict, str]:
             last = next(game for game in reversed(that_day) if over(game))
         elif coming and that_day:
             off = f"The game on {date} is {that_day[0]['status']}: say so first. "
-        # Only between the two: a season's page can leave out its playoffs.
-        elif last and coming and _venue_day(last["start_time"]) < date < _venue_day(coming["start_time"]):
+        # Only between two listed games: a season's page can leave out its playoffs.
+        elif any(_venue_day(game["start_time"]) < date for game in games) and (
+            after := [game for game in games if _venue_day(game["start_time"]) > date]
+        ):
             off = f"{'These teams do not meet' if others else 'This team has no game'} on {date}: say so first. "
+            coming = next((game for game in after if not over(game) and not called_off(game)), coming)
 
     rows = {}
     for key, game in (("last_game", last), ("next_game", coming)):
@@ -3433,7 +3465,17 @@ def _team_games(sport: str, query: str, date: str) -> tuple[dict, str]:
             if winner := _kalshi_game_moneyline(events, sport, identity):
                 row["kalshi_moneyline"] = winner
         rows[key] = row
-    return rows, off
+    matchups = set()
+    for game in games:
+        sides = {side.get("home_away"): side.get("team") or {} for side in game["competitors"]}
+        away, home = (
+            _kalshi_team_code(sport, {"abbreviation": str(sides[side].get("abbreviation") or "").upper()})
+            for side in ("away", "home")
+        )
+        if away and home:
+            day = _venue_day(game["start_time"])
+            matchups |= {(day, away + home), (day, home + away)}
+    return rows, off, matchups
 
 
 def _neutral_pairs(sport: str, dates: set[str]) -> set[tuple[str, str]]:

@@ -2455,9 +2455,13 @@ def match_team(sport_path, text, rows, partial=True):
         fields = ("displayName", "shortDisplayName", "name", "location")
         return [t for t in rows if name and spelled(name) in {spelled(_team_words(t.get(field))) for field in fields}]
 
+    def within(name):
+        return [t for t in rows if name and f" {' '.join(name)} " in f" {' '.join(_team_words(t.get('displayName')))} "]
+
     coded = [t for t in rows if str(t.get("abbreviation") or "").casefold() == code]
-    part = [t for t in rows if words and f" {' '.join(words)} " in f" {' '.join(_team_words(t.get('displayName')))} "]
-    near = coded or called(words, tuple) or called(words, "".join) or called(said, tuple)
+    part = within(words)
+    # A row with only the full name (a schedule's team) still has the nickname's team in it.
+    near = coded or called(words, tuple) or called(words, "".join) or called(said, tuple) or within(said)
     if len({t["id"] for t in near}) == 1:
         return near[0], []
     if not near and len(part) == 1 and partial and sport_path not in _OTHER_COLLEGE_SPORT:
