@@ -160,6 +160,17 @@ def test_other_sports_matches_are_offered_as_alternatives(wiki):
     assert [a["qid"] for a in result["alternatives"]] == ["Q5000"]
 
 
+def test_everyone_with_the_same_name_is_an_alternative(wiki, monkeypatch):
+    """Live Wikidata listed one "Jonathan Jones" of American football second and the other eleventh (2026-12)."""
+    for i in range(6):
+        monkeypatch.setitem(ENTITIES, f"Q70{i}", PLAYER)
+    wiki["search"]["Vinicius"] = ["Q700", "Q5000", *["Q2"] * 9, "Q701", "Q702", "Q703", "Q704", "Q705"]
+    result = _find(name="Vinicius")
+    assert result["entity"]["qid"] == "Q700"
+    assert [a["qid"] for a in result["alternatives"]] == ["Q701", "Q702", "Q703", "Q704", "Q705"]
+    assert wiki["calls"][0]["limit"] == "20"
+
+
 def test_non_sports_name_fails_with_what_wikidata_offered(wiki):
     wiki["search"]["Arsenal station"] = ["Q4"]
     result = _find(name="Arsenal station")

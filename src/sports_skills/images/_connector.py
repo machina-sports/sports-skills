@@ -340,7 +340,11 @@ def _fetch_entities(qids, language):
     return {"entities": summaries}
 
 
-def _candidates(query, language, limit=8):
+# A common name has more entries than the few best matches, and the right player can be the eleventh.
+_SEARCH_DEPTH = 20
+
+
+def _candidates(query, language, limit=_SEARCH_DEPTH):
     """Wikidata search results as entity summaries, in Wikidata's relevance order; or an error dict."""
     url = _api_url(
         WIKIDATA_API,
@@ -425,7 +429,11 @@ def _resolve(name, qid, kind, language):
     matches = [e for e in found["entities"] if e["kind"] and (kind is None or e["kind"] == kind)]
     if not matches:
         return None, {"error": True, "message": _no_entity_message(name, kind, found["entities"])}
-    return matches[0], matches[1:4]
+    # Everyone with the same name is listed, however many, so a caller can tell that the name alone does not decide.
+    label = _fold(matches[0]["label"])
+    others = matches[1:]
+    namesakes = [e for e in others if _fold(e["label"]) == label]
+    return matches[0], namesakes + [e for e in others if e not in namesakes][: max(0, 3 - len(namesakes))]
 
 
 # ============================================================
