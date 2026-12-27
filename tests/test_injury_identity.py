@@ -22,6 +22,7 @@ def _payload():
                     {
                         "athlete": {"id": 3139477, "displayName": "Player A", "position": {"abbreviation": "QB"}},
                         "status": "Questionable",
+                        "date": "2026-10-10T18:05Z",
                         "type": {"description": "Ankle"},
                         "details": {"detail": "Sprain", "side": "Left", "returnDate": "2026-10-12"},
                     },
@@ -202,3 +203,9 @@ def test_empty_athlete_id_falls_back_to_links(athlete_id):
         "links": [{"href": "https://www.espn.com/mlb/player/_/id/33192/player-h"}],
     }
     assert _link_record(athlete)["athlete_id"] == "33192"
+
+
+def test_each_injury_says_when_it_was_last_reported():
+    records = _records(normalize_injuries(_payload()))
+    assert records[0]["reported_at"] == "2026-10-10T18:05Z"
+    assert [r["reported_at"] for r in records[1:]] == ["", ""]

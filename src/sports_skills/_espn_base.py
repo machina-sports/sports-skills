@@ -2773,6 +2773,8 @@ def normalize_injuries(data):
                     "detail": details.get("detail", ""),
                     "side": details.get("side", ""),
                     "return_date": details.get("returnDate", ""),
+                    # When ESPN last updated this entry, so a caller can tell new from old.
+                    "reported_at": inj.get("date") or "",
                     "athlete_id": athlete_id,
                     "identity_status": "provider-native" if athlete_id else "unresolved",
                     "id_namespace": "espn" if athlete_id else None,

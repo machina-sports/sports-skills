@@ -34,7 +34,7 @@ Sports people, teams and venues on Wikidata that match a name.
 | `limit` | int | 5 | 1 to 8 |
 | `language` | string | `en` | |
 
-Returns `entities`: each with `qid`, `label`, `description`, `kind`, `commons_category` and `wikidata_url`.
+Returns `entities`: each with `qid`, `label`, `description`, `kind`, `birth_year` (a person's, or null), `commons_category` and `wikidata_url`.
 
 ### get_image
 
