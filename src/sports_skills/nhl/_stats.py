@@ -673,6 +673,15 @@ def _attempt_counts(plays: list[dict[str, Any]], team_id: Any) -> dict[str, list
     return counts
 
 
+def _records_attempts(plays: list[dict[str, Any]]) -> bool:
+    """Whether a play-by-play logs every shot attempt with the skaters on the ice.
+
+    Older games carry only a summary (goals, shots on goal, penalties) whose plays have no
+    ``situationCode``; counting those would pass shots on goal off as all attempts.
+    """
+    return any(play.get("typeDescKey") in _ATTEMPTS and play.get("situationCode") for play in plays)
+
+
 @_guard
 def get_nhlstats_shot_attempts(request_data: dict[str, Any]) -> dict[str, Any]:
     params = request_data.get("params", {})
@@ -701,6 +710,12 @@ def get_nhlstats_shot_attempts(request_data: dict[str, Any]) -> dict[str, Any]:
         plays = _request(f"{_API_BASE}/gamecenter/{game['id']}/play-by-play", ttl=86400).get("plays")
         if not plays:
             raise _NhlStatsError(f"the NHL has no play-by-play for game {game['id']}")
+        if not _records_attempts(plays):
+            raise _NhlStatsError(
+                f"the NHL's play-by-play for game {game['id']} ({season}) does not record shot attempts: it is a summary of "
+                "goals, shots on goal and penalties without missed or blocked shots or the skaters on the ice, so its shot "
+                "attempts cannot be counted"
+            )
         counts = _attempt_counts(plays, own.get("id"))
         for key, (taken, allowed) in counts.items():
             totals[key][0] += taken
