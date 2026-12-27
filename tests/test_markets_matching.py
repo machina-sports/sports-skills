@@ -1008,35 +1008,53 @@ class TestKalshiAsOfCandleValidation:
 
 
 class TestPolymarketPriceHistoryRequest:
-    @patch("sports_skills.polymarket._connector._clob_request")
-    def test_bounded_window_sends_start_end_without_interval(self, mock_clob):
+    """Polymarket retired the CLOB's /prices-history (410); the Data API v2 has the prices now."""
+
+    @staticmethod
+    def _asked(params, *replies):
         from sports_skills import polymarket
 
-        mock_clob.return_value = {"history": []}
+        with patch("sports_skills.polymarket._connector._data_request", side_effect=list(replies) or [{"data": []}] * 2) as read:
+            result = polymarket.get_price_history(token_id="t1", **params)
+        assert all(call.args == ("/v2/prices-history",) for call in read.call_args_list)
+        return result, [call.kwargs["params"] for call in read.call_args_list]
 
-        result = polymarket.get_price_history(token_id="t1", start_time=100, end_time=1000, fidelity=60)
+    def test_a_window_is_asked_by_its_bounds_and_points_keep_their_shape(self):
+        reply = {"data": [{"timestamp": 160, "price": 0.415, "resolution_seconds": 60}]}
+        result, asked = self._asked({"start_time": 100, "end_time": 1000, "fidelity": 1}, reply)
+        assert asked == [{"token_id": "t1", "start": 100, "end": 1000, "bucket_seconds": 60}]
+        assert result["data"]["history"] == [{"t": 160, "p": 0.415}]
 
-        assert result["status"] is True
-        mock_clob.assert_called_once_with(
-            "/prices-history",
-            params={"market": "t1", "startTs": 100, "endTs": 1000, "fidelity": 60},
-            ttl=60,
-        )
+    def test_an_end_alone_gets_the_widest_start_the_provider_takes(self):
+        _, asked = self._asked({"end_time": 2_000_000})
+        assert asked[0]["start"] == 2_000_000 - 15 * 86400
 
-    @patch("sports_skills.polymarket._connector._clob_request")
-    def test_unbounded_keeps_interval_default(self, mock_clob):
-        from sports_skills import polymarket
+    def test_the_whole_life_is_read_in_buckets_that_reach_the_first_day(self):
+        # At 2 hours "max" silently began 30 days ago; at 12 hours it has the market's first day.
+        _, asked = self._asked({})
+        assert asked[0] == {"token_id": "t1", "interval": "max", "bucket_seconds": 43200}
 
-        mock_clob.return_value = {"history": []}
+    def test_a_preset_is_never_asked_finer_than_the_provider_allows(self):
+        assert self._asked({"interval": "1m", "fidelity": 1})[1][0]["bucket_seconds"] == 600
+        assert self._asked({"interval": "1w", "fidelity": 1})[1][0]["bucket_seconds"] == 300
+        assert self._asked({"interval": "1d", "fidelity": 1})[1][0]["bucket_seconds"] == 60
 
-        result = polymarket.get_price_history(token_id="t1")
+    def test_an_old_window_kept_only_in_coarser_points_is_read_again_without_a_size(self):
+        coarse = {"data": [{"timestamp": 500, "price": 0.3, "resolution_seconds": 43200}]}
+        result, asked = self._asked({"start_time": 100, "end_time": 1000, "fidelity": 1}, {"data": []}, coarse)
+        assert "bucket_seconds" not in asked[1]
+        assert result["data"]["history"] == [{"t": 500, "p": 0.3}]
 
-        assert result["status"] is True
-        mock_clob.assert_called_once_with(
-            "/prices-history",
-            params={"market": "t1", "interval": "max", "fidelity": 120},
-            ttl=60,
-        )
+
+class TestPolymarketPriceAsOf:
+    def test_a_past_price_is_the_last_one_at_or_before_the_time(self):
+        with patch(
+            "sports_skills.polymarket._connector._data_request",
+            return_value={"data": [{"timestamp": 990, "price": 0.445, "resolution_seconds": 0}]},
+        ) as read:
+            result = get_market_price({"params": {"venue": "polymarket", "token_id": "t1", "at_time": 1000}})
+        read.assert_called_once_with("/v2/prices-history", params={"token_id": "t1", "as_of": 1000}, ttl=60)
+        assert result["data"]["yes"] == {"price": 0.445, "at_time": 990}
 
 
 # ============================================================

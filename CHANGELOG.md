@@ -1,3 +1,13 @@
+## [Unreleased]
+
+### Added
+- **markets: `explain_price_move` says why a team's chance to win moved:** each swing of its price, with the score and the plays during it. One call finds the game, its market, the minute prices and the play-by-play.
+- **polymarket: `get_price_history` takes `as_of`** for the last price at or before a time.
+
+### Fixed
+- **polymarket: price history works again.** The old address was retired (410); prices now come from the Data API v2. This also restores `markets get_price_history` and `get_market_price --at_time` for Polymarket.
+- **markets: `get_plays_near_timestamp` finds football plays,** which are listed by drive.
+
 ## [0.45.44]
 
 0.45.10 to 0.45.43 were tagged but not published. Their changes, listed below, are first published in 0.45.44.

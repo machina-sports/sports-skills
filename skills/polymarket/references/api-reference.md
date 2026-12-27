@@ -15,7 +15,7 @@
 | `get_market_prices` | | token_id, token_ids | Current CLOB prices |
 | `get_order_book` | token_id | | Full order book |
 | `get_sports_market_types` | | | Valid market types |
-| `get_price_history` | token_id | interval, fidelity | Historical prices |
+| `get_price_history` | token_id | interval, fidelity, start_time, end_time, as_of | Historical prices |
 | `get_last_trade_price` | token_id | | Most recent trade |
 | `resolve_us_market` | | event_slug, event_id, market_slug, live_prices | Confirmed Polymarket US event for a global event: `matched`, `match_method` (`game_id` or `slug`), `reason`, `global_event`, `us_event` (url, moneyline_markets with per-side bid/ask/mid) |
 | `get_esports_events` | | query, limit, closed | Esports prediction markets (implied probabilities via outcome prices) |
