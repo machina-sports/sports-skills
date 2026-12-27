@@ -9451,6 +9451,152 @@ def _swing_view(leg, plays: list[tuple[int, dict]], codes: tuple[str, str]) -> d
     }
 
 
+def _preview_side(summary: dict, team: dict, hurt: list[dict]) -> dict:
+    """One team's half of a game page before the game: records, averages, form, leaders, injuries."""
+    team_id = str(team.get("id"))
+
+    def of_team(rows):
+        return next((row for row in rows or [] if str((row.get("team") or row).get("id")) == team_id), {})
+
+    competition = ((summary.get("header") or {}).get("competitions") or [{}])[0]
+    records = of_team([{"team": {"id": side.get("id")}, **side} for side in competition.get("competitors") or []])
+    form = []
+    for event in of_team(summary.get("lastFiveGames")).get("events") or []:
+        result = {"W": "beat", "L": "lost to"}.get(event.get("gameResult"), "drew with")
+        opponent, place = (event.get("opponent") or {}).get("displayName", ""), "away" if event.get("atVs") == "@" else "home"
+        form.append({"date": event.get("gameDate"), "game": f"{result} {opponent} {event.get('score')}, {place}"})
+    leaders = [
+        f"{row.get('displayName')}: {(top[0].get('athlete') or {}).get('displayName')}, {top[0].get('displayValue')}"
+        for row in of_team(summary.get("leaders")).get("leaders") or []
+        if (top := row.get("leaders"))
+    ]
+    return {
+        "name": team.get("name"),
+        "records": {row.get("type"): row.get("summary") or row.get("displayValue") for row in records.get("record") or []}
+        or {"total": team.get("record")},
+        "season": {
+            row.get("label") or row.get("name"): row.get("displayValue")
+            for row in of_team((summary.get("boxscore") or {}).get("teams")).get("statistics") or []
+        },
+        "last_games": form,
+        "leaders": leaders,
+        "injuries": [
+            f"{row['name']} ({row['position']}): {row['status']}" + (f", {row['type']}" if row["type"] else "")
+            for club in hurt
+            if club["team_id"] == team_id
+            for row in club["injuries"]
+        ],
+    }
+
+
+@_one_kalshi_budget
+@_kalshi_gap_scope
+def get_game_preview(request_data: dict) -> dict:
+    """Everything a preview of one game needs, in one call.
+
+    Both teams' records, season averages, last games, leaders and injuries, their earlier
+    meetings this season, the chance to win on each venue, and the main spread and total.
+
+    Params:
+        sport (str): Sport key (nfl, nba, mlb, nhl, wnba, cfb, cbb).
+        query (str): One of the two teams.
+        date (str): Optional YYYY-MM-DD, for a game that is not on the current slate.
+    """
+    from sports_skills._espn_base import espn_summary
+
+    params = request_data.get("params", {})
+    sport = str(params.get("sport") or "").lower()
+    query = str(params.get("query") or "").strip()
+    date = params.get("date") or None
+    if sport not in _ESPN_SPORT_PATHS:
+        return _error(f"Unknown sport '{sport}'. Available: {', '.join(sorted(_ESPN_SPORT_PATHS))}")
+    if not query:
+        return _error("query is required: one of the two teams")
+    finished: list[dict] = []
+    err, games, warnings, _ = _slate_contracts({"sport": sport, "query": query, "date": date}, finished)
+    if err:
+        return _error(err["message"])
+    if not games:
+        if finished:
+            return _error(f"{_matchup(finished[-1])} is over, so there is nothing to preview. For a later game pass its date.")
+        return _error(f"No {sport.upper()} game of '{query}' on this slate. For another day pass its date.")
+    game = games[0]
+    identity, contracts = game["identity"], game.get("contracts") or {}
+    names = {side: identity[side]["name"] for side in ("home", "away")}
+    venues = [venue for venue in ("polymarket", "kalshi") if venue in contracts]
+    calls = [
+        functools.partial(espn_summary, _ESPN_SPORT_PATHS[sport], str(game["event_id"])),
+        functools.partial(get_game_lines, {"params": {"sport": sport, "query": names["home"], "date": date}}),
+    ]
+    calls += [
+        functools.partial(
+            get_market_price,
+            {"params": {"venue": venue, ("token_id" if venue == "polymarket" else "ticker"): contracts[venue]["home"]}},
+        )
+        for venue in venues
+    ]
+    # The game page names five injured players a team at most; the league's report names them all.
+    report = getattr(_load_sport_module(sport), "get_injuries", None)
+    if report:
+        calls.append(report)
+    (summary, _), (lines, _), *prices = _run_parallel(calls)
+    notes = []
+    hurt = (((prices.pop()[0] or {}).get("data") or {}).get("teams")) if report else None
+    if hurt:
+        notes.append("A player who is not in injuries is not confirmed healthy.")
+    else:
+        notes.append("No injury report could be read for this game, so nothing here says who is out.")
+    if not summary:
+        notes.append("The game page could not be read, so form, averages and earlier meetings are missing.")
+        summary = {}
+    chances = {}
+    for venue, (price, _) in zip(venues, prices):
+        if not (price or {}).get("status"):
+            notes.append(f"{venue.capitalize()}'s price could not be read.")
+            continue
+        home = _whole_percent(price["data"]["yes"]["price"])
+        chances[venue.capitalize()] = {names["home"]: f"{home}%", names["away"]: f"{100 - home}%"}
+    if not venues:
+        notes.append(f"No winner market found for this game. {' '.join(game.get('notes') or [])}".strip())
+    meeting = str((contracts.get("kalshi") or {}).get("event_ticker")).split("-", 1)[-1]
+    main = [
+        f"{event['main_line']['title'].rstrip('?')}: {event['main_line']['yes_price']}%"
+        for event in ((lines or {}).get("data") or {}).get("kalshi") or []
+        if event.get("line") in ("spread", "total")
+        and event.get("main_line")
+        and event["event_ticker"].split("-", 1)[-1] == meeting
+    ]
+    meetings = []
+    for series in summary.get("seasonseries") or []:
+        for event in series.get("events") or []:
+            if event.get("status") == "post" and not any(event.get("date") == one["date"] for one in meetings):
+                sides = sorted(event.get("competitors") or [], key=lambda side: -(_finite(side.get("score")) or 0))
+                score = ", ".join(f"{(side.get('team') or {}).get('displayName')} {side.get('score')}" for side in sides)
+                meetings.append({"date": event.get("date"), "score": score})
+    started = game.get("status") in _STARTED
+    if started:
+        notes.append("The game is under way, so its prices follow the score.")
+    codes = (identity["away"]["abbreviation"], identity["home"]["abbreviation"])
+    data = {
+        "matchup": _matchup(game),
+        "event_id": game["event_id"],
+        "start_time": game.get("start_time"),
+        "status": game.get("status"),
+        **({"score": f"{codes[0]} {game['away'].get('score')}, {codes[1]} {game['home'].get('score')}"} if started else {}),
+        "venue": ((summary.get("gameInfo") or {}).get("venue") or {}).get("fullName"),
+        "broadcasts": game.get("broadcasts") or [],
+        **({"event_note": game["event_note"]} if game.get("event_note") else {}),
+        "away": _preview_side(summary, game["away"], hurt or []),
+        "home": _preview_side(summary, game["home"], hurt or []),
+        "past_meetings": meetings,
+        **({"win_chance": chances} if chances else {}),
+        **({"lines": main} if main else {}),
+        "prices_read_at": _utc_now().isoformat(timespec="seconds"),
+        "notes": notes,
+    }
+    return _success_partial(data, warnings, f"Preview of {_matchup(game)}")
+
+
 @_one_kalshi_budget
 @_kalshi_gap_scope
 def explain_price_move(request_data: dict) -> dict:

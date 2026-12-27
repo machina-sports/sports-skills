@@ -288,6 +288,7 @@ _REGISTRY = {
             "optional": ["ticker", "token_id", "interval", "start_time", "end_time"],
         },
         "explain_price_move": {"required": ["sport", "query"], "optional": ["venue", "since", "date"]},
+        "get_game_preview": {"required": ["sport", "query"], "optional": ["date"]},
         "get_mock_tick": {
             "required": ["mock_file_path"],
             "optional": ["interval_seconds"],
