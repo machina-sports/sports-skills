@@ -440,9 +440,14 @@ def espn_player_status(sport_path, params, get_team_schedule, get_official_repor
             players = []
     if err:
         return err
-    # A player found under exactly the name asked keeps it; otherwise the name may be a team's ("Kings", "Sox").
-    wanted = _player_key(name)[0]
-    if not any(_player_key(p["name"])[0] == wanted for p in players):
+    # A player with every word asked as a word of their name keeps it ("Washington", "KC"); a hit that only
+    # starts like a word asked ("Kingston" for "Kings") leaves the name to be a team's ("Kings", "Sox").
+    wanted = set(" ".join(_player_key(name)).split())
+
+    def says(player):
+        return wanted <= set(" ".join(_player_key(player["name"])).split())
+
+    if wanted and not any(says(p) for p in players):
         team = _named_team(sport_path, name, partial=not players)
         if team:
             return team

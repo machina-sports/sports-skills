@@ -307,3 +307,26 @@ def test_a_code_gets_the_lines_in_another_league_too(warriors, asked):
     expected = markets.get_game_lines(sport="nfl", query="Houston", line="spread")
     assert [event["event_ticker"] for event in expected["data"]["kalshi"]] == [spread["event_ticker"]]
     assert markets.get_game_lines(sport="nfl", query=asked, line="spread") == expected
+
+
+@pytest.mark.parametrize("read", ["failed", "in part"])
+@pytest.mark.parametrize("params", [{}, {"date": "2026-12-27"}, {"date": "2026-12-26"}])
+def test_a_list_that_fails_on_the_second_read_is_not_said_to_be_closed(warriors, monkeypatch, read, params):
+    """The lines of a game named by code are read again by its teams: a gap in that read is no closed line."""
+    series = warriors(LAST, NEXT, last=LAST, coming=NEXT)
+    series.update(KXNBASPREAD=[SPREAD, ELSEWHERE], KXNBATOTAL=[TOTAL])
+    fetch, reads = kalshi._fetch_events_paged, {}
+
+    def second_fails(query, max_events, ttl=60, report=None, budget=None):
+        name = query["series_ticker"]
+        reads[name] = reads.get(name, 0) + 1
+        if name != "KXNBAGAME" and reads[name] > 1:
+            return ([ELSEWHERE] if read == "in part" else []), {"error": True, "message": "HTTP 429"}
+        return fetch(query, max_events, ttl, report, budget)
+
+    monkeypatch.setattr(kalshi, "_fetch_events_paged", second_fails)
+    result = markets.get_game_lines(sport="nba", query="GSW", **params)
+    assert reads["KXNBASPREAD"] == 2 and reads["KXNBATOTAL"] == 2
+    assert result["status"] is True and result["data"]["kalshi"] == []
+    assert "not open yet" not in result["message"] and "do not say the line is not open" in result["message"]
+    assert result["data"]["warnings"] and result["data"]["next_game"]["name"] == NEXT["name"]

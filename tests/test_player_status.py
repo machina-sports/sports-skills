@@ -837,3 +837,71 @@ def test_a_players_full_name_never_reads_the_team_list(ask, sport, name, hits, t
 def test_part_of_a_name_still_finds_the_player(ask, sport, name, hits, teams, expected):
     out = ask(hits, name=name, sport=sport, league=_league_pages(teams, MLB_INJURIES))
     assert out["player"]["player_id"] == expected
+
+
+WAS, DAL = (
+    {"id": "27", "name": "Washington Wizards", "abbreviation": "WSH"},
+    {"id": "6", "name": "Dallas Cowboys", "abbreviation": "DAL"},
+)
+CITY_TEAMS = {
+    "basketball/nba": _teams(
+        ("27", "Washington", "Wizards", "WSH"),
+        ("13", "Los Angeles", "Lakers", "LAL"),
+        ("12", "LA", "Clippers", "LAC"),
+        ("23", "Sacramento", "Kings", "SAC"),
+    ),
+    "football/nfl": _teams(
+        ("28", "Washington", "Commanders", "WSH"),
+        ("6", "Dallas", "Cowboys", "DAL"),
+        ("12", "Kansas City", "Chiefs", "KC"),
+        ("30", "Jacksonville", "Jaguars", "JAX"),
+    ),
+    "basketball/wnba": _teams(("4", "Chicago", "Sky", "CHI"), ("8", "Las Vegas", "Aces", "LV")),
+}
+
+
+@pytest.mark.parametrize(
+    ("sport", "name", "hit"),
+    [
+        # A surname or a first name alone is a player's, even when a team has it too.
+        ("basketball/nba", "Washington", _found("1", "P.J. Washington", WAS)),
+        ("football/nfl", "Washington", _found("1", "Parker Washington", DAL)),
+        ("football/nfl", "Dallas", _found("1", "Dallas Goedert", WAS)),
+        ("football/nfl", "KC", _found("1", "KC Concepcion", DAL)),
+        ("basketball/nba", "LeBron", _found("1", "LeBron James", WAS)),
+        ("basketball/nba", "Curry", _found("1", "Stephen Curry", WAS)),
+        ("football/nfl", "Jordan", _found("1", "Jordan Love", DAL)),
+    ],
+)
+def test_a_player_with_the_word_asked_is_kept_without_reading_the_teams(ask, sport, name, hit):
+    read = []
+    out = ask([hit], name=name, sport=sport, league=_league_pages(CITY_TEAMS[sport], {"injuries": []}, read))
+    assert out["player"]["player_id"] == "1"
+    assert "teams" not in read
+
+
+@pytest.mark.parametrize(
+    ("sport", "name", "hit", "team"),
+    [
+        # Each hit only has the name asked inside a word of its own: the name is the team's.
+        (
+            "basketball/wnba",
+            "Sky",
+            _found("1", "Skylar Diggins", {"id": "8", "name": "Las Vegas Aces", "abbreviation": "LV"}),
+            "Chicago Sky",
+        ),
+        ("basketball/nba", "SAC", _found("1", "Zaccharie Risacher", WAS), "Sacramento Kings"),
+        ("basketball/nba", "LA", _found("1", "Klay Thompson", WAS), None),
+    ],
+)
+def test_a_hit_without_the_word_asked_leaves_the_name_to_a_team(ask, sport, name, hit, team):
+    out = ask([hit], name=name, sport=sport, league=_league_pages(CITY_TEAMS[sport], {"injuries": []}))
+    if team:
+        assert (out["player"], out["team"]) == (None, team)
+    else:
+        # "LA" is two teams: it says which, and asks for one.
+        assert (
+            out["error"] is True
+            and "Los Angeles Lakers (13)" in out["message"]
+            and "LA Clippers (12)" in out["message"]
+        )
