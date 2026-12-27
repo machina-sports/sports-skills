@@ -2076,6 +2076,39 @@ def test_a_non_college_listing_is_still_taken_by_its_title():
     assert market["yes_cents"] == 68.0
 
 
+@pytest.mark.parametrize(
+    "away,home,day,title,ticker",
+    [
+        (("GS", "Golden State"), ("LAC", "LA"), 23, "Golden State vs Los Angeles C", "GSWLAC-LAC"),
+        (("LAC", "LA"), ("GS", "Golden State"), 23, "Los Angeles C vs Golden State", "LACGSW-GSW"),
+        (("DEN", "Denver"), ("LAC", "LA"), 21, "Denver vs Los Angeles C", "DENLAC-LAC"),
+    ],
+)
+def test_the_clippers_are_found_though_espn_puts_them_in_la(away, home, day, title, ticker):
+    """ESPN's location for the Clippers is "LA", which no Kalshi title says; ESPN and Kalshi also code teams apart."""
+    from datetime import datetime, timezone
+
+    from sports_skills.markets._connector import _resolve_kalshi_game_market
+
+    pair, home_code = ticker.split("-")
+    sides = (pair[: -len(home_code)], home_code)
+    listing = [
+        {**_winner_market(f"26DEC{day}{pair}", side, 50, series="KXNBAGAME"), "event_title": title} for side in sides
+    ]
+
+    def search(series, query, status, **_):
+        return [m for m in listing if query in m["event_title"].lower().split(" vs ")[1]]
+
+    with patch("sports_skills.markets._connector._kalshi_game_search", side_effect=search):
+        market = _resolve_kalshi_game_market(
+            "nba",
+            {"abbrev": home[0], "location": home[1]},
+            {"abbrev": away[0], "location": away[1]},
+            datetime(2026, 12, day + 1, 3, 30, tzinfo=timezone.utc),
+        )
+    assert market and market["ticker"] == f"KXNBAGAME-26DEC{day}{ticker}"
+
+
 class TestResolveGameMarketCrossSport:
     @pytest.mark.parametrize(
         "sport,series,home_abbr,home_name,home_loc,away_abbr,away_name,away_loc,pair",

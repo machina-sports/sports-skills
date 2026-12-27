@@ -9015,10 +9015,15 @@ def _resolve_kalshi_game_market(
     if not game_series:
         return None
 
-    home_abbr = str(home.get("abbrev", "")).upper()
-    away_abbr = str(away.get("abbrev", "")).upper()
-    home_loc = str(home.get("location", "")).lower()
-    away_loc = str(away.get("location", "")).lower()
+    codes = _KALSHI_TEAM_CODES.get(sport, {})
+    home_abbr, away_abbr = (
+        codes.get(code, code) for code in (str(team.get("abbrev", "")).upper() for team in (home, away))
+    )
+    # ESPN's location for the Clippers is "LA"; Kalshi writes it out.
+    home_loc, away_loc = (
+        "los angeles" if place == "la" else place
+        for place in (str(team.get("location", "")).lower() for team in (home, away))
+    )
     espn_pair = f"{away_abbr}{home_abbr}"
 
     # Collect matching events across ALL requested statuses before choosing —
