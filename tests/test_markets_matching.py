@@ -1011,31 +1011,51 @@ class TestPolymarketPriceHistoryRequest:
     """Polymarket retired the CLOB's /prices-history (410); the Data API v2 has the prices now."""
 
     @staticmethod
-    def _asked(params, *replies, market=None, token_id="t1"):
+    def _asked(params, *replies, markets=None, token_id="t1"):
         from sports_skills import polymarket
 
-        market = market or {"minimum_tick_size": 0.01}
+        markets = list(markets) if markets is not None else [[{"id": "1", "slug": "m"}]]
         with (
             patch("sports_skills.polymarket._connector._data_request", side_effect=list(replies) or [{"data": []}] * 2) as read,
-            patch("sports_skills.polymarket._connector._clob_request", return_value=market) as tick,
+            patch("sports_skills.polymarket._connector._gamma_request", side_effect=markets) as gamma,
         ):
             result = polymarket.get_price_history(token_id=token_id, **params)
         assert all(call.args == ("/v2/prices-history",) for call in read.call_args_list)
-        assert all(call.args == ("/tick-size",) and call.kwargs["params"] == {"token_id": token_id} for call in tick.call_args_list)
-        return result, [call.kwargs["params"] for call in read.call_args_list], tick.call_count
+        asked = [call.kwargs["params"] for call in gamma.call_args_list]
+        assert all(call.args == ("/markets",) for call in gamma.call_args_list)
+        assert asked == [{"clob_token_ids": token_id, "closed": c} for c in ("false", "true")][: len(asked)]
+        return result, [call.kwargs["params"] for call in read.call_args_list], len(asked)
 
-    def test_an_id_that_is_no_markets_token_is_an_error(self):
-        # The Data API answers any id with an empty list; the CLOB has a tick size for every market's token.
-        gone = {"error": True, "status_code": 404, "message": '{"error":"market not found"}'}
-        result, _, ticks = self._asked({"start_time": 100, "end_time": 1000}, {"data": []}, {"data": []}, market=gone, token_id="12345")
-        assert result["status"] is False and ticks == 1
-        assert result["message"] == "No Polymarket market has the token id '12345'. Take it from a market's clob_token_ids."
+    _EMPTY = ({"start_time": 100, "end_time": 1000}, {"data": []}, {"data": []})
+    _GONE = "No Polymarket market has the token id '{}'. Take it from a market's clob_token_ids."
 
-    def test_a_market_with_no_trades_in_the_window_is_still_an_empty_success(self):
-        result, _, ticks = self._asked({"start_time": 100, "end_time": 1000}, {"data": []}, {"data": []})
-        assert result["status"] is True and result["data"]["history"] == [] and ticks == 1
-        down = {"error": True, "status_code": 503, "message": "down"}
-        assert self._asked({"start_time": 100, "end_time": 1000}, {"data": []}, {"data": []}, market=down)[0]["status"] is True
+    @pytest.mark.parametrize(
+        "token_id, markets",
+        [
+            ("12345", [[], []]),  # neither the open nor the closed markets have it
+            ("bad-token", [{"error": True, "status_code": 422, "message": '{"error":"invalid clob token ids"}'}]),
+        ],
+    )
+    def test_an_id_that_is_no_markets_token_is_an_error(self, token_id, markets):
+        # The Data API answers any id with an empty list.
+        result, _, checks = self._asked(*self._EMPTY, markets=markets, token_id=token_id)
+        assert result["status"] is False and result["message"] == self._GONE.format(token_id)
+        assert checks == len(markets)
+
+    @pytest.mark.parametrize(
+        "markets, checks",
+        [
+            ([[{"id": "1", "slug": "open"}]], 1),
+            # A market closed years ago is only listed when closed ones are asked for.
+            ([[], [{"id": "2", "slug": "four-will-the-canadiens-or-lightning-win-the-stanley-cup-finals"}]], 2),
+            ([{"error": True, "message": "timed out"}], 1),
+            ([{"error": True, "status_code": 429, "message": "slow down"}], 1),
+            ([[], {"error": True, "status_code": 500, "message": "down"}], 2),
+        ],
+    )
+    def test_a_market_with_no_trades_or_a_check_that_fails_is_still_an_empty_success(self, markets, checks):
+        result, _, asked = self._asked(*self._EMPTY, markets=markets)
+        assert result["status"] is True and result["data"]["history"] == [] and asked == checks
 
     def test_a_history_with_points_asks_nothing_more(self):
         reply = {"data": [{"timestamp": 160, "price": 0.415, "resolution_seconds": 60}]}
