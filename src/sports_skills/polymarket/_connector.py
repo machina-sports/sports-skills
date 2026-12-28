@@ -398,6 +398,8 @@ _SHAPES = (
     ("clob", re.compile(r"/price"), _priced("price", zero_ok=True)),
     ("clob", re.compile(r"/prices"), _object(_touches, "an object of 'BUY' and 'SELL' prices by token")),
     ("clob", re.compile(r"/last-trade-price"), _priced("price", zero_ok=True)),
+    # Any market, open or closed, has a tick size; an id that is no market's token is a 404.
+    ("clob", re.compile(r"/tick-size"), _object(lambda d: _exact(d.get("minimum_tick_size")) is not None, "an object with a 'minimum_tick_size'")),
     ("clob", re.compile(r"/books"), _rows(None, lambda row: _book(row) and _has_any("asset_id")(row), "order books with an asset id")),
     ("clob", re.compile(r"/book"), ("an order book with 'bids' and 'asks' levels", _book)),
     (
@@ -1840,6 +1842,9 @@ def get_price_history(request_data):
             return err
 
         history = [{"t": row["timestamp"], "p": row["price"]} for row in response["data"]]
+        # The Data API sends an empty list for any id: only a market's token is a market with no trades here.
+        if not history and _clob("/tick-size", params={"token_id": token_id}, ttl=3600).get("status_code") == 404:
+            return _error(f"No Polymarket market has the token id '{token_id}'. Take it from a market's clob_token_ids.")
         return _success(
             {"history": history, "count": len(history), "token_id": token_id},
             f"Retrieved {len(history)} price data points",

@@ -1011,27 +1011,49 @@ class TestPolymarketPriceHistoryRequest:
     """Polymarket retired the CLOB's /prices-history (410); the Data API v2 has the prices now."""
 
     @staticmethod
-    def _asked(params, *replies):
+    def _asked(params, *replies, market=None, token_id="t1"):
         from sports_skills import polymarket
 
-        with patch("sports_skills.polymarket._connector._data_request", side_effect=list(replies) or [{"data": []}] * 2) as read:
-            result = polymarket.get_price_history(token_id="t1", **params)
+        market = market or {"minimum_tick_size": 0.01}
+        with (
+            patch("sports_skills.polymarket._connector._data_request", side_effect=list(replies) or [{"data": []}] * 2) as read,
+            patch("sports_skills.polymarket._connector._clob_request", return_value=market) as tick,
+        ):
+            result = polymarket.get_price_history(token_id=token_id, **params)
         assert all(call.args == ("/v2/prices-history",) for call in read.call_args_list)
-        return result, [call.kwargs["params"] for call in read.call_args_list]
+        assert all(call.args == ("/tick-size",) and call.kwargs["params"] == {"token_id": token_id} for call in tick.call_args_list)
+        return result, [call.kwargs["params"] for call in read.call_args_list], tick.call_count
+
+    def test_an_id_that_is_no_markets_token_is_an_error(self):
+        # The Data API answers any id with an empty list; the CLOB has a tick size for every market's token.
+        gone = {"error": True, "status_code": 404, "message": '{"error":"market not found"}'}
+        result, _, ticks = self._asked({"start_time": 100, "end_time": 1000}, {"data": []}, {"data": []}, market=gone, token_id="12345")
+        assert result["status"] is False and ticks == 1
+        assert result["message"] == "No Polymarket market has the token id '12345'. Take it from a market's clob_token_ids."
+
+    def test_a_market_with_no_trades_in_the_window_is_still_an_empty_success(self):
+        result, _, ticks = self._asked({"start_time": 100, "end_time": 1000}, {"data": []}, {"data": []})
+        assert result["status"] is True and result["data"]["history"] == [] and ticks == 1
+        down = {"error": True, "status_code": 503, "message": "down"}
+        assert self._asked({"start_time": 100, "end_time": 1000}, {"data": []}, {"data": []}, market=down)[0]["status"] is True
+
+    def test_a_history_with_points_asks_nothing_more(self):
+        reply = {"data": [{"timestamp": 160, "price": 0.415, "resolution_seconds": 60}]}
+        assert self._asked({"start_time": 100, "end_time": 1000, "fidelity": 1}, reply)[2] == 0
 
     def test_a_window_is_asked_by_its_bounds_and_points_keep_their_shape(self):
         reply = {"data": [{"timestamp": 160, "price": 0.415, "resolution_seconds": 60}]}
-        result, asked = self._asked({"start_time": 100, "end_time": 1000, "fidelity": 1}, reply)
+        result, asked, _ = self._asked({"start_time": 100, "end_time": 1000, "fidelity": 1}, reply)
         assert asked == [{"token_id": "t1", "start": 100, "end": 1000, "bucket_seconds": 60}]
         assert result["data"]["history"] == [{"t": 160, "p": 0.415}]
 
     def test_an_end_alone_gets_the_widest_start_the_provider_takes(self):
-        _, asked = self._asked({"end_time": 2_000_000})
+        _, asked, _ = self._asked({"end_time": 2_000_000})
         assert asked[0]["start"] == 2_000_000 - 15 * 86400
 
     def test_the_whole_life_is_read_in_buckets_that_reach_the_first_day(self):
         # At 2 hours "max" silently began 30 days ago; at 12 hours it has the market's first day.
-        _, asked = self._asked({})
+        _, asked, _ = self._asked({})
         assert asked[0] == {"token_id": "t1", "interval": "max", "bucket_seconds": 43200}
 
     def test_a_preset_is_never_asked_finer_than_the_provider_allows(self):
@@ -1041,7 +1063,7 @@ class TestPolymarketPriceHistoryRequest:
 
     def test_an_old_window_kept_only_in_coarser_points_is_read_again_without_a_size(self):
         coarse = {"data": [{"timestamp": 500, "price": 0.3, "resolution_seconds": 43200}]}
-        result, asked = self._asked({"start_time": 100, "end_time": 1000, "fidelity": 1}, {"data": []}, coarse)
+        result, asked, _ = self._asked({"start_time": 100, "end_time": 1000, "fidelity": 1}, {"data": []}, coarse)
         assert "bucket_seconds" not in asked[1]
         assert result["data"]["history"] == [{"t": 500, "p": 0.3}]
 
