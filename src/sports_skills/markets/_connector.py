@@ -9041,16 +9041,28 @@ def _resolve_kalshi_game_market(
     if not events:
         return _unresolved(report)
 
+    # The day a Kalshi ticker carries is the game's venue day, as on the board.
+    day = _venue_day(start_utc.isoformat()) if start_utc is not None else ""
     candidates = []
     for ev in events.values():
         start, pair, _game_num = _parse_kalshi_event_tail(ev["event_ticker"])
+        listed_day = _kalshi_event_date_pair(ev["event_ticker"].rsplit("-", 1)[-1])[0]
+        if day and listed_day and listed_day != day:
+            continue
         title = str(ev["title"]).lower()
         pair_match = pair == espn_pair if pair else False
         title_match = bool(home_loc) and bool(away_loc) and home_loc in title and away_loc in title
         if not (pair_match or title_match):
             continue
-        candidates.append((ev, start, pair))
+        candidates.append((ev, start, pair, pair_match))
 
+    # The team pair names the game. A title holding both places only stands in for codes
+    # the pair does not settle (ESPN's CHW is Kalshi's CWS), never for another club's.
+    if any(c[3] for c in candidates):
+        candidates = [c for c in candidates if c[3]]
+    else:
+        candidates = [c for c in candidates if not _names_another_club(sport, c[0], (home, away))]
+    candidates = [c[:3] for c in candidates]
     if not candidates:
         return _unresolved(report)
 
@@ -9116,6 +9128,31 @@ def _resolve_kalshi_game_market(
         "yes_cents": round(yes_cents, 1),
         "market_start": market_start.isoformat().replace("+00:00", "Z") if market_start else None,
     }
+
+
+def _league_teams(sport: str) -> list[dict]:
+    """ESPN's teams of the league, as ``get_teams`` reads them (one cached read); ``[]`` when it cannot be read."""
+    return _espn_base._team_list(_espn_base.espn_request(_ESPN_SPORT_PATHS[sport], "teams", {"limit": 1000}))
+
+
+def _names_another_club(sport: str, event: dict, teams: tuple) -> bool:
+    """Whether a market of the listing is a club of the league other than the game's two.
+
+    A code is read as ESPN writes it (Kalshi's CWS is ESPN's CHW); one that no club
+    of ESPN's team list has, or a list that cannot be read, names no other club.
+    """
+    path = _ESPN_SPORT_PATHS.get(sport, "")
+    aliases = _espn_base._TEAM_CODE_ALIASES.get(path, {})
+    kalshi = {v: k for k, v in _KALSHI_TEAM_CODES.get(sport, {}).items()}
+
+    def espn_code(code):
+        code = kalshi.get(code.upper(), code).casefold()
+        return aliases.get(code, code)
+
+    own = {espn_code(str(team.get("abbrev", ""))) for team in teams}
+    others = {espn_code(str(row.get("abbreviation") or "")) for row in _league_teams(sport)} - own
+    codes = {espn_code(str(m.get("ticker", "")).rsplit("-", 1)[-1]) for m in event.get("markets") or []}
+    return bool(codes & others)
 
 
 def _college_home_market(sport: str, names: dict, start_utc, statuses: tuple, warnings: list | None) -> dict | None:
