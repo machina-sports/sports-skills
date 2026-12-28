@@ -1792,21 +1792,6 @@ _HISTORY_MAX_SPAN = 15 * 86400
 _HISTORY_MIN_BUCKET = {"1w": 300, "1m": 600, "max": 43200}
 
 
-def _no_market_has(token_id) -> bool:
-    """Whether Gamma says that no market, open or closed, has the token id; a failed read says nothing.
-
-    Gamma lists open markets by default and closed ones with ``closed=true`` only, and refuses
-    an id that cannot be a token (422).
-    """
-    for closed in ("false", "true"):
-        reply = _gamma("/markets", params={"clob_token_ids": token_id, "closed": closed})
-        if isinstance(reply, dict) and reply.get("error"):
-            return reply.get("status_code") == 422
-        if (reply.get("markets") if isinstance(reply, dict) else reply) != []:
-            return False
-    return True
-
-
 def get_price_history(request_data):
     """Get historical price data for a market over time via the Data API.
 
@@ -1855,9 +1840,6 @@ def get_price_history(request_data):
             return err
 
         history = [{"t": row["timestamp"], "p": row["price"]} for row in response["data"]]
-        # The Data API sends an empty list for any id: only a market's token is a market with no trades here.
-        if not history and _no_market_has(token_id):
-            return _error(f"No Polymarket market has the token id '{token_id}'. Take it from a market's clob_token_ids.")
         return _success(
             {"history": history, "count": len(history), "token_id": token_id},
             f"Retrieved {len(history)} price data points",

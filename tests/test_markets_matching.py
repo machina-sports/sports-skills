@@ -1011,69 +1011,27 @@ class TestPolymarketPriceHistoryRequest:
     """Polymarket retired the CLOB's /prices-history (410); the Data API v2 has the prices now."""
 
     @staticmethod
-    def _asked(params, *replies, markets=None, token_id="t1"):
+    def _asked(params, *replies):
         from sports_skills import polymarket
 
-        markets = list(markets) if markets is not None else [[{"id": "1", "slug": "m"}]]
-        with (
-            patch("sports_skills.polymarket._connector._data_request", side_effect=list(replies) or [{"data": []}] * 2) as read,
-            patch("sports_skills.polymarket._connector._gamma_request", side_effect=markets) as gamma,
-        ):
-            result = polymarket.get_price_history(token_id=token_id, **params)
+        with patch("sports_skills.polymarket._connector._data_request", side_effect=list(replies) or [{"data": []}] * 2) as read:
+            result = polymarket.get_price_history(token_id="t1", **params)
         assert all(call.args == ("/v2/prices-history",) for call in read.call_args_list)
-        asked = [call.kwargs["params"] for call in gamma.call_args_list]
-        assert all(call.args == ("/markets",) for call in gamma.call_args_list)
-        assert asked == [{"clob_token_ids": token_id, "closed": c} for c in ("false", "true")][: len(asked)]
-        return result, [call.kwargs["params"] for call in read.call_args_list], len(asked)
-
-    _EMPTY = ({"start_time": 100, "end_time": 1000}, {"data": []}, {"data": []})
-    _GONE = "No Polymarket market has the token id '{}'. Take it from a market's clob_token_ids."
-
-    @pytest.mark.parametrize(
-        "token_id, markets",
-        [
-            ("12345", [[], []]),  # neither the open nor the closed markets have it
-            ("bad-token", [{"error": True, "status_code": 422, "message": '{"error":"invalid clob token ids"}'}]),
-        ],
-    )
-    def test_an_id_that_is_no_markets_token_is_an_error(self, token_id, markets):
-        # The Data API answers any id with an empty list.
-        result, _, checks = self._asked(*self._EMPTY, markets=markets, token_id=token_id)
-        assert result["status"] is False and result["message"] == self._GONE.format(token_id)
-        assert checks == len(markets)
-
-    @pytest.mark.parametrize(
-        "markets, checks",
-        [
-            ([[{"id": "1", "slug": "open"}]], 1),
-            # A market closed years ago is only listed when closed ones are asked for.
-            ([[], [{"id": "2", "slug": "four-will-the-canadiens-or-lightning-win-the-stanley-cup-finals"}]], 2),
-            ([{"error": True, "message": "timed out"}], 1),
-            ([{"error": True, "status_code": 429, "message": "slow down"}], 1),
-            ([[], {"error": True, "status_code": 500, "message": "down"}], 2),
-        ],
-    )
-    def test_a_market_with_no_trades_or_a_check_that_fails_is_still_an_empty_success(self, markets, checks):
-        result, _, asked = self._asked(*self._EMPTY, markets=markets)
-        assert result["status"] is True and result["data"]["history"] == [] and asked == checks
-
-    def test_a_history_with_points_asks_nothing_more(self):
-        reply = {"data": [{"timestamp": 160, "price": 0.415, "resolution_seconds": 60}]}
-        assert self._asked({"start_time": 100, "end_time": 1000, "fidelity": 1}, reply)[2] == 0
+        return result, [call.kwargs["params"] for call in read.call_args_list]
 
     def test_a_window_is_asked_by_its_bounds_and_points_keep_their_shape(self):
         reply = {"data": [{"timestamp": 160, "price": 0.415, "resolution_seconds": 60}]}
-        result, asked, _ = self._asked({"start_time": 100, "end_time": 1000, "fidelity": 1}, reply)
+        result, asked = self._asked({"start_time": 100, "end_time": 1000, "fidelity": 1}, reply)
         assert asked == [{"token_id": "t1", "start": 100, "end": 1000, "bucket_seconds": 60}]
         assert result["data"]["history"] == [{"t": 160, "p": 0.415}]
 
     def test_an_end_alone_gets_the_widest_start_the_provider_takes(self):
-        _, asked, _ = self._asked({"end_time": 2_000_000})
+        _, asked = self._asked({"end_time": 2_000_000})
         assert asked[0]["start"] == 2_000_000 - 15 * 86400
 
     def test_the_whole_life_is_read_in_buckets_that_reach_the_first_day(self):
         # At 2 hours "max" silently began 30 days ago; at 12 hours it has the market's first day.
-        _, asked, _ = self._asked({})
+        _, asked = self._asked({})
         assert asked[0] == {"token_id": "t1", "interval": "max", "bucket_seconds": 43200}
 
     def test_a_preset_is_never_asked_finer_than_the_provider_allows(self):
@@ -1083,7 +1041,7 @@ class TestPolymarketPriceHistoryRequest:
 
     def test_an_old_window_kept_only_in_coarser_points_is_read_again_without_a_size(self):
         coarse = {"data": [{"timestamp": 500, "price": 0.3, "resolution_seconds": 43200}]}
-        result, asked, _ = self._asked({"start_time": 100, "end_time": 1000, "fidelity": 1}, {"data": []}, coarse)
+        result, asked = self._asked({"start_time": 100, "end_time": 1000, "fidelity": 1}, {"data": []}, coarse)
         assert "bucket_seconds" not in asked[1]
         assert result["data"]["history"] == [{"t": 500, "p": 0.3}]
 
