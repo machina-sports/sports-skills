@@ -46,17 +46,23 @@ ROWS = [_play(n, *row) for n, row in enumerate(PLAYS)]
 SUMMARY = {"drives": {"previous": [{"plays": ROWS[:5]}, {"plays": ROWS[4:6]}], "current": {"plays": ROWS[6:]}}}
 GAME = {
     "sport": "nfl", "event_id": "1", "status": "live", "status_detail": "4:50 - 1st", "start_time": "2026-12-27T21:25Z",
-    "home": {"name": "Kansas City Chiefs", "abbreviation": "KC", "score": "0", "location": "Kansas City", "short_name": "Chiefs"},
-    "away": {"name": "San Francisco 49ers", "abbreviation": "SF", "score": "3", "location": "San Francisco", "short_name": "49ers"},
+    "home": {"name": "Kansas City Chiefs", "abbreviation": "KC", "id": "12", "score": "0", "location": "Kansas City", "short_name": "Chiefs"},
+    "away": {"name": "San Francisco 49ers", "abbreviation": "SF", "id": "25", "score": "3", "location": "San Francisco", "short_name": "49ers"},
 }  # fmt: skip
+#: ESPN's team list, as the league's lookups read it.
+LEAGUE = [
+    {"id": "12", "displayName": "Kansas City Chiefs", "shortDisplayName": "Chiefs", "name": "Chiefs", "location": "Kansas City", "abbreviation": "KC"},
+    {"id": "25", "displayName": "San Francisco 49ers", "shortDisplayName": "49ers", "name": "49ers", "location": "San Francisco", "abbreviation": "SF"},
+]  # fmt: skip
 BOTH = {
     "kalshi": {"home": "KX-KC", "away": "KX-SF", "event_ticker": "KX"},
     "polymarket": {"home": "10", "away": "11", "market_id": "7", "slug": "nfl-sf-kc-2026-12-27"},
 }
 
 
-def _run(params, game=GAME, contracts=BOTH, prices=PRICES, summary=SUMMARY):
-    game = {**game, "identity": c._scheduled_game_identity(game), "contracts": contracts, "notes": []}
+def _run(params, game=GAME, contracts=BOTH, prices=PRICES, summary=SUMMARY, games=None, league=LEAGUE, slate=()):
+    games = [game] if game and games is None else games or []
+    games = [{**one, "identity": c._scheduled_game_identity(one), "contracts": contracts, "notes": []} for one in games]
     asked = []
 
     def history(request):
@@ -65,7 +71,9 @@ def _run(params, game=GAME, contracts=BOTH, prices=PRICES, summary=SUMMARY):
         return {"status": True, "data": {"points": points}, "message": ""}
 
     with (
-        patch.object(c, "_slate_contracts", return_value=(None, [game] if game else [], [], [])),
+        patch.object(c, "_slate_contracts", return_value=(None, games, [], [])),
+        patch.object(c, "_league_teams", return_value=league),
+        patch.object(c, "_fetch_schedule", return_value=list(slate)),
         patch.object(c, "get_price_history", side_effect=history),
         patch("sports_skills._espn_base.espn_summary", return_value=summary),
         patch.object(c.time, "time", return_value=_at("21:49")),
@@ -140,6 +148,7 @@ def test_a_finished_game_reads_the_settled_market_from_the_side_asked():
     with (
         patch.object(c, "_slate_contracts", side_effect=slate),
         patch.object(c, "resolve_game_market", return_value=settled),
+        patch.object(c, "_league_teams", return_value=LEAGUE),
         patch.object(c, "get_price_history", return_value=history) as read,
         patch("sports_skills._espn_base.espn_summary", return_value=SUMMARY),
     ):
@@ -160,3 +169,58 @@ def test_football_plays_near_a_time_are_found_in_the_drives():
         result = c.get_plays_near_timestamp({"params": {"sport": "nfl", "game_id": "1", "timestamp": "2026-12-27T21:35:00Z", "window_seconds": 120}})
     assert [p["id"] for p in result["data"]["plays"]] == ["3", "4"]
     assert result["data"]["plays"][0]["period"] == "1st"
+
+
+def _team(team_id, name, location, code):
+    return {"id": team_id, "name": name, "displayName": name, "location": location, "abbreviation": code, "score": "0"}
+
+
+def _game(event_id, away, home, sport):
+    return {**GAME, "sport": sport, "event_id": event_id, "status": "not_started", "away": away, "home": home}
+
+
+OHIO, OKLAHOMA, CLEMSON = _team("194", "Ohio State Buckeyes", "Ohio State", "OSU"), _team("197", "Oklahoma State Cowboys", "Oklahoma State", "OKST"), _team("228", "Clemson Tigers", "Clemson", "CLEM")  # fmt: skip
+RANGERS, ISLANDERS, BLUES, KINGS = _team("13", "New York Rangers", "New York", "NYR"), _team("12", "New York Islanders", "New York", "NYI"), _team("19", "St. Louis Blues", "St. Louis", "STL"), _team("8", "Los Angeles Kings", "Los Angeles", "LA")  # fmt: skip
+LAKERS, CLIPPERS, GRIZZLIES, PACERS, NUGGETS = _team("13", "Los Angeles Lakers", "Los Angeles", "LAL"), _team("12", "LA Clippers", "LA", "LAC"), _team("29", "Memphis Grizzlies", "Memphis", "MEM"), _team("11", "Indiana Pacers", "Indiana", "IND"), _team("7", "Denver Nuggets", "Denver", "DEN")  # fmt: skip
+PHILLY = _team("20", "Philadelphia 76ers", "Philadelphia", "PHI")
+
+
+def test_a_school_that_does_not_play_is_no_game_not_another_with_its_last_word():
+    """Only Oklahoma State plays: "Ohio State" found it by "State" alone, and the answer was its price."""
+    games = [_game("1", OKLAHOMA, CLEMSON, "cfb")]
+    result, asked = _run({"sport": "cfb", "query": "Ohio State"}, games=games, league=[OHIO, OKLAHOMA, CLEMSON])
+    assert result["status"] is False and "No CFB game of 'Ohio State'" in result["message"] and not asked
+    result, _ = _run({"sport": "cfb", "query": "Oklahoma State"}, games=games, league=[OHIO, OKLAHOMA, CLEMSON])
+    assert result["data"]["team"] == "Oklahoma State Cowboys"
+
+
+@pytest.mark.parametrize(
+    "sport, query, games, slate, league, teams",
+    [
+        ("nhl", "New York", [_game("1", RANGERS, BLUES, "nhl"), _game("2", KINGS, ISLANDERS, "nhl")], [], [RANGERS, ISLANDERS, BLUES, KINGS], "New York Islanders, New York Rangers"),
+        # The games found by the words asked are the Lakers' only; the Clippers play too.
+        ("nba", "Los Angeles", [_game("1", GRIZZLIES, LAKERS, "nba")], [_game("1", GRIZZLIES, LAKERS, "nba"), _game("2", PHILLY, CLIPPERS, "nba")], [LAKERS, CLIPPERS, GRIZZLIES, PHILLY], "LA Clippers, Los Angeles Lakers"),
+    ],
+)  # fmt: skip
+def test_a_name_of_two_clubs_that_both_play_is_asked_back(sport, query, games, slate, league, teams):
+    result, asked = _run({"sport": sport, "query": query}, games=games, slate=slate, league=league)
+    assert result["status"] is False and not asked
+    assert result["message"] == f"'{query}' fits more than one {sport.upper()} team that plays: {teams}. Which one?"
+
+
+@pytest.mark.parametrize(
+    "query, team",
+    [("Indy Pacers", "Indiana Pacers"), ("Pacers", "Indiana Pacers"), ("IND", "Indiana Pacers"), ("Lakers vs Grizzlies", "Los Angeles Lakers"), ("Los Angeles", "Los Angeles Lakers")],
+)  # fmt: skip
+def test_a_name_of_one_team_that_plays_still_gets_its_price(query, team):
+    games = [_game("1", PACERS, NUGGETS, "nba")] if "Pacers" in team else [_game("2", GRIZZLIES, LAKERS, "nba")]
+    # "Los Angeles" is either club, but only the Lakers play on this day.
+    result, asked = _run({"sport": "nba", "query": query}, games=games, slate=games, league=[LAKERS, CLIPPERS, GRIZZLIES, PACERS, NUGGETS])
+    assert result["status"], result["message"]
+    assert result["data"]["team"] == team and asked
+
+
+def test_without_the_league_list_the_games_found_still_decide():
+    games = [_game("1", RANGERS, BLUES, "nhl"), _game("2", KINGS, ISLANDERS, "nhl")]
+    assert "fits more than one" in _run({"sport": "nhl", "query": "New York"}, games=games, league=[])[0]["message"]
+    assert _run({"sport": "nhl", "query": "Rangers"}, games=games[:1], league=[])[0]["data"]["team"] == "New York Rangers"

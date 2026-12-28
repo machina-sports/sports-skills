@@ -58,12 +58,21 @@ WINNERS = [{"event_ticker": "KXGAME-G2", "markets": []}, {"event_ticker": "KXGAM
 POLY = [{"market_id": "8"}, {"market_id": "7", "title": "Timberwolves vs. Warriors"}]
 
 
-def _run(game=GAME, contracts=BOTH, summary=SUMMARY, finished=(), lines=LINES, report=REPORT):
-    row = {**game, "identity": {**c._scheduled_game_identity(game), "sport": "nba"}, "contracts": contracts, "notes": []}
+#: ESPN's team list, as the league's lookups read it.
+LEAGUE = [
+    {"id": "9", "displayName": "Golden State Warriors", "shortDisplayName": "Warriors", "name": "Warriors", "location": "Golden State", "abbreviation": "GS"},
+    {"id": "16", "displayName": "Minnesota Timberwolves", "shortDisplayName": "Timberwolves", "name": "Timberwolves", "location": "Minnesota", "abbreviation": "MIN"},
+    {"id": "13", "displayName": "Los Angeles Lakers", "shortDisplayName": "Lakers", "name": "Lakers", "location": "Los Angeles", "abbreviation": "LAL"},
+    {"id": "12", "displayName": "LA Clippers", "shortDisplayName": "Clippers", "name": "Clippers", "location": "LA", "abbreviation": "LAC"},
+]  # fmt: skip
+
+
+def _run(game=GAME, contracts=BOTH, summary=SUMMARY, finished=(), lines=LINES, report=REPORT, query="Warriors", more=()):
+    rows = [{**one, "identity": {**c._scheduled_game_identity(one), "sport": "nba"}, "contracts": contracts, "notes": []} for one in (game, *more)]  # fmt: skip
 
     def slate(params, over=None):
         over.extend(finished)
-        return None, [] if finished else [row], [], []
+        return None, [] if finished else rows, [], []
 
     with (
         patch.object(c, "_slate_contracts", side_effect=slate),
@@ -72,8 +81,10 @@ def _run(game=GAME, contracts=BOTH, summary=SUMMARY, finished=(), lines=LINES, r
         patch.object(c, "get_game_lines", return_value=lines),
         patch("sports_skills._espn_base.espn_summary", return_value=summary),
         patch.object(nba, "get_injuries", return_value=report),
+        patch.object(c, "_league_teams", return_value=LEAGUE),
+        patch.object(c, "_fetch_schedule", return_value=rows),
     ):
-        return c.get_game_preview({"params": {"sport": "nba", "query": "Warriors"}})
+        return c.get_game_preview({"params": {"sport": "nba", "query": query}})
 
 
 def test_one_lookup_holds_what_a_preview_needs():
@@ -112,6 +123,21 @@ def test_what_could_not_be_read_is_said():
     assert "kalshi_markets" not in data and "polymarket_markets" not in data
     notes = " ".join(data["notes"])
     assert "game page could not be read" in notes and "No market could be read" in notes and "No injury report" in notes
+
+
+def _side(team_id, name, location, code):
+    return {"name": name, "abbreviation": code, "id": team_id, "score": "0", "location": location, "short_name": name.split()[-1]}
+
+
+def test_a_name_of_two_clubs_that_both_play_is_asked_back():
+    """Both Los Angeles clubs play: the preview was of whichever game came first."""
+    lakers = {**GAME, "event_id": "10", "home": _side("13", "Los Angeles Lakers", "Los Angeles", "LAL")}
+    clippers = {**GAME, "event_id": "11", "home": _side("12", "LA Clippers", "LA", "LAC")}
+    result = _run(game=lakers, more=[clippers], query="Los Angeles")
+    assert not result["status"]
+    assert result["message"] == "'Los Angeles' fits more than one NBA team that plays: LA Clippers, Los Angeles Lakers. Which one?"
+    data = _run(game=lakers, more=[clippers], query="Lakers")["data"]
+    assert data["event_id"] == "10" and data["matchup"] == "Minnesota Timberwolves @ Los Angeles Lakers"
 
 
 def test_a_game_that_is_over_is_not_previewed():

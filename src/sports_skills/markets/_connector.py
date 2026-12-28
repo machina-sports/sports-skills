@@ -9593,6 +9593,9 @@ def get_game_preview(request_data: dict) -> dict:
     err, games, warnings, _ = _games_of_day({"sport": sport, "query": query, "date": date}, finished)
     if err:
         return _error(err["message"])
+    games, finished, _, unsure = _one_team(sport, query, date, games, finished)
+    if unsure:
+        return _error(unsure)
     if not games:
         if finished:
             return _error(f"{_matchup(finished[-1])} is over, so there is nothing to preview. For a later game pass its date.")
@@ -9651,6 +9654,41 @@ def get_game_preview(request_data: dict) -> dict:
     return _success_partial(data, warnings, f"Preview of {_matchup(game)}")
 
 
+def _side_ids(game: dict) -> dict:
+    return {side: str((game.get(side) or {}).get("id") or "") for side in ("home", "away")}
+
+
+def _one_team(sport: str, query: str, date, games: list[dict], finished: list[dict]) -> tuple:
+    """``(games, finished, team id, why)``: the games of the one team the query names, or why it names several.
+
+    The league's list is read as ``get_teams`` reads it: "Ohio State" is Ohio State, not every "State",
+    and the games kept are its own (none, when it does not play). "New York" is either club, so a day
+    both play is asked back. A name the list cannot place ("Indy Pacers", "Lakers vs Grizzlies") keeps
+    the games found, unless they are of several teams it names.
+    """
+    path = _ESPN_SPORT_PATHS[sport]
+    rows = _league_teams(sport)
+    found, near = _espn_base.match_team(path, query, rows) if rows else (None, [])
+    if found:
+        mine = [[g for g in pool if str(found["id"]) in _side_ids(g).values()] for pool in (games, finished)]
+        return *mine, str(found["id"]), ""
+    fits = {}
+    for game in games + finished:
+        side = _side_named(query, game["identity"])
+        sides = [side] if side else [s for s in ("home", "away") if _games_of(query, [{s: game[s]}], sport)]
+        fits.update((_side_ids(game)[s], game[s].get("name")) for s in sides)
+    if len(near) > 1:
+        # The schedule was read already for the games found; this read comes from its cache.
+        near_ids = {str(t["id"]) for t in near}
+        for game in _fetch_schedule(sport, date or None):
+            fits.update((i, game[s].get("name")) for s, i in _side_ids(game).items() if i in near_ids)
+    fits.pop("", None)
+    if len(fits) > 1:
+        teams = ", ".join(sorted(map(str, fits.values())))
+        return games, finished, "", f"'{query}' fits more than one {sport.upper()} team that plays: {teams}. Which one?"
+    return games, finished, "", ""
+
+
 @_one_kalshi_budget
 @_kalshi_gap_scope
 def explain_price_move(request_data: dict) -> dict:
@@ -9688,12 +9726,16 @@ def explain_price_move(request_data: dict) -> dict:
     err, games, warnings, _ = _games_of_day({"sport": sport, "query": query, "date": params.get("date")}, finished)
     if err:
         return _error(err["message"])
+    games, finished, team_id, unsure = _one_team(sport, query, params.get("date"), games, finished)
+    if unsure:
+        return _error(unsure)
     over = not games
     if over and not finished:
         return _error(f"No {sport.upper()} game of '{query}' on this slate. For another day pass its date.")
     game = finished[-1] if over else next((g for g in games if g.get("status") in _STARTED), games[0])
     identity = game["identity"]
-    side = _side_named(query, identity) or next((s for s in ("home", "away") if _games_of(query, [{s: game[s]}], sport)), "home")
+    side = next((s for s, i in _side_ids(game).items() if team_id and i == team_id), None)
+    side = side or _side_named(query, identity) or next((s for s in ("home", "away") if _games_of(query, [{s: game[s]}], sport)), "home")
     contracts = game.get("contracts") or {}
     if over:
         # The venues list open markets only; Kalshi's settled one still has its prices.
