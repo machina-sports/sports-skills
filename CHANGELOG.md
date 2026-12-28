@@ -1,3 +1,10 @@
+## [0.45.47]
+
+0.45.10 to 0.45.46 were tagged but not published. Their changes, listed below, are first published in 0.45.47.
+
+### Fixed
+- **markets: a finished game's Kalshi market is found in one read,** among the markets that closed around the game. Reading the league's whole settled list was refused by Kalshi (429) when several callers did it at once, so `explain_price_move` and `resolve_game_market` had no market to show.
+
 ## [0.45.46]
 
 0.45.10 to 0.45.45 were tagged but not published. Their changes, listed below, are first published in 0.45.46.
