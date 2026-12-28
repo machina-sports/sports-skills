@@ -160,7 +160,7 @@ def test_the_day_of_a_reader_east_of_the_us_finds_the_evening_game():
         asked.append(params["date"])
         return None, [row] if params["date"] == "2026-12-27" else [], [], []
 
-    with patch.object(c, "_slate_contracts", side_effect=slate):
+    with patch.object(c, "_slate_contracts", side_effect=slate), patch.object(c, "_league_teams", return_value=LEAGUE):
         assert c._games_of_day({"sport": "nba", "query": "Warriors", "date": "2026-12-28"}, [])[1] == [row]
         assert asked == ["2026-12-28", "2026-12-27"]
         # The evening before, but already over by the day asked about: another game.

@@ -9490,14 +9490,16 @@ def _swing_view(leg, plays: list[tuple[int, dict]], codes: tuple[str, str]) -> d
 
 def _games_of_day(params: dict, finished: list[dict]) -> tuple[dict | None, list[dict], list[str], list[dict]]:
     """``_slate_contracts`` of a team's day. A US evening game is on the next day for a reader in Europe:
-    with no game on the date asked, the day before is read for one that starts on that date in UTC."""
+    with no game of the team on the date asked, the day before is read for one that starts on that date in UTC."""
     answer = _slate_contracts(params, finished)
     err, games, _, _ = answer
     try:
         day = datetime.strptime(str(params.get("date")), "%Y-%m-%d").date()
     except ValueError:
         return answer
-    if err or games or finished:
+    # The team's own games decide: "Texas" finds North Texas on the day, not the Longhorns the evening before.
+    mine, done, _, unsure = _one_team(params["sport"], params["query"], params.get("date"), games, finished)
+    if err or mine or done or unsure:
         return answer
     over: list[dict] = []
     err, games, warnings, skipped = _slate_contracts({**params, "date": str(day - timedelta(days=1))}, over)

@@ -224,3 +224,21 @@ def test_without_the_league_list_the_games_found_still_decide():
     games = [_game("1", RANGERS, BLUES, "nhl"), _game("2", KINGS, ISLANDERS, "nhl")]
     assert "fits more than one" in _run({"sport": "nhl", "query": "New York"}, games=games, league=[])[0]["message"]
     assert _run({"sport": "nhl", "query": "Rangers"}, games=games[:1], league=[])[0]["data"]["team"] == "New York Rangers"
+
+
+def test_a_short_name_finds_the_evening_game_the_full_name_finds():
+    """Read on its UTC day, the Longhorns' evening game is on the slate before; "Texas" found North Texas's instead."""
+    texas, aggies, north, uab = _team("251", "Texas Longhorns", "Texas", "TEX"), _team("245", "Texas A&M Aggies", "Texas A&M", "TA&M"), _team("249", "North Texas Mean Green", "North Texas", "UNT"), _team("5", "UAB Blazers", "UAB", "UAB")  # fmt: skip
+    evening = {**_game("1", texas, aggies, "cfb"), "status": "closed", "start_time": "2026-11-28T00:30Z"}
+    afternoon = {**_game("2", uab, north, "cfb"), "status": "closed", "start_time": "2026-11-28T21:00Z"}
+    days = {"2026-11-28": afternoon, "2026-11-27": evening}
+
+    def slate(params, over=None):
+        over.append({**days[params["date"]], "identity": c._scheduled_game_identity(days[params["date"]])})
+        return None, [], [], []
+
+    with patch.object(c, "_slate_contracts", side_effect=slate), patch.object(c, "_league_teams", return_value=[texas, aggies, north, uab]):
+        for query in ("Texas", "Texas Longhorns"):
+            finished = []
+            assert c._games_of_day({"sport": "cfb", "query": query, "date": "2026-11-28"}, finished)[0] is None
+            assert "1" in [game["event_id"] for game in finished], query
