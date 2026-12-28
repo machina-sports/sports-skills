@@ -8965,6 +8965,17 @@ def _kalshi_game_search(
     return markets if isinstance(markets, list) else []
 
 
+def _kalshi_closed_games(series_ticker: str, start_utc) -> list[dict]:
+    """The markets of a series that closed within a day of a game's start, in one read. The settled list
+    runs to many pages, and Kalshi refuses them (429) when several callers read it at once."""
+    from sports_skills.kalshi._connector import get_markets
+
+    start = int(start_utc.timestamp())
+    window = {"series_ticker": series_ticker, "min_close_ts": start, "max_close_ts": start + 86400, "limit": 200}
+    result = get_markets({"params": window})
+    return result["data"]["markets"] if result.get("status") else []
+
+
 def _unresolved(report: dict) -> None:
     """No market resolved; with a gap in the listing, say the market may be in the part not read."""
     if report.get("gaps"):
@@ -8981,8 +8992,11 @@ def _resolve_kalshi_game_market(
     report: dict | None = None,
     names: dict | None = None,
     warnings: list | None = None,
+    finished: bool = False,
 ) -> dict | None:
     """Find the Kalshi game-winner market for the HOME team of one ESPN game.
+
+    A ``finished`` game is looked for first among the markets that closed around it.
 
     A college listing must also pass the board's verdict on ``names`` (the
     teams' ESPN names); each listing it refuses adds one line to ``warnings``.
@@ -9033,8 +9047,10 @@ def _resolve_kalshi_game_market(
     if sport in _COLLEGE and names:
         return _college_home_market(sport, names, start_utc, statuses, warnings)
     events: dict[str, dict] = {}
-    for status in statuses:
-        for m in _kalshi_game_search(game_series, home_loc, status, report=report):
+    closed = _kalshi_closed_games(game_series, start_utc) if finished and start_utc else []
+    closed = [m for m in closed if _parse_kalshi_event_tail(m.get("event_ticker", ""))[1] == espn_pair]
+    for status in ("settled",) if closed else statuses:
+        for m in closed or _kalshi_game_search(game_series, home_loc, status, report=report):
             et = m.get("event_ticker", "")
             ev = events.setdefault(et, {"event_ticker": et, "title": m.get("event_title", ""), "markets": []})
             ev["markets"].append(m)
@@ -9247,7 +9263,8 @@ def resolve_game_market(request_data: dict) -> dict:
     found: dict = {}
     warnings: list[str] = []
     market = _resolve_kalshi_game_market(
-        sport, frame["teams"]["home"], frame["teams"]["away"], frame["start_utc"], statuses, found, frame["names"], warnings
+        sport, frame["teams"]["home"], frame["teams"]["away"], frame["start_utc"], statuses, found, frame["names"], warnings,
+        finished=frame["game_state"] == "post" and status in ("any", "settled"),
     )
     if market is None:
         home = frame["teams"]["home"]
