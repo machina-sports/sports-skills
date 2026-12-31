@@ -58,6 +58,7 @@ Returns `categories[]` with leader rankings per stat category.
 ### get_news
 Get NHL news articles.
 - `team_id` (str, optional): Filter by team
+- `limit` (int, optional): Articles to ask ESPN for, up to 50. Its default is 6, often only the last day or two
 
 Returns `articles[]` with headline, description, published date, and link.
 

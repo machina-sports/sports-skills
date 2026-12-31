@@ -55,6 +55,7 @@ Returns `polls[]` with poll name and `teams[]` containing rank, previous rank, r
 ### get_news
 Get college football news articles.
 - `team_id` (str, optional): ESPN team ID to filter news by team.
+- `limit` (int, optional): Articles to ask ESPN for, up to 50. Its default is 6, often only the last day or two
 
 Returns `articles[]` with headline, description, published date, and link.
 

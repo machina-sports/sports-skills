@@ -603,8 +603,8 @@ def get_leaders(request_data):
 
 def get_news(request_data):
     """Get NHL news articles, optionally restricted to one team."""
-    team_id = request_data.get("params", {}).get("team_id")
-    return espn_news(SPORT_PATH, 90, team_id, _normalize_news)
+    params = request_data.get("params", {})
+    return espn_news(SPORT_PATH, 90, params.get("team_id"), _normalize_news, params.get("limit"))
 
 
 @within_schedule_time
