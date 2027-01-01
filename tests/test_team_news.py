@@ -11,6 +11,7 @@ from sports_skills.cbb import _connector as cbb
 from sports_skills.cfb import _connector as cfb
 from sports_skills.mlb import _connector as mlb
 from sports_skills.nba import _connector as nba
+from sports_skills.nfl import _connector as nfl
 from sports_skills.nhl import _connector as nhl
 from sports_skills.wnba import _connector as wnba
 
@@ -77,3 +78,27 @@ def test_league_news_is_unfiltered(monkeypatch, connector, sport_id, team_id):
 
     assert result["count"] == 3
     assert calls == [("news", None)]
+
+
+ALL = [*LEAGUES, (nfl, 28, "14")]
+
+
+@pytest.mark.parametrize("connector,sport_id,team_id", ALL, ids=lambda v: getattr(v, "__name__", str(v)))
+def test_more_articles_can_be_asked_for(monkeypatch, connector, sport_id, team_id):
+    calls = _serve(monkeypatch, connector, sport_id, team_id)
+
+    connector.get_news({"params": {"team_id": team_id, "limit": "30"}})
+    connector.get_news({"params": {"limit": 500}})
+
+    assert calls == [("news", {"team": team_id, "limit": 30}), ("news", {"limit": 50})]
+
+
+@pytest.mark.parametrize("connector,sport_id,team_id", ALL, ids=lambda v: getattr(v, "__name__", str(v)))
+@pytest.mark.parametrize("limit", [0, -1, "many", True])
+def test_a_bad_limit_is_explained(monkeypatch, connector, sport_id, team_id, limit):
+    calls = _serve(monkeypatch, connector, sport_id, team_id)
+
+    result = connector.get_news({"params": {"team_id": team_id, "limit": limit}})
+
+    assert result["error"] is True and "limit" in result["message"]
+    assert calls == []

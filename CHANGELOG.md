@@ -1,3 +1,8 @@
+## [Unreleased]
+
+### Added
+- **`get_news` takes `limit`** (nfl, nba, mlb, nhl, wnba, cfb, cbb), up to 50 articles. ESPN gives 6 by default, so a team's big news from two days ago was already gone.
+
 ## [0.45.47]
 
 0.45.10 to 0.45.46 were tagged but not published. Their changes, listed below, are first published in 0.45.47.
