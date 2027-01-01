@@ -3241,7 +3241,8 @@ def get_game_lines(request_data: dict) -> dict:
         return _error("; ".join(warnings))
 
     games, off, settled = {}, "", ""
-    if not events and not warnings and sport not in _COLLEGE:
+    # Only a league with an ESPN schedule here (not the soccer ones) has one to read: the others answer without it.
+    if not events and not warnings and sport in _ESPN_SPORT_PATHS and sport not in _COLLEGE:
         games, off, matchups, settled = _team_games(sport, query, date)
         if matchups and not settled:
             # Kalshi titles a game by place ("Golden State"), so "GSW" or "Dubs" found none of its lines though
@@ -3386,15 +3387,6 @@ def _team_schedule(sport: str, team: str) -> dict:
 
     [(schedule, _)] = _run_parallel([read])
     return (schedule or {}).get("data") or {}
-
-
-def _league_teams(sport: str) -> list[dict]:
-    """ESPN's team list of the league, as the team lookups read it (and cache it). Empty when it cannot be read."""
-    path = _ESPN_SPORT_PATHS[sport]
-    deadline = time.monotonic() + _NEUTRAL_READ_SECONDS
-    read = functools.partial(_espn_base.espn_with_deadline, deadline, _espn_base.espn_request, path, "teams", {"limit": 1000})
-    [(data, _)] = _run_parallel([read])
-    return [] if not isinstance(data, dict) or data.get("error") else _espn_base._team_list(data)
 
 
 def _team_games(sport: str, query: str, date: str) -> tuple[dict, str, set, str]:
@@ -9265,7 +9257,10 @@ def _resolve_kalshi_game_market(
 
 
 def _league_teams(sport: str) -> list[dict]:
-    """ESPN's teams of the league, as ``get_teams`` reads them (one cached read); ``[]`` when it cannot be read."""
+    """ESPN's teams of the league, as ``get_teams`` reads them (one cached read); ``[]`` when it cannot be read,
+    or the league has no ESPN path here."""
+    if sport not in _ESPN_SPORT_PATHS:
+        return []
     return _espn_base._team_list(_espn_base.espn_request(_ESPN_SPORT_PATHS[sport], "teams", {"limit": 1000}))
 
 

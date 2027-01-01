@@ -332,3 +332,13 @@ def test_a_list_that_fails_on_the_second_read_is_not_said_to_be_closed(warriors,
     assert result["status"] is True and result["data"]["kalshi"] == []
     assert "not open yet" not in result["message"] and "do not say the line is not open" in result["message"]
     assert result["data"]["warnings"] and result["data"]["next_game"]["name"] == NEXT["name"]
+
+
+@pytest.mark.parametrize("sport", ["epl", "mls", "laliga"])
+def test_a_league_without_an_espn_schedule_here_answers_without_one(venue, sport):
+    """A soccer league with no line found raised a KeyError looking up its ESPN schedule path."""
+    _, asked = venue
+    result = markets.get_game_lines(sport=sport, query="Arsenal vs Chelsea")
+    assert result["status"] and result["message"].startswith("Kalshi's line for this request is not open yet")
+    assert asked == []
+
