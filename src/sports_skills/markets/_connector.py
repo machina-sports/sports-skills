@@ -9722,7 +9722,8 @@ def get_game_preview(request_data: dict) -> dict:
     date = params.get("date") or None
     if sport not in _ESPN_SPORT_PATHS:
         return _error(f"Unknown sport '{sport}'. Available: {', '.join(sorted(_ESPN_SPORT_PATHS))}")
-    if not query:
+    if not _folded(query):
+        # "???" or "!!" names no team, as "" does not.
         return _error("query is required: one of the two teams")
     finished: list[dict] = []
     err, games, warnings, _ = _games_of_day({"sport": sport, "query": query, "date": date}, finished)
