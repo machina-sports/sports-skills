@@ -34,7 +34,13 @@ from sports_skills.tennis import _wta
 
 logger = logging.getLogger("sports_skills.tennis.season")
 
-_SCOREBOARD = "https://site.api.espn.com/apis/site/v2/sports/tennis/{tour}/scoreboard?dates={year}"
+_SCOREBOARD = "https://site.api.espn.com/apis/site/v2/sports/tennis/{tour}/scoreboard?dates={year}&limit={limit}"
+# ESPN sends 100 events unless asked for more and gives no total, so ask for far more than a
+# season holds; a reply that fills the request may be cut short.
+_SCOREBOARD_LIMIT = 1000
+# The WTA API sends at most 100 tournaments a page, whatever page size is asked for.
+_WTA_PAGE_SIZE = 100
+_WTA_MAX_PAGES = 10
 _WIKIPEDIA = "https://en.wikipedia.org/w/api.php"
 _PACIFIC = ZoneInfo("America/Los_Angeles")
 _SINGLES = {"atp": "Men's Singles", "wta": "Women's Singles"}
@@ -44,6 +50,8 @@ _SURFACES = {"hard", "clay", "grass", "carpet"}
 _GROUPS = ("player", "match", "tournament")
 _DISK_TTL_PAST = 30 * 86400
 _DISK_TTL_CURRENT = 6 * 3600
+# Seasons saved before every event was read carry no format and are read again.
+_DISK_FORMAT = 2
 _MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october",
            "november", "december"]
 _STOP = {"open", "the", "presented", "by", "de", "championships", "international", "tennis", "cup", "atp", "wta",
@@ -100,7 +108,8 @@ def _read_disk(tour: str, year: int) -> list[dict[str, Any]] | None:
     try:
         with open(_disk_path(tour, year), encoding="utf-8") as f:
             record = json.load(f)
-        if 0 <= time.time() - record["fetched_at"] < ttl and isinstance(record["events"], list):
+        if (record.get("format") == _DISK_FORMAT and 0 <= time.time() - record["fetched_at"] < ttl
+                and isinstance(record["events"], list)):
             return record["events"]
     except (OSError, ValueError, KeyError, TypeError):
         pass
@@ -113,7 +122,7 @@ def _write_disk(tour: str, year: int, events: list[dict[str, Any]]) -> None:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".season.", suffix=".tmp")
         with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump({"fetched_at": time.time(), "events": events}, f)
+            json.dump({"format": _DISK_FORMAT, "fetched_at": time.time(), "events": events}, f)
         os.replace(tmp, path)
     except OSError:
         logger.debug("could not cache tennis season", exc_info=True)
@@ -149,11 +158,15 @@ def _espn_season(tour: str, year: int) -> list[dict[str, Any]]:
     cached = _read_disk(tour, year)
     if cached is not None:
         return cached
-    url = _SCOREBOARD.format(tour=tour, year=year)
+    url = _SCOREBOARD.format(tour=tour, year=year, limit=_SCOREBOARD_LIMIT)
     raw, err = _http_fetch(url, headers={"User-Agent": _USER_AGENT}, rate_limiter=_espn_rate_limiter, timeout=180)
     if err:
         raise SeasonError(f"ESPN request failed: {err.get('message', 'unknown error')}")
     data = json.loads(raw.decode("utf-8"))
+    if len(data.get("events") or []) >= _SCOREBOARD_LIMIT:
+        raise SeasonError(f"ESPN's {tour.upper()} {year} scoreboard returned {_SCOREBOARD_LIMIT} events, the most it "
+                          "was asked for, so the season may be cut short; no results are given rather than a short "
+                          "season.")
     events = []
     for event in data.get("events") or []:
         group = next((g for g in event.get("groupings") or [] if (g.get("grouping") or {}).get("displayName") ==
@@ -183,11 +196,33 @@ def _level(label: str) -> str:
 
 
 def _wta_tournaments(year: int) -> list[dict[str, Any]]:
-    query = urllib.parse.urlencode({"page": 0, "pageSize": 200, "from": f"{year}-01-01", "to": f"{year}-12-31",
-                                    "excludeLevels": "ITF"})
-    _, payload, _ = _wta._fetch(f"tournaments/?{query}", "content")
+    """Every WTA tournament of the year, read page by page up to the total the API reports.
+
+    Without a total, pages are read until one is empty, shorter than a full page, or only repeats tournaments
+    already read; a tournament on two pages counts once.
+    """
+    items: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    total = None
+    for page in range(_WTA_MAX_PAGES):
+        query = urllib.parse.urlencode({"page": page, "pageSize": _WTA_PAGE_SIZE, "from": f"{year}-01-01",
+                                        "to": f"{year}-12-31", "excludeLevels": "ITF"})
+        _, payload, _ = _wta._fetch(f"tournaments/?{query}", "content")
+        info = payload.get("pageInfo") or {}
+        if isinstance(info.get("numEntries"), int):
+            total = info["numEntries"]
+        content = payload["content"]
+        new = [item for item in content if json.dumps(item, sort_keys=True) not in seen]
+        seen |= {json.dumps(item, sort_keys=True) for item in new}
+        items.extend(new)
+        if not new or (total is not None and len(items) >= total):
+            break
+        if total is None and len(content) < _WTA_PAGE_SIZE:
+            break
+    if total is not None and len(items) < total:
+        raise SeasonError(f"the WTA API listed {len(items)} of its {total} tournaments for {year}")
     rows = []
-    for item in payload["content"]:
+    for item in items:
         group = item.get("tournamentGroup") or {}
         surface = (item.get("surface") or "").lower() or None
         rows.append({"name": group.get("name") or item.get("title"), "city": _fold(item.get("city")),

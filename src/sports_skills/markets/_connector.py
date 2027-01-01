@@ -2927,6 +2927,21 @@ _COLLEGE_LINE_SPORTS = ("cfb", "cbb")
 _SCHOOL_PAIR = re.compile(r"(\s+(?:vs\.?|at)\s+|\s*@\s*)", re.IGNORECASE)
 
 
+def _nameless_side(sport: str, query) -> str:
+    """The part of a query that was given but can name no team, or ``""``.
+
+    That is the whole query, or one side of two teams ("??? vs Boston", "Boston @ 勇士"), when its text has
+    no word left once case, accents and punctuation are folded away, and no alias of the league's team
+    lookups is written that way. A side left blank ("Celtics @") is no side. A blank query names nothing to
+    refuse: it asks for every game.
+    """
+    query = str(query or "").strip()
+    path = _ESPN_SPORT_PATHS.get(sport, "")
+    aliases = {**_espn_base._TEAM_NICKNAMES.get(path, {}), **_espn_base._TEAM_CODE_ALIASES.get(path, {})}
+    sides = [query, *(part.strip() for part in _SCHOOL_PAIR.split(query)[::2])] if query else []
+    return next((side for side in sides if side and not _folded(side) and side.casefold() not in aliases), "")
+
+
 def _kalshi_school_spelling(query: str) -> tuple[str, list[str]]:
     """``("Arizona St. vs Washington", ["Arizona St."])``: each school of the query whose name ends in "State",
     as Kalshi writes it, and the names so rewritten. "Cal State Northridge" is Kalshi's own spelling, and
@@ -3181,7 +3196,7 @@ def get_player_props(request_data: dict) -> dict:
     )
 
 
-@_odds_cached("get_game_lines", ("sport", "query", "line", "date"), version=6)
+@_odds_cached("get_game_lines", ("sport", "query", "line", "date"), version=7)
 @_one_kalshi_budget
 @_kalshi_gap_scope
 def get_game_lines(request_data: dict) -> dict:
@@ -3210,13 +3225,18 @@ def get_game_lines(request_data: dict) -> dict:
     if line:
         series = {line: series[line]}
     unknown_bowl, read_as = False, ""
-    if sport == "cfb" and "bowl" in _folded(query):
+    # Before any market or schedule is read: "???" is not a blank query, and "Boston vs ???" is not "Boston".
+    nameless = _nameless_side(sport, query)
+    if nameless:
+        read_as = f"No team can be read from {nameless!r}, so no game is named. "
+        events, dates, warnings = [], [], []
+    elif sport == "cfb" and "bowl" in _folded(query):
         schools = _bowl_schools(query)
         if schools:
             # Arizona plays in the Holiday Bowl: "Arizona bowl game" was told that the Arizona Bowl's line is not open.
             read_as = f"This is the bowl called {query!r}, {schools}; for a school's own bowl game ask with the school's name alone. "
         query, unknown_bowl = schools or query, not schools
-    if sport in _COLLEGE_LINE_SPORTS and query:
+    if not nameless and sport in _COLLEGE_LINE_SPORTS and query:
         spelled, schools = _kalshi_school_spelling(query)
         every, dates, warnings = _kalshi_lines(sport, spelled, "", series, "line")
         if schools:
@@ -3234,20 +3254,36 @@ def get_game_lines(request_data: dict) -> dict:
             every = [event for event in every if _is_the_game_of(event, named)]
             events = [event for event in every if not date or event["game_date"] == date]
             dates = sorted({event["game_date"] for event in every if event["game_date"]})
-    else:
+    elif not nameless:
         events, dates, warnings = _kalshi_lines(sport, query, date, series, "line")
     # Every list failed outright. A list read in part still has its dates and lines.
     if len(warnings) == len(series) and not dates:
         return _error("; ".join(warnings))
 
-    games, off = {}, ""
-    if not events and not warnings and sport not in _COLLEGE:
-        games, off = _team_games(sport, query, date)
+    games, off, settled = {}, "", ""
+    # Only a league with an ESPN schedule here (not the soccer ones) has one to read: the others answer without it.
+    if not nameless and not events and not warnings and sport in _ESPN_SPORT_PATHS and sport not in _COLLEGE:
+        games, off, matchups, settled = _team_games(sport, query, date)
+        if matchups and not settled:
+            # Kalshi titles a game by place ("Golden State"), so "GSW" or "Dubs" found none of its lines though
+            # the schedule had named the game: they are looked up by its teams and date instead.
+            every, _, warnings = _kalshi_lines(sport, "", "", series, "line")
+            every = [
+                event for event in every if _kalshi_event_date_pair(event["event_ticker"].partition("-")[2]) in matchups
+            ]
+            events = [event for event in every if not date or event["game_date"] == date]
+            dates = sorted({event["game_date"] for event in every if event["game_date"]})
+            if events:
+                # The answer the full name gets, which has the lines and no schedule.
+                games, off = {}, ""
     coming = games.get("next_game", {})
+    if settled:
+        # A past day: the games around it are over, and today's lines are no answer for it.
+        return _success_partial({"sport": sport, "kalshi": [], "lines_shown": 0, "lines_listed": 0, "dates_listed": dates, **games}, warnings, read_as + settled)
     if off:
         # "The spread tonight" was "not open yet" on a night the team did not play.
         read_as += off
-        if coming["game_date"] in dates:
+        if coming.get("game_date") in dates:
             following = get_game_lines({"params": {**params, "date": coming["game_date"]}})
             return {**following, "message": f"{read_as}These are the lines of the next game. {following['message']}"}
 
@@ -3373,22 +3409,78 @@ def _team_schedule(sport: str, team: str) -> dict:
     return (schedule or {}).get("data") or {}
 
 
-def _team_games(sport: str, query: str, date: str) -> tuple[dict, str]:
-    """``({"last_game": ..., "next_game": ...}, why the date asked has no game)`` of the team or the two teams named.
+def _team_games(sport: str, query: str, date: str) -> tuple[dict, str, set, str]:
+    """``(rows, why the date asked has no game, the games' Kalshi matchups, the whole answer when it is settled)``.
 
-    From the first team's ESPN schedule; with a second team named, only the games between the two count. A game of
-    ``date`` takes the place of the last or the next one. A game to come has Kalshi's winner prices, when it is
-    listed. Empty without a schedule: the lines never fail with it.
+    Of the team or the two teams named, from the first team's ESPN schedule. With a second team named, only the
+    games whose opponent (never the first team itself) has that name count. ``rows`` has ``last_game`` and
+    ``next_game``: the team's latest finished game and its next one to play, or a game of ``date`` in their place.
+    On a past day without a game (the first game after it is over too), they are the finished games either side of
+    it, with their scores, and the settled answer says that no line is open for it. A game still to play has
+    Kalshi's winner prices, when it is listed. The matchups are the ``(date, pair)`` of each game, as Kalshi's
+    tickers carry them, both ways round. Empty without a schedule: the lines never fail with it.
     """
     team, *others = [part.strip() for part in _SCHOOL_PAIR.split(query)[::2]]
     data = _team_schedule(sport, team) if team else {}
-    last, coming = data.get("last_game"), data.get("next_game")
+    path = _ESPN_SPORT_PATHS[sport]
+
+    def sides_of(game):
+        return {side.get("home_away"): side.get("team") or {} for side in (game or {}).get("competitors") or []}
+
+    def same(one, other):
+        if one.get("id") and other.get("id"):
+            return str(one["id"]) == str(other["id"])
+        return bool(one.get("name")) and _folded(one.get("name")) == _folded(other.get("name"))
+
+    # The second name is read as the first one is, from the league's list: "UTA" is Utah's "UTAH" there, and
+    # "LA" can be either Los Angeles team. Without the list, each game's side is matched on its own.
+    meant = {}
+    if others and data:
+        rows = _league_teams(sport)
+        for other in others:
+            found, near = _espn_base.match_team(path, other, rows) if rows else (None, [])
+            meant[other] = {str(row["id"]) for row in ([found] if found else near)}
+
+    def is_named(name, side):
+        # "Warriors", or what the team lookups also read: "GSW", "Dubs". A name of no words is not in every name.
+        if _folded(name) and set(_folded(name)) <= set(_folded(side.get("name"))):
+            return True
+        if meant.get(name) and side.get("id"):
+            return str(side["id"]) in meant[name]
+        row = {"id": "0", "displayName": side.get("name"), "abbreviation": side.get("abbreviation")}
+        return bool(_espn_base.match_team(path, name, [row])[0])
+
+    listed = [game for game in [*(data.get("events") or []), data.get("last_game"), data.get("next_game")] if game]
+    own = data.get("team") or {}
+    if not (own.get("id") or own.get("name")):
+        # A page without its team: the one side in every game, else the side the first name asked is.
+        common = None
+        for game in listed:
+            names = {_folded(side.get("name")) for side in sides_of(game).values() if side.get("name")}
+            if names:
+                common = names if common is None else common & names
+        named = [game for game in listed if any(side.get("name") for side in sides_of(game).values())]
+        everywhere = [side for side in sides_of(named[0]).values() if _folded(side.get("name")) in common] if named else []
+        if len(everywhere) > 1:
+            everywhere = [side for side in everywhere if is_named(team, side)]
+        own = everywhere[0] if len(everywhere) == 1 else {}
+
+    def opponent(game):
+        mine = [side for side in sides_of(game).values() if same(own, side)]
+        rest = [side for side in sides_of(game).values() if not same(own, side)]
+        return rest[0] if len(mine) == 1 and len(rest) == 1 else None
 
     def usable(game):
         # ESPN's schedule can have an empty slot, with no teams and no status.
-        sides = {side.get("home_away"): (side.get("team") or {}).get("name") for side in (game or {}).get("competitors") or []}
-        named = all(any(set(_folded(other)) <= set(_folded(name)) for name in sides.values()) for other in others)
-        return bool(sides.get("home") and sides.get("away") and _venue_day(game.get("start_time")) and game.get("status") and named)
+        sides, against = sides_of(game), opponent(game)
+        return bool(
+            (sides.get("home") or {}).get("name")
+            and (sides.get("away") or {}).get("name")
+            and _venue_day(game.get("start_time"))
+            and game.get("status")
+            and against
+            and all(is_named(other, against) for other in others)
+        )
 
     def over(game):
         return game["status"] == "closed"
@@ -3396,26 +3488,54 @@ def _team_games(sport: str, query: str, date: str) -> tuple[dict, str]:
     def called_off(game):
         return game["status"] in ("postponed", "cancelled")
 
-    games = sorted(
-        (game for game in [*(data.get("events") or []), last, coming] if usable(game)), key=lambda game: _parse_iso_utc(game["start_time"])
-    )
-    if others:
-        last = next((game for game in reversed(games) if over(game)), None)
-        coming = next((game for game in games if not over(game) and not called_off(game)), None)
-    last, coming = (game if usable(game) else None for game in (last, coming))
-    off = ""
+    games, seen = [], set()
+    for game in sorted((game for game in listed if usable(game)), key=lambda game: _parse_iso_utc(game["start_time"])):
+        if (game["start_time"], game["name"]) not in seen:
+            seen.add((game["start_time"], game["name"]))
+            games.append(game)
+    finished = [game for game in games if over(game)]
+    to_come = [game for game in games if not over(game) and not called_off(game)]
+    last, coming = (finished[-1] if finished else None), (to_come[0] if to_come else None)
+    if not others:
+        # ESPN's own picks, when they are of this page; the lists above are only as long as the page.
+        last = data.get("last_game") if usable(data.get("last_game")) else last
+        coming = data.get("next_game") if usable(data.get("next_game")) else coming
+    meet = "These teams do not meet" if others else "This team has no game"
+    off = settled = ""
     if date:
-        that_day = [game for game in games if _venue_day(game["start_time"]) == date]
-        to_play = [game for game in that_day if not over(game) and not called_off(game)]
-        if to_play:
-            coming = to_play[0]
-        elif any(over(game) for game in that_day):
+        day = _venue_day
+        that_day = [game for game in games if day(game["start_time"]) == date]
+        before = [game for game in finished if day(game["start_time"]) < date]
+        after = [game for game in games if day(game["start_time"]) > date and not called_off(game)]
+        following = after[0] if after else None
+        if [game for game in that_day if game in to_come]:
+            coming = next(game for game in that_day if game in to_come)
+        elif [game for game in that_day if over(game)]:
             last = next(game for game in reversed(that_day) if over(game))
-        elif coming and that_day:
-            off = f"The game on {date} is {that_day[0]['status']}: say so first. "
-        # Only between the two: a season's page can leave out its playoffs.
-        elif last and coming and _venue_day(last["start_time"]) < date < _venue_day(coming["start_time"]):
-            off = f"{'These teams do not meet' if others else 'This team has no game'} on {date}: say so first. "
+            settled = (
+                f"The game on {date} is over and has no line any more: give its result, in last_game,"
+                " and do not say that a line is still to open."
+            )
+        elif that_day or (games and day(games[0]["start_time"]) < date and following):
+            # A day off between two listed games, or a game called off; a season's page can leave out its
+            # playoffs, so a day after the last listed game is not said to have none.
+            off = f"The game on {date} is {that_day[0]['status']}: say so first. " if that_day else (
+                f"{meet} on {date}: say so first. "
+            )
+            last = before[-1] if before else None
+            coming = following
+        elif following and over(following):
+            # Before the first game listed, which is over: no line is open for that day either.
+            off, last, coming = f"No game of {'these teams' if others else 'this team'} is listed on {date}. ", None, following
+        if off and not (coming and not over(coming)):
+            # Nothing after the day is still to play: its games are over, and no line is open for it.
+            around = [key for key, game in (("last_game", last), ("next_game", coming)) if game]
+            settled = off + (
+                f"{' and '.join(around)} {'is' if len(around) == 1 else 'are'} over and {'has' if len(around) == 1 else 'have'}"
+                " no line any more: give the result, and do not say that a line is still to open."
+                if around
+                else "No other game of theirs is listed around it, so no line is open for it."
+            )
 
     rows = {}
     for key, game in (("last_game", last), ("next_game", coming)):
@@ -3427,13 +3547,23 @@ def _team_games(sport: str, query: str, date: str) -> tuple[dict, str]:
         played = over(game) or game["status"] in _BEING_PLAYED
         if played and all(side.get("score") is not None for side in sides.values()):
             row["score"] = ", ".join(f"{sides[side]['team']['name']} {sides[side]['score']}" for side in ("away", "home"))
-        if key == "next_game":
+        if key == "next_game" and not played and not called_off(game):
             identity = _game_identity({"competitors": game["competitors"], "game_info": game})
             [(events, _)] = _run_parallel([functools.partial(_board_kalshi_game, identity, sport)])
             if winner := _kalshi_game_moneyline(events, sport, identity):
                 row["kalshi_moneyline"] = winner
         rows[key] = row
-    return rows, off
+    matchups = set()
+    for game in games:
+        sides = sides_of(game)
+        away, home = (
+            _kalshi_team_code(sport, {"abbreviation": str(sides[side].get("abbreviation") or "").upper()})
+            for side in ("away", "home")
+        )
+        if away and home:
+            day = _venue_day(game["start_time"])
+            matchups |= {(day, away + home), (day, home + away)}
+    return rows, off, matchups, settled
 
 
 def _neutral_pairs(sport: str, dates: set[str]) -> set[tuple[str, str]]:
@@ -9147,7 +9277,10 @@ def _resolve_kalshi_game_market(
 
 
 def _league_teams(sport: str) -> list[dict]:
-    """ESPN's teams of the league, as ``get_teams`` reads them (one cached read); ``[]`` when it cannot be read."""
+    """ESPN's teams of the league, as ``get_teams`` reads them (one cached read); ``[]`` when it cannot be read,
+    or the league has no ESPN path here."""
+    if sport not in _ESPN_SPORT_PATHS:
+        return []
     return _espn_base._team_list(_espn_base.espn_request(_ESPN_SPORT_PATHS[sport], "teams", {"limit": 1000}))
 
 
@@ -9606,8 +9739,11 @@ def get_game_preview(request_data: dict) -> dict:
     date = params.get("date") or None
     if sport not in _ESPN_SPORT_PATHS:
         return _error(f"Unknown sport '{sport}'. Available: {', '.join(sorted(_ESPN_SPORT_PATHS))}")
-    if not query:
+    if not query or _nameless_side(sport, query) == query:
+        # "???" or "!!" names no team, as "" does not.
         return _error("query is required: one of the two teams")
+    if nameless := _nameless_side(sport, query):
+        return _error(f"No team can be read from {nameless!r} in {query!r}: name each team, or only one.")
     finished: list[dict] = []
     err, games, warnings, _ = _games_of_day({"sport": sport, "query": query, "date": date}, finished)
     if err:

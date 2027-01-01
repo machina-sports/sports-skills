@@ -70,6 +70,29 @@ LINE = {
 }
 
 
+def _teams(*rows):
+    """ESPN's team list: (id, location, name, abbreviation)."""
+    teams = [
+        {"team": {"id": tid, "location": where, "name": nick, "displayName": f"{where} {nick}",
+                  "shortDisplayName": nick, "abbreviation": code}}
+        for tid, where, nick, code in rows
+    ]
+    return {"sports": [{"leagues": [{"teams": teams}]}]}
+
+
+NFL_TEAMS = _teams(("12", "Kansas City", "Chiefs", "KC"), ("17", "New England", "Patriots", "NE"),
+                   ("25", "San Francisco", "49ers", "SF"))
+
+
+def _league_pages(teams, injuries, read=None):
+    """A stand-in for ``espn_request`` that serves the team list and the injury report."""
+    def request(path, resource, params=None, *args, **kwargs):
+        if read is not None:
+            read.append(resource)
+        return teams if resource == "teams" else injuries
+    return request
+
+
 @pytest.fixture
 def ask(monkeypatch):
     def run(
@@ -82,6 +105,8 @@ def ask(monkeypatch):
         timezone="America/Los_Angeles",
         season=SEASON,
         box=None,
+        sport="football/nfl",
+        league=None,
     ):
         monkeypatch.setattr(_espn_player, "_now", lambda: NOW)
         monkeypatch.setattr(_espn_player, "_cache_get", lambda key: None)
@@ -99,7 +124,7 @@ def ask(monkeypatch):
         def fetch(url, **kwargs):
             if "/search?" in url:
                 return json.dumps({"items": players}).encode(), None
-            assert "/sports/football/nfl/athletes/" in url
+            assert f"/sports/{sport}/athletes/" in url
             if url.endswith("/overview"):
                 return (
                     (None, {"error": True, "message": "down"})
@@ -111,8 +136,9 @@ def ask(monkeypatch):
             return json.dumps(page).encode(), None
 
         monkeypatch.setattr(_espn_player, "_http_fetch", fetch)
+        monkeypatch.setattr(_espn_player, "espn_request", league or _league_pages(NFL_TEAMS, INJURY_REPORT))
         return _espn_player.espn_player_status(
-            "football/nfl",
+            sport,
             {"player_name": name, "timezone": timezone},
             lambda request: schedule,
         )
@@ -711,7 +737,7 @@ INJURY_REPORT = {
 
 @pytest.mark.parametrize("name", ["San Francisco 49ers", "49ers"])
 def test_a_team_gets_its_injury_listing_instead_of_an_error(ask, monkeypatch, name):
-    monkeypatch.setattr(_espn_player, "espn_request", lambda path, resource: INJURY_REPORT)
+    monkeypatch.setattr(_espn_player, "espn_request", _league_pages(NFL_TEAMS, INJURY_REPORT))
     out = ask([], name=name)
     assert "error" not in out
     assert (out["player"], out["team"]) == (None, "San Francisco 49ers")
@@ -721,7 +747,161 @@ def test_a_team_gets_its_injury_listing_instead_of_an_error(ask, monkeypatch, na
 
 @pytest.mark.parametrize("report", [INJURY_REPORT, {"error": True, "message": "down"}])
 def test_an_unknown_name_is_still_an_error(ask, monkeypatch, report):
-    monkeypatch.setattr(_espn_player, "espn_request", lambda path, resource: report)
+    monkeypatch.setattr(_espn_player, "espn_request", _league_pages(NFL_TEAMS, report))
     # "ers" ends a team's name but is no word of it.
     for name in ("Nobody Here", "ers"):
         assert "has no NFL player named" in ask([], name=name)["message"]
+
+
+NBA_TEAMS = _teams(("23", "Sacramento", "Kings", "SAC"), ("13", "Los Angeles", "Lakers", "LAL"),
+                   ("10", "Houston", "Rockets", "HOU"), ("21", "Phoenix", "Suns", "PHX"),
+                   ("2", "Boston", "Celtics", "BOS"))
+NBA_INJURIES = {"injuries": [
+    {"id": "23", "displayName": "Sacramento Kings", "injuries": [
+        {"status": "Out", "athlete": {"id": "7", "displayName": "Malik Monk"}, "details": {"type": "Ankle"}}]},
+    {"id": "10", "displayName": "Houston Rockets", "injuries": []},
+]}
+MLB_TEAMS = _teams(("2", "Boston", "Red Sox", "BOS"), ("4", "Chicago", "White Sox", "CHW"),
+                   ("10", "New York", "Yankees", "NYY"))
+MLB_INJURIES = {"injuries": [
+    {"id": "2", "displayName": "Boston Red Sox", "injuries": [
+        {"status": "10-Day-IL", "athlete": {"id": "8", "displayName": "Trevor Story"}, "details": {"type": "Wrist"}}]},
+    {"id": "4", "displayName": "Chicago White Sox", "injuries": [
+        {"status": "60-Day-IL", "athlete": {"id": "9", "displayName": "Drew Thorpe"}, "details": {"type": "Elbow"}}]},
+]}
+SAC = {"id": "23", "name": "Sacramento Kings", "abbreviation": "SAC"}
+PHX = {"id": "21", "name": "Phoenix Suns", "abbreviation": "PHX"}
+BOS = {"id": "2", "name": "Boston Celtics", "abbreviation": "BOS"}
+CHW = {"id": "4", "name": "Chicago White Sox", "abbreviation": "CHW"}
+
+
+@pytest.mark.parametrize(
+    ("name", "hits"),
+    [
+        # A search hit that only starts like the team's name is not the player asked for.
+        ("Kings", [_found("5", "Kingston Flemings", PHX)]),
+        ("Sacramento Kings", [_found("5", "Kingston Flemings", PHX)]),
+        ("SAC", []),
+        ("Kings", []),
+    ],
+)
+def test_a_teams_name_gets_its_listing_even_when_a_player_starts_like_it(ask, name, hits):
+    out = ask(hits, name=name, sport="basketball/nba", league=_league_pages(NBA_TEAMS, NBA_INJURIES))
+    assert "error" not in out
+    assert (out["player"], out["team"]) == (None, "Sacramento Kings")
+    assert [i["name"] for i in out["injuries"]] == ["Malik Monk"]
+
+
+def test_a_team_with_nobody_injured_says_so(ask):
+    out = ask([], name="Rockets", sport="basketball/nba", league=_league_pages(NBA_TEAMS, NBA_INJURIES))
+    assert (out["team"], out["injuries"]) == ("Houston Rockets", [])
+    assert "(0 listed)" in out["summary"]
+
+
+def test_a_team_whose_listing_cannot_be_read_is_not_said_to_be_healthy(ask):
+    out = ask([], name="Kings", sport="basketball/nba", league=_league_pages(NBA_TEAMS, {"error": True, "message": "down"}))
+    assert out["error"] is True and "Sacramento Kings is a team" in out["message"] and "could not be read" in out["message"]
+
+
+def test_a_name_several_teams_share_says_which(ask):
+    out = ask([], name="Sox", sport="baseball/mlb", league=_league_pages(MLB_TEAMS, MLB_INJURIES))
+    assert out["error"] is True
+    assert "Boston Red Sox (2)" in out["message"] and "Chicago White Sox (4)" in out["message"]
+
+
+@pytest.mark.parametrize(
+    ("sport", "name", "hits", "teams"),
+    [
+        ("basketball/nba", "Jalen Green", [_found("1", "Jalen Green", PHX), _found("2", "Draymond Green", BOS)], NBA_TEAMS),
+        ("basketball/nba", "De'Aaron Fox", [_found("1", "De'Aaron Fox", SAC)], NBA_TEAMS),
+        ("basketball/nba", "Marcus Smart", [_found("1", "Marcus Smart", BOS)], NBA_TEAMS),
+        ("basketball/nba", "Kings Player", [_found("1", "Kings Player", PHX)], NBA_TEAMS),
+        ("baseball/mlb", "Sox Player", [_found("1", "Sox Player", CHW)], MLB_TEAMS),
+    ],
+)
+def test_a_players_full_name_never_reads_the_team_list(ask, sport, name, hits, teams):
+    read = []
+    out = ask(hits, name=name, sport=sport, league=_league_pages(teams, NBA_INJURIES, read))
+    assert out["player"]["player_id"] == "1" and out["player"]["name"] == name
+    assert "teams" not in read
+
+
+@pytest.mark.parametrize(
+    ("sport", "name", "hits", "teams", "expected"),
+    [
+        # Part of a team's name is not enough to set aside the players a search found.
+        ("baseball/mlb", "White", [_found("1", "Evan White", CHW), _found("2", "Mitch White", CHW)], MLB_TEAMS, "1"),
+        ("basketball/nba", "Green", [_found("1", "Jalen Green", PHX), _found("2", "Draymond Green", BOS)], NBA_TEAMS, "1"),
+    ],
+)
+def test_part_of_a_name_still_finds_the_player(ask, sport, name, hits, teams, expected):
+    out = ask(hits, name=name, sport=sport, league=_league_pages(teams, MLB_INJURIES))
+    assert out["player"]["player_id"] == expected
+
+
+WAS, DAL = (
+    {"id": "27", "name": "Washington Wizards", "abbreviation": "WSH"},
+    {"id": "6", "name": "Dallas Cowboys", "abbreviation": "DAL"},
+)
+CITY_TEAMS = {
+    "basketball/nba": _teams(
+        ("27", "Washington", "Wizards", "WSH"),
+        ("13", "Los Angeles", "Lakers", "LAL"),
+        ("12", "LA", "Clippers", "LAC"),
+        ("23", "Sacramento", "Kings", "SAC"),
+    ),
+    "football/nfl": _teams(
+        ("28", "Washington", "Commanders", "WSH"),
+        ("6", "Dallas", "Cowboys", "DAL"),
+        ("12", "Kansas City", "Chiefs", "KC"),
+        ("30", "Jacksonville", "Jaguars", "JAX"),
+    ),
+    "basketball/wnba": _teams(("4", "Chicago", "Sky", "CHI"), ("8", "Las Vegas", "Aces", "LV")),
+}
+
+
+@pytest.mark.parametrize(
+    ("sport", "name", "hit"),
+    [
+        # A surname or a first name alone is a player's, even when a team has it too.
+        ("basketball/nba", "Washington", _found("1", "P.J. Washington", WAS)),
+        ("football/nfl", "Washington", _found("1", "Parker Washington", DAL)),
+        ("football/nfl", "Dallas", _found("1", "Dallas Goedert", WAS)),
+        ("football/nfl", "KC", _found("1", "KC Concepcion", DAL)),
+        ("basketball/nba", "LeBron", _found("1", "LeBron James", WAS)),
+        ("basketball/nba", "Curry", _found("1", "Stephen Curry", WAS)),
+        ("football/nfl", "Jordan", _found("1", "Jordan Love", DAL)),
+    ],
+)
+def test_a_player_with_the_word_asked_is_kept_without_reading_the_teams(ask, sport, name, hit):
+    read = []
+    out = ask([hit], name=name, sport=sport, league=_league_pages(CITY_TEAMS[sport], {"injuries": []}, read))
+    assert out["player"]["player_id"] == "1"
+    assert "teams" not in read
+
+
+@pytest.mark.parametrize(
+    ("sport", "name", "hit", "team"),
+    [
+        # Each hit only has the name asked inside a word of its own: the name is the team's.
+        (
+            "basketball/wnba",
+            "Sky",
+            _found("1", "Skylar Diggins", {"id": "8", "name": "Las Vegas Aces", "abbreviation": "LV"}),
+            "Chicago Sky",
+        ),
+        ("basketball/nba", "SAC", _found("1", "Zaccharie Risacher", WAS), "Sacramento Kings"),
+        ("basketball/nba", "LA", _found("1", "Klay Thompson", WAS), None),
+    ],
+)
+def test_a_hit_without_the_word_asked_leaves_the_name_to_a_team(ask, sport, name, hit, team):
+    out = ask([hit], name=name, sport=sport, league=_league_pages(CITY_TEAMS[sport], {"injuries": []}))
+    if team:
+        assert (out["player"], out["team"]) == (None, team)
+    else:
+        # "LA" is two teams: it says which, and asks for one.
+        assert (
+            out["error"] is True
+            and "Los Angeles Lakers (13)" in out["message"]
+            and "LA Clippers (12)" in out["message"]
+        )

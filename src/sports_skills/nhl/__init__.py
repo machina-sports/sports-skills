@@ -476,7 +476,8 @@ def get_nhlstats_shot_attempts(
 ) -> dict:
     """One NHL team's shot attempts for and against, and its share: Corsi (5v5 and all situations) and Fenwick (5v5).
 
-    Counted from the NHL's play-by-play, about half a second a game.
+    Counted from the NHL's play-by-play, about half a second a game. Older games whose play-by-play
+    does not record every shot attempt are an error, not numbers.
 
     Args:
         team: Team name or abbreviation, e.g. "SJS".

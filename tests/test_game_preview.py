@@ -170,3 +170,18 @@ def test_the_day_of_a_reader_east_of_the_us_finds_the_evening_game():
         asked.clear()
         c._games_of_day({"sport": "nba", "query": "Warriors", "date": None}, [])
         assert asked == [None]
+
+
+def test_a_query_of_no_words_is_refused_as_an_empty_one():
+    """"???" previewed the first game of the day, though "" was refused."""
+    for query in ("???", "!!", " - "):
+        result = _run(query=query)
+        assert not result["status"] and result["message"] == "query is required: one of the two teams", query
+
+
+def test_a_side_of_no_words_is_no_team_to_preview():
+    """"??? vs Boston" and "Boston @ ???" previewed Boston's game against anyone."""
+    for query in ("??? vs Warriors", "!! vs Warriors", "勇士 vs Warriors", "Warriors @ ???", "??? @ Warriors", "Warriors at ---"):
+        result = _run(query=query)
+        assert not result["status"] and result["message"].startswith("No team can be read from "), query
+    assert _run(query="Warriors @")["status"]

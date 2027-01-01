@@ -86,6 +86,8 @@ def venue(monkeypatch):
     monkeypatch.setattr(connector, "_fetch_schedule", lambda *_args: [])
     monkeypatch.setattr(connector, "_load_sport_module", Module)
     monkeypatch.setattr(connector, "_team_schedule", TEAM_SCHEDULE)
+    # No league list here: each game's side is matched on its own.
+    monkeypatch.setattr(connector, "_league_teams", lambda sport: [], raising=False)
     return series, asked
 
 
@@ -233,3 +235,181 @@ def test_the_second_game_of_a_day_is_still_to_come(warriors):
 def test_only_the_line_asked_for_is_said_to_be_closed(venue):
     message = markets.get_game_lines(sport="nba", query="Warriors", line="spread", date="2026-12-27")["message"]
     assert "its spread is not open yet" in message and "total" not in message
+
+
+TOTAL = _event(
+    "KXNBATOTAL-26DEC27MINGSW", "Minnesota vs Golden State: Total Points", [("229", "Over 229.5 points scored", 50)]
+)
+ELSEWHERE = _event(
+    "KXNBASPREAD-26DEC27DENLAL", "Denver vs Los Angeles L: Spread", [("DEN3", "Denver wins by over 3.5 points", 50)]
+)
+
+
+@pytest.mark.parametrize(
+    "asked, full",
+    [
+        ("GSW", "Golden State"),
+        ("Dubs", "Golden State"),
+        ("GSW vs MIN", "Minnesota vs Golden State"),
+        ("Dubs vs Wolves", "Minnesota vs Golden State"),
+    ],
+)
+@pytest.mark.parametrize(
+    "params", [{}, {"line": "spread"}, {"date": "2026-12-27"}, {"line": "total", "date": "2026-12-27"}]
+)
+def test_a_teams_code_or_nickname_gets_the_lines_its_name_gets(warriors, asked, full, params):
+    """ "GSW" and "Dubs" were "not open yet" while "Golden State" had the ladders: Kalshi writes the place."""
+    warriors(LAST, NEXT, last=LAST, coming=NEXT).update(KXNBASPREAD=[SPREAD, ELSEWHERE], KXNBATOTAL=[TOTAL])
+    expected = markets.get_game_lines(sport="nba", query=full, **params)
+    assert expected["data"]["kalshi"] and "DENLAL" not in str(expected["data"]["kalshi"])
+    assert markets.get_game_lines(sport="nba", query=asked, **params) == expected
+
+
+def test_a_code_on_a_day_without_a_game_gets_the_next_games_lines(warriors):
+    warriors(LAST, NEXT, last=LAST, coming=NEXT).update(KXNBASPREAD=[SPREAD, ELSEWHERE])
+    result = markets.get_game_lines(sport="nba", query="GSW", line="spread", date="2026-12-26")
+    assert result["message"].startswith("This team has no game on 2026-12-26")
+    assert [event["event_ticker"] for event in result["data"]["kalshi"]] == [SPREAD["event_ticker"]]
+
+
+def test_a_day_between_two_games_to_come_has_no_game(warriors):
+    """The day after one game and before the next was "not open yet", with the earlier game as the next one."""
+    later = _game("2026-12-30T03:00Z", DEN, GSW)
+    spread = _event(
+        "KXNBASPREAD-26DEC29DENGSW",
+        "Denver vs Golden State: Spread",
+        [("GSW4", "Golden State wins by over 4.5 points", 50)],
+    )
+    series = warriors(LAST, NEXT, later, last=LAST, coming=NEXT)
+    result = markets.get_game_lines(sport="nba", query="Warriors", date="2026-12-28")
+    assert result["message"].startswith("This team has no game on 2026-12-28")
+    assert (result["data"]["next_game"]["name"], result["data"]["next_game"]["game_date"]) == (
+        later["name"],
+        "2026-12-29",
+    )
+    series["KXNBASPREAD"] = [SPREAD, spread]
+    result = markets.get_game_lines(sport="nba", query="Warriors", line="spread", date="2026-12-28")
+    assert result["message"].startswith("This team has no game on 2026-12-28")
+    assert [event["event_ticker"] for event in result["data"]["kalshi"]] == [spread["event_ticker"]]
+
+
+def test_a_day_after_the_last_listed_game_is_not_said_to_have_none(warriors):
+    warriors(LAST, NEXT, last=LAST, coming=NEXT)
+    result = markets.get_game_lines(sport="nba", query="Warriors", date="2027-01-03")
+    assert "has no game" not in result["message"]
+
+
+@pytest.mark.parametrize("asked", ["HOU", "Texans", "HOU vs GB"])
+def test_a_code_gets_the_lines_in_another_league_too(warriors, asked):
+    games = SCHEDULES["nfl"]
+    spread = _event(
+        "KXNFLSPREAD-27JAN04HOUGB", "Houston at Green Bay: Spread", [("GB3", "Green Bay wins by over 3.5 points?", 50)]
+    )
+    warriors(*games, last=games[0], coming=games[1])["KXNFLSPREAD"] = [spread]
+    expected = markets.get_game_lines(sport="nfl", query="Houston", line="spread")
+    assert [event["event_ticker"] for event in expected["data"]["kalshi"]] == [spread["event_ticker"]]
+    assert markets.get_game_lines(sport="nfl", query=asked, line="spread") == expected
+
+
+@pytest.mark.parametrize("read", ["failed", "in part"])
+@pytest.mark.parametrize("params", [{}, {"date": "2026-12-27"}, {"date": "2026-12-26"}])
+def test_a_list_that_fails_on_the_second_read_is_not_said_to_be_closed(warriors, monkeypatch, read, params):
+    """The lines of a game named by code are read again by its teams: a gap in that read is no closed line."""
+    series = warriors(LAST, NEXT, last=LAST, coming=NEXT)
+    series.update(KXNBASPREAD=[SPREAD, ELSEWHERE], KXNBATOTAL=[TOTAL])
+    fetch, reads = kalshi._fetch_events_paged, {}
+
+    def second_fails(query, max_events, ttl=60, report=None, budget=None):
+        name = query["series_ticker"]
+        reads[name] = reads.get(name, 0) + 1
+        if name != "KXNBAGAME" and reads[name] > 1:
+            return ([ELSEWHERE] if read == "in part" else []), {"error": True, "message": "HTTP 429"}
+        return fetch(query, max_events, ttl, report, budget)
+
+    monkeypatch.setattr(kalshi, "_fetch_events_paged", second_fails)
+    result = markets.get_game_lines(sport="nba", query="GSW", **params)
+    assert reads["KXNBASPREAD"] == 2 and reads["KXNBATOTAL"] == 2
+    assert result["status"] is True and result["data"]["kalshi"] == []
+    assert "not open yet" not in result["message"] and "do not say the line is not open" in result["message"]
+    assert result["data"]["warnings"] and result["data"]["next_game"]["name"] == NEXT["name"]
+
+
+@pytest.mark.parametrize("sport", ["epl", "mls", "laliga"])
+def test_a_league_without_an_espn_schedule_here_answers_without_one(venue, sport):
+    """A soccer league with no line found raised a KeyError looking up its ESPN schedule path."""
+    _, asked = venue
+    result = markets.get_game_lines(sport=sport, query="Arsenal vs Chelsea")
+    assert result["status"] and result["message"].startswith("Kalshi's line for this request is not open yet")
+    assert asked == []
+
+
+@pytest.mark.parametrize("opponent", ["勇士", "???", "!!"])
+def test_an_opponent_of_no_words_is_no_team(venue, opponent):
+    """"Warriors vs 勇士" was answered with the Warriors' next game against anyone."""
+    result = markets.get_game_lines(sport="nba", query=f"Warriors vs {opponent}", date="2026-12-27")
+    assert "next_game" not in result["data"] and "last_game" not in result["data"]
+    assert "kalshi_moneyline" not in result["message"]
+
+
+@pytest.mark.parametrize("team", ["勇士", "???"])
+def test_a_first_team_of_no_words_reads_no_schedule(venue, team):
+    _, asked = venue
+    result = markets.get_game_lines(sport="nba", query=f"{team} vs Timberwolves", date="2026-12-27")
+    assert asked == [] and "next_game" not in result["data"]
+
+
+NFL_SPREAD = _event("KXNFLSPREAD-27JAN04HOUGB", "Houston at Green Bay: Spread", [("HOU3", "Houston wins by over 2.5 points", 50)])
+DUKE_SPREAD = _event("KXNCAAMBSPREAD-27JAN03DUKEUNC", "Duke at North Carolina: Spread", [("DUKE3", "Duke wins by over 3.5 points", 51)])
+
+
+@pytest.fixture
+def open_lines(venue):
+    """Open spreads whose titles name the first team asked, so the market search alone would find them."""
+    series, asked = venue
+    series.update(KXNBASPREAD=[SPREAD], KXNFLSPREAD=[NFL_SPREAD], KXNCAAMBSPREAD=[DUKE_SPREAD])
+    return asked
+
+
+@pytest.mark.parametrize(
+    ("sport", "query"),
+    [
+        ("nba", "???"), ("nba", "!!"), ("nfl", "???"), ("cbb", "???"),
+        ("nba", "Minnesota vs ???"), ("nba", "??? vs Minnesota"), ("nba", "Minnesota @ !!"), ("nba", "!! @ Minnesota"),
+        ("nba", "Minnesota at ---"), ("nba", "Minnesota vs 勇士"), ("nfl", "Houston vs ???"), ("nfl", "??? @ Houston"),
+        ("cbb", "Duke vs ???"), ("cbb", "??? @ Duke"),
+    ],
+)  # fmt: skip
+def test_a_query_with_a_side_of_no_words_lists_no_game(open_lines, sport, query):
+    """"???" listed the whole slate, and "Boston vs ???" Boston's game against anyone: no side may be read as any team."""
+    result = markets.get_game_lines(sport=sport, query=query)
+    data = result["data"]
+    assert data["kalshi"] == [] and data["lines_shown"] == 0 and "next_game" not in data and "last_game" not in data
+    assert result["message"].startswith("No team can be read from ") and "not open yet" in result["message"]
+    assert open_lines == []
+
+
+@pytest.mark.parametrize(
+    ("sport", "query", "ticker"),
+    [
+        ("nba", "Minnesota", "KXNBASPREAD-26DEC27MINGSW"), ("nba", "Minnesota vs", "KXNBASPREAD-26DEC27MINGSW"),
+        ("nba", "Minnesota @", "KXNBASPREAD-26DEC27MINGSW"), ("nba", "Minnesota vs Golden State", "KXNBASPREAD-26DEC27MINGSW"),
+        ("nfl", "Houston", "KXNFLSPREAD-27JAN04HOUGB"), ("cbb", "Duke", "KXNCAAMBSPREAD-27JAN03DUKEUNC"),
+    ],
+)  # fmt: skip
+def test_a_team_named_alone_or_with_a_blank_side_keeps_its_lines(open_lines, sport, query, ticker):
+    result = markets.get_game_lines(sport=sport, query=query)
+    assert [event["event_ticker"] for event in result["data"]["kalshi"]] == [ticker], result["message"]
+
+
+def test_a_blank_query_still_lists_every_game(open_lines):
+    result = markets.get_game_lines(sport="nba", query="")
+    assert [event["event_ticker"] for event in result["data"]["kalshi"]] == ["KXNBASPREAD-26DEC27MINGSW"]
+
+
+def test_a_name_the_team_lookups_know_is_read_in_any_script(monkeypatch):
+    from sports_skills import _espn_base
+
+    monkeypatch.setitem(_espn_base._TEAM_NICKNAMES, "basketball/nba", {"勇士": "Warriors"})
+    assert connector._nameless_side("nba", "勇士") == "" and connector._nameless_side("nba", "Celtics vs 勇士") == ""
+    assert connector._nameless_side("nba", "Celtics vs 骑士") == "骑士"
+    assert [connector._nameless_side("nba", q) for q in ("", None, "Celtics @", "Atlético", "BOS vs UTA")] == [""] * 5

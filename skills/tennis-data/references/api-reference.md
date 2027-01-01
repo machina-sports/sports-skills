@@ -97,7 +97,7 @@ Returns:
 - `note`, `source`
 
 ### get_season_results
-Singles results across every tournament in a date window. Source: ESPN's scoreboard with `dates=YYYY` (every match of the year, cached on disk for six hours, or 30 days for past years); tier and surface from the WTA API's tournament list (WTA) or Wikipedia's "<year> ATP Tour" calendar (ATP), matched by city and date.
+Singles results across every tournament in a date window. Source: ESPN's scoreboard with `dates=YYYY` (every match of the year; a reply that may be cut short is an error, never a short season; cached on disk for six hours, or 30 days for past years); tier and surface from the WTA API's tournament list, read page by page (WTA) or Wikipedia's "<year> ATP Tour" calendar (ATP), matched by city and date.
 - `tour` (str, required): `"atp"` or `"wta"`
 - `start_date`, `end_date` (str, optional): `YYYY-MM-DD`, US Pacific match dates, inclusive. Default: January 1 of the current year through today. At most three calendar years
 - `level` (str, optional): `"tour"` (default: Grand Slams, 1000/500/250 events and the year-end Finals), `"all"`, `"grand_slam"`, `"finals"`, `"1000"`, `"500"`, `"250"`, `"125"`

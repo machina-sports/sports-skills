@@ -18,10 +18,12 @@ from sports_skills._espn_base import (
     _cache_set,
     _espn_rate_limiter,
     _http_fetch,
+    _team_list,
     epoch_seconds,
     espn_request,
     espn_summary,
     espn_with_deadline,
+    match_team,
     normalize_injuries,
     player_game_log,
     summary_game_state,
@@ -146,19 +148,51 @@ def _injury(sport_path, player_id):
     return None, err
 
 
+def _team_listing(team, count):
+    return {
+        "player": None,
+        "team": team["team"],
+        "injuries": team["injuries"],
+        "summary": f"{team['team']} is a team, not a player: this is its injury listing on ESPN ({count} listed).",
+    }
+
+
 def _team_injuries(sport_path, name):
     """The answer for a team's name ("San Francisco 49ers", "49ers"): its injury listing; None when it is no team."""
     wanted = _fold(name)
     for team in normalize_injuries(espn_request(sport_path, "injuries"))["teams"]:
         if wanted and f" {_fold(team['team'])}".endswith(f" {wanted}"):
-            count = len(team["injuries"])
-            return {
-                "player": None,
-                "team": team["team"],
-                "injuries": team["injuries"],
-                "summary": f"{team['team']} is a team, not a player: this is its injury listing on ESPN ({count} listed).",
-            }
+            return _team_listing(team, len(team["injuries"]))
     return None
+
+
+def _named_team(sport_path, name, partial):
+    """The answer when ``name`` names one team (its injury listing) or several (which ones), else None.
+
+    Its code, name or what fans call it, as ``match_team`` reads them; part of a name only with ``partial``.
+    """
+    found, near = match_team(sport_path, name, _team_list(espn_request(sport_path, "teams", {"limit": 1000})), partial)
+    league = sport_path.split("/")[1].upper()
+    if not found:
+        if len({t["id"] for t in near}) < 2:
+            return None
+        listed = ", ".join(f"{t.get('displayName')} ({t['id']})" for t in near[:8])
+        return {
+            "error": True,
+            "message": f"No single {league} team is called '{name}'. It can mean {listed}. "
+            "Use the team's full name, or the player's full name.",
+        }
+    data = espn_request(sport_path, "injuries")
+    if not isinstance(data, dict) or data.get("error") or not isinstance(data.get("injuries"), list):
+        return {
+            "error": True,
+            "message": f"{found.get('displayName')} is a team, not a player, and ESPN's {league} injury listing "
+            "could not be read. Try again shortly.",
+        }
+    for team in normalize_injuries(data)["teams"]:
+        if team["team_id"] == found["id"] or team["team"] == found.get("displayName"):
+            return _team_listing(team, len(team["injuries"]))
+    return _team_listing({"team": found.get("displayName"), "injuries": []}, 0)
 
 
 def _season_stats(sport_path, player_id):
@@ -406,6 +440,17 @@ def espn_player_status(sport_path, params, get_team_schedule, get_official_repor
             players = []
     if err:
         return err
+    # A player with every word asked as a word of their name keeps it ("Washington", "KC"); a hit that only
+    # starts like a word asked ("Kingston" for "Kings") leaves the name to be a team's ("Kings", "Sox").
+    wanted = set(" ".join(_player_key(name)).split())
+
+    def says(player):
+        return wanted <= set(" ".join(_player_key(player["name"])).split())
+
+    if wanted and not any(says(p) for p in players):
+        team = _named_team(sport_path, name, partial=not players)
+        if team:
+            return team
     if not players:
         team = _team_injuries(sport_path, name)
         if team:

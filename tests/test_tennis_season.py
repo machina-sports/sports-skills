@@ -5,6 +5,8 @@ the WTA API's `_fetch` serves a tournament list.
 """
 
 import json
+import os
+import time
 
 import pytest
 
@@ -253,3 +255,73 @@ def test_canadian_open_under_its_sponsors_name(name):
     # ESPN places the men in Toronto in the year they play in Montreal.
     calendar = [_atp_entry("Canadian Open", "Montreal", 8, "ATP 1000"), _atp_entry("Cincinnati Open", "Mason", 8, "ATP 1000")]
     assert _season._place(_espn(name, "Toronto", "2026-07-31"), calendar)["name"] == "Canadian Open"
+
+
+def test_whole_season_is_asked_for(served):
+    _call(tour="atp")
+    board = [u for u in served if "scoreboard" in u]
+    assert board and all(f"limit={_season._SCOREBOARD_LIMIT}" in u for u in board)
+
+
+def test_a_reply_that_fills_the_request_is_refused(monkeypatch, served):
+    monkeypatch.setattr(_season, "_SCOREBOARD_LIMIT", len(ATP["events"]))
+    out = _call(tour="atp")
+    assert out["error"] is True and "cut short" in out["message"]
+    assert not os.path.exists(_season._disk_path("atp", 2026))
+
+
+def test_a_season_saved_in_the_old_form_is_read_again(served):
+    path = _season._disk_path("atp", 2026)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump({"fetched_at": time.time(), "events": []}, f)
+    out = _call(tour="atp")
+    assert any("scoreboard" in u for u in served)
+    assert "Ann Alpha" in {r["player"] for r in out["rows"]}
+
+
+def test_wta_tournaments_are_read_page_by_page(monkeypatch, served):
+    first, second = WTA_TOURNAMENTS["content"]
+    pages = {0: [first], 1: [second], 2: []}
+    asked = []
+
+    def fetch(path, rows_key):
+        page = int(path.split("page=")[1].split("&")[0])
+        asked.append(page)
+        return path, {"content": pages[page], "pageInfo": {"page": page, "numPages": 0, "pageSize": 1,
+                                                           "numEntries": 2}}, {}
+
+    monkeypatch.setattr(_wta, "_fetch", fetch)
+    w125 = _call(tour="wta", level="1000")
+    assert asked == [0, 1]
+    assert [(r["player"], r["wins"]) for r in w125["rows"]] == [("Vee V", 1), ("Una U", 0)]
+
+
+@pytest.mark.parametrize(("pages", "asked", "names"), [
+    ({0: [0], 1: [1], 2: []}, [0, 1, 2], ["OEIRAS 125", "MADRID"]),  # read on until an empty page
+    ({0: [0], 1: [0], 2: [1]}, [0, 1], ["OEIRAS 125"]),  # a page that only repeats ends the list, counted once
+])
+def test_wta_pages_without_a_total_are_read_to_the_end(monkeypatch, served, pages, asked, names):
+    """Without a numeric total the list stopped after its first page, which left out the 1000s on the next."""
+    monkeypatch.setattr(_season, "_WTA_PAGE_SIZE", 1)
+    seen = []
+
+    def fetch(path, rows_key):
+        page = int(path.split("page=")[1].split("&")[0])
+        seen.append(page)
+        return path, {"content": [WTA_TOURNAMENTS["content"][i] for i in pages[page]], "pageInfo": {}}, {}
+
+    monkeypatch.setattr(_wta, "_fetch", fetch)
+    assert [row["name"] for row in _season._wta_tournaments(2026)] == names
+    assert seen == asked
+
+
+def test_a_short_wta_tournament_list_leaves_tiers_unknown(monkeypatch, served):
+    def fetch(path, rows_key):
+        page = int(path.split("page=")[1].split("&")[0])
+        content = WTA_TOURNAMENTS["content"][:1] if page == 0 else []
+        return path, {"content": content, "pageInfo": {"numEntries": 2}}, {}
+
+    monkeypatch.setattr(_wta, "_fetch", fetch)
+    out = _call(tour="wta")
+    assert "1 of its 2 tournaments" in " ".join(out["warnings"])

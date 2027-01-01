@@ -66,3 +66,18 @@ def test_nothing_to_count_is_said(asked):
     assert "no finished playoffs games" in _ask(team="SJS", season_type="playoffs")["message"]
     assert "team is required" in _ask()["message"]
     assert "Invalid season_type" in _ask(team="SJS", season_type="all")["message"]
+
+
+def test_a_summary_play_by_play_is_not_counted(monkeypatch):
+    # Older games list only goals, shots on goal and penalties, with no skaters on the ice.
+    summary = [{key: value for key, value in _play(event, team).items() if key != "situationCode"}
+               for event, team in (("shot-on-goal", SHARKS), ("goal", SHARKS), ("shot-on-goal", KRAKEN),
+                                   ("penalty", KRAKEN))]
+
+    def fake_request(url, ttl=600):
+        return {"games": [_game(2, "SJS", "SEA")]} if "club-schedule-season" in url else {"plays": summary}
+
+    monkeypatch.setattr(_stats, "_request", fake_request)
+    out = _ask(team="SJS", season=2008)
+    assert out.get("error") is True and "corsi" not in out
+    assert "does not record shot attempts" in out["message"] and "game 2" in out["message"]
