@@ -3401,7 +3401,8 @@ def _team_games(sport: str, query: str, date: str) -> tuple[dict, str, set, str]
     tickers carry them, both ways round. Empty without a schedule: the lines never fail with it.
     """
     team, *others = [part.strip() for part in _SCHOOL_PAIR.split(query)[::2]]
-    data = _team_schedule(sport, team) if team else {}
+    # A name with no word the team names are written in ("???", another script) is no team's.
+    data = _team_schedule(sport, team) if _folded(team) else {}
     path = _ESPN_SPORT_PATHS[sport]
 
     def sides_of(game):
@@ -3422,7 +3423,9 @@ def _team_games(sport: str, query: str, date: str) -> tuple[dict, str, set, str]
             meant[other] = {str(row["id"]) for row in ([found] if found else near)}
 
     def is_named(name, side):
-        # "Warriors", or what the team lookups also read: "GSW", "Dubs".
+        # "Warriors", or what the team lookups also read: "GSW", "Dubs". A name of no words names no side.
+        if not _folded(name):
+            return False
         if set(_folded(name)) <= set(_folded(side.get("name"))):
             return True
         if meant.get(name) and side.get("id"):

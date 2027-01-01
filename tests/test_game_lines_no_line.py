@@ -342,3 +342,17 @@ def test_a_league_without_an_espn_schedule_here_answers_without_one(venue, sport
     assert result["status"] and result["message"].startswith("Kalshi's line for this request is not open yet")
     assert asked == []
 
+
+@pytest.mark.parametrize("opponent", ["勇士", "???", "!!"])
+def test_an_opponent_of_no_words_is_no_team(venue, opponent):
+    """"Warriors vs 勇士" was answered with the Warriors' next game against anyone."""
+    result = markets.get_game_lines(sport="nba", query=f"Warriors vs {opponent}", date="2026-12-27")
+    assert "next_game" not in result["data"] and "last_game" not in result["data"]
+    assert "kalshi_moneyline" not in result["message"]
+
+
+@pytest.mark.parametrize("team", ["勇士", "???"])
+def test_a_first_team_of_no_words_reads_no_schedule(venue, team):
+    _, asked = venue
+    result = markets.get_game_lines(sport="nba", query=f"{team} vs Timberwolves", date="2026-12-27")
+    assert asked == [] and "next_game" not in result["data"]
