@@ -1,4 +1,4 @@
-"""Release gates for the sports-skills 0.45.47 distribution candidate."""
+"""Release gates for the sports-skills 0.45.48 distribution candidate."""
 
 import ast
 import email
@@ -18,11 +18,11 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "0.45.47"
+VERSION = "0.45.48"
 TAG = f"v{VERSION}"
-REVIEWED_SOURCE_COMMIT = "858e2a52c9c6c553f8004d5fbbdb058884efb719"
-REVIEWED_SOURCE_TREE = "147af1d28b09cb418cbc033c320028dca7cc5e5c"
-SOURCE_DATE_EPOCH = 1798443432
+REVIEWED_SOURCE_COMMIT = "2a2e3d52dcfb916eb871ce9ebc46359e78343b8f"
+REVIEWED_SOURCE_TREE = "df4c5e2df76b94d092696fef80a2ddf5d23c6825"
+SOURCE_DATE_EPOCH = 1798806463
 AUTHORITY = ROOT / "release" / VERSION / "SHA256SUMS"
 REVIEW_RECEIPT = ROOT / "release" / VERSION / "review-receipt.json"
 WHEEL_NAME = f"sports_skills-{VERSION}-py3-none-any.whl"
@@ -125,18 +125,21 @@ def release_builds(tmp_path_factory):
     return _build(first), _build(second)
 
 
-def test_every_active_version_surface_is_04547():
+def test_every_active_version_surface_is_04548():
     pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     package = (ROOT / "src/sports_skills/__init__.py").read_text(encoding="utf-8")
     phase1 = (ROOT / "src/sports_skills/canonical/_phase1.py").read_text(encoding="utf-8")
     lock = (ROOT / "uv.lock").read_text(encoding="utf-8")
     changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
 
-    assert re.search(r'^version = "0\.45\.47"$', pyproject, re.MULTILINE)
-    assert re.search(r'^__version__ = "0\.45\.47"$', package, re.MULTILINE)
-    assert '"package_version": "0.45.47"' in phase1
-    assert re.search(r'(?ms)^name = "sports-skills"\nversion = "0\.45\.47"$', lock)
-    assert changelog.startswith("## [0.45.47]\n")
+    assert re.search(r'^version = "0\.45\.48"$', pyproject, re.MULTILINE)
+    assert re.search(r'^__version__ = "0\.45\.48"$', package, re.MULTILINE)
+    assert '"package_version": "0.45.48"' in phase1
+    assert re.search(r'(?ms)^name = "sports-skills"\nversion = "0\.45\.48"$', lock)
+    assert changelog.startswith("## [0.45.48]\n")
+    current, changelog = changelog.split("\n## [0.45.47]\n", 1)
+    assert "0.45.10 to 0.45.47 were tagged but not published" in current and "gets its own market" in current
+    changelog = "## [0.45.47]\n" + changelog
     current, changelog = changelog.split("\n## [0.45.46]\n", 1)
     assert "0.45.10 to 0.45.46 were tagged but not published" in current and "found in one read" in current
     changelog = "## [0.45.46]\n" + changelog
@@ -445,7 +448,7 @@ def test_artifacts_ship_the_news_injury_and_schedule_helpers(release_builds):
     source = _shipped_source(release_builds, ESPN_BASE)
     functions = {node.name: node for node in ast.parse(source).body if isinstance(node, ast.FunctionDef)}
     assert {"article_team_ids", "espn_news", "broadcast_names", "competitor_record"} <= set(functions)
-    assert 'params={"team": team_id} if team_id else None' in ast.get_source_segment(source, functions["espn_news"])
+    assert 'params = {"team": team_id} if team_id else {}' in ast.get_source_segment(source, functions["news_query"])
     assert '_ATHLETE_LINK_ID = re.compile(r"/player/(?:\\w+/)?_/id/(\\d+)(?:/|$)")' in source
     assert 'if athlete.get("id") not in (None, ""):' in ast.get_source_segment(source, functions["_injured_athlete_id"])
     for league in ("nba", "nhl", "mlb", "wnba", "cfb", "cbb"):
@@ -797,7 +800,7 @@ def test_installed_wheel_imports_resources_wrappers_and_owner_inventory(release_
 def test_installed_probe_checks_polymarket_surface_without_importing_it():
     probe = (ROOT / "packaging/probe_installed.py").read_text(encoding="utf-8")
     tree = ast.parse(probe)
-    assert 'VERSION = "0.45.47"' in probe
+    assert 'VERSION = "0.45.48"' in probe
     assert 'POLYMARKET_TODAYS_PARAMS = ("offset", "date", "timezone", "sports_market_types", "compact")' in probe
     assert '"sports_skills/polymarket/__init__.py"' in probe
     imported = {
@@ -1171,6 +1174,13 @@ def test_artifacts_ship_the_hot_players(release_builds):
     """0.45.17 (#431)."""
     assert "def get_hot_players(" in _shipped_source(release_builds, "sports_skills/nba/_form.py")
     assert "hot players window drift" in (ROOT / "packaging/probe_installed.py").read_text(encoding="utf-8")
+
+
+def test_artifacts_find_a_games_own_market_and_more_news(release_builds):
+    """0.45.48 (#571, #574)."""
+    markets = _shipped_source(release_builds, "sports_skills/markets/_connector.py")
+    assert "def _names_another_club(" in markets and "def _one_team(" in markets
+    assert "def news_query(" in _shipped_source(release_builds, "sports_skills/_espn_base.py")
 
 
 def test_artifacts_find_a_finished_game_in_one_read(release_builds):

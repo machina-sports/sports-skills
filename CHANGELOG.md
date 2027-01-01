@@ -1,7 +1,13 @@
-## [Unreleased]
+## [0.45.48]
+
+0.45.10 to 0.45.47 were tagged but not published. Their changes, listed below, are first published in 0.45.48.
 
 ### Added
-- **`get_news` takes `limit`** (nfl, nba, mlb, nhl, wnba, cfb, cbb), up to 50 articles. ESPN gives 6 by default, so a team's big news from two days ago was already gone.
+- **US leagues: `get_news` takes `limit`,** up to 50 articles, in nfl, nba, mlb, nhl, wnba, cfb and cbb. Without it ESPN gives 6, which for a busy team covers a day or two.
+
+### Fixed
+- **markets: a finished game gets its own market** when two games share a team or a city. `resolve_game_market` took any Kalshi listing with both team codes, on any day, so Memphis at the Clippers could show the prices of Memphis at the Lakers the day after.
+- **markets: `explain_price_move` and `get_game_preview` read the team from the league's team list.** "Ohio State" no longer finds Oklahoma State, and a name that fits several teams that play, such as "New York", is asked back.
 
 ## [0.45.47]
 
