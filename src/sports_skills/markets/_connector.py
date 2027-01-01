@@ -8585,7 +8585,7 @@ def get_market_price(request_data: dict) -> dict:
         from sports_skills import polymarket
 
         if at_time is not None:
-            result = polymarket.get_price_history(token_id=token_id, interval="max")
+            result = polymarket.get_price_history(token_id=token_id, as_of=at_time)
             if not result.get("status"):
                 return _error(f"Polymarket history fetch failed: {result.get('message', '')}")
             history = result.get("data", {}).get("history", []) or []
@@ -8620,8 +8620,7 @@ def get_market_price(request_data: dict) -> dict:
 
 _HISTORY_INTERVALS = {"1m": 1, "1h": 60, "1d": 1440}
 
-# Widest absolute startTs/endTs span CLOB /prices-history was observed to
-# accept (15 days passed; 30 days returned 400 "interval too long").
+# Widest start-to-end window Polymarket's price history accepts.
 _POLY_MAX_BOUNDED_SPAN = 15 * 86400
 
 
@@ -8700,8 +8699,7 @@ def get_price_history(request_data: dict) -> dict:
                 fidelity=fidelity,
             )
         else:
-            # CLOB rejects wider absolute windows ("interval too long"); keep
-            # the former relative preset. It is anchored at "now", so it need
+            # Wider absolute windows are rejected; use the relative preset. It is anchored at "now", so it need
             # not cover the requested window.
             clob_interval = "1m" if end_time - start_time <= 31 * 86400 else "max"
             fidelity = max(fidelity, 10)
@@ -8855,13 +8853,25 @@ def _extract_play(p: dict) -> dict:
         "wallclock": p.get("wallclock", ""),
         "text": p.get("text", ""),
         "type": ptype.get("text", ""),
-        "period": period.get("displayValue", ""),
+        # Football has the number alone.
+        "period": period.get("displayValue") or {1: "1st", 2: "2nd", 3: "3rd"}.get(period.get("number"), f"{period.get('number') or ''}th".lstrip("th")),
         "game_clock": clock.get("displayValue", ""),
         "home_score": p.get("homeScore", ""),
         "away_score": p.get("awayScore", ""),
         "scoring_play": p.get("scoringPlay", False),
         "team_id": str(team.get("id", "")),
     }
+
+
+def _summary_plays(summary: dict) -> list[dict]:
+    """A game's plays in order. Football's are in its drives, which can repeat the play they turn on."""
+    drives = summary.get("drives") or {}
+    rows = summary.get("plays") or [
+        play
+        for drive in [*(drives.get("previous") or []), drives.get("current") or {}]
+        for play in drive.get("plays") or []
+    ]
+    return list({str(play.get("id") or n): play for n, play in enumerate(rows)}.values())
 
 
 def get_plays_near_timestamp(request_data: dict) -> dict:
@@ -8946,7 +8956,7 @@ def get_plays_near_timestamp(request_data: dict) -> dict:
         if not data:
             return _error(f"No ESPN summary found for {sport} game {game_id}")
 
-        plays_raw = data.get("plays", []) or []
+        plays_raw = _summary_plays(data)
         source = "espn-live"
     matched = []
     skipped_no_wallclock = 0
@@ -9073,6 +9083,17 @@ def _kalshi_game_search(
     return markets if isinstance(markets, list) else []
 
 
+def _kalshi_closed_games(series_ticker: str, start_utc) -> list[dict]:
+    """The markets of a series that closed within a day of a game's start, in one read. The settled list
+    runs to many pages, and Kalshi refuses them (429) when several callers read it at once."""
+    from sports_skills.kalshi._connector import get_markets
+
+    start = int(start_utc.timestamp())
+    window = {"series_ticker": series_ticker, "min_close_ts": start, "max_close_ts": start + 86400, "limit": 200}
+    result = get_markets({"params": window})
+    return result["data"]["markets"] if result.get("status") else []
+
+
 def _unresolved(report: dict) -> None:
     """No market resolved; with a gap in the listing, say the market may be in the part not read."""
     if report.get("gaps"):
@@ -9089,8 +9110,11 @@ def _resolve_kalshi_game_market(
     report: dict | None = None,
     names: dict | None = None,
     warnings: list | None = None,
+    finished: bool = False,
 ) -> dict | None:
     """Find the Kalshi game-winner market for the HOME team of one ESPN game.
+
+    A ``finished`` game is looked for first among the markets that closed around it.
 
     A college listing must also pass the board's verdict on ``names`` (the
     teams' ESPN names); each listing it refuses adds one line to ``warnings``.
@@ -9123,10 +9147,15 @@ def _resolve_kalshi_game_market(
     if not game_series:
         return None
 
-    home_abbr = str(home.get("abbrev", "")).upper()
-    away_abbr = str(away.get("abbrev", "")).upper()
-    home_loc = str(home.get("location", "")).lower()
-    away_loc = str(away.get("location", "")).lower()
+    codes = _KALSHI_TEAM_CODES.get(sport, {})
+    home_abbr, away_abbr = (
+        codes.get(code, code) for code in (str(team.get("abbrev", "")).upper() for team in (home, away))
+    )
+    # ESPN's location for the Clippers is "LA"; Kalshi writes it out.
+    home_loc, away_loc = (
+        "los angeles" if place == "la" else place
+        for place in (str(team.get("location", "")).lower() for team in (home, away))
+    )
     espn_pair = f"{away_abbr}{home_abbr}"
 
     # Collect matching events across ALL requested statuses before choosing —
@@ -9136,24 +9165,38 @@ def _resolve_kalshi_game_market(
     if sport in _COLLEGE and names:
         return _college_home_market(sport, names, start_utc, statuses, warnings)
     events: dict[str, dict] = {}
-    for status in statuses:
-        for m in _kalshi_game_search(game_series, home_loc, status, report=report):
+    closed = _kalshi_closed_games(game_series, start_utc) if finished and start_utc else []
+    closed = [m for m in closed if _parse_kalshi_event_tail(m.get("event_ticker", ""))[1] == espn_pair]
+    for status in ("settled",) if closed else statuses:
+        for m in closed or _kalshi_game_search(game_series, home_loc, status, report=report):
             et = m.get("event_ticker", "")
             ev = events.setdefault(et, {"event_ticker": et, "title": m.get("event_title", ""), "markets": []})
             ev["markets"].append(m)
     if not events:
         return _unresolved(report)
 
+    # The day a Kalshi ticker carries is the game's venue day, as on the board.
+    day = _venue_day(start_utc.isoformat()) if start_utc is not None else ""
     candidates = []
     for ev in events.values():
         start, pair, _game_num = _parse_kalshi_event_tail(ev["event_ticker"])
+        listed_day = _kalshi_event_date_pair(ev["event_ticker"].rsplit("-", 1)[-1])[0]
+        if day and listed_day and listed_day != day:
+            continue
         title = str(ev["title"]).lower()
         pair_match = pair == espn_pair if pair else False
         title_match = bool(home_loc) and bool(away_loc) and home_loc in title and away_loc in title
         if not (pair_match or title_match):
             continue
-        candidates.append((ev, start, pair))
+        candidates.append((ev, start, pair, pair_match))
 
+    # The team pair names the game. A title holding both places only stands in for codes
+    # the pair does not settle (ESPN's CHW is Kalshi's CWS), never for another club's.
+    if any(c[3] for c in candidates):
+        candidates = [c for c in candidates if c[3]]
+    else:
+        candidates = [c for c in candidates if not _names_another_club(sport, c[0], (home, away))]
+    candidates = [c[:3] for c in candidates]
     if not candidates:
         return _unresolved(report)
 
@@ -9219,6 +9262,31 @@ def _resolve_kalshi_game_market(
         "yes_cents": round(yes_cents, 1),
         "market_start": market_start.isoformat().replace("+00:00", "Z") if market_start else None,
     }
+
+
+def _league_teams(sport: str) -> list[dict]:
+    """ESPN's teams of the league, as ``get_teams`` reads them (one cached read); ``[]`` when it cannot be read."""
+    return _espn_base._team_list(_espn_base.espn_request(_ESPN_SPORT_PATHS[sport], "teams", {"limit": 1000}))
+
+
+def _names_another_club(sport: str, event: dict, teams: tuple) -> bool:
+    """Whether a market of the listing is a club of the league other than the game's two.
+
+    A code is read as ESPN writes it (Kalshi's CWS is ESPN's CHW); one that no club
+    of ESPN's team list has, or a list that cannot be read, names no other club.
+    """
+    path = _ESPN_SPORT_PATHS.get(sport, "")
+    aliases = _espn_base._TEAM_CODE_ALIASES.get(path, {})
+    kalshi = {v: k for k, v in _KALSHI_TEAM_CODES.get(sport, {}).items()}
+
+    def espn_code(code):
+        code = kalshi.get(code.upper(), code).casefold()
+        return aliases.get(code, code)
+
+    own = {espn_code(str(team.get("abbrev", ""))) for team in teams}
+    others = {espn_code(str(row.get("abbreviation") or "")) for row in _league_teams(sport)} - own
+    codes = {espn_code(str(m.get("ticker", "")).rsplit("-", 1)[-1]) for m in event.get("markets") or []}
+    return bool(codes & others)
 
 
 def _college_home_market(sport: str, names: dict, start_utc, statuses: tuple, warnings: list | None) -> dict | None:
@@ -9350,7 +9418,8 @@ def resolve_game_market(request_data: dict) -> dict:
     found: dict = {}
     warnings: list[str] = []
     market = _resolve_kalshi_game_market(
-        sport, frame["teams"]["home"], frame["teams"]["away"], frame["start_utc"], statuses, found, frame["names"], warnings
+        sport, frame["teams"]["home"], frame["teams"]["away"], frame["start_utc"], statuses, found, frame["names"], warnings,
+        finished=frame["game_state"] == "post" and status in ("any", "settled"),
     )
     if market is None:
         home = frame["teams"]["home"]
@@ -9452,4 +9521,443 @@ def get_live_tick(request_data: dict) -> dict:
     return _success(
         data,
         f"Live tick for {away['name']} @ {home['name']} @ {market['yes_cents']}c home (kalshi {market['ticker']}).",
+    )
+
+
+# ------------------------------------------------------------
+# Why a price moved: the swings beside the plays
+# ------------------------------------------------------------
+
+_SWING = 0.04  # the smallest turn, of 1, that counts as a swing
+_SWINGS_SHOWN = 5
+_SWING_PLAYS = 8
+_PLAY_LAG = 60  # seconds a play's stamp and the price's reaction can be apart, either way
+_FINE_WINDOW = 2 * 86400  # minute prices up to here, hourly for longer
+
+
+def _whole_percent(price: float) -> int:
+    return math.floor(price * 100 + 0.5 + 1e-9)
+
+
+def _price_reading(point: tuple[int, float]) -> dict:
+    return {"timestamp": point[0], "chance": f"{_whole_percent(point[1])}%"}
+
+
+def _without_stray_prints(points: list[tuple[int, float]]) -> list[tuple[int, float]]:
+    """A lone price far from two neighbours that agree is one odd trade, not a move."""
+    return [
+        point
+        for n, point in enumerate(points)
+        if not (
+            0 < n < len(points) - 1
+            and abs(points[n - 1][1] - points[n + 1][1]) < _SWING
+            and min(abs(point[1] - points[n - 1][1]), abs(point[1] - points[n + 1][1])) >= 2 * _SWING
+        )
+    ]
+
+
+def _swings(points: list[tuple[int, float]]) -> list[tuple[tuple[int, float], tuple[int, float]]]:
+    """The legs between turning points: a leg ends where the price has come back by at least ``_SWING``."""
+    legs: list = []
+    if not points:
+        return legs
+    low = high = pivot = extreme = points[0]
+    rising = None
+    for point in points[1:]:
+        if rising is None:
+            low = point if point[1] <= low[1] else low
+            high = point if point[1] >= high[1] else high
+            if high[1] - low[1] >= _SWING - 1e-9:
+                rising = high[0] > low[0]
+                pivot, extreme = (low, high) if rising else (high, low)
+            continue
+        step = (point[1] - extreme[1]) * (1 if rising else -1)
+        if step >= 0:
+            extreme = point
+        elif step <= -_SWING + 1e-9:
+            legs.append((pivot, extreme))
+            pivot, extreme, rising = extreme, point, not rising
+    if rising is not None:
+        legs.append((pivot, extreme))
+    return legs
+
+
+def _score_line(play: dict | None, codes: tuple[str, str]) -> str:
+    away, home = (play["away_score"] or 0, play["home_score"] or 0) if play else (0, 0)
+    return f"{codes[0]} {away}, {codes[1]} {home}"
+
+
+def _swing_view(leg, plays: list[tuple[int, dict]], codes: tuple[str, str]) -> dict:
+    (start, before), (end, after) = leg
+    first, last = start - _PLAY_LAG, end + _PLAY_LAG
+    during = [play for stamp, play in plays if first <= stamp <= last]
+    earlier = [play for stamp, play in plays if stamp < first]
+    shown = during
+    if len(during) > _SWING_PLAYS:
+        # A long swing: what scored, then the latest others that fit.
+        scored = [play for play in during if play["scoring_play"]][-_SWING_PLAYS:]
+        others = [play for play in during if not play["scoring_play"]]
+        kept = scored + others[len(others) - (_SWING_PLAYS - len(scored)) :]
+        shown = [play for play in during if any(play is one for one in kept)]
+    return {
+        "from": _price_reading(leg[0]),
+        "to": _price_reading(leg[1]),
+        "points": _whole_percent(after) - _whole_percent(before),
+        **(
+            {
+                "score_before": _score_line(earlier[-1] if earlier else None, codes),
+                "score_after": _score_line((during or earlier)[-1], codes),
+            }
+            if during or earlier
+            else {}
+        ),
+        "plays": [
+            {
+                "clock": " ".join(filter(None, (play["game_clock"], play["period"]))),
+                "text": play["text"] or play["type"],
+                **({"scored": True} if play["scoring_play"] else {}),
+            }
+            for play in shown
+        ],
+        **({"plays_left_out": len(during) - len(shown)} if len(during) > len(shown) else {}),
+    }
+
+
+def _games_of_day(params: dict, finished: list[dict]) -> tuple[dict | None, list[dict], list[str], list[dict]]:
+    """``_slate_contracts`` of a team's day. A US evening game is on the next day for a reader in Europe:
+    with no game of the team on the date asked, the day before is read for one that starts on that date in UTC."""
+    answer = _slate_contracts(params, finished)
+    err, games, _, _ = answer
+    try:
+        day = datetime.strptime(str(params.get("date")), "%Y-%m-%d").date()
+    except ValueError:
+        return answer
+    # The team's own games decide: "Texas" finds North Texas on the day, not the Longhorns the evening before.
+    mine, done, _, unsure = _one_team(params["sport"], params["query"], params.get("date"), games, finished)
+    if err or mine or done or unsure:
+        return answer
+    over: list[dict] = []
+    err, games, warnings, skipped = _slate_contracts({**params, "date": str(day - timedelta(days=1))}, over)
+    if err:
+        return answer
+    finished.extend(game for game in over if game["identity"]["start_utc"].date() == day)
+    return None, [game for game in games if game["identity"]["start_utc"].date() == day], warnings, skipped
+
+
+def _preview_side(summary: dict, team: dict, hurt: list[dict]) -> dict:
+    """One team's half of a game page before the game: records, averages, form, leaders, injuries."""
+    team_id = str(team.get("id"))
+
+    def of_team(rows):
+        return next((row for row in rows or [] if str((row.get("team") or row).get("id")) == team_id), {})
+
+    competition = ((summary.get("header") or {}).get("competitions") or [{}])[0]
+    records = of_team([{"team": {"id": side.get("id")}, **side} for side in competition.get("competitors") or []])
+    form = []
+    for event in of_team(summary.get("lastFiveGames")).get("events") or []:
+        result = {"W": "beat", "L": "lost to"}.get(event.get("gameResult"), "drew with")
+        opponent, place = (event.get("opponent") or {}).get("displayName", ""), "away" if event.get("atVs") == "@" else "home"
+        form.append({"date": event.get("gameDate"), "game": f"{result} {opponent} {event.get('score')}, {place}"})
+    leaders = [
+        f"{row.get('displayName')}: {(top[0].get('athlete') or {}).get('displayName')}, {top[0].get('displayValue')}"
+        for row in of_team(summary.get("leaders")).get("leaders") or []
+        if (top := row.get("leaders"))
+    ]
+    return {
+        "name": team.get("name"),
+        "records": {row.get("type"): row.get("summary") or row.get("displayValue") for row in records.get("record") or []}
+        or {"total": team.get("record")},
+        "season": {
+            row.get("label") or row.get("name"): row.get("displayValue")
+            for row in of_team((summary.get("boxscore") or {}).get("teams")).get("statistics") or []
+        },
+        "last_games": form,
+        "leaders": leaders,
+        "injuries": [
+            f"{row['name']} ({row['position']}): {row['status']}" + (f", {row['type']}" if row["type"] else "")
+            for club in hurt
+            if club["team_id"] == team_id
+            for row in club["injuries"]
+        ],
+    }
+
+
+def _preview_markets(game: dict) -> dict:
+    """One game's winner market on each venue, and Kalshi's main spread and total, one market each."""
+    sport, identity, contracts = game["identity"]["sport"], game["identity"], game.get("contracts") or {}
+    kalshi, polymarket = [], []
+    if event := (contracts.get("kalshi") or {}).get("event_ticker"):
+        series, meeting = event.split("-", 1)
+        kalshi = [row for row in _search_kalshi("", sport, series_ticker=series) if row["event_ticker"] == event]
+        lines = get_game_lines(
+            {"params": {"sport": sport, "query": identity["home"]["name"], "date": identity["venue_date"]}}
+        )
+        for row in (lines.get("data") or {}).get("kalshi") or []:
+            main = (row.get("main_line") or {}).get("title")
+            named = [market for market in row["markets"] if market["title"] == main]
+            if named and row["event_ticker"].split("-", 1)[-1] == meeting:
+                kalshi.append({**{key: row[key] for key in row if key != "main_line"}, "markets": named})
+    if market_id := (contracts.get("polymarket") or {}).get("market_id"):
+        rows = _search_polymarket(_matchup_query(identity), sport)
+        polymarket = [row for row in rows if row["market_id"] == market_id][:1]
+    return {"kalshi_markets": kalshi, "polymarket_markets": polymarket}
+
+
+@_one_kalshi_budget
+@_kalshi_gap_scope
+def get_game_preview(request_data: dict) -> dict:
+    """Everything a preview of one game needs, in one call.
+
+    Both teams' records, season averages, last games, leaders and injuries, their earlier
+    meetings this season, and its markets: the winner on each venue, the main spread and total.
+
+    Params:
+        sport (str): Sport key (nfl, nba, mlb, nhl, wnba, cfb, cbb).
+        query (str): One team, or both ("Timberwolves at Warriors").
+        date (str): Optional YYYY-MM-DD, for a game that is not on the current slate.
+    """
+    from sports_skills._espn_base import espn_summary
+
+    params = request_data.get("params", {})
+    sport = str(params.get("sport") or "").lower()
+    query = str(params.get("query") or "").strip()
+    date = params.get("date") or None
+    if sport not in _ESPN_SPORT_PATHS:
+        return _error(f"Unknown sport '{sport}'. Available: {', '.join(sorted(_ESPN_SPORT_PATHS))}")
+    if not query:
+        return _error("query is required: one of the two teams")
+    finished: list[dict] = []
+    err, games, warnings, _ = _games_of_day({"sport": sport, "query": query, "date": date}, finished)
+    if err:
+        return _error(err["message"])
+    games, finished, _, unsure = _one_team(sport, query, date, games, finished)
+    if unsure:
+        return _error(unsure)
+    if not games:
+        if finished:
+            return _error(f"{_matchup(finished[-1])} is over, so there is nothing to preview. For a later game pass its date.")
+        return _error(f"No {sport.upper()} game of '{query}' on this slate. For another day pass its date.")
+    game = games[0]
+    identity = game["identity"]
+    calls = [
+        functools.partial(espn_summary, _ESPN_SPORT_PATHS[sport], str(game["event_id"])),
+        functools.partial(_preview_markets, game),
+    ]
+    # The game page names five injured players a team at most; the league's report names them all.
+    report = getattr(_load_sport_module(sport), "get_injuries", None)
+    if report:
+        calls.append(report)
+    (summary, _), (markets, exc), *reports = _run_parallel(calls)
+    notes = []
+    hurt = ((reports[0][0] or {}).get("data") or {}).get("teams") if reports else None
+    if hurt:
+        notes.append("A player who is not in injuries is not confirmed healthy.")
+    else:
+        notes.append("No injury report could be read for this game, so nothing here says who is out.")
+    if not summary:
+        notes.append("The game page could not be read, so form, averages and earlier meetings are missing.")
+        summary = {}
+    if exc is not None or not any(markets.values()):
+        notes.append(" ".join(["No market could be read for this game.", *(game.get("notes") or [])]))
+        markets = {}
+    meetings = []
+    for series in summary.get("seasonseries") or []:
+        for event in series.get("events") or []:
+            if event.get("status") == "post" and not any(event.get("date") == one["date"] for one in meetings):
+                sides = sorted(event.get("competitors") or [], key=lambda side: -(_finite(side.get("score")) or 0))
+                score = ", ".join(f"{(side.get('team') or {}).get('displayName')} {side.get('score')}" for side in sides)
+                meetings.append({"date": event.get("date"), "score": score})
+    started = game.get("status") in _STARTED
+    if started:
+        notes.append("The game is under way, so its prices follow the score.")
+    codes = (identity["away"]["abbreviation"], identity["home"]["abbreviation"])
+    data = {
+        "matchup": _matchup(game),
+        "sport": sport,
+        "event_id": game["event_id"],
+        "start_time": game.get("start_time"),
+        "status": game.get("status"),
+        **({"score": f"{codes[0]} {game['away'].get('score')}, {codes[1]} {game['home'].get('score')}"} if started else {}),
+        "venue": ((summary.get("gameInfo") or {}).get("venue") or {}).get("fullName"),
+        "broadcasts": game.get("broadcasts") or [],
+        **({"event_note": game["event_note"]} if game.get("event_note") else {}),
+        "away": _preview_side(summary, game["away"], hurt or []),
+        "home": _preview_side(summary, game["home"], hurt or []),
+        "past_meetings": meetings,
+        **{key: rows for key, rows in markets.items() if rows},
+        "prices_read_at": _utc_now().isoformat(timespec="seconds"),
+        "notes": notes,
+    }
+    return _success_partial(data, warnings, f"Preview of {_matchup(game)}")
+
+
+def _side_ids(game: dict) -> dict:
+    return {side: str((game.get(side) or {}).get("id") or "") for side in ("home", "away")}
+
+
+def _one_team(sport: str, query: str, date, games: list[dict], finished: list[dict]) -> tuple:
+    """``(games, finished, team id, why)``: the games of the one team the query names, or why it names several.
+
+    The league's list is read as ``get_teams`` reads it: "Ohio State" is Ohio State, not every "State",
+    and the games kept are its own (none, when it does not play). "New York" is either club, so a day
+    both play is asked back. A name the list cannot place ("Indy Pacers", "Lakers vs Grizzlies") keeps
+    the games found, unless they are of several teams it names.
+    """
+    path = _ESPN_SPORT_PATHS[sport]
+    rows = _league_teams(sport)
+    found, near = _espn_base.match_team(path, query, rows) if rows else (None, [])
+    if found:
+        mine = [[g for g in pool if str(found["id"]) in _side_ids(g).values()] for pool in (games, finished)]
+        return *mine, str(found["id"]), ""
+    fits = {}
+    for game in games + finished:
+        side = _side_named(query, game["identity"])
+        sides = [side] if side else [s for s in ("home", "away") if _games_of(query, [{s: game[s]}], sport)]
+        fits.update((_side_ids(game)[s], game[s].get("name")) for s in sides)
+    if len(near) > 1:
+        # The schedule was read already for the games found; this read comes from its cache.
+        near_ids = {str(t["id"]) for t in near}
+        for game in _fetch_schedule(sport, date or None):
+            fits.update((i, game[s].get("name")) for s, i in _side_ids(game).items() if i in near_ids)
+    fits.pop("", None)
+    if len(fits) > 1:
+        teams = ", ".join(sorted(map(str, fits.values())))
+        return games, finished, "", f"'{query}' fits more than one {sport.upper()} team that plays: {teams}. Which one?"
+    return games, finished, "", ""
+
+
+@_one_kalshi_budget
+@_kalshi_gap_scope
+def explain_price_move(request_data: dict) -> dict:
+    """Why a team's chance to win moved: each swing of its price, with the plays that happened during it.
+
+    Finds the team's game and its winner market, reads the price minute by minute and the
+    play-by-play, and lines them up. One call for "why did the Chiefs drop?".
+
+    Params:
+        sport (str): Sport key (nfl, nba, mlb, nhl, wnba, cfb, cbb).
+        query (str): The team whose price moved.
+        venue (str): 'polymarket' (default) or 'kalshi'. The other is used when it lacks the game.
+        since: Optional Unix timestamp or ISO 8601 where the move began. Default: the start of
+            the game, or a day ago before it.
+        date (str): Optional YYYY-MM-DD, for a game that is not on the current slate.
+    """
+    from sports_skills._espn_base import espn_summary
+
+    params = request_data.get("params", {})
+    sport = str(params.get("sport") or "").lower()
+    query = str(params.get("query") or "").strip()
+    venue = str(params.get("venue") or "polymarket").lower()
+    if sport not in _ESPN_SPORT_PATHS:
+        return _error(f"Unknown sport '{sport}'. Available: {', '.join(sorted(_ESPN_SPORT_PATHS))}")
+    if not query:
+        return _error("query is required: the team whose price moved")
+    if venue not in ("kalshi", "polymarket"):
+        return _error("venue must be 'kalshi' or 'polymarket'")
+    try:
+        since = _parse_at_time(params.get("since"))
+    except ValueError:
+        return _error("since must be a Unix timestamp or ISO 8601 datetime")
+
+    finished: list[dict] = []
+    err, games, warnings, _ = _games_of_day({"sport": sport, "query": query, "date": params.get("date")}, finished)
+    if err:
+        return _error(err["message"])
+    games, finished, team_id, unsure = _one_team(sport, query, params.get("date"), games, finished)
+    if unsure:
+        return _error(unsure)
+    over = not games
+    if over and not finished:
+        return _error(f"No {sport.upper()} game of '{query}' on this slate. For another day pass its date.")
+    game = finished[-1] if over else next((g for g in games if g.get("status") in _STARTED), games[0])
+    identity = game["identity"]
+    side = next((s for s, i in _side_ids(game).items() if team_id and i == team_id), None)
+    side = side or _side_named(query, identity) or next((s for s in ("home", "away") if _games_of(query, [{s: game[s]}], sport)), "home")
+    contracts = game.get("contracts") or {}
+    if over:
+        # The venues list open markets only; Kalshi's settled one still has its prices.
+        settled = resolve_game_market({"params": {"sport": sport, "event_id": game["event_id"]}})
+        contracts = {"kalshi": {"home": settled["data"]["kalshi_ticker"]}} if settled.get("status") else {}
+    names = {"kalshi": "Kalshi", "polymarket": "Polymarket"}
+    notes = []
+    if venue not in contracts:
+        if not contracts:
+            return _error(
+                f"No winner market found for {_matchup(game)}. {' '.join(game.get('notes') or [])}".strip(),
+                {"warnings": warnings} if warnings else None,
+            )
+        asked, venue = venue, next(iter(contracts))
+        notes.append(f"{names[asked]} has no {'price history' if over else 'open market'} for this game here, so these are {names[venue]}'s prices.")
+    contract = contracts[venue]
+    flip = side not in contract  # only the home side of a finished game's market is known
+
+    now = int(time.time())
+    begins = int(identity["start_utc"].timestamp())
+    started = over or game.get("status") in _STARTED
+    # A start of only minutes ago is the time of the question, not of the move.
+    since = since if since is not None and since < now - 900 else (begins - 600 if started else now - 86400)
+    until = min(now, begins + 6 * 3600) if over else now
+    source = {("token_id" if venue == "polymarket" else "ticker"): contract["home" if flip else side]}
+    window = {"start_time": since, "end_time": until, "interval": "1m" if until - since <= _FINE_WINDOW else "1h"}
+    calls = [functools.partial(get_price_history, {"params": {"venue": venue, **source, **window}})]
+    if started:
+        calls.append(functools.partial(espn_summary, _ESPN_SPORT_PATHS[sport], str(game["event_id"])))
+    results = _run_parallel(calls)
+    history, exc = results[0]
+    if exc is not None or not history.get("status"):
+        return _error(f"The price history could not be read: {exc or history.get('message')}")
+    points = [(p["timestamp"], 1 - p["price"] if flip else p["price"]) for p in history["data"]["points"]]
+    if not points:
+        return _error(f"{names[venue]} has no prices for this game in that window.")
+    points = _without_stray_prints(points)
+
+    codes = (identity["away"]["abbreviation"], identity["home"]["abbreviation"])
+    plays: list[tuple[int, dict]] = []
+    if started:
+        summary, exc = results[1]
+        for row in _summary_plays(summary or {}):
+            try:
+                plays.append((int(_parse_iso_utc(row.get("wallclock")).timestamp()), _extract_play(row)))
+            except (ValueError, TypeError):
+                continue
+        plays.sort(key=lambda play: play[0])
+        if not plays:
+            notes.append("The play-by-play could not be read, so nothing here says what caused a swing.")
+
+    # Before the first play nothing on the field can have moved it.
+    kickoff = min(begins, plays[0][0]) if plays else begins
+    before = [point for point in points if point[0] <= kickoff]
+    during = before[-1:] + [point for point in points if point[0] > kickoff] if started else []
+    swings = [{**_swing_view(leg, [], codes), "before_the_game": True} for leg in _swings(before)]
+    swings += [_swing_view(leg, plays, codes) for leg in _swings(during)]
+    if len(swings) > _SWINGS_SHOWN:
+        # The biggest ones and the latest, in the order they happened.
+        biggest = sorted(swings[:-1], key=lambda swing: abs(swing["points"]), reverse=True)[: _SWINGS_SHOWN - 1]
+        notes.append(f"{len(swings) - _SWINGS_SHOWN} smaller swings are left out.")
+        swings = [swing for swing in swings if swing is swings[-1] or any(swing is one for one in biggest)]
+    if not started:
+        notes.append("The game has not started, so no play explains a move: look at news and injuries from that time.")
+    if not swings:
+        notes.append(f"The price never moved {_whole_percent(_SWING)} points or more in this window.")
+
+    team = identity[side]["name"]
+    first, last = _price_reading(points[0]), _price_reading(points[-1])
+    data = {
+        "matchup": _matchup(game),
+        "event_id": game["event_id"],
+        "status": game.get("status"),
+        "status_detail": game.get("status_detail"),
+        **({"score": f"{codes[0]} {game['away'].get('score')}, {codes[1]} {game['home'].get('score')}"} if started else {}),
+        "team": team,
+        "venue": venue,
+        "from": first,
+        **({"when_the_game_started": _price_reading(before[-1])} if started and before else {}),
+        "last" if over else "now": last,
+        "swings": swings,
+        **({"note": " ".join(notes)} if notes else {}),
+    }
+    return _success_partial(
+        data,
+        warnings,
+        f"{team} to win on {names[venue]}: {first['chance']} to {last['chance']}, with {len(swings)} swing(s).",
     )

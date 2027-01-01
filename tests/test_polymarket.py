@@ -1021,7 +1021,7 @@ def test_every_caller_checks_the_shape_even_when_the_request_layer_is_replaced(m
         ("clob", "/last-trade-price", {"price": "0.65", "side": "BUY"}),
         ("clob", "/books", [{"asset_id": "a", "bids": [], "asks": []}]),
         ("clob", "/book", {"bids": [], "asks": []}),
-        ("clob", "/prices-history", {"history": []}),
+        ("data", "/v2/prices-history", {"data": []}),
         ("us", "/v1/markets/x/bbo", {"marketData": {}}),
         ("us", "/v1/events", {"events": []}),
         ("data", "/v2/trades", {"data": []}),

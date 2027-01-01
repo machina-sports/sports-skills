@@ -1815,6 +1815,8 @@ class TestEveryAnswerSaysWhatKalshiLeftUnread:
         "scan_ev (all sports)": lambda mk: mk.scan_ev(sport="all", date="2026-12-22"),
         "scan_arbitrage": lambda mk: mk.scan_arbitrage(sport="nba", date="2026-12-22"),
         "smart_money": lambda mk: mk.smart_money(sport="nba", date="2026-12-22"),
+        "explain_price_move": lambda mk: mk.explain_price_move(sport="nba", query="Denver", date="2026-12-22"),
+        "get_game_preview": lambda mk: mk.get_game_preview(sport="nba", query="Denver", date="2026-12-22"),
         "resolve_game_market": lambda mk: mk.resolve_game_market(sport="nba", event_id="401810001"),
         "get_live_tick": lambda mk: mk.get_live_tick(sport="nba", event_id="401810001"),
         "get_upsets": lambda mk: mk.get_upsets(sport="nba", date="2026-12-15"),

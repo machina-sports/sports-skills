@@ -310,17 +310,19 @@ def get_price_history(
     fidelity: int = 120,
     start_time: int | None = None,
     end_time: int | None = None,
+    as_of: int | None = None,
 ) -> dict:
     """Get historical price data for a market over time.
 
     Args:
         token_id: CLOB token ID (the long numeric outcome identifier).
         interval: Time range — "1d", "1w", "1m", or "max" (default: "max").
-            Ignored when start_time or end_time is given.
-        fidelity: Resolution of data points in minutes (default: 120).
-        start_time: Optional window start, Unix seconds (CLOB startTs).
-        end_time: Optional window end, Unix seconds (CLOB endTs). The upstream
-            may still return points outside the window; filter locally.
+            Ignored when start_time, end_time or as_of is given.
+        fidelity: Resolution of data points in minutes (default: 120). "max" has
+            12-hour points at the finest, and an old window may have only coarser ones.
+        start_time: Optional window start, Unix seconds.
+        end_time: Optional window end, Unix seconds, at most 15 days after the start.
+        as_of: Optional Unix seconds: only the last price at or before that time.
     """
     return _get_price_history(
         _req(
@@ -329,6 +331,7 @@ def get_price_history(
             fidelity=fidelity,
             start_time=start_time,
             end_time=end_time,
+            as_of=as_of,
         )
     )
 

@@ -136,13 +136,14 @@ def get_leaders(*, season: int | None = None, limit: int | None = None) -> dict:
     return wrap(_get_leaders(_params(season=season, limit=limit)))
 
 
-def get_news(*, team_id: str | None = None) -> dict:
+def get_news(*, team_id: str | None = None, limit: int | None = None) -> dict:
     """Get WNBA news articles.
 
     Args:
         team_id: Optional team (ESPN ID, abbreviation or name) to filter news by team.
+        limit: Articles to ask ESPN for, up to 50. Its default is 6, often only the last day or two.
     """
-    return wrap(_get_news(_params(team_id=team_id)))
+    return wrap(_get_news(_params(team_id=team_id, limit=limit)))
 
 
 def get_schedule(*, date: str | None = None, season: int | None = None) -> dict:

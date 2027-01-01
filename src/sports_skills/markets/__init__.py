@@ -19,7 +19,13 @@ from sports_skills.markets._connector import (
     evaluate_market as _evaluate_market,
 )
 from sports_skills.markets._connector import (
+    explain_price_move as _explain_price_move,
+)
+from sports_skills.markets._connector import (
     get_game_lines as _get_game_lines,
+)
+from sports_skills.markets._connector import (
+    get_game_preview as _get_game_preview,
 )
 from sports_skills.markets._connector import (
     get_live_tick as _get_live_tick,
@@ -404,6 +410,45 @@ def get_price_history(
             end_time=end_time,
         )
     )
+
+
+def get_game_preview(*, sport: str, query: str, date: str | None = None) -> dict:
+    """Everything a preview of one upcoming game needs, in one call.
+
+    Both teams' records, season averages, last games, season leaders and injuries, their
+    earlier meetings this season, and its markets: the winner on Polymarket and Kalshi, the
+    main spread and total. Use it alone for "preview Lakers vs Suns" or "who wins tonight?".
+
+    Args:
+        sport: Sport key (nfl, nba, mlb, nhl, wnba, cfb, cbb).
+        query: One team, or both when they are known ("Timberwolves at Warriors").
+        date: YYYY-MM-DD, for a game that is not on the current slate.
+    """
+    return _get_game_preview(_req(sport=sport, query=query, date=date))
+
+
+def explain_price_move(
+    *,
+    sport: str,
+    query: str,
+    venue: str | None = None,
+    since: int | str | None = None,
+    date: str | None = None,
+) -> dict:
+    """Why a team's chance to win moved: each swing of its price, with the plays during it.
+
+    One call for "why did the Chiefs drop?": it finds the team's game and winner market,
+    reads the price minute by minute and the play-by-play, and lines them up.
+
+    Args:
+        sport: Sport key (nfl, nba, mlb, nhl, wnba, cfb, cbb).
+        query: The team whose price moved.
+        venue: 'polymarket' (default) or 'kalshi'.
+        since: Unix timestamp or ISO 8601 where the move began (default: the start of
+            the game, or a day ago before it).
+        date: YYYY-MM-DD, for a game that is not on the current slate.
+    """
+    return _explain_price_move(_req(sport=sport, query=query, venue=venue, since=since, date=date))
 
 
 def get_mock_tick(*, mock_file_path: str, interval_seconds: int = 5) -> dict:

@@ -661,11 +661,13 @@ def get_markets(request_data):
         series_ticker (str): Filter by series
         status (str): Filter by status ('unopened', 'open', 'closed', 'settled')
         tickers (str): Comma-separated market tickers
+        min_close_ts, max_close_ts (int): Only markets that closed or close between these Unix times
     """
     try:
         params = request_data.get("params", {})
         query = {
             "limit": min(int(params.get("limit", 100)), 200),
+            **{key: params[key] for key in ("min_close_ts", "max_close_ts") if params.get(key)},
         }
         if params.get("cursor"):
             query["cursor"] = params["cursor"]

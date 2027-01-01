@@ -1043,7 +1043,21 @@ def article_team_ids(article, sport_id):
     return ids
 
 
-def espn_news(sport_path, sport_id, team_id, normalize):
+def news_query(team_id, limit):
+    """``(params, error)`` for ESPN's news feed, which gives 6 articles unless asked for more."""
+    params = {"team": team_id} if team_id else {}
+    if limit not in (None, ""):
+        try:
+            count = int(limit)
+        except (TypeError, ValueError):
+            count = 0
+        if count < 1 or isinstance(limit, bool):
+            return None, {"error": True, "message": f"Invalid limit {limit!r}: use a positive whole number."}
+        params["limit"] = min(count, 50)
+    return params or None, None
+
+
+def espn_news(sport_path, sport_id, team_id, normalize, limit=None):
     """League news, or one team's news from the league feed.
 
     ``teams/<id>/news`` answers ``{}``, which reads as "no news about this
@@ -1053,7 +1067,10 @@ def espn_news(sport_path, sport_id, team_id, normalize):
     team_id, unknown = espn_team_id(sport_path, team_id) if team_id not in (None, "") else (None, None)
     if unknown:
         return unknown
-    data = espn_request(sport_path, "news", params={"team": team_id} if team_id else None)
+    query, bad_limit = news_query(team_id, limit)
+    if bad_limit:
+        return bad_limit
+    data = espn_request(sport_path, "news", params=query)
     if not isinstance(data, dict):
         return {"error": True, "message": "ESPN news returned an unexpected payload"}
     if data.get("error"):

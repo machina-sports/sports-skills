@@ -1,3 +1,44 @@
+## [0.45.48]
+
+0.45.10 to 0.45.47 were tagged but not published. Their changes, listed below, are first published in 0.45.48.
+
+### Added
+- **US leagues: `get_news` takes `limit`,** up to 50 articles, in nfl, nba, mlb, nhl, wnba, cfb and cbb. Without it ESPN gives 6, which for a busy team covers a day or two.
+
+### Fixed
+- **markets: a finished game gets its own market** when two games share a team or a city. `resolve_game_market` took any Kalshi listing with both team codes, on any day, so Memphis at the Clippers could show the prices of Memphis at the Lakers the day after.
+- **markets: `explain_price_move` and `get_game_preview` read the team from the league's team list.** "Ohio State" no longer finds Oklahoma State, and a name that fits several teams that play, such as "New York", is asked back.
+
+## [0.45.47]
+
+0.45.10 to 0.45.46 were tagged but not published. Their changes, listed below, are first published in 0.45.47.
+
+### Fixed
+- **markets: a finished game's Kalshi market is found in one read,** among the markets that closed around the game. Reading the league's whole settled list was refused by Kalshi (429) when several callers did it at once, so `explain_price_move` and `resolve_game_market` had no market to show.
+
+## [0.45.46]
+
+0.45.10 to 0.45.45 were tagged but not published. Their changes, listed below, are first published in 0.45.46.
+
+### Added
+- **markets: `get_game_preview` previews one game in one call:** both teams' records, season averages, last games, leaders and full injury report, their earlier meetings, the winner market on each venue, and the main spread and total.
+
+### Changed
+- **markets: `explain_price_move` finds a US evening game by its day in Europe,** when the team has no game on the date asked.
+
+## [0.45.45]
+
+0.45.10 to 0.45.44 were tagged but not published. Their changes, listed below, are first published in 0.45.45.
+
+### Added
+- **markets: `explain_price_move` says why a team's chance to win moved:** each swing of its price, with the score and the plays during it. One call finds the game, its market, the minute prices and the play-by-play.
+- **polymarket: `get_price_history` takes `as_of`** for the last price at or before a time.
+
+### Fixed
+- **polymarket: price history works again.** The old address was retired (410); prices now come from the Data API v2. This also restores `markets get_price_history` and `get_market_price --at_time` for Polymarket.
+- **markets: `get_plays_near_timestamp` finds football plays,** which are listed by drive.
+- **markets: a finished LA Clippers home game has its market again.** `resolve_game_market` looked for "LA", which Kalshi writes out.
+
 ## [0.45.44]
 
 0.45.10 to 0.45.43 were tagged but not published. Their changes, listed below, are first published in 0.45.44.

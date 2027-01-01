@@ -37,6 +37,7 @@ from sports_skills._espn_base import (
     leaders_limit,
     merge_schedule_pages,
     name_subject,
+    news_query,
     normalize_boxscore,
     normalize_core_stats,
     normalize_depth_chart,
@@ -739,7 +740,10 @@ def get_news(request_data):
     if unknown:
         return unknown
 
-    data = espn_request(SPORT_PATH, "news", params={"team": team_id} if team_id else None)
+    query, bad_limit = news_query(team_id, params.get("limit"))
+    if bad_limit:
+        return bad_limit
+    data = espn_request(SPORT_PATH, "news", params=query)
     if not isinstance(data, dict):
         return {"error": True, "message": "ESPN news returned an unexpected payload"}
     if data.get("error"):
