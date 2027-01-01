@@ -2927,6 +2927,21 @@ _COLLEGE_LINE_SPORTS = ("cfb", "cbb")
 _SCHOOL_PAIR = re.compile(r"(\s+(?:vs\.?|at)\s+|\s*@\s*)", re.IGNORECASE)
 
 
+def _nameless_side(sport: str, query) -> str:
+    """The part of a query that was given but can name no team, or ``""``.
+
+    That is the whole query, or one side of two teams ("??? vs Boston", "Boston @ 勇士"), when its text has
+    no word left once case, accents and punctuation are folded away, and no alias of the league's team
+    lookups is written that way. A side left blank ("Celtics @") is no side. A blank query names nothing to
+    refuse: it asks for every game.
+    """
+    query = str(query or "").strip()
+    path = _ESPN_SPORT_PATHS.get(sport, "")
+    aliases = {**_espn_base._TEAM_NICKNAMES.get(path, {}), **_espn_base._TEAM_CODE_ALIASES.get(path, {})}
+    sides = [query, *(part.strip() for part in _SCHOOL_PAIR.split(query)[::2])] if query else []
+    return next((side for side in sides if side and not _folded(side) and side.casefold() not in aliases), "")
+
+
 def _kalshi_school_spelling(query: str) -> tuple[str, list[str]]:
     """``("Arizona St. vs Washington", ["Arizona St."])``: each school of the query whose name ends in "State",
     as Kalshi writes it, and the names so rewritten. "Cal State Northridge" is Kalshi's own spelling, and
@@ -3181,7 +3196,7 @@ def get_player_props(request_data: dict) -> dict:
     )
 
 
-@_odds_cached("get_game_lines", ("sport", "query", "line", "date"), version=6)
+@_odds_cached("get_game_lines", ("sport", "query", "line", "date"), version=7)
 @_one_kalshi_budget
 @_kalshi_gap_scope
 def get_game_lines(request_data: dict) -> dict:
@@ -3210,13 +3225,18 @@ def get_game_lines(request_data: dict) -> dict:
     if line:
         series = {line: series[line]}
     unknown_bowl, read_as = False, ""
-    if sport == "cfb" and "bowl" in _folded(query):
+    # Before any market or schedule is read: "???" is not a blank query, and "Boston vs ???" is not "Boston".
+    nameless = _nameless_side(sport, query)
+    if nameless:
+        read_as = f"No team can be read from {nameless!r}, so no game is named. "
+        events, dates, warnings = [], [], []
+    elif sport == "cfb" and "bowl" in _folded(query):
         schools = _bowl_schools(query)
         if schools:
             # Arizona plays in the Holiday Bowl: "Arizona bowl game" was told that the Arizona Bowl's line is not open.
             read_as = f"This is the bowl called {query!r}, {schools}; for a school's own bowl game ask with the school's name alone. "
         query, unknown_bowl = schools or query, not schools
-    if sport in _COLLEGE_LINE_SPORTS and query:
+    if not nameless and sport in _COLLEGE_LINE_SPORTS and query:
         spelled, schools = _kalshi_school_spelling(query)
         every, dates, warnings = _kalshi_lines(sport, spelled, "", series, "line")
         if schools:
@@ -3234,7 +3254,7 @@ def get_game_lines(request_data: dict) -> dict:
             every = [event for event in every if _is_the_game_of(event, named)]
             events = [event for event in every if not date or event["game_date"] == date]
             dates = sorted({event["game_date"] for event in every if event["game_date"]})
-    else:
+    elif not nameless:
         events, dates, warnings = _kalshi_lines(sport, query, date, series, "line")
     # Every list failed outright. A list read in part still has its dates and lines.
     if len(warnings) == len(series) and not dates:
@@ -3242,7 +3262,7 @@ def get_game_lines(request_data: dict) -> dict:
 
     games, off, settled = {}, "", ""
     # Only a league with an ESPN schedule here (not the soccer ones) has one to read: the others answer without it.
-    if not events and not warnings and sport in _ESPN_SPORT_PATHS and sport not in _COLLEGE:
+    if not nameless and not events and not warnings and sport in _ESPN_SPORT_PATHS and sport not in _COLLEGE:
         games, off, matchups, settled = _team_games(sport, query, date)
         if matchups and not settled:
             # Kalshi titles a game by place ("Golden State"), so "GSW" or "Dubs" found none of its lines though
@@ -3401,8 +3421,7 @@ def _team_games(sport: str, query: str, date: str) -> tuple[dict, str, set, str]
     tickers carry them, both ways round. Empty without a schedule: the lines never fail with it.
     """
     team, *others = [part.strip() for part in _SCHOOL_PAIR.split(query)[::2]]
-    # A name with no word the team names are written in ("???", another script) is no team's.
-    data = _team_schedule(sport, team) if _folded(team) else {}
+    data = _team_schedule(sport, team) if team else {}
     path = _ESPN_SPORT_PATHS[sport]
 
     def sides_of(game):
@@ -3423,10 +3442,8 @@ def _team_games(sport: str, query: str, date: str) -> tuple[dict, str, set, str]
             meant[other] = {str(row["id"]) for row in ([found] if found else near)}
 
     def is_named(name, side):
-        # "Warriors", or what the team lookups also read: "GSW", "Dubs". A name of no words names no side.
-        if not _folded(name):
-            return False
-        if set(_folded(name)) <= set(_folded(side.get("name"))):
+        # "Warriors", or what the team lookups also read: "GSW", "Dubs". A name of no words is not in every name.
+        if _folded(name) and set(_folded(name)) <= set(_folded(side.get("name"))):
             return True
         if meant.get(name) and side.get("id"):
             return str(side["id"]) in meant[name]
@@ -9722,9 +9739,11 @@ def get_game_preview(request_data: dict) -> dict:
     date = params.get("date") or None
     if sport not in _ESPN_SPORT_PATHS:
         return _error(f"Unknown sport '{sport}'. Available: {', '.join(sorted(_ESPN_SPORT_PATHS))}")
-    if not _folded(query):
+    if not query or _nameless_side(sport, query) == query:
         # "???" or "!!" names no team, as "" does not.
         return _error("query is required: one of the two teams")
+    if nameless := _nameless_side(sport, query):
+        return _error(f"No team can be read from {nameless!r} in {query!r}: name each team, or only one.")
     finished: list[dict] = []
     err, games, warnings, _ = _games_of_day({"sport": sport, "query": query, "date": date}, finished)
     if err:

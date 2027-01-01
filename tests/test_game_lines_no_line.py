@@ -356,3 +356,60 @@ def test_a_first_team_of_no_words_reads_no_schedule(venue, team):
     _, asked = venue
     result = markets.get_game_lines(sport="nba", query=f"{team} vs Timberwolves", date="2026-12-27")
     assert asked == [] and "next_game" not in result["data"]
+
+
+NFL_SPREAD = _event("KXNFLSPREAD-27JAN04HOUGB", "Houston at Green Bay: Spread", [("HOU3", "Houston wins by over 2.5 points", 50)])
+DUKE_SPREAD = _event("KXNCAAMBSPREAD-27JAN03DUKEUNC", "Duke at North Carolina: Spread", [("DUKE3", "Duke wins by over 3.5 points", 51)])
+
+
+@pytest.fixture
+def open_lines(venue):
+    """Open spreads whose titles name the first team asked, so the market search alone would find them."""
+    series, asked = venue
+    series.update(KXNBASPREAD=[SPREAD], KXNFLSPREAD=[NFL_SPREAD], KXNCAAMBSPREAD=[DUKE_SPREAD])
+    return asked
+
+
+@pytest.mark.parametrize(
+    ("sport", "query"),
+    [
+        ("nba", "???"), ("nba", "!!"), ("nfl", "???"), ("cbb", "???"),
+        ("nba", "Minnesota vs ???"), ("nba", "??? vs Minnesota"), ("nba", "Minnesota @ !!"), ("nba", "!! @ Minnesota"),
+        ("nba", "Minnesota at ---"), ("nba", "Minnesota vs 勇士"), ("nfl", "Houston vs ???"), ("nfl", "??? @ Houston"),
+        ("cbb", "Duke vs ???"), ("cbb", "??? @ Duke"),
+    ],
+)  # fmt: skip
+def test_a_query_with_a_side_of_no_words_lists_no_game(open_lines, sport, query):
+    """"???" listed the whole slate, and "Boston vs ???" Boston's game against anyone: no side may be read as any team."""
+    result = markets.get_game_lines(sport=sport, query=query)
+    data = result["data"]
+    assert data["kalshi"] == [] and data["lines_shown"] == 0 and "next_game" not in data and "last_game" not in data
+    assert result["message"].startswith("No team can be read from ") and "not open yet" in result["message"]
+    assert open_lines == []
+
+
+@pytest.mark.parametrize(
+    ("sport", "query", "ticker"),
+    [
+        ("nba", "Minnesota", "KXNBASPREAD-26DEC27MINGSW"), ("nba", "Minnesota vs", "KXNBASPREAD-26DEC27MINGSW"),
+        ("nba", "Minnesota @", "KXNBASPREAD-26DEC27MINGSW"), ("nba", "Minnesota vs Golden State", "KXNBASPREAD-26DEC27MINGSW"),
+        ("nfl", "Houston", "KXNFLSPREAD-27JAN04HOUGB"), ("cbb", "Duke", "KXNCAAMBSPREAD-27JAN03DUKEUNC"),
+    ],
+)  # fmt: skip
+def test_a_team_named_alone_or_with_a_blank_side_keeps_its_lines(open_lines, sport, query, ticker):
+    result = markets.get_game_lines(sport=sport, query=query)
+    assert [event["event_ticker"] for event in result["data"]["kalshi"]] == [ticker], result["message"]
+
+
+def test_a_blank_query_still_lists_every_game(open_lines):
+    result = markets.get_game_lines(sport="nba", query="")
+    assert [event["event_ticker"] for event in result["data"]["kalshi"]] == ["KXNBASPREAD-26DEC27MINGSW"]
+
+
+def test_a_name_the_team_lookups_know_is_read_in_any_script(monkeypatch):
+    from sports_skills import _espn_base
+
+    monkeypatch.setitem(_espn_base._TEAM_NICKNAMES, "basketball/nba", {"勇士": "Warriors"})
+    assert connector._nameless_side("nba", "勇士") == "" and connector._nameless_side("nba", "Celtics vs 勇士") == ""
+    assert connector._nameless_side("nba", "Celtics vs 骑士") == "骑士"
+    assert [connector._nameless_side("nba", q) for q in ("", None, "Celtics @", "Atlético", "BOS vs UTA")] == [""] * 5

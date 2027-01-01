@@ -177,3 +177,11 @@ def test_a_query_of_no_words_is_refused_as_an_empty_one():
     for query in ("???", "!!", " - "):
         result = _run(query=query)
         assert not result["status"] and result["message"] == "query is required: one of the two teams", query
+
+
+def test_a_side_of_no_words_is_no_team_to_preview():
+    """"??? vs Boston" and "Boston @ ???" previewed Boston's game against anyone."""
+    for query in ("??? vs Warriors", "!! vs Warriors", "勇士 vs Warriors", "Warriors @ ???", "??? @ Warriors", "Warriors at ---"):
+        result = _run(query=query)
+        assert not result["status"] and result["message"].startswith("No team can be read from "), query
+    assert _run(query="Warriors @")["status"]
