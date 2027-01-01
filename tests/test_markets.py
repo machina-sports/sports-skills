@@ -2065,7 +2065,12 @@ def test_a_non_college_listing_is_still_taken_by_its_title():
         {**_winner_market("26DEC22MIABOS", side, bid, series="KXNBAGAME"), "event_title": "Miami vs Boston"}
         for side, bid in (("MIA", 32), ("BOS", 68))
     ]
-    with patch("sports_skills.markets._connector._kalshi_game_search", return_value=listing):
+    # No club of the league is coded MIA here, so the title is what places the listing.
+    league = [{"id": "2", "abbreviation": "BOS"}, {"id": "14", "abbreviation": "XYZ"}]
+    with (
+        patch("sports_skills.markets._connector._kalshi_game_search", return_value=listing),
+        patch("sports_skills.markets._connector._league_teams", return_value=league),
+    ):
         market = _resolve_kalshi_game_market(
             "nba",
             {"abbrev": "BOS", "location": "Boston"},
@@ -2107,6 +2112,141 @@ def test_the_clippers_are_found_though_espn_puts_them_in_la(away, home, day, tit
             datetime(2026, 12, day + 1, 3, 30, tzinfo=timezone.utc),
         )
     assert market and market["ticker"] == f"KXNBAGAME-26DEC{day}{ticker}"
+
+
+def _listed(sport, *events):
+    """A Kalshi game search, by status: each event is (tail of two three-letter codes, title, status)."""
+    series = f"KX{sport.upper()}GAME"
+    rows = [
+        {**_winner_market(tail, code, 50, status=status, series=series), "event_title": title}
+        for tail, title, status in events
+        for code in (tail[-6:-3], tail[-3:])
+    ]
+
+    def search(_series, _query, status, **_):
+        wanted = {"open": ("active",), "settled": ("finalized", "settled"), "closed": ("closed",)}[status]
+        return [row for row in rows if row["status"] in wanted]
+
+    return search
+
+
+# Recorded from Kalshi and ESPN, December 2026: (sport, away, home, ESPN start, listings, the game's market).
+_CITY_GAMES = [
+    # A late tip in Los Angeles is the day before in UTC; the Lakers host Memphis the next day.
+    (
+        "nba", ("MEM", "Memphis"), ("LAC", "LA"), (2026, 12, 27, 3, 30),
+        [("26DEC27MEMLAL", "Memphis vs Los Angeles L", "active"), ("26DEC26MEMLAC", "Memphis vs Los Angeles C", "finalized")],
+        "KXNBAGAME-26DEC26MEMLAC-LAC",
+    ),
+    (
+        "nba", ("PHI", "Philadelphia"), ("LAL", "Los Angeles"), (2026, 12, 25, 22, 0),
+        [("26DEC27PHILAC", "Philadelphia vs Los Angeles C", "active"), ("26DEC25PHILAL", "Philadelphia vs Los Angeles L", "finalized")],
+        "KXNBAGAME-26DEC25PHILAL-LAL",
+    ),
+    # Both clubs of one city, and one of them the next week against another club.
+    (
+        "nhl", ("NYR", "New York"), ("NYI", "New York"), (2026, 12, 21, 0, 0),
+        [("26DEC27NYRSTL", "New York R vs St. Louis", "finalized"), ("26DEC20NYRNYI", "New York R vs New York I", "finalized")],
+        "KXNHLGAME-26DEC20NYRNYI-NYI",
+    ),
+    # The same two teams the next night.
+    (
+        "nhl", ("DAL", "Dallas"), ("WPG", "Winnipeg"), (2026, 12, 20, 0, 0),
+        [("26DEC20DALWPG", "Dallas vs Winnipeg", "finalized"), ("26DEC19DALWPG", "Dallas vs Winnipeg", "finalized")],
+        "KXNHLGAME-26DEC19DALWPG-WPG",
+    ),
+    # The return game a week later, sides swapped.
+    (
+        "nba", ("CHA", "Charlotte"), ("ORL", "Orlando"), (2026, 12, 24, 0, 0),
+        [("26DEC29ORLCHA", "Orlando vs Charlotte", "active"), ("26DEC23CHAORL", "Charlotte vs Orlando", "finalized")],
+        "KXNBAGAME-26DEC23CHAORL-ORL",
+    ),
+    # Right before the fix, and still right: the game's own day beside another of the city's games.
+    (
+        "nba", ("GS", "Golden State"), ("LAC", "LA"), (2026, 12, 24, 3, 30),
+        [("26DEC23GSWLAC", "Golden State vs Los Angeles C", "finalized"), ("26DEC29GSWLAL", "Golden State vs Los Angeles L", "finalized")],
+        "KXNBAGAME-26DEC23GSWLAC-LAC",
+    ),
+    (
+        "nba", ("PHI", "Philadelphia"), ("LAC", "LA"), (2026, 12, 28, 2, 0),
+        [("26DEC27PHILAC", "Philadelphia vs Los Angeles C", "active"), ("26DEC25PHILAL", "Philadelphia vs Los Angeles L", "finalized")],
+        "KXNBAGAME-26DEC27PHILAC-LAC",
+    ),
+    (
+        "nba", ("LAC", "LA"), ("MIA", "Miami"), (2026, 12, 19, 1, 0),
+        [("26DEC18LACMIA", "Los Angeles C vs Miami", "finalized"), ("26DEC21CHIMIA", "Chicago vs Miami", "finalized")],
+        "KXNBAGAME-26DEC18LACMIA-MIA",
+    ),
+]  # fmt: skip
+
+
+@pytest.mark.parametrize("sport,away,home,start,listings,ticker", _CITY_GAMES)
+def test_a_game_gets_the_market_of_its_own_two_teams_and_day(sport, away, home, start, listings, ticker):
+    """Another game of a club of the same city, or of the same teams on another day, is not this game."""
+    from datetime import datetime, timezone
+
+    from sports_skills.markets._connector import _resolve_kalshi_game_market
+
+    with (
+        patch("sports_skills.markets._connector._kalshi_game_search", side_effect=_listed(sport, *listings)),
+        patch("sports_skills.markets._connector._league_teams", return_value=[]),
+    ):
+        market = _resolve_kalshi_game_market(
+            sport,
+            {"abbrev": home[0], "location": home[1]},
+            {"abbrev": away[0], "location": away[1]},
+            datetime(*start, tzinfo=timezone.utc),
+            ("open", "settled", "closed"),
+        )
+    assert market and market["ticker"] == ticker
+
+
+@pytest.mark.parametrize("sport,away,home,start,listings,ticker", _CITY_GAMES[:5])
+def test_a_game_whose_own_market_is_not_listed_has_none(sport, away, home, start, listings, ticker):
+    """Kalshi no longer lists some games; the listing left is another game's and is never taken for it."""
+    from datetime import datetime, timezone
+
+    from sports_skills.markets._connector import _resolve_kalshi_game_market
+
+    others = [listing for listing in listings if not ticker.startswith(f"KX{sport.upper()}GAME-{listing[0]}-")]
+    league = [{"id": str(n), "abbreviation": code} for n, code in enumerate(("LAL", "LAC", "NYR", "NYI", "STL", "MEM", "PHI"))]
+    with (
+        patch("sports_skills.markets._connector._kalshi_game_search", side_effect=_listed(sport, *others)),
+        patch("sports_skills.markets._connector._league_teams", return_value=league),
+    ):
+        market = _resolve_kalshi_game_market(
+            sport,
+            {"abbrev": home[0], "location": home[1]},
+            {"abbrev": away[0], "location": away[1]},
+            datetime(*start, tzinfo=timezone.utc),
+            ("open", "settled", "closed"),
+        )
+    assert market is None
+
+
+def test_a_title_stands_in_only_for_a_code_no_other_club_has():
+    """ESPN's CHW is Kalshi's CWS: the title places the listing. A title of two places whose
+    listing is coded as another club of the league (LAC for the Lakers' game) never does."""
+    from datetime import datetime, timezone
+
+    from sports_skills.markets._connector import _resolve_kalshi_game_market
+
+    league = [{"id": str(n), "abbreviation": code} for n, code in enumerate(("CHW", "BOS", "CHC", "LAL", "LAC", "PHI"))]
+    sox = _listed("mlb", ("26JUL17CWSBOS", "Chicago WS vs Boston", "active"))
+    philly = _listed("nba", ("26DEC25PHILAC", "Philadelphia vs Los Angeles C", "active"))
+    with patch("sports_skills.markets._connector._league_teams", return_value=league):
+        with patch("sports_skills.markets._connector._kalshi_game_search", side_effect=sox):
+            market = _resolve_kalshi_game_market(
+                "mlb", {"abbrev": "BOS", "location": "Boston"}, {"abbrev": "CHW", "location": "Chicago"},
+                datetime(2026, 7, 17, 23, 10, tzinfo=timezone.utc),
+            )  # fmt: skip
+        assert market and market["ticker"] == "KXMLBGAME-26JUL17CWSBOS-BOS"
+        with patch("sports_skills.markets._connector._kalshi_game_search", side_effect=philly):
+            market = _resolve_kalshi_game_market(
+                "nba", {"abbrev": "LAL", "location": "Los Angeles"}, {"abbrev": "PHI", "location": "Philadelphia"},
+                datetime(2026, 12, 25, 22, tzinfo=timezone.utc),
+            )  # fmt: skip
+        assert market is None
 
 
 class TestResolveGameMarketCrossSport:

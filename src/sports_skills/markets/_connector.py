@@ -9057,16 +9057,28 @@ def _resolve_kalshi_game_market(
     if not events:
         return _unresolved(report)
 
+    # The day a Kalshi ticker carries is the game's venue day, as on the board.
+    day = _venue_day(start_utc.isoformat()) if start_utc is not None else ""
     candidates = []
     for ev in events.values():
         start, pair, _game_num = _parse_kalshi_event_tail(ev["event_ticker"])
+        listed_day = _kalshi_event_date_pair(ev["event_ticker"].rsplit("-", 1)[-1])[0]
+        if day and listed_day and listed_day != day:
+            continue
         title = str(ev["title"]).lower()
         pair_match = pair == espn_pair if pair else False
         title_match = bool(home_loc) and bool(away_loc) and home_loc in title and away_loc in title
         if not (pair_match or title_match):
             continue
-        candidates.append((ev, start, pair))
+        candidates.append((ev, start, pair, pair_match))
 
+    # The team pair names the game. A title holding both places only stands in for codes
+    # the pair does not settle (ESPN's CHW is Kalshi's CWS), never for another club's.
+    if any(c[3] for c in candidates):
+        candidates = [c for c in candidates if c[3]]
+    else:
+        candidates = [c for c in candidates if not _names_another_club(sport, c[0], (home, away))]
+    candidates = [c[:3] for c in candidates]
     if not candidates:
         return _unresolved(report)
 
@@ -9132,6 +9144,31 @@ def _resolve_kalshi_game_market(
         "yes_cents": round(yes_cents, 1),
         "market_start": market_start.isoformat().replace("+00:00", "Z") if market_start else None,
     }
+
+
+def _league_teams(sport: str) -> list[dict]:
+    """ESPN's teams of the league, as ``get_teams`` reads them (one cached read); ``[]`` when it cannot be read."""
+    return _espn_base._team_list(_espn_base.espn_request(_ESPN_SPORT_PATHS[sport], "teams", {"limit": 1000}))
+
+
+def _names_another_club(sport: str, event: dict, teams: tuple) -> bool:
+    """Whether a market of the listing is a club of the league other than the game's two.
+
+    A code is read as ESPN writes it (Kalshi's CWS is ESPN's CHW); one that no club
+    of ESPN's team list has, or a list that cannot be read, names no other club.
+    """
+    path = _ESPN_SPORT_PATHS.get(sport, "")
+    aliases = _espn_base._TEAM_CODE_ALIASES.get(path, {})
+    kalshi = {v: k for k, v in _KALSHI_TEAM_CODES.get(sport, {}).items()}
+
+    def espn_code(code):
+        code = kalshi.get(code.upper(), code).casefold()
+        return aliases.get(code, code)
+
+    own = {espn_code(str(team.get("abbrev", ""))) for team in teams}
+    others = {espn_code(str(row.get("abbreviation") or "")) for row in _league_teams(sport)} - own
+    codes = {espn_code(str(m.get("ticker", "")).rsplit("-", 1)[-1]) for m in event.get("markets") or []}
+    return bool(codes & others)
 
 
 def _college_home_market(sport: str, names: dict, start_utc, statuses: tuple, warnings: list | None) -> dict | None:
@@ -9470,14 +9507,16 @@ def _swing_view(leg, plays: list[tuple[int, dict]], codes: tuple[str, str]) -> d
 
 def _games_of_day(params: dict, finished: list[dict]) -> tuple[dict | None, list[dict], list[str], list[dict]]:
     """``_slate_contracts`` of a team's day. A US evening game is on the next day for a reader in Europe:
-    with no game on the date asked, the day before is read for one that starts on that date in UTC."""
+    with no game of the team on the date asked, the day before is read for one that starts on that date in UTC."""
     answer = _slate_contracts(params, finished)
     err, games, _, _ = answer
     try:
         day = datetime.strptime(str(params.get("date")), "%Y-%m-%d").date()
     except ValueError:
         return answer
-    if err or games or finished:
+    # The team's own games decide: "Texas" finds North Texas on the day, not the Longhorns the evening before.
+    mine, done, _, unsure = _one_team(params["sport"], params["query"], params.get("date"), games, finished)
+    if err or mine or done or unsure:
         return answer
     over: list[dict] = []
     err, games, warnings, skipped = _slate_contracts({**params, "date": str(day - timedelta(days=1))}, over)
@@ -9573,6 +9612,9 @@ def get_game_preview(request_data: dict) -> dict:
     err, games, warnings, _ = _games_of_day({"sport": sport, "query": query, "date": date}, finished)
     if err:
         return _error(err["message"])
+    games, finished, _, unsure = _one_team(sport, query, date, games, finished)
+    if unsure:
+        return _error(unsure)
     if not games:
         if finished:
             return _error(f"{_matchup(finished[-1])} is over, so there is nothing to preview. For a later game pass its date.")
@@ -9631,6 +9673,41 @@ def get_game_preview(request_data: dict) -> dict:
     return _success_partial(data, warnings, f"Preview of {_matchup(game)}")
 
 
+def _side_ids(game: dict) -> dict:
+    return {side: str((game.get(side) or {}).get("id") or "") for side in ("home", "away")}
+
+
+def _one_team(sport: str, query: str, date, games: list[dict], finished: list[dict]) -> tuple:
+    """``(games, finished, team id, why)``: the games of the one team the query names, or why it names several.
+
+    The league's list is read as ``get_teams`` reads it: "Ohio State" is Ohio State, not every "State",
+    and the games kept are its own (none, when it does not play). "New York" is either club, so a day
+    both play is asked back. A name the list cannot place ("Indy Pacers", "Lakers vs Grizzlies") keeps
+    the games found, unless they are of several teams it names.
+    """
+    path = _ESPN_SPORT_PATHS[sport]
+    rows = _league_teams(sport)
+    found, near = _espn_base.match_team(path, query, rows) if rows else (None, [])
+    if found:
+        mine = [[g for g in pool if str(found["id"]) in _side_ids(g).values()] for pool in (games, finished)]
+        return *mine, str(found["id"]), ""
+    fits = {}
+    for game in games + finished:
+        side = _side_named(query, game["identity"])
+        sides = [side] if side else [s for s in ("home", "away") if _games_of(query, [{s: game[s]}], sport)]
+        fits.update((_side_ids(game)[s], game[s].get("name")) for s in sides)
+    if len(near) > 1:
+        # The schedule was read already for the games found; this read comes from its cache.
+        near_ids = {str(t["id"]) for t in near}
+        for game in _fetch_schedule(sport, date or None):
+            fits.update((i, game[s].get("name")) for s, i in _side_ids(game).items() if i in near_ids)
+    fits.pop("", None)
+    if len(fits) > 1:
+        teams = ", ".join(sorted(map(str, fits.values())))
+        return games, finished, "", f"'{query}' fits more than one {sport.upper()} team that plays: {teams}. Which one?"
+    return games, finished, "", ""
+
+
 @_one_kalshi_budget
 @_kalshi_gap_scope
 def explain_price_move(request_data: dict) -> dict:
@@ -9668,12 +9745,16 @@ def explain_price_move(request_data: dict) -> dict:
     err, games, warnings, _ = _games_of_day({"sport": sport, "query": query, "date": params.get("date")}, finished)
     if err:
         return _error(err["message"])
+    games, finished, team_id, unsure = _one_team(sport, query, params.get("date"), games, finished)
+    if unsure:
+        return _error(unsure)
     over = not games
     if over and not finished:
         return _error(f"No {sport.upper()} game of '{query}' on this slate. For another day pass its date.")
     game = finished[-1] if over else next((g for g in games if g.get("status") in _STARTED), games[0])
     identity = game["identity"]
-    side = _side_named(query, identity) or next((s for s in ("home", "away") if _games_of(query, [{s: game[s]}], sport)), "home")
+    side = next((s for s, i in _side_ids(game).items() if team_id and i == team_id), None)
+    side = side or _side_named(query, identity) or next((s for s in ("home", "away") if _games_of(query, [{s: game[s]}], sport)), "home")
     contracts = game.get("contracts") or {}
     if over:
         # The venues list open markets only; Kalshi's settled one still has its prices.
